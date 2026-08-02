@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "artifactId": "artifact_storyboard",
+  "artifactType": "storyboard",
+  "projectId": "project_derivatives",
+  "revision": 1,
+  "status": "approved",
+  "producer": { "kind": "system" },
+  "createdAt": "2026-07-30T12:06:00Z",
+  "contentHash": "7777777777777777777777777777777777777777777777777777777777777777",
+  "upstreamArtifacts": [
+    {
+      "artifactId": "artifact_curriculum",
+      "revision": 1,
+      "contentHash": "4444444444444444444444444444444444444444444444444444444444444444"
+    },
+    {
+      "artifactId": "artifact_math",
+      "revision": 1,
+      "contentHash": "5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    {
+      "artifactId": "artifact_style",
+      "revision": 1,
+      "contentHash": "6666666666666666666666666666666666666666666666666666666666666666"
+    }
+  ],
+  "sourceReferences": [
+    { "sourceId": "source_notes", "revision": 1 }
+  ],
+  "content": {
+    "scenes": [
+      {
+        "sceneId": "scene_001",
+        "title": "Secant becomes tangent",
+        "actNumbers": [1, 2],
+        "shots": [
+          {
+            "shotId": "shot_001",
+            "verb": "show",
+            "description": "Draw axes, the curve, two points, and their secant line.",
+            "seconds": 8,
+            "citationIds": ["SRC_NOTES"]
+          },
+          {
+            "shotId": "shot_002",
+            "verb": "transform",
+            "description": "Move the second point toward the first while the secant approaches the tangent.",
+            "seconds": 12,
+            "formulaId": "formula_difference_quotient",
+            "citationIds": ["SRC_NOTES"]
+          }
+        ]
+      }
+    ]
+  }
+}

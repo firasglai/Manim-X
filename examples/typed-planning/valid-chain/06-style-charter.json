@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "artifactId": "artifact_style",
+  "artifactType": "style-charter",
+  "projectId": "project_derivatives",
+  "revision": 1,
+  "status": "approved",
+  "producer": { "kind": "human" },
+  "createdAt": "2026-07-30T12:05:00Z",
+  "contentHash": "6666666666666666666666666666666666666666666666666666666666666666",
+  "upstreamArtifacts": [
+    {
+      "artifactId": "artifact_intent",
+      "revision": 1,
+      "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "artifactId": "artifact_math",
+      "revision": 1,
+      "contentHash": "5555555555555555555555555555555555555555555555555555555555555555"
+    }
+  ],
+  "sourceReferences": [],
+  "content": {
+    "typography": {
+      "fontFamily": "Inter",
+      "headlineSize": 64,
+      "bodySize": 32,
+      "mathSize": 56
+    },
+    "palette": {
+      "background": "#0C0C0B",
+      "text": "#FAF9F5",
+      "accents": ["#D97757", "#6A9BCC", "#788C5D"]
+    },
+    "layout": ["Keep formulas inside the central safe area.", "Show at most two text blocks."],
+    "camera": ["Use camera movement only when it directs attention."],
+    "pacing": ["Hold each completed formula for at least one second."],
+    "captions": ["Use one concise lower-third caption per formula."],
+    "accessibility": ["Do not communicate symbol identity by color alone."]
+  }
+}

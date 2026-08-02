@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/render-request.schema.json",
+  "title": "Terminal renderer request",
+  "type": "object",
+  "required": ["scenePath", "className", "outputRoot", "mode"],
+  "properties": {
+    "scenePath": { "type": "string", "minLength": 1 },
+    "className": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+    "outputRoot": { "type": "string", "minLength": 1 },
+    "mode": { "enum": ["preview", "final"] },
+    "timeoutSeconds": { "type": "number", "exclusiveMinimum": 0 },
+    "jobId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" }
+  },
+  "additionalProperties": false
+}

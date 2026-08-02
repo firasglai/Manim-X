@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "artifactId": "artifact_intent",
+  "artifactType": "intent-brief",
+  "projectId": "project_derivatives",
+  "revision": 1,
+  "status": "approved",
+  "producer": { "kind": "human" },
+  "createdAt": "2026-07-30T12:00:00Z",
+  "contentHash": "1111111111111111111111111111111111111111111111111111111111111111",
+  "upstreamArtifacts": [],
+  "sourceReferences": [],
+  "content": {
+    "coreClaim": "A derivative measures how quickly a quantity changes at one instant.",
+    "audience": "Secondary-school learners who understand coordinates and average speed.",
+    "priorKnowledge": ["Coordinate axes", "Average rate of change"],
+    "learningObjectives": [
+      "Connect average slope to instantaneous slope.",
+      "Interpret the derivative as a local rate of change."
+    ],
+    "language": "en",
+    "durationSeconds": 120,
+    "scopeIn": ["Secant-to-tangent transition", "Slope notation"],
+    "scopeOut": ["Formal epsilon-delta limits", "Multivariable derivatives"]
+  }
+}

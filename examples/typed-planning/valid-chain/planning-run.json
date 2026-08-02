@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "runId": "planning_run_001",
+  "projectId": "project_derivatives",
+  "status": "completed",
+  "createdAt": "2026-07-30T12:00:00Z",
+  "completedAt": "2026-07-30T12:08:00Z",
+  "stages": [
+    { "name": "intent", "status": "completed", "artifactIds": ["artifact_intent"], "inputHash": "1111111111111111111111111111111111111111111111111111111111111111" },
+    { "name": "sources", "status": "completed", "artifactIds": ["artifact_sources"], "inputHash": "2222222222222222222222222222222222222222222222222222222222222222" },
+    { "name": "knowledge-map", "status": "completed", "artifactIds": ["artifact_knowledge"], "inputHash": "3333333333333333333333333333333333333333333333333333333333333333" },
+    { "name": "curriculum", "status": "completed", "artifactIds": ["artifact_curriculum"], "inputHash": "4444444444444444444444444444444444444444444444444444444444444444" },
+    { "name": "math-dossier", "status": "completed", "artifactIds": ["artifact_math"], "inputHash": "5555555555555555555555555555555555555555555555555555555555555555" },
+    { "name": "style-charter", "status": "completed", "artifactIds": ["artifact_style"], "inputHash": "6666666666666666666666666666666666666666666666666666666666666666" },
+    { "name": "storyboard", "status": "completed", "artifactIds": ["artifact_storyboard"], "inputHash": "7777777777777777777777777777777777777777777777777777777777777777" },
+    { "name": "scene-specs", "status": "completed", "artifactIds": ["artifact_scene_001"], "inputHash": "8888888888888888888888888888888888888888888888888888888888888888" }
+  ],
+  "approvalGates": [
+    {
+      "gate": "educational",
+      "status": "approved",
+      "artifactRevisions": [
+        { "artifactId": "artifact_intent", "revision": 1, "contentHash": "1111111111111111111111111111111111111111111111111111111111111111" },
+        { "artifactId": "artifact_sources", "revision": 1, "contentHash": "2222222222222222222222222222222222222222222222222222222222222222" },
+        { "artifactId": "artifact_knowledge", "revision": 1, "contentHash": "3333333333333333333333333333333333333333333333333333333333333333" },
+        { "artifactId": "artifact_curriculum", "revision": 1, "contentHash": "4444444444444444444444444444444444444444444444444444444444444444" },
+        { "artifactId": "artifact_math", "revision": 1, "contentHash": "5555555555555555555555555555555555555555555555555555555555555555" }
+      ],
+      "approvedAt": "2026-07-30T12:05:00Z"
+    },
+    {
+      "gate": "production",
+      "status": "approved",
+      "artifactRevisions": [
+        { "artifactId": "artifact_style", "revision": 1, "contentHash": "6666666666666666666666666666666666666666666666666666666666666666" },
+        { "artifactId": "artifact_storyboard", "revision": 1, "contentHash": "7777777777777777777777777777777777777777777777777777777777777777" },
+        { "artifactId": "artifact_scene_001", "revision": 1, "contentHash": "8888888888888888888888888888888888888888888888888888888888888888" }
+      ],
+      "approvedAt": "2026-07-30T12:08:00Z"
+    }
+  ]
+}

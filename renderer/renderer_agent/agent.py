@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+import json
+import sys
+import threading
+from typing import Any, TextIO
+
+from renderer_agent.dependency_check import check_dependencies
+from renderer_agent.jobs import RenderJobManager
+from renderer_agent.protocol import AgentError, completed, failed
+from renderer_agent.scene_analysis import detect_scene_classes
+from renderer_agent.planning.validation import validate_artifact, validate_artifact_chain, validate_run
+
+
+class JsonlWriter:
+    def __init__(self, stream: TextIO) -> None:
+        self._stream = stream
+        self._lock = threading.Lock()
+
+    def emit(self, message: dict[str, Any]) -> None:
+        with self._lock:
+            self._stream.write(json.dumps(message, separators=(",", ":")) + "\n")
+            self._stream.flush()
+
+
+def request_identity(message: Any) -> tuple[str, str]:
+    if not isinstance(message, dict):
+        raise ValueError("Request must be a JSON object.")
+    request_id = message.get("id")
+    method = message.get("method")
+    if not isinstance(request_id, str) or not request_id.strip():
+        raise ValueError("Request id must be a non-empty string.")
+    if not isinstance(method, str):
+        raise ValueError("Request method must be a string.")
+    return request_id, method
+
+
+def run(input_stream: TextIO, output_stream: TextIO) -> int:
+    writer = JsonlWriter(output_stream)
+    jobs = RenderJobManager(writer.emit)
+    try:
+        for raw_line in input_stream:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                message = json.loads(line)
+            except json.JSONDecodeError as exc:
+                writer.emit(failed("unknown", AgentError("INVALID_JSON", "Request is not valid JSON.", str(exc))))
+                continue
+            try:
+                request_id, method = request_identity(message)
+                params = message.get("params", {})
+                if method == "checkDependencies":
+                    writer.emit(completed(request_id, check_dependencies()))
+                elif method == "detectSceneClasses":
+                    writer.emit(completed(request_id, detect_scene_classes(params.get("code") if isinstance(params, dict) else None)))
+                elif method == "validatePlanningArtifact":
+                    writer.emit(completed(request_id, validate_artifact(params.get("artifact") if isinstance(params, dict) else None)))
+                elif method == "validatePlanningChain":
+                    writer.emit(completed(request_id, validate_artifact_chain(params.get("artifacts") if isinstance(params, dict) else None)))
+                elif method == "validatePlanningRun":
+                    writer.emit(completed(request_id, validate_run(params.get("run") if isinstance(params, dict) else None)))
+                elif method == "renderScene":
+                    jobs.submit(request_id, params)
+                elif method == "cancelJob":
+                    if not isinstance(params, dict) or not isinstance(params.get("jobId"), str):
+                        raise ValueError("cancelJob requires a jobId string.")
+                    writer.emit(completed(request_id, jobs.cancel(params["jobId"])))
+                elif method == "shutdown":
+                    jobs.shutdown()
+                    writer.emit(completed(request_id, {"stopped": True}))
+                    break
+                else:
+                    writer.emit(failed(request_id, AgentError("METHOD_NOT_FOUND", f"Unsupported method: {method!r}")))
+            except ValueError as exc:
+                request_id = message.get("id", "unknown") if isinstance(message, dict) else "unknown"
+                writer.emit(failed(str(request_id), AgentError("INVALID_REQUEST", str(exc))))
+            except Exception as exc:
+                request_id = message.get("id", "unknown") if isinstance(message, dict) else "unknown"
+                writer.emit(failed(str(request_id), AgentError("AGENT_ERROR", "Renderer agent failed.", str(exc))))
+    finally:
+        jobs.shutdown()
+    return 0
+
+
+def main() -> int:
+    # Rust writes JSONL as UTF-8. Windows otherwise lets redirected Python
+    # streams inherit a legacy code page, corrupting non-ASCII scene source.
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="strict")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="strict")
+    return run(sys.stdin, sys.stdout)
+

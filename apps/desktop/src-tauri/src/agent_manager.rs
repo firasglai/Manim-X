@@ -1,0 +1,380 @@
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    env,
+    io::{BufRead, BufReader, Write},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::{mpsc, Arc, Mutex},
+    thread,
+    time::Duration,
+};
+use tauri::{AppHandle, Emitter};
+
+pub const RENDER_EVENT: &str = "render://job-event";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentStatus {
+    pub running: bool,
+    pub process_id: Option<u32>,
+    pub message: String,
+}
+
+type PendingRequests = Arc<Mutex<HashMap<String, mpsc::Sender<Value>>>>;
+
+#[derive(Default)]
+pub struct AgentManager {
+    child: Option<Child>,
+    stdin: Option<ChildStdin>,
+    pending: PendingRequests,
+    next_request_id: u64,
+}
+
+impl AgentManager {
+    pub fn start(&mut self, app: AppHandle) -> Result<AgentStatus, String> {
+        if self.is_running() {
+            return Ok(self.status("Renderer agent is already running."));
+        }
+        self.clear_handles();
+        let renderer_dir = renderer_directory()?;
+        let mut failures = Vec::new();
+        for candidate in python_candidates(&renderer_dir) {
+            let mut command = Command::new(&candidate.program);
+            command
+                .args(&candidate.leading_args)
+                .args(["-m", "renderer_agent"])
+                .current_dir(&renderer_dir)
+                .env("PYTHONPATH", &renderer_dir)
+                .env("PYTHONIOENCODING", "utf-8:strict")
+                .env("PYTHONUTF8", "1")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            match command.spawn() {
+                Ok(mut child) => {
+                    let stdin = child
+                        .stdin
+                        .take()
+                        .ok_or("Python agent stdin was not available.")?;
+                    let stdout = child
+                        .stdout
+                        .take()
+                        .ok_or("Python agent stdout was not available.")?;
+                    spawn_reader(stdout, self.pending.clone(), app);
+                    self.stdin = Some(stdin);
+                    self.child = Some(child);
+                    return Ok(self.status("Renderer agent started."));
+                }
+                Err(error) => failures.push(format!("{}: {error}", candidate.program)),
+            }
+        }
+        Err(format!(
+            "Could not start Python 3.11+. Set EVS_PYTHON_BIN to a valid executable. Attempts: {}",
+            failures.join("; ")
+        ))
+    }
+
+    pub fn check_dependencies(&mut self) -> Result<Value, String> {
+        let response = self.request("checkDependencies", json!({}), Duration::from_secs(30))?;
+        completed_result(response)
+    }
+
+    pub fn detect_scene_classes(&mut self, code: String) -> Result<Value, String> {
+        completed_result(self.request(
+            "detectSceneClasses",
+            json!({"code": code}),
+            Duration::from_secs(5),
+        )?)
+    }
+    pub fn validate_planning_artifact(&mut self, artifact: Value) -> Result<Value, String> {
+        completed_result(self.request(
+            "validatePlanningArtifact",
+            json!({"artifact": artifact}),
+            Duration::from_secs(15),
+        )?)
+    }
+
+    pub fn validate_planning_chain(&mut self, artifacts: Vec<Value>) -> Result<Value, String> {
+        completed_result(self.request(
+            "validatePlanningChain",
+            json!({"artifacts": artifacts}),
+            Duration::from_secs(20),
+        )?)
+    }
+    pub fn validate_planning_run(&mut self, run: Value) -> Result<Value, String> {
+        completed_result(self.request(
+            "validatePlanningRun",
+            json!({"run": run}),
+            Duration::from_secs(15),
+        )?)
+    }
+
+    pub fn render_scene(&mut self, params: Value) -> Result<Value, String> {
+        let response = self.request("renderScene", params, Duration::from_secs(10))?;
+        if response.get("event").and_then(Value::as_str) == Some("queued") {
+            response
+                .get("result")
+                .cloned()
+                .ok_or("Queued render omitted its result.".into())
+        } else {
+            response_result(response)
+        }
+    }
+
+    pub fn cancel_render(&mut self, job_id: &str) -> Result<Value, String> {
+        let response = self.request(
+            "cancelJob",
+            json!({"jobId": job_id}),
+            Duration::from_secs(10),
+        )?;
+        completed_result(response)
+    }
+
+    pub fn stop(&mut self) -> Result<(), String> {
+        if !self.is_running() {
+            self.clear_handles();
+            return Ok(());
+        }
+        let request_result = self.request("shutdown", json!({}), Duration::from_secs(6));
+        if let Some(child) = self.child.as_mut() {
+            for _ in 0..20 {
+                match child.try_wait() {
+                    Ok(Some(_)) => break,
+                    Ok(None) => thread::sleep(Duration::from_millis(25)),
+                    Err(_) => break,
+                }
+            }
+            if child.try_wait().ok().flatten().is_none() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+        self.clear_handles();
+        request_result.map(|_| ())
+    }
+
+    pub fn is_running(&mut self) -> bool {
+        let running = match self.child.as_mut() {
+            Some(child) => matches!(child.try_wait(), Ok(None)),
+            None => false,
+        };
+        if !running {
+            self.clear_handles();
+        }
+        running
+    }
+
+    fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+        if !self.is_running() {
+            return Err("Renderer agent is not running.".into());
+        }
+        self.next_request_id += 1;
+        let request_id = format!("request_{}", self.next_request_id);
+        let payload = json!({"id": request_id, "method": method, "params": params});
+        let (sender, receiver) = mpsc::channel();
+        self.pending
+            .lock()
+            .map_err(|_| "Pending request map is unavailable.")?
+            .insert(request_id.clone(), sender);
+        let write_result = (|| {
+            let stdin = self
+                .stdin
+                .as_mut()
+                .ok_or("Renderer agent stdin is unavailable.")?;
+            writeln!(stdin, "{payload}")
+                .map_err(|error| format!("Could not write to renderer agent: {error}"))?;
+            stdin
+                .flush()
+                .map_err(|error| format!("Could not flush renderer request: {error}"))
+        })();
+        if let Err(error) = write_result {
+            let _ = self.pending.lock().map(|mut map| map.remove(&request_id));
+            return Err(error);
+        }
+        receiver.recv_timeout(timeout).map_err(|_| {
+            let _ = self.pending.lock().map(|mut map| map.remove(&request_id));
+            format!("Renderer agent timed out waiting for {method}.")
+        })
+    }
+
+    fn status(&self, message: &str) -> AgentStatus {
+        AgentStatus {
+            running: self.child.is_some(),
+            process_id: self.child.as_ref().map(Child::id),
+            message: message.to_owned(),
+        }
+    }
+
+    fn clear_handles(&mut self) {
+        self.stdin = None;
+        self.child = None;
+        if let Ok(mut pending) = self.pending.lock() {
+            pending.clear();
+        }
+    }
+}
+
+impl Drop for AgentManager {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+fn spawn_reader(stdout: std::process::ChildStdout, pending: PendingRequests, app: AppHandle) {
+    thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            let Some(id) = message.get("id").and_then(Value::as_str).map(str::to_owned) else {
+                continue;
+            };
+            let sender = pending.lock().ok().and_then(|mut map| map.remove(&id));
+            if let Some(sender) = sender {
+                let _ = sender.send(message.clone());
+            }
+            if is_render_event(&message) {
+                let _ = app.emit(RENDER_EVENT, message);
+            }
+        }
+        let _ = app.emit(
+            "render://agent-exited",
+            json!({"message": "Renderer agent exited."}),
+        );
+    });
+}
+
+fn is_render_event(message: &Value) -> bool {
+    matches!(
+        message.get("event").and_then(Value::as_str),
+        Some("queued" | "started" | "progress" | "failed")
+    ) || message.pointer("/result/jobId").is_some()
+}
+
+fn response_result(response: Value) -> Result<Value, String> {
+    if response.get("event").and_then(Value::as_str) == Some("failed") {
+        return Err(response
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+            .unwrap_or("Renderer agent failed.")
+            .to_owned());
+    }
+    response
+        .get("result")
+        .cloned()
+        .ok_or("Renderer response omitted its result.".into())
+}
+
+fn completed_result(response: Value) -> Result<Value, String> {
+    match response.get("event").and_then(Value::as_str) {
+        Some("completed") => response
+            .get("result")
+            .cloned()
+            .ok_or("Renderer response did not include a result.".into()),
+        Some("failed") => Err(response
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+            .unwrap_or("Renderer agent reported an unknown error.")
+            .to_owned()),
+        _ => Err("Renderer agent returned an unsupported event.".into()),
+    }
+}
+
+struct PythonCandidate {
+    program: String,
+    leading_args: Vec<String>,
+}
+
+fn python_candidates(renderer_dir: &Path) -> Vec<PythonCandidate> {
+    if let Ok(program) = env::var("EVS_PYTHON_BIN") {
+        if !program.trim().is_empty() {
+            return vec![PythonCandidate {
+                program,
+                leading_args: Vec::new(),
+            }];
+        }
+    }
+    let project_root = renderer_dir.parent().unwrap_or(renderer_dir);
+    #[cfg(target_os = "windows")]
+    let local_python = project_root.join(".venv/Scripts/python.exe");
+    #[cfg(not(target_os = "windows"))]
+    let local_python = project_root.join(".venv/bin/python");
+    let mut candidates = Vec::new();
+    if local_python.is_file() {
+        candidates.push(PythonCandidate {
+            program: local_python.to_string_lossy().into_owned(),
+            leading_args: Vec::new(),
+        });
+    }
+    #[cfg(target_os = "windows")]
+    candidates.extend([
+        PythonCandidate {
+            program: "python".into(),
+            leading_args: Vec::new(),
+        },
+        PythonCandidate {
+            program: "py".into(),
+            leading_args: vec!["-3".into()],
+        },
+    ]);
+    #[cfg(not(target_os = "windows"))]
+    candidates.extend([
+        PythonCandidate {
+            program: "python3".into(),
+            leading_args: Vec::new(),
+        },
+        PythonCandidate {
+            program: "python".into(),
+            leading_args: Vec::new(),
+        },
+    ]);
+    candidates
+}
+
+fn renderer_directory() -> Result<PathBuf, String> {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../renderer")
+        .canonicalize()
+        .map_err(|error| format!("Renderer package directory was not found: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_completed_result() {
+        let response = json!({"id":"one","event":"completed","result":{"readyForRendering":false}});
+        assert!(!completed_result(response).unwrap()["readyForRendering"]
+            .as_bool()
+            .unwrap());
+    }
+
+    #[test]
+    fn returns_agent_failure_message() {
+        let response =
+            json!({"id":"one","event":"failed","error":{"message":"missing dependency"}});
+        assert_eq!(
+            completed_result(response).unwrap_err(),
+            "missing dependency"
+        );
+    }
+
+    #[test]
+    fn recognizes_render_events() {
+        assert!(is_render_event(
+            &json!({"id":"one","event":"progress","result":{"jobId":"job"}})
+        ));
+        assert!(!is_render_event(
+            &json!({"id":"one","event":"completed","result":{"readyForRendering":true}})
+        ));
+    }
+
+    #[test]
+    fn renderer_path_points_to_workspace_package() {
+        assert!(renderer_directory().unwrap().ends_with("renderer"));
+    }
+}

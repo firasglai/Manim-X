@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "kind": "offline-charter-evaluation",
+  "modelCalls": 0,
+  "caseCount": 12,
+  "passed": true,
+  "results": [
+    {
+      "id": "intent-valid",
+      "accepted": true,
+      "expectedAccepted": true,
+      "passed": true,
+      "detail": [
+        "intent-brief",
+        "source-pack"
+      ]
+    },
+    {
+      "id": "knowledge-valid",
+      "accepted": true,
+      "expectedAccepted": true,
+      "passed": true,
+      "detail": [
+        "knowledge-map"
+      ]
+    },
+    {
+      "id": "curriculum-missing-map",
+      "accepted": false,
+      "expectedAccepted": false,
+      "passed": true,
+      "detail": "Unresolved or stale upstream revision artifact_knowledge."
+    },
+    {
+      "id": "math-stale-curriculum",
+      "accepted": false,
+      "expectedAccepted": false,
+      "passed": true,
+      "detail": "curriculum is stale."
+    },
+    {
+      "id": "visual-missing-gate",
+      "accepted": false,
+      "expectedAccepted": false,
+      "passed": true,
+      "detail": "The educational gate is not approved."
+    },
+    {
+      "id": "visual-valid",
+      "accepted": true,
+      "expectedAccepted": true,
+      "passed": true,
+      "detail": [
+        "storyboard",
+        "style-charter"
+      ]
+    },
+    {
+      "id": "scene-valid",
+      "accepted": true,
+      "expectedAccepted": true,
+      "passed": true,
+      "detail": [
+        "scene-spec"
+      ]
+    },
+    {
+      "id": "schema-required-content",
+      "accepted": false,
+      "expectedAccepted": false,
+      "passed": true,
+      "detail": "'nodes' is a required property"
+    },
+    {
+      "id": "citation-integrity",
+      "accepted": false,
+      "expectedAccepted": false,
+      "passed": true,
+      "detail": "Unresolved citations: ['citation_missing']"
+    },
+    {
+      "id": "stage-ordering",
+      "accepted": false,
+      "expectedAccepted": false,
+      "passed": true,
+      "detail": "Upstream artifact violates specialist stage ordering."
+    },
+    {
+      "id": "manifest-ordering",
+      "accepted": false,
+      "expectedAccepted": false,
+      "passed": true,
+      "detail": "Charter stage order must be exactly 1 through 6."
+    },
+    {
+      "id": "forbidden-capability",
+      "accepted": false,
+      "expectedAccepted": false,
+      "passed": true,
+      "detail": "Charter learning-intent-source-curator requests a forbidden capability."
+    }
+  ]
+}

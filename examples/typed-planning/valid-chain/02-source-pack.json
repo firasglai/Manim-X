@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "artifactId": "artifact_sources",
+  "artifactType": "source-pack",
+  "projectId": "project_derivatives",
+  "revision": 1,
+  "status": "approved",
+  "producer": { "kind": "human" },
+  "createdAt": "2026-07-30T12:01:00Z",
+  "contentHash": "2222222222222222222222222222222222222222222222222222222222222222",
+  "upstreamArtifacts": [
+    {
+      "artifactId": "artifact_intent",
+      "revision": 1,
+      "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  ],
+  "sourceReferences": [],
+  "content": {
+    "entries": [
+      {
+        "sourceId": "source_prompt",
+        "revision": 1,
+        "kind": "user-prompt",
+        "title": "Original lesson request",
+        "citationId": "SRC_PROMPT",
+        "approvedForUse": true,
+        "text": "Explain derivatives visually by turning a secant line into a tangent line."
+      },
+      {
+        "sourceId": "source_notes",
+        "revision": 1,
+        "kind": "local-file",
+        "title": "Teacher derivative notes",
+        "citationId": "SRC_NOTES",
+        "approvedForUse": true,
+        "projectRelativePath": "assets/sources/derivative-notes.pdf",
+        "checksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ]
+  }
+}

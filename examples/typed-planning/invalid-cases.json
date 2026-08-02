@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "name": "missing-required-field",
+      "target": "01-intent-brief.json",
+      "operation": "remove",
+      "path": "content.coreClaim",
+      "expectedError": "schema"
+    },
+    {
+      "name": "invalid-status",
+      "target": "01-intent-brief.json",
+      "operation": "replace",
+      "path": "status",
+      "value": "published",
+      "expectedError": "schema"
+    },
+    {
+      "name": "unsafe-absolute-local-source-path",
+      "target": "02-source-pack.json",
+      "operation": "replace",
+      "path": "content.entries.1.projectRelativePath",
+      "value": "C:\\private\\notes.pdf",
+      "expectedError": "schema"
+    },
+    {
+      "name": "unresolved-citation",
+      "target": "05-math-dossier.json",
+      "operation": "replace",
+      "path": "content.claims.0.citationIds.0",
+      "value": "SRC_MISSING",
+      "expectedError": "cross-artifact"
+    },
+    {
+      "name": "malformed-dependency-hash",
+      "target": "08-scene-spec.json",
+      "operation": "replace",
+      "path": "upstreamArtifacts.0.contentHash",
+      "value": "not-a-sha256",
+      "expectedError": "schema"
+    },
+    {
+      "name": "scene-spec-references-unapproved-artifact",
+      "target": "07-storyboard.json",
+      "operation": "replace",
+      "path": "status",
+      "value": "needs_review",
+      "expectedError": "cross-artifact"
+    },
+    {
+      "name": "scene-spec-references-stale-artifact",
+      "target": "07-storyboard.json",
+      "operation": "replace",
+      "path": "status",
+      "value": "stale",
+      "expectedError": "cross-artifact"
+    }
+  ]
+}

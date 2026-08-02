@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/storyboard.schema.json",
+  "title": "Storyboard artifact",
+  "allOf": [
+    { "$ref": "planning-artifact.schema.json#/$defs/baseArtifact" },
+    {
+      "properties": {
+        "artifactType": { "const": "storyboard" },
+        "content": {
+          "type": "object",
+          "required": ["scenes"],
+          "properties": {
+            "scenes": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["sceneId", "title", "actNumbers", "shots"],
+                "properties": {
+                  "sceneId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+                  "title": { "type": "string", "minLength": 1 },
+                  "actNumbers": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "type": "integer", "minimum": 1 }
+                  },
+                  "shots": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["shotId", "verb", "description", "seconds"],
+                      "properties": {
+                        "shotId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+                        "verb": {
+                          "enum": [
+                            "headline",
+                            "show",
+                            "transform",
+                            "zoom",
+                            "caption",
+                            "hold",
+                            "fade"
+                          ]
+                        },
+                        "description": { "type": "string", "minLength": 1 },
+                        "seconds": { "type": "number", "exclusiveMinimum": 0 },
+                        "formulaId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+                        "citationIds": {
+                          "type": "array",
+                          "items": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" }
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
+}

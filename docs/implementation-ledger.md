@@ -1,0 +1,177 @@
+# Implementation ledger
+
+This ledger tracks implementation against the canonical [`prd.md`](prd.md). Product requirements belong in the PRD; implementation status belongs here.
+
+| Increment | PRD references | Status | Evidence | Notes |
+| --- | --- | --- | --- | --- |
+| 0. Foundation scaffold | Sections 5, 9, 10, 14, 17-19, 28; FR-050-052; NFR-02, NFR-05, NFR-07 | Implemented locally | Frontend tests/build, Python tests, Rust tests, and Tauri build passed on Windows | Studio shell and dependency bridge; hosted macOS CI still pending |
+| 1. Renderer proof of concept | Phase 1; RE-01-07, RE-09-10; NFR-01, NFR-05-07 | Implemented locally | Manim 0.20.1 sample render completed; timeout and cancellation probes returned structured results; 13 Python tests passed | Terminal-first engine; desktop bridge is the next increment |
+| 1.1 Workflow layout prototype | Sections 8.3, 8.6, 9.1-9.4, 22; FR-015, FR-020-025; NFR-02, NFR-07 | Implemented locally (UI-only) | Lint/type-check/build passed; 3 frontend tests passed; four-state in-app-browser QA passed at 1600 x 900 | Project navigation, Edit/Code/Settings, scene drill-down, local attachment metadata, aspect/duration/rules/model controls, preview, and timeline. No AI provider, upload, persistence, render, billing, sharing, or export behavior. |
+| 2A. Typed planning artifact foundation | Phase 2A; Sections 5, 10, 12-13, 20-23, 25-28; FR-060-069; NFR-09-11 | Implemented locally | Eight Draft 2020-12 content schemas, shared envelope, run manifest, full-chain fixtures, invalid fixtures, and 9 focused schema tests passed | Portable provider-neutral data contracts only; no AI adapter, network call, credential, or runtime command |
+| 2B. Persistent render agent | Phase 2B; Section 14; FR-030-038; RE-01-10; NFR-01-08 | Implemented locally | FIFO/cancellation/cache tests, persistent-agent protocol tests, and real Manim smoke render passed | One isolated Manim subprocess at a time; no shell text or arbitrary output roots |
+| 3. Desktop manual render loop | Phase 3; Section 9; FR-030-038, FR-050-052; NFR-01-08 | Implemented locally | Rust correlation tests, 5 frontend tests, production build, Windows Tauri debug build and bounded runtime launch passed | Normalized `render://job-event`, cancellation, structured errors, retained/stale previews and local video playback |
+| 4. Projects, scenes, and artifact workspace | Phase 4; FR-001-025, FR-060-069; RE-08, RE-11; NFR-02-11 | Implemented locally | 11 Rust tests cover schema rejection, portable move/reopen, scene workflows, assets, immutable revisions and staleness; schema/chain tests pass | Native selection, ID-bounded commands, AST classes, exact cache keys, approval gates and offline Monaco history |
+| 4C. Offline specialist charter rehearsal | Phase 4C; CH-01-06; FR-060-069; NFR-05, NFR-09-11 | Implemented locally | Six hashed charters, 12 frozen JSONL cases, deterministic passing report with `modelCalls: 0`, and focused Python tests | Contract/evaluation rehearsal only; semantic quality and live Codex/Sol remain deferred |
+| 5. AI educational planning | Phase 5; Section 22; FR-060-069 | Planned | - | Prompt to reviewed planning artifacts; no code generation |
+| 5A. Optional local RAG | Section 22.5; Optional Phase 5A; RAG-01-10; NFR-04, NFR-07, NFR-09-10 | Documented; implementation deferred | PRD defines the approved-source pipeline, frozen retrieval evidence, invalidation rules and local architecture boundary | No ingestion, OCR, index, embeddings, model adapter, provider credential, network call or runtime command added |
+| 6. Final multi-scene export | Phase 6; EX-01-06; FR-040-044 | Planned | - | Normalize and concatenate ordered final renders |
+| 7. AI code generation and repair | Phase 7; Section 22; FR-070-074 | Planned | - | Approved scene specification to diff-first proposal, isolated render, and bounded repair |
+
+## Increment 0 acceptance
+
+- [x] Canonical PRD stored in `docs/prd.md`.
+- [x] PRD-reference workflow documented for contributors and agents.
+- [x] Tauri v2/React/TypeScript/Python workspace structure established.
+- [x] Five-area studio interface and editable sample scene established.
+- [x] Dependency-agent protocol and typed frontend contracts established.
+- [x] JavaScript dependencies installed and frontend checks passing.
+- [x] Python editable package installed and tests passing.
+- [x] Rust toolchain installed and Tauri checks passing.
+- [x] Windows Tauri application build completed.
+- [ ] Interactive Windows desktop smoke test completed.
+- [ ] Windows/macOS CI observed on a hosted repository.
+
+## Increment 1.1 acceptance
+
+- [x] Project sidebar exposes searchable local project examples and a safe UI-only new-project action.
+- [x] Edit tab supports local conversation drafts plus user-selected file, image, and video metadata chips without reading or uploading file contents.
+- [x] Code tab exposes three ordered GenScene entries and drills into an editable Monaco scene view.
+- [x] Scene code can be downloaded as an ordinary Python file.
+- [x] Settings expose illustrative token usage, local AI rules, 16:9 / 9:16 / 1:1 choices, max duration, and a generator preference.
+- [x] Preview and project timeline visually confirm the scene-based workflow and active-scene selection.
+- [x] UI copy distinguishes mock/local state from later AI, persistence, render, and export capabilities.
+- [x] Browser QA covered Edit, Code list, Code detail, Settings, prompt submission, ratio selection, duration input, model selection, rules save, and console errors.
+
+## Increment 1 acceptance
+
+- [x] Manim 0.20.1 pinned in the project-local render extra.
+- [x] Sample scene renders from the terminal at 854 x 480 and 15 fps.
+- [x] Manim runs in a separate subprocess without shell execution.
+- [x] Every job has a dedicated directory, request record, stdout, and stderr.
+- [x] AST checks reject invalid syntax, missing classes, dynamic execution, subprocess use, network imports, and obvious deletion calls.
+- [x] Child environment excludes provider keys and unrelated application secrets.
+- [x] Preview timeout returns `TIMEOUT` and cleans temporary media.
+- [x] Cancellation terminates the process tree and returns `CANCELLED`.
+- [x] Successful render returns a stable local MP4 path and render hash.
+- [x] Generative Manim reuse boundary and reviewed commit documented.
+
+## Increment 2A acceptance
+
+- [x] Shared immutable-revision envelope and eight typed planning content schemas use JSON Schema Draft 2020-12.
+- [x] Planning-run manifest models stage states and the educational and production approval gates.
+- [x] A deterministic fixture exercises the complete artifact chain and both approved gates.
+- [x] Invalid fixtures reject missing fields, invalid statuses, absolute local paths, unresolved citations, malformed hashes, and scene specifications using unapproved or stale inputs.
+- [x] Cross-artifact tests verify citation resolution, artifact-revision dependencies, gate membership, and transitive stale propagation.
+- [x] Generative Manim and Math-To-Manim are commit-pinned with their Apache-2.0 and MIT reuse boundaries.
+- [x] No model adapter, network call, provider credential, planning runtime command, or render behavior was added.
+
+Latest local evidence (2026-07-30):
+
+- Frontend lint and type-check passed; 3 Vitest tests passed; production build completed.
+- `.venv\Scripts\python.exe -m pytest renderer\tests\test_planning_artifact_contracts.py -q`: 9 passed.
+- `.venv\Scripts\python.exe -m pytest renderer\tests -q`: 22 passed.
+- Every schema and fixture file parsed as JSON; the valid chain and run manifest validated against Draft 2020-12 schemas.
+- `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings` passed; `cargo test`: 3 passed.
+- `sample_preview_002`: completed with no error; FFprobe confirmed 854 x 480, 15 fps, and 4 seconds.
+- `timeout_probe`: failed as expected with `TIMEOUT`.
+- `cancel_probe`: stopped with `CANCELLED`.
+- Dependency report: Python 3.11.0, Manim 0.20.1, FFmpeg 7.1, and MiKTeX 4.21 available; `readyForRendering: true`.
+
+
+
+
+## Increment 2B acceptance
+
+- [x] `renderScene` and `cancelJob` use distinct request/job IDs over one persistent JSONL session.
+- [x] Rust and Python force strict UTF-8 on JSONL stdin/stdout; Unicode Manim source survives Windows legacy code-page settings and lone surrogates return a specific diagnostic.
+- [x] One FIFO worker keeps reading requests while an isolated Manim subprocess runs.
+- [x] Queued and active cancellation terminate with `CANCELLED`; timeouts and process-tree cleanup remain enforced.
+- [x] Project-bound path validation rejects escapes and the child environment strips provider/application secrets.
+- [x] Logs survive every terminal state; successful preview/thumbnail installation is atomic and prior media survives failures.
+- [x] Cache identity includes saved code, selected class, mode/preset, Manim version and project asset metadata.
+
+## Increment 3 acceptance
+
+- [x] Rust maintains one writer and background reader with request correlation, child-exit events and bounded shutdown.
+- [x] React receives normalized `render://job-event` events and models queued/running/progress/completed/failed/cancelled state.
+- [x] The saved selected scene renders only when dependencies are ready; active work can be cancelled.
+- [x] Tauri-safe video playback retains prior success and marks code/settings/asset changes outdated.
+- [x] Structured errors expose category, message, location when known, preserved logs and copy/clear controls.
+
+## Increment 4 acceptance
+
+- [x] Schema-versioned portable projects create all scenes/assets/planning/renders/thumbnails/exports/log/cache folders.
+- [x] Rust owns the canonical root; scene operations and render targets are ID-bounded and saved-code only.
+- [x] Create/open/recent/save plus scene create/rename/duplicate/delete/reorder and native local asset import are wired.
+- [x] Python AST detection supplies the selectable Manim scene classes without executing source.
+- [x] Monaco planning edits create immutable revisions; current/history inspection is available per artifact and per-scene specification.
+- [x] Individual schemas and cross-artifact source/citation/revision/order rules are validated before approvals.
+- [x] Educational/production gates freeze exact revisions; upstream edits revoke gates and propagate staleness.
+
+## Increment 4C acceptance
+
+- [x] Exactly six ordered Markdown charters cover all eight artifact outputs.
+- [x] The manifest freezes versions, hashes, inputs, outputs, prerequisite gates and all-disabled execution capabilities.
+- [x] Every charter includes the eight required human-readable contract sections.
+- [x] The offline assembler freezes exact artifact revisions and records `modelCall: false`.
+- [x] Twelve frozen cases cover positive assembly, schemas/content, citations, ordering, staleness, approvals and forbidden capabilities.
+- [x] Decision 0003 records the six-to-eight mapping and deferred `SOL_5_6_SILO.md` / Codex boundary.
+
+Latest local evidence (2026-07-31):
+
+- `.venv\Scripts\python.exe -m pytest renderer\tests -q`: 39 passed, 1 opt-in real-render test skipped.
+- `EVS_RUN_MANIM_E2E=1 ... test_persistent_agent_e2e.py`: passed; queued -> started -> completed with installed MP4 and PNG thumbnail.
+- Charter report: 12/12 cases passed, `modelCalls: 0`.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build`: clean; 5 Vitest tests passed.
+- `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test`: clean; 11 Rust tests passed.
+- Windows Tauri smoke: debug executable started successfully, remained healthy for the bounded probe, and closed cleanly.
+- `pnpm tauri build --debug --no-bundle`: Windows application built at `apps/desktop/src-tauri/target/debug/educational-video-studio.exe`.
+- Dependency report: Python 3.11.0, Manim 0.20.1, FFmpeg 7.1 and MiKTeX 4.21; `readyForRendering: true`.
+- No live Codex process, credential inspection, provider call, source ingestion, RAG, AI generation/repair or final export command exists.
+
+UTF-8 bridge correction evidence (2026-08-01; FR-021, FR-024-025, FR-030, FR-036; NFR-01, NFR-05):
+
+- The exact attached `IonicBonding` UTF-8 source passes through an agent subprocess deliberately started with `cp1252:surrogateescape`; class detection returns `IonicBonding` with no syntax error.
+- The same attached source completes an isolated Manim preview render in 26.7 seconds with no Python, MiKTeX or FFmpeg error.
+- A focused regression verifies box drawing, arrows and superscript symbols over raw UTF-8 JSONL; an explicit lone surrogate returns the invalid-Unicode editor diagnostic.
+- `.venv\Scripts\python.exe -m pytest renderer\tests -q`: 41 passed, 1 opt-in real-render test skipped.
+- Rust formatting, Clippy and 11 tests pass. The frontend production build and native library compile pass; final executable replacement waits for the currently running Studio process to close.
+
+Windows Manim path correction (2026-08-01; FR-030-031, FR-036; RE-01-03, RE-09; NFR-01, NFR-05-06):
+
+- The isolated renderer now passes the copied scene to Manim as the job-local `scene.py` argument while retaining the unique job directory as the subprocess working directory.
+- This avoids the Manim 0.20.1 Windows failure where an absolute `C:\...` path is converted into an unescaped regular-expression module filter and raises `re.error: bad escape \C` before scene import.
+- The new-project scene template now includes `self.wait(1)`, preventing its static `self.add(...)` content from producing a zero-duration scene with no MP4.
+- A focused command-construction regression asserts the scene argument is relative; the persistent-agent real-render test uses the exact corrected default scene and passed.
+- Full verification: renderer suite 41 passed and 1 opt-in test skipped; Rust formatting passed; 11 Rust tests passed.
+
+Verbatim-path follow-up (2026-08-01; FR-030-031, FR-036; RE-01-03, RE-09; NFR-01, NFR-05-06):
+
+- Live job evidence showed Tauri correctly confined the project but returned the Windows canonical `\\?\C:\...` root; that verbatim prefix survived as the Manim subprocess working directory and reproduced `re.error: bad escape \C`.
+- The Manim boundary now strips only the Windows verbatim prefix from the subprocess working directory and passes both `scene.py` and `media` as relative CLI arguments. Internal canonical project paths and containment checks remain unchanged.
+- The persistent-agent real-render regression now deliberately supplies a `\\?\C:\...` project root and renders the corrected default scene.
+- Verification: the verbatim-path real render passed; the full renderer suite passed with 42 tests and 1 opt-in test skipped; Rust formatting and 11 Rust tests passed.
+- The actual `first-project` scene completed an isolated preview through its `\\?\C:\...` path in 4.8 seconds with an MP4 result and no render error.
+Preview completion and playback correction (2026-08-02; FR-032, FR-035, FR-037-038; RE-09; NFR-01, NFR-03, NFR-06, NFR-08):
+
+- Tauri's asset protocol is enabled with an empty static scope; only the active project's `renders/previews` and `thumbnails` directories are added dynamically after validated create/open/record commands.
+- Windows verbatim paths are normalized before media URL conversion, and the custom play/replay controls now drive the actual HTML video element.
+- Successful completion shows a notice; persistence and media-load failures are no longer discarded silently.
+- Verification: frontend type-check and production build passed; 9 Vitest tests passed; Rust formatting, Clippy and 11 tests passed; the debug desktop executable rebuilt and relaunched.
+- The existing `first-project` metadata was repaired to reference its verified project-relative MP4 and thumbnail, preserving the render and source hashes.
+
+Scene-class selection synchronization correction (2026-08-02; FR-024-025, FR-030, FR-036; NFR-01):
+
+- Live first-project evidence confirmed that AST detection displayed IonicBonding while project.json still stored GenScene, so the render request correctly rejected the stale saved class with SCENE_CLASS_NOT_FOUND.
+- When AST detection returns exactly one valid Manim scene class and the stored selection no longer matches, the code workspace now commits the detected class into studio state. The existing dirty/save gate then requires that corrected selection to be saved before rendering.
+- A focused React regression starts with stored GenScene and source-only IonicBonding, then verifies the selection callback receives IonicBonding.
+- Verification: frontend lint and type-check passed with no warnings; 10 Vitest tests passed; the production frontend build passed.
+
+
+Render-result persistence and preview refresh correction (2026-08-02; FR-032, FR-035, FR-037-038; RE-09; NFR-01, NFR-03, NFR-06, NFR-08):
+
+- Live first-project evidence showed that IonicBonding rendered successfully and installed a new MP4/thumbnail, but record_render_result rejected the frontend camelCase request because RenderRecordRequest still required Rust snake_case fields. The project therefore retained its prior preview metadata.
+- RenderRecordRequest now explicitly accepts camelCase and rejects unknown fields, matching the approved TypeScript-to-Tauri command contract without widening frontend access.
+- Local preview URLs are versioned by the completed render hash, forcing the video element to reload a newly installed MP4 even though the safe project-relative preview path remains stable.
+- Focused Rust and frontend regressions cover camelCase render-record deserialization and render-hash URL versioning.
+- Verification: frontend lint and type-check passed; 11 Vitest tests passed; the production frontend build passed; Rust formatting passed and 12 Rust tests passed. The running Tauri development process rebuilt and relaunched with the native correction.

@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "artifactId": "artifact_curriculum",
+  "artifactType": "curriculum",
+  "projectId": "project_derivatives",
+  "revision": 1,
+  "status": "approved",
+  "producer": { "kind": "system" },
+  "createdAt": "2026-07-30T12:03:00Z",
+  "contentHash": "4444444444444444444444444444444444444444444444444444444444444444",
+  "upstreamArtifacts": [
+    {
+      "artifactId": "artifact_intent",
+      "revision": 1,
+      "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "artifactId": "artifact_knowledge",
+      "revision": 1,
+      "contentHash": "3333333333333333333333333333333333333333333333333333333333333333"
+    }
+  ],
+  "sourceReferences": [
+    { "sourceId": "source_prompt", "revision": 1 },
+    { "sourceId": "source_notes", "revision": 1 }
+  ],
+  "content": {
+    "acts": [
+      {
+        "actNumber": 1,
+        "title": "Measure change across an interval",
+        "openingQuestion": "How steep is the curve between two points?",
+        "teachesNodeId": "average_slope",
+        "objective": "Recognize a secant line as an average rate of change.",
+        "headline": "Two points reveal average change.",
+        "estimatedSeconds": 45
+      },
+      {
+        "actNumber": 2,
+        "title": "Shrink the interval",
+        "openingQuestion": "What happens when the two points become one?",
+        "teachesNodeId": "instant_slope",
+        "objective": "Connect the limiting secant line to the tangent and derivative.",
+        "headline": "Instantaneous change emerges as the gap disappears.",
+        "estimatedSeconds": 75
+      }
+    ],
+    "throughLine": "Begin with a visible average, shrink its interval, and preserve the slope as an instantaneous measurement."
+  }
+}

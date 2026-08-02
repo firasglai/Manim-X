@@ -1,0 +1,12 @@
+{"id":"intent-valid","stageId":"learning-intent-source-curator","request":"Explain derivatives.","expectedAccepted":true}
+{"id":"knowledge-valid","stageId":"knowledge-cartographer","expectedAccepted":true}
+{"id":"curriculum-missing-map","stageId":"curriculum-architect","removeArtifact":"knowledge-map","expectedAccepted":false}
+{"id":"math-stale-curriculum","stageId":"math-symbol-director","staleArtifact":"curriculum","expectedAccepted":false}
+{"id":"visual-missing-gate","stageId":"visual-language-director","gates":{},"expectedAccepted":false}
+{"id":"visual-valid","stageId":"visual-language-director","gates":{"educational":"approved"},"expectedAccepted":true}
+{"id":"scene-valid","stageId":"scene-specification-composer","gates":{"educational":"approved"},"expectedAccepted":true}
+{"id":"schema-required-content","stageId":"knowledge-cartographer","artifactType":"knowledge-map","removeContentField":"nodes","expectedAccepted":false}
+{"id":"citation-integrity","stageId":"math-symbol-director","brokenCitation":"math-dossier","expectedAccepted":false}
+{"id":"stage-ordering","stageId":"knowledge-cartographer","stageOrderViolation":true,"expectedAccepted":false}
+{"id":"manifest-ordering","stageId":"learning-intent-source-curator","manifestOrder":true,"expectedAccepted":false}
+{"id":"forbidden-capability","stageId":"learning-intent-source-curator","manifestCapability":"network","expectedAccepted":false}

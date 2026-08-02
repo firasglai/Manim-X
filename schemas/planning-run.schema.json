@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/planning-run.schema.json",
+  "title": "Planning run manifest",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "runId",
+    "projectId",
+    "status",
+    "createdAt",
+    "stages",
+    "approvalGates"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "runId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+    "projectId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+    "status": { "enum": ["pending", "running", "waiting_approval", "completed", "failed", "cached"] },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "completedAt": { "type": "string", "format": "date-time" },
+    "stages": {
+      "type": "array",
+      "minItems": 8,
+      "items": {
+        "type": "object",
+        "required": ["name", "status", "artifactIds"],
+        "properties": {
+          "name": {
+            "enum": [
+              "intent",
+              "sources",
+              "knowledge-map",
+              "curriculum",
+              "math-dossier",
+              "style-charter",
+              "storyboard",
+              "scene-specs"
+            ]
+          },
+          "status": { "enum": ["pending", "running", "waiting_approval", "completed", "failed", "cached"] },
+          "artifactIds": {
+            "type": "array",
+            "items": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" }
+          },
+          "inputHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "error": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "approvalGates": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "required": ["gate", "status", "artifactRevisions"],
+        "properties": {
+          "gate": { "enum": ["educational", "production"] },
+          "status": { "enum": ["pending", "approved", "revoked"] },
+          "artifactRevisions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["artifactId", "revision", "contentHash"],
+              "properties": {
+                "artifactId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+                "revision": { "type": "integer", "minimum": 1 },
+                "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "approvedAt": { "type": "string", "format": "date-time" }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "status": { "const": "approved" } }, "required": ["status"] },
+            "then": { "required": ["approvedAt"] }
+          }
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

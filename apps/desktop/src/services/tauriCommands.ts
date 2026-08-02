@@ -1,0 +1,48 @@
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { AgentStatus, DependencyReport, RenderEvent, RenderRequest } from "../types/agent";
+import type { ArtifactRevisionRequest, ProjectSnapshot, RenderRecordRequest, RenderSettings, SceneUpdate } from "../types/project";
+
+export function isDesktopRuntime(): boolean { return "__TAURI_INTERNALS__" in window; }
+export async function startRenderAgent(): Promise<AgentStatus> { return invoke("start_render_agent"); }
+export async function checkDependencies(): Promise<DependencyReport> { return invoke("check_dependencies"); }
+export async function stopRenderAgent(): Promise<void> { await invoke("stop_render_agent"); }
+export async function renderScene(request: RenderRequest): Promise<{ jobId: string; sceneId: string }> { return invoke("render_scene", { request }); }
+export async function cancelRender(jobId: string): Promise<{ jobId: string; accepted: boolean; previousState: string }> { return invoke("cancel_render", { jobId }); }
+export async function listenToRenderEvents(handler: (event: RenderEvent) => void): Promise<UnlistenFn> { return listen<RenderEvent>("render://job-event", ({ payload }) => handler(payload)); }
+export function normalizeLocalMediaPath(path: string): string {
+  if (path.startsWith("\\\\?\\UNC\\")) return `\\\\${path.slice(8)}`;
+  if (path.startsWith("\\\\?\\")) return path.slice(4);
+  return path;
+}
+export function versionLocalMediaUrl(url: string, version: string | null = null): string {
+  if (!version) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}v=${encodeURIComponent(version)}`;
+}
+export function localMediaUrl(path: string, version: string | null = null): string {
+  return versionLocalMediaUrl(convertFileSrc(normalizeLocalMediaPath(path)), version);
+}
+
+export async function createProject(parentPath: string, title: string): Promise<ProjectSnapshot> { return invoke("create_project", { parentPath, title }); }
+export async function openProject(projectPath: string): Promise<ProjectSnapshot> { return invoke("open_project", { projectPath }); }
+export async function saveProject(): Promise<ProjectSnapshot> { return invoke("save_project"); }
+export async function updateRenderSettings(settings: RenderSettings): Promise<ProjectSnapshot> { return invoke("update_render_settings", { settings }); }
+export async function createScene(title: string): Promise<ProjectSnapshot> { return invoke("create_scene", { title }); }
+export async function updateScene(sceneId: string, update: SceneUpdate): Promise<ProjectSnapshot> { return invoke("update_scene", { sceneId, update }); }
+export async function duplicateScene(sceneId: string): Promise<ProjectSnapshot> { return invoke("duplicate_scene", { sceneId }); }
+export async function deleteScene(sceneId: string): Promise<ProjectSnapshot> { return invoke("delete_scene", { sceneId }); }
+export async function reorderScenes(sceneOrder: string[]): Promise<ProjectSnapshot> { return invoke("reorder_scenes", { sceneOrder }); }
+export async function readSceneCode(sceneId: string): Promise<string> { return invoke("read_scene_code", { sceneId }); }
+export async function writeSceneCode(sceneId: string, code: string): Promise<ProjectSnapshot> { return invoke("write_scene_code", { sceneId, code }); }
+export async function detectSceneClasses(code: string): Promise<{ classes: string[]; syntaxError: { message: string; line: number | null; column: number | null } | null }> { return invoke("detect_scene_classes", { code }); }
+export async function validatePlanningArtifact(artifact: Record<string, unknown>): Promise<{ valid: boolean; errors: Array<{path:string;message:string}> }> { return invoke("validate_planning_artifact", { artifact }); }
+export async function validatePlanningRun(run: Record<string, unknown>): Promise<{ valid: boolean; errors: Array<{path:string;message:string}> }> { return invoke("validate_planning_run", { run }); }
+export async function recordRenderResult(request: RenderRecordRequest): Promise<ProjectSnapshot> { return invoke("record_render_result", { request }); }
+export async function importAssets(sourcePaths: string[], category: "images" | "audio" | "fonts" | "data" | "sources" = "images"): Promise<string[]> { return invoke("import_assets", { sourcePaths, category }); }
+export async function readPlanningArtifact(artifactType: string, sceneId?: string): Promise<Record<string, unknown>> { return invoke("read_planning_artifact", { artifactType, sceneId }); }
+export async function listPlanningArtifactRevisions(artifactType: string, sceneId?: string): Promise<Record<string, unknown>[]> { return invoke("list_planning_artifact_revisions", { artifactType, sceneId }); }
+export async function savePlanningArtifactRevision(request: ArtifactRevisionRequest): Promise<Record<string, unknown>> { return invoke("save_planning_artifact_revision", { request }); }
+export async function approvePlanningGate(gate: "educational" | "production"): Promise<Record<string, unknown>> { return invoke("approve_planning_gate", { gate }); }
+
+
+export async function revokePlanningGate(gate: "educational" | "production"): Promise<Record<string, unknown>> { return invoke("revoke_planning_gate", { gate }); }

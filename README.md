@@ -1,0 +1,106 @@
+# Educational Video Studio
+
+A local-first desktop workspace for building Manim educational videos scene by scene.
+
+The reliable offline workflow is implemented through Phase 4C:
+
+1. a persistent JSONL render agent with one FIFO Manim worker, progress, cancellation, structured failures, preserved logs and exact preview caching;
+2. a Tauri/React manual render loop with dependency gating, video playback, stale-preview behavior and graceful shutdown;
+3. portable project/scene/asset persistence plus Monaco planning revisions, cross-artifact validation and two approval gates;
+4. six hashed provider-neutral specialist charters, a no-model stage assembler and deterministic offline evaluation reports.
+
+Live Codex/Sol integration, provider credentials/calls, source ingestion, RAG, Manim code generation, AI repair and final multi-scene export remain disabled for later phases.
+
+The canonical product specification is [`docs/prd.md`](docs/prd.md), and implementation evidence is tracked in [`docs/implementation-ledger.md`](docs/implementation-ledger.md).
+
+## Repository layout
+
+```text
+apps/desktop/   React, TypeScript, and Tauri desktop application
+renderer/       Local Python agent and isolated Manim rendering engine
+schemas/        Cross-process, typed-planning, and portable-project contracts
+examples/       Manim smoke scene, typed-planning fixtures, and frozen charter reports
+charters/       Six specialist drafts and their hashed provider-neutral manifest
+docs/           PRD, decisions, architecture, references, and implementation ledger
+```
+
+## Prerequisites
+
+- Node.js 20 or newer and pnpm 10
+- Rust stable
+- Windows: Microsoft C++ Build Tools and WebView2
+- macOS: Xcode Command Line Tools
+- Python 3.11 or newer
+- FFmpeg
+- A LaTeX distribution for scenes that use LaTeX
+
+Manim Community Edition 0.20.1 is pinned inside the project virtual environment. The application does not silently install system dependencies.
+
+## Setup
+
+```powershell
+pnpm install
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e "./renderer[dev,render]"
+pnpm desktop
+```
+
+On macOS or Linux, activate the virtual environment with `source .venv/bin/activate`.
+
+The Tauri bridge automatically prefers the repository's `.venv`. To override it:
+
+```powershell
+$env:EVS_PYTHON_BIN = "C:\path\to\python.exe"
+pnpm desktop
+```
+
+## Render the sample from the terminal
+
+```powershell
+.\.venv\Scripts\python.exe -m renderer_agent.render_cli `
+  --scene examples\basic-circle\scene.py `
+  --class-name BasicCircle `
+  --output-root .evs-renders `
+  --mode preview
+```
+
+Each invocation writes an isolated job containing `request.json`, `stdout.log`, `stderr.log`, and a successful `output.mp4`.
+
+## Rehearse the charters offline
+
+```powershell
+$env:PYTHONPATH = "renderer"
+.\.venv\Scripts\python.exe -m renderer_agent.planning.charters validate
+.\.venv\Scripts\python.exe -m renderer_agent.planning.charters evaluate
+```
+
+The report always records `modelCalls: 0`; this validates contracts and plumbing, not semantic prompt quality.
+## Checks
+
+```powershell
+pnpm lint
+pnpm typecheck
+pnpm test
+.\.venv\Scripts\python.exe -m pytest renderer\tests
+```
+
+Rust checks run from `apps/desktop/src-tauri`:
+
+```powershell
+cargo fmt --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test
+```
+
+## Increment workflow
+
+Before changing the product:
+
+1. Read `docs/prd.md`.
+2. Name the affected PRD requirement IDs.
+3. Implement and verify the smallest coherent increment.
+4. Update `docs/implementation-ledger.md` with evidence and deviations.
+
+Generative Manim and Math-To-Manim are commit-pinned research references, not installed runtime dependencies. See [Decision 0001](docs/decisions/0001-generative-manim-reuse.md), [Decision 0002](docs/decisions/0002-typed-ai-planning-pipeline.md), [Decision 0003](docs/decisions/0003-offline-specialist-charters.md), and [open-source references](docs/open-source-references.md).
+

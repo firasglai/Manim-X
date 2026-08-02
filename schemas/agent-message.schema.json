@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/agent-message.schema.json",
+  "title": "Persistent local agent JSONL message",
+  "oneOf": [
+    { "$ref": "#/$defs/request" },
+    { "$ref": "#/$defs/event" }
+  ],
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": ["id", "method", "params"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "method": { "enum": ["checkDependencies", "detectSceneClasses", "renderScene", "cancelJob", "validatePlanningArtifact", "validatePlanningChain", "validatePlanningRun", "shutdown"] },
+        "params": { "type": "object" }
+      },
+      "allOf": [
+        { "if": { "properties": { "method": { "const": "renderScene" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/renderParams" } } } },
+        { "if": { "properties": { "method": { "const": "cancelJob" } } }, "then": { "properties": { "params": { "type": "object", "required": ["jobId"], "properties": { "jobId": { "type": "string", "minLength": 1 } }, "additionalProperties": false } } } },
+        { "if": { "properties": { "method": { "enum": ["checkDependencies", "shutdown"] } } }, "then": { "properties": { "params": { "type": "object", "maxProperties": 0 } } } }
+      ],
+      "additionalProperties": false
+    },
+    "renderParams": {
+      "type": "object",
+      "required": ["projectPath", "sceneId", "codePath", "className", "mode"],
+      "properties": {
+        "projectPath": { "type": "string", "minLength": 1 },
+        "sceneId": { "type": "string", "minLength": 1 },
+        "codePath": { "type": "string", "minLength": 1 },
+        "className": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+        "mode": { "enum": ["preview", "final"] },
+        "timeoutSeconds": { "type": "number", "exclusiveMinimum": 0 },
+        "jobId": { "type": "string", "minLength": 1 },
+        "renderSettings": {
+          "type": "object",
+          "required": ["width", "height", "fps"],
+          "properties": {
+            "aspectRatio": { "enum": ["16:9", "9:16", "1:1"] },
+            "width": { "type": "integer", "minimum": 2, "maximum": 8192 },
+            "height": { "type": "integer", "minimum": 2, "maximum": 8192 },
+            "fps": { "type": "integer", "minimum": 1, "maximum": 120 },
+            "backgroundColor": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "event": {
+      "type": "object",
+      "required": ["id", "event"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "event": { "enum": ["queued", "started", "progress", "completed", "failed"] },
+        "result": { "type": "object" },
+        "error": { "$ref": "#/$defs/error" }
+      },
+      "allOf": [
+        { "if": { "properties": { "event": { "enum": ["queued", "started"] } } }, "then": { "required": ["result"], "properties": { "result": { "$ref": "#/$defs/jobIdentity" } } } },
+        { "if": { "properties": { "event": { "const": "progress" } } }, "then": { "required": ["result"], "properties": { "result": { "$ref": "#/$defs/progress" } } } },
+        { "if": { "properties": { "event": { "const": "completed" } } }, "then": { "required": ["result"] } },
+        { "if": { "properties": { "event": { "const": "failed" } } }, "then": { "required": ["error"] } }
+      ],
+      "additionalProperties": false
+    },
+    "jobIdentity": {
+      "type": "object",
+      "required": ["jobId", "sceneId"],
+      "properties": { "jobId": { "type": "string" }, "sceneId": { "type": "string" } },
+      "additionalProperties": true
+    },
+    "progress": {
+      "type": "object",
+      "required": ["jobId", "sceneId", "elapsedMs"],
+      "properties": {
+        "jobId": { "type": "string" },
+        "sceneId": { "type": "string" },
+        "elapsedMs": { "type": "integer", "minimum": 0 },
+        "animationIndex": { "type": "integer", "minimum": 0 },
+        "percentage": { "type": "number", "minimum": 0, "maximum": 100 }
+      },
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "required": ["category", "message"],
+      "properties": {
+        "category": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 },
+        "details": { "type": ["string", "null"] },
+        "file": { "type": ["string", "null"] },
+        "line": { "type": ["integer", "null"] },
+        "stdout": { "type": ["string", "null"] },
+        "stderr": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    }
+  }
+}

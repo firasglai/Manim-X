@@ -1,0 +1,3 @@
+[console_scripts]
+evs-render-scene = renderer_agent.render_cli:main
+evs-renderer-agent = renderer_agent.agent:main

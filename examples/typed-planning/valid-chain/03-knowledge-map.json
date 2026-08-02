@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "artifactId": "artifact_knowledge",
+  "artifactType": "knowledge-map",
+  "projectId": "project_derivatives",
+  "revision": 1,
+  "status": "approved",
+  "producer": { "kind": "system" },
+  "createdAt": "2026-07-30T12:02:00Z",
+  "contentHash": "3333333333333333333333333333333333333333333333333333333333333333",
+  "upstreamArtifacts": [
+    {
+      "artifactId": "artifact_intent",
+      "revision": 1,
+      "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "artifactId": "artifact_sources",
+      "revision": 1,
+      "contentHash": "2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  ],
+  "sourceReferences": [
+    { "sourceId": "source_prompt", "revision": 1 },
+    { "sourceId": "source_notes", "revision": 1 }
+  ],
+  "content": {
+    "target": "Interpret the derivative as instantaneous slope.",
+    "nodes": [
+      {
+        "id": "coordinates",
+        "name": "Coordinates",
+        "whyNeeded": "Points on the graph must be located before their change can be compared.",
+        "depth": 2,
+        "assumed": true,
+        "visualSeed": "A point moving along a curve on coordinate axes."
+      },
+      {
+        "id": "average_slope",
+        "name": "Average slope",
+        "whyNeeded": "A secant slope is the measurable starting point for local change.",
+        "depth": 1,
+        "assumed": false,
+        "visualSeed": "Two points joined by a secant line."
+      },
+      {
+        "id": "instant_slope",
+        "name": "Instantaneous slope",
+        "whyNeeded": "This is the target interpretation of the derivative.",
+        "depth": 0,
+        "assumed": false,
+        "visualSeed": "The second point approaches the first until the line becomes tangent."
+      }
+    ],
+    "edges": [
+      ["coordinates", "average_slope"],
+      ["average_slope", "instant_slope"]
+    ],
+    "spine": ["coordinates", "average_slope", "instant_slope"]
+  }
+}

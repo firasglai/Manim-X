@@ -1,0 +1,9 @@
+# Decision records
+
+Create a dated Markdown file here only when implementation intentionally diverges from the canonical PRD. Include context, decision, consequences, and affected requirement IDs, then link it from `docs/implementation-ledger.md`.
+
+## Accepted records
+
+- [0001: Generative Manim reuse](0001-generative-manim-reuse.md)
+- [0002: Typed AI planning pipeline](0002-typed-ai-planning-pipeline.md)
+- [0003: Offline specialist charters](0003-offline-specialist-charters.md)

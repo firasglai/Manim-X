@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/planning-artifact.schema.json",
+  "title": "Planning artifact envelope",
+  "$defs": {
+    "artifactStatus": {
+      "enum": ["draft", "needs_review", "approved", "rejected", "stale", "superseded"]
+    },
+    "artifactProducer": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["human", "system", "ai"] },
+        "adapter": { "type": "string", "minLength": 1 },
+        "model": { "type": "string", "minLength": 1 },
+        "promptTemplateVersion": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "artifactDependency": {
+      "type": "object",
+      "required": ["artifactId", "revision", "contentHash"],
+      "properties": {
+        "artifactId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      },
+      "additionalProperties": false
+    },
+    "sourceReference": {
+      "type": "object",
+      "required": ["sourceId", "revision"],
+      "properties": {
+        "sourceId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "revision": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "baseArtifact": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "artifactId",
+        "artifactType",
+        "projectId",
+        "revision",
+        "status",
+        "producer",
+        "createdAt",
+        "contentHash",
+        "upstreamArtifacts",
+        "sourceReferences",
+        "content"
+      ],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "artifactId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "artifactType": {
+          "enum": [
+            "intent-brief",
+            "source-pack",
+            "knowledge-map",
+            "curriculum",
+            "math-dossier",
+            "style-charter",
+            "storyboard",
+            "scene-spec"
+          ]
+        },
+        "projectId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "sceneId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "status": { "$ref": "#/$defs/artifactStatus" },
+        "producer": { "$ref": "#/$defs/artifactProducer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "upstreamArtifacts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/artifactDependency" },
+          "uniqueItems": true
+        },
+        "sourceReferences": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/sourceReference" },
+          "uniqueItems": true
+        },
+        "content": { "type": "object" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "$ref": "#/$defs/baseArtifact"
+}

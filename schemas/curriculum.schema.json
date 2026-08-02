@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/curriculum.schema.json",
+  "title": "Curriculum artifact",
+  "allOf": [
+    { "$ref": "planning-artifact.schema.json#/$defs/baseArtifact" },
+    {
+      "properties": {
+        "artifactType": { "const": "curriculum" },
+        "content": {
+          "type": "object",
+          "required": ["acts", "throughLine"],
+          "properties": {
+            "acts": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "actNumber",
+                  "title",
+                  "openingQuestion",
+                  "teachesNodeId",
+                  "objective",
+                  "headline",
+                  "estimatedSeconds"
+                ],
+                "properties": {
+                  "actNumber": { "type": "integer", "minimum": 1 },
+                  "title": { "type": "string", "minLength": 1 },
+                  "openingQuestion": { "type": "string", "minLength": 1 },
+                  "teachesNodeId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+                  "objective": { "type": "string", "minLength": 1 },
+                  "headline": { "type": "string", "minLength": 1 },
+                  "estimatedSeconds": { "type": "integer", "minimum": 1 }
+                },
+                "additionalProperties": false
+              }
+            },
+            "throughLine": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
+}

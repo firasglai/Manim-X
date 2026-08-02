@@ -1,0 +1,409 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from importlib import metadata
+from pathlib import Path
+from typing import IO, Mapping
+
+from renderer_agent.rendering.models import RenderError, RenderRequest, RenderResult
+from renderer_agent.rendering.validation import ValidationIssue, validate_scene_code
+
+SAFE_JOB_ID = re.compile(r"^[A-Za-z0-9_-]+$")
+PASSTHROUGH_ENVIRONMENT = {
+    "APPDATA",
+    "COMSPEC",
+    "FONTCONFIG_FILE",
+    "HOME",
+    "LOCALAPPDATA",
+    "PATH",
+    "PATHEXT",
+    "SYSTEMROOT",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "USERPROFILE",
+    "WINDIR",
+}
+
+
+class RenderController:
+    """Run one Manim child process and expose cooperative cancellation."""
+
+    def __init__(self) -> None:
+        self._cancel_requested = threading.Event()
+        self._process: subprocess.Popen[str] | None = None
+        self._process_lock = threading.Lock()
+
+    def cancel(self) -> bool:
+        self._cancel_requested.set()
+        with self._process_lock:
+            process = self._process
+        if process is None or process.poll() is not None:
+            return False
+        _terminate_process_tree(process)
+        return True
+
+    def render(self, request: RenderRequest) -> RenderResult:
+        started_at = time.monotonic()
+        job_root = _create_job_directory(request)
+        stdout_path = job_root / "stdout.log"
+        stderr_path = job_root / "stderr.log"
+        scene_copy = job_root / "scene.py"
+        media_dir = job_root / "media"
+        output_path = job_root / "output.mp4"
+
+        try:
+            source = request.scene_path.resolve(strict=True)
+            if not source.is_file():
+                raise OSError(f"Scene path is not a file: {source}")
+            code = source.read_text(encoding="utf-8")
+            shutil.copy2(source, scene_copy)
+        except (OSError, UnicodeError) as exc:
+            return _failure(
+                request,
+                started_at,
+                stdout_path,
+                stderr_path,
+                RenderError("MISSING_ASSET", "The scene source could not be read.", str(exc)),
+            )
+
+        issues = validate_scene_code(code, request.class_name)
+        _write_request_record(job_root, request, issues)
+        if issues:
+            details = "\n".join(
+                f"{issue.category}{f' at line {issue.line}' if issue.line else ''}: {issue.message}"
+                for issue in issues
+            )
+            stdout_path.touch()
+            stderr_path.write_text(details + "\n", encoding="utf-8")
+            first = issues[0]
+            return _failure(
+                request,
+                started_at,
+                stdout_path,
+                stderr_path,
+                RenderError(first.category, first.message, details),
+            )
+
+        command = build_manim_command(request, scene_copy, media_dir)
+        environment = build_render_environment()
+        media_dir.mkdir()
+        self._cancel_requested.clear()
+
+        try:
+            with stdout_path.open("w", encoding="utf-8") as stdout, stderr_path.open(
+                "w", encoding="utf-8"
+            ) as stderr:
+                process = _start_process(command, _manim_working_directory(job_root), environment, stdout, stderr)
+                with self._process_lock:
+                    self._process = process
+                status = self._wait_for_process(process, request.effective_timeout_seconds)
+        except OSError as exc:
+            return _failure(
+                request,
+                started_at,
+                stdout_path,
+                stderr_path,
+                RenderError("MISSING_DEPENDENCY", "Manim could not be started.", str(exc)),
+            )
+        finally:
+            with self._process_lock:
+                self._process = None
+
+        if status == "cancelled":
+            _cleanup_temporary_media(media_dir)
+            return _failure(
+                request,
+                started_at,
+                stdout_path,
+                stderr_path,
+                RenderError("CANCELLED", "Rendering was cancelled."),
+                status="cancelled",
+            )
+        if status == "timeout":
+            _cleanup_temporary_media(media_dir)
+            return _failure(
+                request,
+                started_at,
+                stdout_path,
+                stderr_path,
+                RenderError(
+                    "TIMEOUT",
+                    f"Rendering exceeded the {request.effective_timeout_seconds:g}-second timeout.",
+                ),
+            )
+        if process.returncode != 0:
+            details = _tail(stderr_path)
+            _cleanup_temporary_media(media_dir)
+            category = classify_render_error(details)
+            return _failure(
+                request,
+                started_at,
+                stdout_path,
+                stderr_path,
+                RenderError(category, "Manim could not render the scene.", details or None),
+            )
+
+        generated_video = _find_generated_video(media_dir)
+        if generated_video is None:
+            return _failure(
+                request,
+                started_at,
+                stdout_path,
+                stderr_path,
+                RenderError("MANIM_RUNTIME_ERROR", "Manim completed without producing an MP4 file."),
+            )
+
+        shutil.copy2(generated_video, output_path)
+        _cleanup_temporary_media(media_dir)
+        return RenderResult(
+            job_id=request.job_id,
+            status="completed",
+            mode=request.mode.value,
+            duration_ms=_elapsed_ms(started_at),
+            video_path=str(output_path.resolve()),
+            render_hash=_render_hash(code, request),
+            stdout_path=str(stdout_path.resolve()),
+            stderr_path=str(stderr_path.resolve()),
+        )
+
+    def _wait_for_process(self, process: subprocess.Popen[str], timeout_seconds: float) -> str:
+        deadline = time.monotonic() + timeout_seconds
+        try:
+            while process.poll() is None:
+                if self._cancel_requested.is_set():
+                    _terminate_process_tree(process)
+                    return "cancelled"
+                if time.monotonic() >= deadline:
+                    _terminate_process_tree(process)
+                    return "timeout"
+                time.sleep(0.05)
+        except KeyboardInterrupt:
+            self._cancel_requested.set()
+            _terminate_process_tree(process)
+            return "cancelled"
+        return "completed"
+
+
+def build_manim_command(request: RenderRequest, scene_path: Path, media_dir: Path) -> list[str]:
+    preset = request.preset
+    # Manim 0.20.1 turns the supplied scene path into a regular-expression
+    # module filter. An absolute Windows path therefore fails on escapes such
+    # as ``\C`` before the scene is imported. The copied scene and media folder
+    # share the isolated job root used as the child process cwd, so a relative
+    # scene argument is both sufficient and portable.
+    scene_argument = os.path.relpath(scene_path, start=media_dir.parent)
+    return [
+        sys.executable,
+        "-m",
+        "manim",
+        scene_argument,
+        request.class_name,
+        "--format=mp4",
+        "--media_dir",
+        os.path.relpath(media_dir, start=media_dir.parent),
+        "--output_file",
+        "scene",
+        "--resolution",
+        f"{preset.width},{preset.height}",
+        "--frame_rate",
+        str(preset.frame_rate),
+        "--disable_caching",
+        "--progress_bar",
+        "none",
+    ]
+
+
+def _manim_working_directory(job_root: Path) -> Path:
+    r"""Return a normal Windows path so Manim does not regex-parse ``\\?\C:``."""
+    value = str(job_root)
+    if os.name == "nt":
+        if value.startswith("\\\\?\\UNC\\"):
+            return Path("\\\\" + value[8:])
+        if value.startswith("\\\\?\\"):
+            return Path(value[4:])
+    return job_root
+
+
+def build_render_environment(source: Mapping[str, str] | None = None) -> dict[str, str]:
+    source = os.environ if source is None else source
+    environment = {key: value for key, value in source.items() if key.upper() in PASSTHROUGH_ENVIRONMENT}
+    environment["PYTHONIOENCODING"] = "utf-8"
+    environment["PYTHONUNBUFFERED"] = "1"
+    return environment
+
+
+def classify_render_error(stderr: str) -> str:
+    lowered = stderr.lower()
+    if "latex error" in lowered or "latex compilation error" in lowered or "tex error" in lowered:
+        return "LATEX_ERROR"
+    if "no module named 'manim'" in lowered or "'manim' is not recognized" in lowered:
+        return "MISSING_DEPENDENCY"
+    if "syntaxerror" in lowered:
+        return "SYNTAX_ERROR"
+    if "ffmpeg" in lowered:
+        return "FFMPEG_ERROR"
+    if "traceback" in lowered:
+        return "PYTHON_RUNTIME_ERROR"
+    return "MANIM_RUNTIME_ERROR"
+
+
+def _create_job_directory(request: RenderRequest) -> Path:
+    if not SAFE_JOB_ID.fullmatch(request.job_id):
+        raise ValueError("job_id may contain only letters, digits, underscores, and hyphens.")
+    output_root = request.output_root.resolve()
+    output_root.mkdir(parents=True, exist_ok=True)
+    job_root = output_root / request.job_id
+    job_root.mkdir(exist_ok=False)
+    return job_root
+
+
+def _write_request_record(job_root: Path, request: RenderRequest, issues: list[ValidationIssue]) -> None:
+    payload = {
+        "jobId": request.job_id,
+        "scenePath": str(request.scene_path.resolve()),
+        "className": request.class_name,
+        "mode": request.mode.value,
+        "timeoutSeconds": request.effective_timeout_seconds,
+        "validationIssues": [
+            {"category": issue.category, "message": issue.message, "line": issue.line} for issue in issues
+        ],
+    }
+    (job_root / "request.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
+def _start_process(
+    command: list[str],
+    cwd: Path,
+    environment: Mapping[str, str],
+    stdout: IO[str],
+    stderr: IO[str],
+) -> subprocess.Popen[str]:
+    kwargs: dict[str, object] = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    return subprocess.Popen(
+        command,
+        cwd=cwd,
+        env=dict(environment),
+        stdin=subprocess.DEVNULL,
+        stdout=stdout,
+        stderr=stderr,
+        text=True,
+        shell=False,
+        **kwargs,
+    )
+
+
+def _terminate_process_tree(process: subprocess.Popen[str]) -> None:
+    if process.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+            capture_output=True,
+            text=True,
+            check=False,
+            shell=False,
+        )
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def _find_generated_video(media_dir: Path) -> Path | None:
+    videos = list(media_dir.rglob("*.mp4"))
+    return max(videos, key=lambda path: path.stat().st_mtime_ns) if videos else None
+
+
+def _cleanup_temporary_media(media_dir: Path) -> None:
+    if media_dir.is_dir():
+        shutil.rmtree(media_dir, ignore_errors=True)
+
+
+def _render_hash(code: str, request: RenderRequest) -> str:
+    try:
+        manim_version = metadata.version("manim")
+    except metadata.PackageNotFoundError:
+        manim_version = "missing"
+    preset = request.preset
+    payload = {
+        "code": code,
+        "className": request.class_name,
+        "mode": request.mode.value,
+        "width": preset.width,
+        "height": preset.height,
+        "frameRate": preset.frame_rate,
+        "manimVersion": manim_version,
+        "assets": _asset_metadata(request.scene_path),
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def compute_render_hash(code: str, request: RenderRequest) -> str:
+    """Stable cache key for saved code, render settings, Manim and project assets."""
+    return _render_hash(code, request)
+
+
+def _asset_metadata(scene_path: Path) -> list[dict[str, object]]:
+    project_root = scene_path.parent.parent
+    assets = project_root / "assets"
+    if not assets.is_dir():
+        return []
+    values: list[dict[str, object]] = []
+    for path in sorted(item for item in assets.rglob("*") if item.is_file()):
+        stat = path.stat()
+        values.append({"path": path.relative_to(project_root).as_posix(), "size": stat.st_size, "modifiedNs": stat.st_mtime_ns})
+    return values
+
+def _tail(path: Path, limit: int = 16_000) -> str:
+    try:
+        value = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return value[-limit:].strip()
+
+
+def _elapsed_ms(started_at: float) -> int:
+    return round((time.monotonic() - started_at) * 1000)
+
+
+def _failure(
+    request: RenderRequest,
+    started_at: float,
+    stdout_path: Path,
+    stderr_path: Path,
+    error: RenderError,
+    status: str = "failed",
+) -> RenderResult:
+    stdout_path.touch(exist_ok=True)
+    stderr_path.touch(exist_ok=True)
+    return RenderResult(
+        job_id=request.job_id,
+        status=status,
+        mode=request.mode.value,
+        duration_ms=_elapsed_ms(started_at),
+        video_path=None,
+        render_hash=None,
+        stdout_path=str(stdout_path.resolve()),
+        stderr_path=str(stderr_path.resolve()),
+        error=error,
+    )

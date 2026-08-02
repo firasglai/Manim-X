@@ -1,0 +1,163 @@
+﻿{
+    "schemaVersion":  1,
+    "providerNeutral":  true,
+    "stages":  [
+                   {
+                       "outputArtifactTypes":  [
+                                                   "intent-brief",
+                                                   "source-pack"
+                                               ],
+                       "inputArtifactTypes":  [
+
+                                              ],
+                       "id":  "learning-intent-source-curator",
+                       "document":  "01-learning-intent-source-curator.md",
+                       "version":  1,
+                       "order":  1,
+                       "documentHash":  "0436f849a0cc241d85a62293ee28eb3dd38ce1ec58fbb6d78a9e8869759ea7be",
+                       "capabilities":  {
+                                            "filesystem":  false,
+                                            "tools":  false,
+                                            "shell":  false,
+                                            "network":  false,
+                                            "providerSelection":  false,
+                                            "approval":  false,
+                                            "codeGeneration":  false
+                                        },
+                       "prerequisiteGate":  null
+                   },
+                   {
+                       "outputArtifactTypes":  [
+                                                   "knowledge-map"
+                                               ],
+                       "inputArtifactTypes":  [
+                                                  "intent-brief",
+                                                  "source-pack"
+                                              ],
+                       "id":  "knowledge-cartographer",
+                       "document":  "02-knowledge-cartographer.md",
+                       "version":  1,
+                       "order":  2,
+                       "documentHash":  "4ccde0f66ab0b0d5c8a923575c59ea9968c15734e78f00303f654372c0981765",
+                       "capabilities":  {
+                                            "filesystem":  false,
+                                            "tools":  false,
+                                            "shell":  false,
+                                            "network":  false,
+                                            "providerSelection":  false,
+                                            "approval":  false,
+                                            "codeGeneration":  false
+                                        },
+                       "prerequisiteGate":  null
+                   },
+                   {
+                       "outputArtifactTypes":  [
+                                                   "curriculum"
+                                               ],
+                       "inputArtifactTypes":  [
+                                                  "intent-brief",
+                                                  "source-pack",
+                                                  "knowledge-map"
+                                              ],
+                       "id":  "curriculum-architect",
+                       "document":  "03-curriculum-architect.md",
+                       "version":  1,
+                       "order":  3,
+                       "documentHash":  "afb1eec24f8176f9d20d9e8be6dfeeca51f036554451c52f321498aaa86280d6",
+                       "capabilities":  {
+                                            "filesystem":  false,
+                                            "tools":  false,
+                                            "shell":  false,
+                                            "network":  false,
+                                            "providerSelection":  false,
+                                            "approval":  false,
+                                            "codeGeneration":  false
+                                        },
+                       "prerequisiteGate":  null
+                   },
+                   {
+                       "outputArtifactTypes":  [
+                                                   "math-dossier"
+                                               ],
+                       "inputArtifactTypes":  [
+                                                  "intent-brief",
+                                                  "source-pack",
+                                                  "knowledge-map",
+                                                  "curriculum"
+                                              ],
+                       "id":  "math-symbol-director",
+                       "document":  "04-math-symbol-director.md",
+                       "version":  1,
+                       "order":  4,
+                       "documentHash":  "f6470889cbc662dd6688db43c2d9c60919aff1561c920145e07f56b6e314ac12",
+                       "capabilities":  {
+                                            "filesystem":  false,
+                                            "tools":  false,
+                                            "shell":  false,
+                                            "network":  false,
+                                            "providerSelection":  false,
+                                            "approval":  false,
+                                            "codeGeneration":  false
+                                        },
+                       "prerequisiteGate":  null
+                   },
+                   {
+                       "outputArtifactTypes":  [
+                                                   "style-charter",
+                                                   "storyboard"
+                                               ],
+                       "inputArtifactTypes":  [
+                                                  "intent-brief",
+                                                  "source-pack",
+                                                  "knowledge-map",
+                                                  "curriculum",
+                                                  "math-dossier"
+                                              ],
+                       "id":  "visual-language-director",
+                       "document":  "05-visual-language-director.md",
+                       "version":  1,
+                       "order":  5,
+                       "documentHash":  "3afac073197ba2da736cbce51d6b0dc3d0dadfc49248d1819d03ad7069ffbef6",
+                       "capabilities":  {
+                                            "filesystem":  false,
+                                            "tools":  false,
+                                            "shell":  false,
+                                            "network":  false,
+                                            "providerSelection":  false,
+                                            "approval":  false,
+                                            "codeGeneration":  false
+                                        },
+                       "prerequisiteGate":  "educational"
+                   },
+                   {
+                       "outputArtifactTypes":  [
+                                                   "scene-spec"
+                                               ],
+                       "inputArtifactTypes":  [
+                                                  "intent-brief",
+                                                  "source-pack",
+                                                  "knowledge-map",
+                                                  "curriculum",
+                                                  "math-dossier",
+                                                  "style-charter",
+                                                  "storyboard"
+                                              ],
+                       "id":  "scene-specification-composer",
+                       "document":  "06-scene-specification-composer.md",
+                       "version":  1,
+                       "order":  6,
+                       "documentHash":  "6ef53db771944c0bd1a73fd82ffa3a782bf3ee04581dbfed65ee5f62db5c6f54",
+                       "capabilities":  {
+                                            "filesystem":  false,
+                                            "tools":  false,
+                                            "shell":  false,
+                                            "network":  false,
+                                            "providerSelection":  false,
+                                            "approval":  false,
+                                            "codeGeneration":  false
+                                        },
+                       "prerequisiteGate":  "educational"
+                   }
+               ],
+    "kind":  "offline-specialist-charters"
+}

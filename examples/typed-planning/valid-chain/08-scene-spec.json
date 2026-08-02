@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "artifactId": "artifact_scene_001",
+  "artifactType": "scene-spec",
+  "projectId": "project_derivatives",
+  "sceneId": "scene_001",
+  "revision": 1,
+  "status": "approved",
+  "producer": { "kind": "system" },
+  "createdAt": "2026-07-30T12:07:00Z",
+  "contentHash": "8888888888888888888888888888888888888888888888888888888888888888",
+  "upstreamArtifacts": [
+    {
+      "artifactId": "artifact_storyboard",
+      "revision": 1,
+      "contentHash": "7777777777777777777777777777777777777777777777777777777777777777"
+    },
+    {
+      "artifactId": "artifact_math",
+      "revision": 1,
+      "contentHash": "5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    {
+      "artifactId": "artifact_style",
+      "revision": 1,
+      "contentHash": "6666666666666666666666666666666666666666666666666666666666666666"
+    }
+  ],
+  "sourceReferences": [
+    { "sourceId": "source_notes", "revision": 1 }
+  ],
+  "content": {
+    "sceneClass": "MovingCameraScene",
+    "objects": [
+      {
+        "id": "curve",
+        "kind": "FunctionGraph",
+        "specification": { "function": "x^2", "color": "#6A9BCC" }
+      },
+      {
+        "id": "secant",
+        "kind": "Line",
+        "specification": { "color": "#D97757" }
+      }
+    ],
+    "timeline": [
+      { "step": 1, "action": "Create the curve and secant", "targetIds": ["curve", "secant"], "seconds": 8 },
+      { "step": 2, "action": "Transform the secant into the tangent", "targetIds": ["secant"], "seconds": 12 }
+    ],
+    "constraints": [
+      "Use Manim Community Edition 0.20.1.",
+      "Do not read files, access the network, or launch subprocesses."
+    ],
+    "acceptanceChecks": [
+      "The moving point visibly approaches the fixed point.",
+      "The final line is tangent to the curve at the fixed point."
+    ],
+    "citationIds": ["SRC_NOTES"]
+  }
+}

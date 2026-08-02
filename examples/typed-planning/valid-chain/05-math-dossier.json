@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "artifactId": "artifact_math",
+  "artifactType": "math-dossier",
+  "projectId": "project_derivatives",
+  "revision": 1,
+  "status": "approved",
+  "producer": { "kind": "system" },
+  "createdAt": "2026-07-30T12:04:00Z",
+  "contentHash": "5555555555555555555555555555555555555555555555555555555555555555",
+  "upstreamArtifacts": [
+    {
+      "artifactId": "artifact_curriculum",
+      "revision": 1,
+      "contentHash": "4444444444444444444444444444444444444444444444444444444444444444"
+    },
+    {
+      "artifactId": "artifact_sources",
+      "revision": 1,
+      "contentHash": "2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  ],
+  "sourceReferences": [
+    { "sourceId": "source_prompt", "revision": 1 },
+    { "sourceId": "source_notes", "revision": 1 }
+  ],
+  "content": {
+    "claims": [
+      {
+        "id": "claim_derivative",
+        "statement": "The derivative is the limit of average rates of change as the interval approaches zero.",
+        "citationIds": ["SRC_NOTES"]
+      }
+    ],
+    "formulas": [
+      {
+        "id": "formula_difference_quotient",
+        "latexParts": ["f'(x)", "=", "\\lim_{h\\to 0}", "\\frac{f(x+h)-f(x)}{h}"],
+        "plainMeaning": "The tangent slope is approached by slopes across smaller and smaller intervals.",
+        "derivation": "Start from the secant slope and let the horizontal separation h approach zero.",
+        "units": "output units per input unit",
+        "citationIds": ["SRC_NOTES"]
+      }
+    ],
+    "symbols": [
+      { "symbol": "x", "meaning": "The input location", "color": "#6A9BCC", "units": "input units" },
+      { "symbol": "h", "meaning": "The shrinking horizontal interval", "color": "#D97757", "units": "input units" }
+    ],
+    "commonMisconceptions": [
+      "The interval becomes zero inside the quotient before the limit is evaluated."
+    ]
+  }
+}
