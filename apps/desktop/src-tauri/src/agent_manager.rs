@@ -88,6 +88,18 @@ impl AgentManager {
             Duration::from_secs(5),
         )?)
     }
+    pub fn validate_template_scene(
+        &mut self,
+        code: String,
+        class_name: String,
+    ) -> Result<Value, String> {
+        completed_result(self.request(
+            "validateTemplateScene",
+            json!({"code": code, "className": class_name}),
+            Duration::from_secs(5),
+        )?)
+    }
+
     pub fn validate_planning_artifact(&mut self, artifact: Value) -> Result<Value, String> {
         completed_result(self.request(
             "validatePlanningArtifact",

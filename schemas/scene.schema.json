@@ -1,5 +1,119 @@
 {
-  "$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://educational-video-studio.local/schemas/scene.schema.json","title":"Portable scene metadata","type":"object","additionalProperties":false,
-  "required":["id","title","className","codePath","order","currentCodeHash","status","createdAt","updatedAt"],
-  "properties":{"id":{"type":"string","pattern":"^[A-Za-z0-9_-]+$"},"title":{"type":"string","minLength":1},"className":{"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_]*$"},"codePath":{"type":"string","pattern":"^scenes/[A-Za-z0-9_-]+\\.py$"},"order":{"type":"integer","minimum":0},"durationSeconds":{"type":["number","null"],"minimum":0},"previewPath":{"type":["string","null"]},"finalPath":{"type":["string","null"]},"thumbnailPath":{"type":["string","null"]},"currentCodeHash":{"type":"string","pattern":"^[a-f0-9]{64}$"},"lastRenderHash":{"type":["string","null"],"pattern":"^[a-f0-9]{64}$"},"status":{"enum":["empty","modified","queued","rendering","ready","failed","cancelled"]},"createdAt":{"type":"string"},"updatedAt":{"type":"string"}}
+    "$schema":  "https://json-schema.org/draft/2020-12/schema",
+    "$id":  "https://educational-video-studio.local/schemas/scene.schema.json",
+    "title":  "Portable scene metadata",
+    "type":  "object",
+    "additionalProperties":  false,
+    "required":  [
+                     "id",
+                     "title",
+                     "className",
+                     "codePath",
+                     "order",
+                     "currentCodeHash",
+                     "status",
+                     "createdAt",
+                     "updatedAt"
+                 ],
+    "properties":  {
+                       "id":  {
+                                  "type":  "string",
+                                  "pattern":  "^[A-Za-z0-9_-]+$"
+                              },
+                       "title":  {
+                                     "type":  "string",
+                                     "minLength":  1
+                                 },
+                       "className":  {
+                                         "type":  "string",
+                                         "pattern":  "^[A-Za-z_][A-Za-z0-9_]*$"
+                                     },
+                       "codePath":  {
+                                        "type":  "string",
+                                        "pattern":  "^scenes/[A-Za-z0-9_-]+\\.py$"
+                                    },
+                       "order":  {
+                                     "type":  "integer",
+                                     "minimum":  0
+                                 },
+                       "durationSeconds":  {
+                                               "type":  [
+                                                            "number",
+                                                            "null"
+                                                        ],
+                                               "minimum":  0
+                                           },
+                       "previewPath":  {
+                                           "type":  [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                       },
+                       "finalPath":  {
+                                         "type":  [
+                                                      "string",
+                                                      "null"
+                                                  ]
+                                     },
+                       "thumbnailPath":  {
+                                             "type":  [
+                                                          "string",
+                                                          "null"
+                                                      ]
+                                         },
+                       "currentCodeHash":  {
+                                               "type":  "string",
+                                               "pattern":  "^[a-f0-9]{64}$"
+                                           },
+                       "lastRenderHash":  {
+                                              "type":  [
+                                                           "string",
+                                                           "null"
+                                                       ],
+                                              "pattern":  "^[a-f0-9]{64}$"
+                                          },
+                       "status":  {
+                                      "enum":  [
+                                                   "empty",
+                                                   "modified",
+                                                   "queued",
+                                                   "rendering",
+                                                   "ready",
+                                                   "failed",
+                                                   "cancelled"
+                                               ]
+                                  },
+                       "createdAt":  {
+                                         "type":  "string"
+                                     },
+                       "updatedAt":  {
+                                         "type":  "string"
+                                     },
+                       "templateOrigin":  {
+                                              "type":  [
+                                                           "object",
+                                                           "null"
+                                                       ],
+                                              "additionalProperties":  false,
+                                              "required":  [
+                                                               "templateId",
+                                                               "templateVersion",
+                                                               "templateHash"
+                                                           ],
+                                              "properties":  {
+                                                                 "templateId":  {
+                                                                                    "type":  "string",
+                                                                                    "pattern":  "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                                                                },
+                                                                 "templateVersion":  {
+                                                                                         "type":  "string",
+                                                                                         "pattern":  "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+                                                                                     },
+                                                                 "templateHash":  {
+                                                                                      "type":  "string",
+                                                                                      "pattern":  "^[a-f0-9]{64}$"
+                                                                                  }
+                                                             }
+                                          }
+                   }
 }

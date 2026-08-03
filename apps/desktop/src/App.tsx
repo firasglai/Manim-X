@@ -10,16 +10,18 @@ import { ProjectSidebar } from "./components/ProjectSidebar";
 import { SettingsWorkspace } from "./components/SettingsWorkspace";
 import { StudioTabs } from "./components/StudioTabs";
 import { TimelinePanel } from "./components/TimelinePanel";
+import { TemplatesWorkspace } from "./components/TemplatesWorkspace";
 import { useDependencyCheck } from "./hooks/useDependencyCheck";
 import { buildTimelineSegments, clampSceneTime, findTimelineSegment } from "./playback/timeline";
 import { usePlaybackStore } from "./state/playbackStore";
 import { useRenderStore } from "./state/renderStore";
 import { useStudioStore } from "./state/studioStore";
-import type { ProjectSnapshot } from "./types/project";
+import type { ProjectSnapshot, TemplateContent, TemplateLibrarySnapshot } from "./types/project";
 import {
-  cancelRender, createProject, createScene, deleteScene, duplicateScene, importAssets,
-  isDesktopRuntime, listenToRenderEvents, localMediaUrl, openProject, readSceneCode,
-  recordRenderResult, renderScene, reorderScenes, saveProject, updateRenderSettings, updateScene, writeSceneCode,
+  cancelRender, createProject, createScene, createSceneFromTemplate, deleteScene, duplicateScene, importAssets,
+  initializeProjectTemplates, isDesktopRuntime, listenToRenderEvents, listProjectTemplates, localMediaUrl, openProject,
+  readProjectTemplate, readSceneCode, recordRenderResult, renderScene, reorderScenes, saveProject, updateRenderSettings,
+  updateScene, writeSceneCode,
 } from "./services/tauriCommands";
 
 const RECENT_KEY = "evs.recent-projects.v1";
@@ -32,6 +34,9 @@ export default function App() {
   const dependencies = useDependencyCheck();
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [templateLibrary, setTemplateLibrary] = useState<TemplateLibrarySnapshot | null>(null);
+  const [templateSource, setTemplateSource] = useState<TemplateContent | null>(null);
+  const [templateLoading, setTemplateLoading] = useState(false);
   const [recentPaths, setRecentPaths] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as string[]; } catch { return []; }
   });
@@ -118,6 +123,8 @@ export default function App() {
     studio.replaceScenes(snapshot.project.scenes, Object.fromEntries(entries), preferredSceneId);
     if (["16:9", "9:16", "1:1"].includes(snapshot.project.renderSettings.aspectRatio)) studio.setAspectRatio(snapshot.project.renderSettings.aspectRatio as "16:9" | "9:16" | "1:1");
     setProject(snapshot);
+    setTemplateLibrary(null);
+    setTemplateSource(null);
     const selectedId = useStudioStore.getState().activeSceneId;
     const selected = snapshot.project.scenes.find((scene) => scene.id === selectedId);
     const loadedSegments = buildTimelineSegments(useStudioStore.getState().scenes);
@@ -222,6 +229,57 @@ export default function App() {
     catch (error) { setNotice(String(error)); }
   };
 
+  useEffect(() => {
+    if (studio.activeTab !== "templates" || !project || !isDesktopRuntime()) return;
+    let active = true;
+    setTemplateLoading(true);
+    void listProjectTemplates().then((snapshot) => {
+      if (active) setTemplateLibrary(snapshot);
+    }).catch((error) => {
+      if (active) setNotice(String(error));
+    }).finally(() => {
+      if (active) setTemplateLoading(false);
+    });
+    return () => { active = false; };
+  }, [studio.activeTab, project]);
+
+  const initializeTemplates = async () => {
+    if (!project) return;
+    setTemplateLoading(true);
+    try {
+      const snapshot = await initializeProjectTemplates();
+      setProject(snapshot);
+      setTemplateLibrary(await listProjectTemplates());
+      setNotice("Project template library initialized.");
+    } catch (error) { setNotice(String(error)); }
+    finally { setTemplateLoading(false); }
+  };
+  const refreshTemplates = async () => {
+    if (!project) return;
+    setTemplateLoading(true);
+    try { setTemplateLibrary(await listProjectTemplates()); }
+    catch (error) { setNotice(String(error)); }
+    finally { setTemplateLoading(false); }
+  };
+  const previewTemplateSource = async (templateId: string) => {
+    try { setTemplateSource(await readProjectTemplate(templateId)); }
+    catch (error) { setNotice(String(error)); }
+  };
+  const addSceneFromTemplate = async (templateId: string, suggestedTitle: string) => {
+    if (!project) return;
+    if (studio.dirtySceneIds.length) { setNotice("Save scene edits before creating a scene from a template."); return; }
+    const title = window.prompt("Scene title", suggestedTitle)?.trim();
+    if (!title) return;
+    try {
+      const previousIds = new Set(project.project.scenes.map((scene) => scene.id));
+      const snapshot = await createSceneFromTemplate(templateId, title);
+      const created = snapshot.project.scenes.find((scene) => !previousIds.has(scene.id));
+      await loadSnapshot(snapshot, created?.id, false);
+      if (created) useStudioStore.getState().selectScene(created.id, true);
+      setNotice(`Created “${title}” from the project template.`);
+    } catch (error) { setNotice(String(error)); }
+  };
+
   const previewUrl = playback.selectedPreview?.path && isDesktopRuntime() ? localMediaUrl(playback.selectedPreview.path, playback.selectedPreview.renderHash) : null;
   const setPlaying = (value: boolean) => {
     if (!previewUrl || !active || !activeSegment) { playback.setPlaying(false); return; }
@@ -249,12 +307,13 @@ export default function App() {
   };
 
   return <main className="app-shell">
-    <ProjectSidebar activeProject={project?.project.title ?? "Sample workspace"} rendererReady={dependencies.report?.readyForRendering ?? false} projectOpen={Boolean(project)} recentPaths={recentPaths} onCreateProject={() => void createLocal()} onOpenProject={() => void openLocal()} onOpenRecent={(path) => void openLocalPath(path)} />
+    <ProjectSidebar activeProject={project?.project.title ?? "Sample workspace"} rendererReady={dependencies.report?.readyForRendering ?? false} projectOpen={Boolean(project)} templatesActive={studio.activeTab === "templates"} recentPaths={recentPaths} onCreateProject={() => void createLocal()} onOpenProject={() => void openLocal()} onOpenTemplates={() => studio.setActiveTab("templates")} onOpenRecent={(path) => void openLocalPath(path)} />
     <section className="studio-shell">
       <div className="studio-top"><div className="workbench-panel"><StudioTabs activeTab={studio.activeTab} onChange={studio.setActiveTab} /><div className="workbench-content">
         {studio.activeTab === "edit" && <EditWorkspace />}
         {studio.activeTab === "code" && <CodeWorkspace scenes={studio.scenes} activeSceneId={studio.activeSceneId} detailOpen={studio.codeDetailOpen} dirtySceneIds={studio.dirtySceneIds} onSelectScene={(id) => selectScene(id, true)} onBack={studio.closeCodeDetail} onCodeChange={(id, code) => { studio.setSceneCode(id, code); playback.markOutdated(); }} onClassChange={studio.setSceneClass} onRequestRender={() => void requestRender()} onCreateScene={() => void addScene()} onDeleteScene={(id) => void removeScene(id)} onDuplicateScene={(id) => void copyScene(id)} onRenameScene={() => void renameActive()} onImportAssets={() => void chooseAssets()} renderDisabled={!project || !dependencies.report?.readyForRendering || studio.dirtySceneIds.includes(studio.activeSceneId) || render.status === "rendering" || render.status === "queued"} />}
         {studio.activeTab === "planning" && <PlanningWorkspace projectOpen={Boolean(project)} activeSceneId={studio.activeSceneId} />}
+        {studio.activeTab === "templates" && <TemplatesWorkspace projectOpen={Boolean(project)} snapshot={templateLibrary} source={templateSource} loading={templateLoading} thumbnailUrl={(relativePath, hash) => { const path = projectMediaPath(project?.rootPath ?? "", `templates/${relativePath}`); return path && isDesktopRuntime() ? localMediaUrl(path, hash) : null; }} onInitialize={() => void initializeTemplates()} onRefresh={() => void refreshTemplates()} onPreview={(id) => void previewTemplateSource(id)} onCreate={(id, title) => void addSceneFromTemplate(id, title)} />}
         {studio.activeTab === "settings" && <SettingsWorkspace aiRules={studio.settings.aiRules} aspectRatio={studio.settings.aspectRatio} maxDurationSeconds={studio.settings.maxDurationSeconds} generatorModel={studio.settings.generatorModel} onAiRulesChange={studio.setAiRules} onAspectRatioChange={(value) => void changeAspect(value)} onMaxDurationChange={studio.setMaxDurationSeconds} onGeneratorModelChange={studio.setGeneratorModel} />}
       </div></div><PreviewPanel scene={active} aspectRatio={studio.settings.aspectRatio} isPlaying={playback.isPlaying} onPlayingChange={setPlaying} localTimeSeconds={playback.sceneTimeSeconds} durationSeconds={activeSegment?.durationSeconds ?? 0} pendingSeek={playback.pendingSeek} onSeekRequest={seekPreview} onMediaTimeChange={reportMediaTime} onDurationChange={(duration) => playback.reconcileDuration(active.id, duration)} onSeekApplied={playback.clearPendingSeek} onEnded={() => playback.setPlaying(false)} previewUrl={previewUrl} renderStatus={render.status} elapsedMs={render.elapsedMs} outdated={playback.selectedPreview?.outdated ?? false} onCancel={() => render.activeJobId && void cancelRender(render.activeJobId)} onPlaybackError={setNotice} /></div>
       <TimelinePanel scenes={studio.scenes} segments={segments} activeSceneId={studio.activeSceneId} playheadSeconds={playback.projectTimeSeconds} isPlaying={playback.isPlaying} canPlay={Boolean(previewUrl)} onSelectScene={(id) => selectScene(id)} onPlayheadChange={seekTimeline} onPlayingChange={setPlaying} onReorder={(order) => void reorder(order)} />

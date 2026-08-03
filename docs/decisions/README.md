@@ -7,3 +7,5 @@ Create a dated Markdown file here only when implementation intentionally diverge
 - [0001: Generative Manim reuse](0001-generative-manim-reuse.md)
 - [0002: Typed AI planning pipeline](0002-typed-ai-planning-pipeline.md)
 - [0003: Offline specialist charters](0003-offline-specialist-charters.md)
+- [0004: Project-local copy-on-creation template libraries](0004-portable-project-template-library.md)
+- [0005: Staged Codex CLI adapter and Manim Scene Composer](0005-staged-codex-cli-and-scene-composer-boundary.md)

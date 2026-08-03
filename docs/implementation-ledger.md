@@ -12,6 +12,7 @@ This ledger tracks implementation against the canonical [`prd.md`](prd.md). Prod
 | 3. Desktop manual render loop | Phase 3; Section 9; FR-030-038, FR-050-052; NFR-01-08 | Implemented locally | Rust correlation tests, 5 frontend tests, production build, Windows Tauri debug build and bounded runtime launch passed | Normalized `render://job-event`, cancellation, structured errors, retained/stale previews and local video playback |
 | 4. Projects, scenes, and artifact workspace | Phase 4; FR-001-025, FR-060-069; RE-08, RE-11; NFR-02-11 | Implemented locally | 11 Rust tests cover schema rejection, portable move/reopen, scene workflows, assets, immutable revisions and staleness; schema/chain tests pass | Native selection, ID-bounded commands, AST classes, exact cache keys, approval gates and offline Monaco history |
 | 4.1. Synchronized scene timeline and preview playback | Phase 4.1; Sections 8.3, 8.4, 8.6, 9.4; FR-015, FR-030, FR-035, FR-037-039; NFR-02, NFR-05, NFR-08 | Implemented locally | Lint/type-check/build passed; 18 frontend tests and 43 Python tests passed with 1 opt-in render skipped | One Preview video is authoritative; scene selection, global/local seeking and both Play controls share playback state. Three-rendered-scene interactive desktop QA remains pending. |
+| 4.2. Portable project template library | Phase 4.2; TPL-01-09; FR-001-005, FR-010, FR-015, FR-020-025; RE-07-08, RE-11; NFR-04-05, NFR-07-11 | Implemented locally | 18 Rust tests, 21 frontend tests, 53 Python tests with 2 opt-in tests skipped, plus the 2-template Manim release matrix passed | Original EVS pack is copied per project; listing/preview do not execute source; no Codex, network, provider or AI generation path |
 | 4C. Offline specialist charter rehearsal | Phase 4C; CH-01-06; FR-060-069; NFR-05, NFR-09-11 | Implemented locally | Six hashed charters, 12 frozen JSONL cases, deterministic passing report with `modelCalls: 0`, and focused Python tests | Contract/evaluation rehearsal only; semantic quality and live Codex/Sol remain deferred |
 | 5. AI educational planning | Phase 5; Section 22; FR-060-069 | Planned | - | Prompt to reviewed planning artifacts; no code generation |
 | 5A. Optional local RAG | Section 22.5; Optional Phase 5A; RAG-01-10; NFR-04, NFR-07, NFR-09-10 | Documented; implementation deferred | PRD defines the approved-source pipeline, frozen retrieval evidence, invalidation rules and local architecture boundary | No ingestion, OCR, index, embeddings, model adapter, provider credential, network call or runtime command added |
@@ -120,6 +121,26 @@ Latest local evidence (2026-07-30):
 - [x] Render wall-clock duration remains separate from probed MP4 media duration.
 - [x] A non-selected scene render completion cannot replace the selected Preview.
 - [ ] Interactive desktop QA completed with at least three rendered scene previews.
+
+## Increment 4.2 acceptance
+
+- [x] New projects atomically copy the complete original EVS default pack and store optional manifest identity/hash metadata.
+- [x] Existing schema-version-1 projects reopen without template metadata and expose explicit non-overwriting initialization.
+- [x] Template commands accept IDs only and confine manifest, descriptor, source and thumbnail resolution to the active project `templates/` directory.
+- [x] Listing and source preview verify manifest/descriptor/source hashes, duplicate IDs, canonical paths, PNG thumbnails and compatibility without executing template source.
+- [x] The sidebar exposes pack identity, initialization, search/tag filters, thumbnails, compatibility, safe source preview and manual scene creation only while a project is open.
+- [x] Scene creation re-verifies the selected hash, performs Python AST-only class/import validation, copies independent source, initializes a scene specification and stores template provenance.
+- [x] Portability, initialization preservation, missing/tampered files, duplicates, traversal, incompatible Manim/aspect settings, forbidden imports, invalid classes and scene/template independence have focused regressions.
+- [x] Every bundled template passes hashes, AST validation, Python compilation and the isolated Manim release render matrix.
+- [x] Decisions 0004 and 0005 record the project-local copy model and staged Codex CLI/seventh-composer roadmap; Phase 4.2 adds no live AI runtime.
+
+Latest local evidence (2026-08-03):
+
+- `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`: 18 passed, including moved-folder reopen, non-overwrite, tamper/missing/duplicate/traversal rejection and independent scene provenance.
+- `python -m pytest renderer/tests -o addopts=`: 53 passed, 2 opt-in tests skipped; template validation covers all bundled hashes/classes plus forbidden imports and invalid scene classes.
+- `EVS_RUN_MANIM_TEMPLATES=1 ... test_template_library.py`: 9 passed; both bundled templates rendered successfully with Manim 0.20.1 through the release matrix.
+- `pnpm --dir apps/desktop test`: 21 passed, including initialization, listing/filtering, thumbnail, source-preview, creation and structured compatibility-error UI coverage.
+- Frontend lint, type-check and production build passed; `cargo fmt --check` and strict Clippy passed; template/project/scene schemas passed Draft 2020-12 checks; `git diff --check` passed.
 
 ## Increment 4C acceptance
 

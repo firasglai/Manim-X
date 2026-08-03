@@ -2,7 +2,7 @@
 
 This register records reviewed upstream commits, license boundaries, extracted concepts and explicit exclusions. Upstream repositories are research sources, not runtime dependencies.
 
-Last reviewed: 2026-07-31. The reviewed `main` revisions still matched the pinned commits below, so the immutable pins remain unchanged.
+Last reviewed: 2026-08-03. The reviewed `main` revisions still matched the pinned commits below, so the immutable pins remain unchanged.
 
 ## Generative Manim
 
@@ -34,7 +34,7 @@ Excluded from the local pipeline:
 - Future Codex/Sol isolation reference: <https://github.com/HarleyCoops/Math-To-Manim/blob/main/docs/SOL_5_6_SILO.md>
 - Reviewed commit: `fcad0674c9791690d47664492fd1a052024b63a0`
 - License: MIT License
-- Decision: [`0002-typed-ai-planning-pipeline.md`](decisions/0002-typed-ai-planning-pipeline.md)
+- Decisions: [`0002-typed-ai-planning-pipeline.md`](decisions/0002-typed-ai-planning-pipeline.md), [`0005-staged-codex-cli-and-scene-composer-boundary.md`](decisions/0005-staged-codex-cli-and-scene-composer-boundary.md)
 
 Concepts selected for deliberate reuse:
 
@@ -52,6 +52,6 @@ Excluded from the local pipeline:
 
 ## Educational Video Studio additions
 
-The source pack, project-level style charter, two approval gates, immutable revision rules, stale propagation and portable artifact folder are product-owned additions.
+The source pack, project-level style charter, two approval gates, immutable revision rules, stale propagation, portable artifact folder and complete default Manim template pack are product-owned additions. The Phase 4.2 template Python, metadata and thumbnails are original EVS work, not extracted from either upstream repository.
 
-The schemas, fixtures and six Phase 4C charters are original project code informed by documented upstream behavior. The frozen JSONL evaluation/reporting approach selectively adopts reproducibility concepts without copying provider runtimes or prompt implementations. No upstream source file is vendored or imported. If source is copied later, preserve the applicable copyright, license, attribution and modification notices.
+The schemas, fixtures and six Phase 4C charters are original project code informed by documented upstream behavior. The frozen JSONL evaluation/reporting approach selectively adopts reproducibility concepts without copying provider runtimes or prompt implementations. `SOL_5_6_SILO.md` informs the planned Codex CLI isolation and prompt-evaluation boundary only. No upstream source file, prompt implementation or template is vendored or imported. If source is copied later, preserve the applicable copyright, license, attribution and modification notices.

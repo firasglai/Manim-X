@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "packId": "evs-default",
+  "packVersion": "1.0.0",
+  "templates": [
+    {
+      "id": "circle-transformation",
+      "descriptorPath": "circle-transformation/template.json",
+      "descriptorHash": "40f2487f3c291eb8d33813d5b389e226ca03f2306959b19f4b8495380c32000d"
+    },
+    {
+      "id": "equation-reveal",
+      "descriptorPath": "equation-reveal/template.json",
+      "descriptorHash": "440e32ad5fa597653fcdc1da806cd12fb45e377a1da7b091219b1e345fa3f720"
+    }
+  ]
+}

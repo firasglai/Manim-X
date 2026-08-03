@@ -2,12 +2,13 @@
 
 A local-first desktop workspace for building Manim educational videos scene by scene.
 
-The reliable offline workflow is implemented through Phase 4C:
+The reliable offline workflow is implemented through Phase 4.2 and Phase 4C:
 
 1. a persistent JSONL render agent with one FIFO Manim worker, progress, cancellation, structured failures, preserved logs and exact preview caching;
 2. a Tauri/React manual render loop with dependency gating, video playback, stale-preview behavior and graceful shutdown;
 3. portable project/scene/asset persistence plus Monaco planning revisions, cross-artifact validation and two approval gates;
-4. six hashed provider-neutral specialist charters, a no-model stage assembler and deterministic offline evaluation reports.
+4. an original project-local Manim template pack with verified manifests/hashes, portable thumbnails, source preview and provenance-preserving scene creation;
+5. six hashed provider-neutral specialist charters, a no-model stage assembler and deterministic offline evaluation reports.
 
 Live Codex/Sol integration, provider credentials/calls, source ingestion, RAG, Manim code generation, AI repair and final multi-scene export remain disabled for later phases.
 
@@ -18,9 +19,10 @@ The canonical product specification is [`docs/prd.md`](docs/prd.md), and impleme
 ```text
 apps/desktop/   React, TypeScript, and Tauri desktop application
 renderer/       Local Python agent and isolated Manim rendering engine
-schemas/        Cross-process, typed-planning, and portable-project contracts
+schemas/        Cross-process, typed-planning, template, and portable-project contracts
 examples/       Manim smoke scene, typed-planning fixtures, and frozen charter reports
 charters/       Six specialist drafts and their hashed provider-neutral manifest
+templates/      Original EVS default pack copied into every new project
 docs/           PRD, decisions, architecture, references, and implementation ledger
 ```
 
@@ -102,5 +104,5 @@ Before changing the product:
 3. Implement and verify the smallest coherent increment.
 4. Update `docs/implementation-ledger.md` with evidence and deviations.
 
-Generative Manim and Math-To-Manim are commit-pinned research references, not installed runtime dependencies. See [Decision 0001](docs/decisions/0001-generative-manim-reuse.md), [Decision 0002](docs/decisions/0002-typed-ai-planning-pipeline.md), [Decision 0003](docs/decisions/0003-offline-specialist-charters.md), and [open-source references](docs/open-source-references.md).
+Generative Manim and Math-To-Manim are commit-pinned research references, not installed runtime dependencies. See [Decision 0001](docs/decisions/0001-generative-manim-reuse.md), [Decision 0002](docs/decisions/0002-typed-ai-planning-pipeline.md), [Decision 0003](docs/decisions/0003-offline-specialist-charters.md), [Decision 0004](docs/decisions/0004-portable-project-template-library.md), [Decision 0005](docs/decisions/0005-staged-codex-cli-and-scene-composer-boundary.md), and [open-source references](docs/open-source-references.md).
 

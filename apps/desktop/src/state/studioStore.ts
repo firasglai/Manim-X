@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { sampleSceneCode, secondarySceneCode, summarySceneCode } from "../data/sampleScene";
 import type { SceneRecord } from "../types/project";
 
-export type WorkspaceTab = "edit" | "code" | "planning" | "settings";
+export type WorkspaceTab = "edit" | "code" | "planning" | "settings" | "templates";
 export type AspectRatio = "16:9" | "9:16" | "1:1";
 export interface SceneSummary { id: string; title: string; className: string; codePath: string; status: "empty" | "modified" | "queued" | "rendering" | "ready" | "failed" | "cancelled"; durationLabel: string; durationSeconds: number; code: string; previewPath?: string | null; thumbnailPath?: string | null; lastRenderHash?: string | null; }
 interface StudioSettings { aiRules: string; aspectRatio: AspectRatio; maxDurationSeconds: number; generatorModel: string; }

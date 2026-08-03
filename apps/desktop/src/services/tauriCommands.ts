@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { AgentStatus, DependencyReport, RenderEvent, RenderRequest } from "../types/agent";
-import type { ArtifactRevisionRequest, ProjectSnapshot, RenderRecordRequest, RenderSettings, SceneUpdate } from "../types/project";
+import type { ArtifactRevisionRequest, ProjectSnapshot, RenderRecordRequest, RenderSettings, SceneUpdate, TemplateContent, TemplateLibrarySnapshot } from "../types/project";
 
 export function isDesktopRuntime(): boolean { return "__TAURI_INTERNALS__" in window; }
 export async function startRenderAgent(): Promise<AgentStatus> { return invoke("start_render_agent"); }
@@ -28,6 +28,10 @@ export async function openProject(projectPath: string): Promise<ProjectSnapshot>
 export async function saveProject(): Promise<ProjectSnapshot> { return invoke("save_project"); }
 export async function updateRenderSettings(settings: RenderSettings): Promise<ProjectSnapshot> { return invoke("update_render_settings", { settings }); }
 export async function createScene(title: string): Promise<ProjectSnapshot> { return invoke("create_scene", { title }); }
+export async function initializeProjectTemplates(): Promise<ProjectSnapshot> { return invoke("initialize_project_templates"); }
+export async function listProjectTemplates(): Promise<TemplateLibrarySnapshot> { return invoke("list_project_templates"); }
+export async function readProjectTemplate(templateId: string): Promise<TemplateContent> { return invoke("read_project_template", { templateId }); }
+export async function createSceneFromTemplate(templateId: string, title: string): Promise<ProjectSnapshot> { return invoke("create_scene_from_template", { templateId, title }); }
 export async function updateScene(sceneId: string, update: SceneUpdate): Promise<ProjectSnapshot> { return invoke("update_scene", { sceneId, update }); }
 export async function duplicateScene(sceneId: string): Promise<ProjectSnapshot> { return invoke("duplicate_scene", { sceneId }); }
 export async function deleteScene(sceneId: string): Promise<ProjectSnapshot> { return invoke("delete_scene", { sceneId }); }

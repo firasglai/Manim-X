@@ -1,5 +1,133 @@
 {
-  "$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://educational-video-studio.local/schemas/project.schema.json","title":"Educational Video Studio project","type":"object","additionalProperties":false,
-  "required":["schemaVersion","id","title","createdAt","updatedAt","engine","renderSettings","sceneOrder","scenes"],
-  "properties":{"schemaVersion":{"const":1},"id":{"type":"string","pattern":"^[A-Za-z0-9_-]+$"},"title":{"type":"string","minLength":1},"createdAt":{"type":"string"},"updatedAt":{"type":"string"},"engine":{"type":"object","additionalProperties":false,"required":["name","version"],"properties":{"name":{"const":"manim-ce"},"version":{"type":"string"}}},"renderSettings":{"type":"object","additionalProperties":false,"required":["aspectRatio","width","height","fps","backgroundColor"],"properties":{"aspectRatio":{"enum":["16:9","9:16","1:1"]},"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"fps":{"type":"integer","minimum":1},"backgroundColor":{"type":"string"}}},"sceneOrder":{"type":"array","items":{"type":"string","pattern":"^[A-Za-z0-9_-]+$"},"uniqueItems":true},"scenes":{"type":"array","items":{"$ref":"scene.schema.json"},"minItems":1}}
+    "$schema":  "https://json-schema.org/draft/2020-12/schema",
+    "$id":  "https://educational-video-studio.local/schemas/project.schema.json",
+    "title":  "Educational Video Studio project",
+    "type":  "object",
+    "additionalProperties":  false,
+    "required":  [
+                     "schemaVersion",
+                     "id",
+                     "title",
+                     "createdAt",
+                     "updatedAt",
+                     "engine",
+                     "renderSettings",
+                     "sceneOrder",
+                     "scenes"
+                 ],
+    "properties":  {
+                       "schemaVersion":  {
+                                             "const":  1
+                                         },
+                       "id":  {
+                                  "type":  "string",
+                                  "pattern":  "^[A-Za-z0-9_-]+$"
+                              },
+                       "title":  {
+                                     "type":  "string",
+                                     "minLength":  1
+                                 },
+                       "createdAt":  {
+                                         "type":  "string"
+                                     },
+                       "updatedAt":  {
+                                         "type":  "string"
+                                     },
+                       "engine":  {
+                                      "type":  "object",
+                                      "additionalProperties":  false,
+                                      "required":  [
+                                                       "name",
+                                                       "version"
+                                                   ],
+                                      "properties":  {
+                                                         "name":  {
+                                                                      "const":  "manim-ce"
+                                                                  },
+                                                         "version":  {
+                                                                         "type":  "string"
+                                                                     }
+                                                     }
+                                  },
+                       "renderSettings":  {
+                                              "type":  "object",
+                                              "additionalProperties":  false,
+                                              "required":  [
+                                                               "aspectRatio",
+                                                               "width",
+                                                               "height",
+                                                               "fps",
+                                                               "backgroundColor"
+                                                           ],
+                                              "properties":  {
+                                                                 "aspectRatio":  {
+                                                                                     "enum":  [
+                                                                                                  "16:9",
+                                                                                                  "9:16",
+                                                                                                  "1:1"
+                                                                                              ]
+                                                                                 },
+                                                                 "width":  {
+                                                                               "type":  "integer",
+                                                                               "minimum":  1
+                                                                           },
+                                                                 "height":  {
+                                                                                "type":  "integer",
+                                                                                "minimum":  1
+                                                                            },
+                                                                 "fps":  {
+                                                                             "type":  "integer",
+                                                                             "minimum":  1
+                                                                         },
+                                                                 "backgroundColor":  {
+                                                                                         "type":  "string"
+                                                                                     }
+                                                             }
+                                          },
+                       "sceneOrder":  {
+                                          "type":  "array",
+                                          "items":  {
+                                                        "type":  "string",
+                                                        "pattern":  "^[A-Za-z0-9_-]+$"
+                                                    },
+                                          "uniqueItems":  true
+                                      },
+                       "scenes":  {
+                                      "type":  "array",
+                                      "items":  {
+                                                    "$ref":  "scene.schema.json"
+                                                },
+                                      "minItems":  1
+                                  },
+                       "templateLibrary":  {
+                                               "type":  [
+                                                            "object",
+                                                            "null"
+                                                        ],
+                                               "additionalProperties":  false,
+                                               "required":  [
+                                                                "manifestPath",
+                                                                "packId",
+                                                                "packVersion",
+                                                                "manifestHash"
+                                                            ],
+                                               "properties":  {
+                                                                  "manifestPath":  {
+                                                                                       "const":  "templates/manifest.json"
+                                                                                   },
+                                                                  "packId":  {
+                                                                                 "type":  "string",
+                                                                                 "pattern":  "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                                                                             },
+                                                                  "packVersion":  {
+                                                                                      "type":  "string",
+                                                                                      "pattern":  "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+                                                                                  },
+                                                                  "manifestHash":  {
+                                                                                       "type":  "string",
+                                                                                       "pattern":  "^[a-f0-9]{64}$"
+                                                                                   }
+                                                              }
+                                           }
+                   }
 }

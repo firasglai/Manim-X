@@ -589,6 +589,29 @@ my-educational-video/
     └── render-hashes.json
 ```
 
+Phase 4.2 adds a project-owned template library to the portable folder:
+
+```text
+project-folder/
+├── project.json
+├── templates/
+│   ├── manifest.json
+│   ├── circle-transformation/
+│   │   ├── template.json
+│   │   ├── scene.py
+│   │   └── thumbnail.png
+│   └── equation-reveal/
+│       ├── template.json
+│       ├── scene.py
+│       └── thumbnail.png
+├── scenes/
+├── assets/
+├── planning/
+└── renders/
+```
+
+New projects receive a complete copy of the EVS default pack. After creation, `templates/manifest.json` is authoritative for that project: moving the complete folder preserves the pack, and application upgrades do not mutate it. Existing projects initialize only through an explicit non-destructive action. Version 1 templates use Manim, Python standard-library modules and generated Manim primitives; external assets and third-party Python dependencies are excluded.
+
 The project folder should remain usable without the application. Scene files are ordinary Python files, planning artifacts are ordinary JSON files and rendered files are ordinary media files.
 
 Local educational source paths stored in planning artifacts must be relative to the project folder. URL sources are stored as provenance metadata only until a later, explicitly approved ingestion feature exists.
@@ -617,6 +640,12 @@ Local educational source paths stored in planning artifacts must be relative to 
     "fps": 30,
     "backgroundColor": "#000000"
   },
+  "templateLibrary": {
+    "manifestPath": "templates/manifest.json",
+    "packId": "evs-default",
+    "packVersion": "1.0.0",
+    "manifestHash": "sha256-value"
+  },
   "sceneOrder": [
     "scene_001",
     "scene_002"
@@ -637,12 +666,19 @@ Local educational source paths stored in planning artifacts must be relative to 
   "previewPath": "renders/previews/scene-001.mp4",
   "finalPath": "renders/final/scene-001.mp4",
   "thumbnailPath": "thumbnails/scene-001.png",
+  "templateOrigin": {
+    "templateId": "circle-transformation",
+    "templateVersion": "1.0.0",
+    "templateHash": "sha256-value"
+  },
   "lastRenderHash": "sha256-value",
   "status": "ready",
   "createdAt": "2026-07-29T12:00:00Z",
   "updatedAt": "2026-07-29T12:00:00Z"
 }
 ```
+
+Both `templateLibrary` and `templateOrigin` are optional so schema-version-1 projects created before Phase 4.2 continue to reopen. Editing or deleting a created scene never alters its source template.
 
 ### 13.3 Scene status values
 
@@ -1090,6 +1126,17 @@ select_asset_files
 open_project_folder
 ```
 
+Phase 4.2 project-template commands:
+
+```text
+initialize_project_templates
+list_project_templates
+read_project_template(templateId)
+create_scene_from_template(templateId, title)
+```
+
+These commands accept template IDs, never frontend-supplied template paths. Rust resolves and canonicalizes all template files under the active project's `templates/` directory. Listing and source preview validate metadata and hashes without executing template code. Scene creation re-verifies the manifest and source hash, uses the local Python agent for AST-only class/import validation, copies independent source to `scenes/<scene-id>.py`, initializes its scene specification and records template provenance.
+
 Future planning and AI commands:
 
 ```text
@@ -1169,6 +1216,18 @@ Zustand is recommended for the MVP because the state model is local and moderate
 **FR-024** The application detects candidate Manim scene classes.
 **FR-025** The user can select the scene class to render.
 
+### Portable project template library
+
+**TPL-01** Every new project copies the complete versioned EVS default template pack into its own `templates/` directory.
+**TPL-02** The project-local `templates/manifest.json` is authoritative after creation and is recorded by optional pack ID, pack version and manifest hash metadata.
+**TPL-03** Existing projects expose an explicit Initialize Template Library action that never overwrites an existing `templates/` directory or its files.
+**TPL-04** The Templates sidebar is available only for an open project and provides pack identity, search, tag filtering, thumbnails, Manim/aspect compatibility, source preview and manual scene creation.
+**TPL-05** Template commands accept IDs only; every resolved descriptor, source and thumbnail path must remain inside the active project's `templates/` directory.
+**TPL-06** Listing and preview validate schema versions, duplicate IDs, canonical paths, descriptor/source hashes, PNG thumbnails, Manim compatibility and aspect compatibility without importing or executing template source.
+**TPL-07** Creating a scene re-verifies the selected template and performs AST-only scene-class and import validation before copying complete source, initializing a scene specification and recording template ID, version and hash provenance.
+**TPL-08** Scene source is independent after creation: editing, rendering or deleting the scene never mutates the project template, and application upgrades never mutate project libraries automatically.
+**TPL-09** Phase 4.2 starts no Codex process, performs no network access and exposes no AI selection or generation; a later composer may receive only the exact verified originating template as optional context.
+
 ### Rendering
 
 **FR-030** The user can render the active scene in preview mode.
@@ -1244,7 +1303,7 @@ When the application restarts, the user can reopen the project without losing sa
 
 ### NFR-04: Portability
 
-Project folders must not depend on database storage or hidden cloud data.
+Project folders must not depend on database storage, hidden cloud data, machine-global template files or application-installation template paths. Copying a complete project folder preserves its project-local template library.
 
 ### NFR-05: Maintainability
 
@@ -1433,6 +1492,12 @@ Deliverables: one selected-scene playback coordinator, global-to-local timeline 
 
 Success criterion: selecting or scrubbing to a scene positions the project playhead correctly, and either Play control drives the same Preview video without automatic scene advancement.
 
+### Phase 4.2: Portable Template Library — implemented
+
+Deliverables: an original bundled EVS default pack, project-local copy-on-creation initialization, optional schema-version-1 metadata and scene provenance, ID-bounded Tauri commands, manifest/hash/path and AST validation, bounded thumbnail access, sidebar discovery/filtering/source preview and independent scene creation.
+
+Success criterion: a project moved to another absolute path retains the exact pack, metadata, thumbnails and source; tampering and compatibility failures are structured; creating a scene stores provenance without changing the template; no Phase 4.2 path starts Codex, accesses a network or executes template source for display.
+
 ### Phase 4C: Offline specialist charter rehearsal — implemented
 
 Deliverables: six readable provider-neutral charters, a hashed six-to-eight manifest, a no-model stage-request assembler, frozen positive/negative JSONL cases, deterministic JSON reports and the deferred Codex/Sol boundary decision.
@@ -1441,7 +1506,7 @@ Success criterion: all eight artifact types are covered in the required order an
 
 ### Phase 5: AI educational planning
 
-Deliverables: provider-neutral adapter interface, one selected adapter, prompt-to-artifact stages, citation-aware context assembly, two approval workflows, targeted artifact regeneration and stage caching.
+Deliverables: provider-neutral adapter interface, a schema-bound `gpt-5.6-sol` Codex CLI adapter activating the six existing charters, prompt-to-artifact stages, citation-aware context assembly, two approval workflows, targeted artifact regeneration and stage caching. The adapter boundary follows Decision 0005 and the `SOL_5_6_SILO.md` isolation methodology.
 
 Success criterion: a prompt produces a complete reviewed planning package, but no Manim code is generated before both gates are approved.
 
@@ -1461,7 +1526,7 @@ Success criterion: the user exports one valid MP4 containing all ordered scenes 
 
 ### Phase 7: AI code generation and repair
 
-Deliverables: approved scene-specification code generation, diff review, acceptance/rejection, bounded error repair, version restoration and evaluation against deterministic benchmark tasks.
+Deliverables: a seventh Manim Scene Composer charter, approved scene-specification code generation, optional exact originating-template context, complete `SceneCodeProposal` diff review, acceptance/rejection, bounded error repair, version restoration and deterministic benchmark evaluation. Template context includes its project-local ID, version, original source and verified hash; the composer cannot choose another template, mutate the library, execute Manim or replace accepted code. Rejection preserves the scene, acceptance passes AST validation and isolated rendering, and user-triggered repair is limited to two proposals per root proposal.
 
 Success criterion: the user generates or modifies one scene from approved artifacts while retaining full control over source code and rendering.
 
@@ -1576,7 +1641,7 @@ Must not be inherited:
 
 The source pack, project-level style charter, two approval gates, immutable revision semantics, stale propagation and portable artifact folder are product-owned additions that combine project requirements with lessons from community research.
 
-No upstream source file is copied through Phase 4C. Any later direct reuse must preserve applicable copyright, license, attribution and modification notices.
+The Phase 4.2 template pack is original EVS work. Generative Manim, Math-To-Manim and `SOL_5_6_SILO.md` influence methodology, prompt design, isolation and evaluation only; no upstream template or runtime source file is copied. Any later direct reuse must preserve applicable copyright, license, attribution and modification notices.
 
 ---
 
@@ -1587,7 +1652,7 @@ No upstream source file is copied through Phase 4C. Any later direct reuse must 
 * Projects are portable local folders and require no cloud backend.
 * Level 1 local process protection remains the first-client boundary; generated code is still treated as untrusted.
 * The code-to-preview loop remains the first essential runtime capability.
-* Phases 2A-4C deliver the offline artifact workspace and charter rehearsal but no live AI provider, Codex process, provider credential, network ingestion or code-generation command.
+* Phases 2A-4C, including Phase 4.2, deliver the offline artifact workspace, portable template library and charter rehearsal but no live AI provider, Codex process, provider credential, network ingestion or code-generation command.
 * Planning artifacts and approvals are provider-neutral product contracts.
 * The full eight-artifact chain is retained rather than collapsed into direct prompt-to-code generation.
 * Two mandatory approval gates separate educational correctness from production readiness.
