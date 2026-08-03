@@ -16,7 +16,7 @@ This ledger tracks implementation against the canonical [`prd.md`](prd.md). Prod
 | 4C. Offline specialist charter rehearsal | Phase 4C; CH-01-06; FR-060-069; NFR-05, NFR-09-11 | Implemented locally | Six hashed charters, 12 frozen JSONL cases, deterministic passing report with `modelCalls: 0`, and focused Python tests | Contract/evaluation rehearsal only; semantic quality and live Codex/Sol remain deferred |
 | 5. AI educational planning | Phase 5; Section 22; FR-060-069 | Planned | - | Prompt to reviewed planning artifacts; no code generation |
 | 5A. Optional local RAG | Section 22.5; Optional Phase 5A; RAG-01-10; NFR-04, NFR-07, NFR-09-10 | Documented; implementation deferred | PRD defines the approved-source pipeline, frozen retrieval evidence, invalidation rules and local architecture boundary | No ingestion, OCR, index, embeddings, model adapter, provider credential, network call or runtime command added |
-| 6. Final multi-scene export | Phase 6; EX-01-06; FR-040-044 | Planned | - | Normalize and concatenate ordered final renders |
+| 6. Final multi-scene export | Phase 6; EX-01-06; FR-040-045; RE-08, RE-11; NFR-01-11 | Implemented locally | Python/Rust/frontend suites and strict checks passed; real three-scene `first-project` export verified with FFprobe at 1920 x 1080, 30 FPS, H.264, `yuv420p`, 84.1 seconds | Preview remains 480p/15; successful timestamped exports are retained, playable in the enlarged right-hand Preview area, and reveal is bounded by export ID |
 | 7. AI code generation and repair | Phase 7; Section 22; FR-070-074 | Planned | - | Approved scene specification to diff-first proposal, isolated render, and bounded repair |
 
 ## Increment 0 acceptance
@@ -219,3 +219,26 @@ Synchronized timeline and Preview playback (2026-08-03; FR-015, FR-030, FR-035, 
 - Completed render events retain `durationMs` as render elapsed time and add optional `mediaDurationMs` from a bounded, no-shell `ffprobe` argument array with a filtered environment.
 - Verification: `pnpm lint`, `pnpm typecheck`, `pnpm test:python` and `pnpm build` passed; Vitest passed 18 tests and Pytest passed 43 tests with 1 opt-in real-render test skipped.
 - Desktop evidence is limited to the already running responsive Tauri development process; no three-rendered-scene project was available for the planned interactive playback smoke, so that acceptance item remains open.
+
+Final multi-scene export (2026-08-03; EX-01-06, FR-040-044, RE-08, RE-11, NFR-01-11):
+
+- Export is enabled for any open project once renderer dependencies are ready and no render/export job is active; persisted `modified` and `ready` statuses do not block it.
+- Dirty editor buffers use one confirmed Save All preflight. Final presets cover every supported aspect at 720p or 1080p and exactly 24, 30 or 60 FPS; preview remains independently bounded to 854 x 480 at 15 FPS.
+- The persistent JSONL agent queues one exclusive `exportProject` job, computes final-mode render hashes, reuses matching final clips, otherwise launches isolated Manim subprocesses, normalizes clips to H.264/`yuv420p`/square pixels/no audio, and concatenates an internally generated list in `sceneOrder`.
+- Tauri accepts no frontend paths for export, cancellation or reveal. It validates active-project identity, confines final media and exports, persists final hashes separately from preview hashes, appends `exports/export-history.json` atomically, and reveals only a recorded export ID.
+- Failed/cancelled jobs remove only `.cache/export-jobs/<job-id>`; timestamped successful exports remain intact. The UI shows stage/scene progress and cancellation only while a job is active; completion enables the dedicated Final video control without leaving a persistent export modal.
+- Real Windows acceptance used `C:\Users\Firas\Desktop\manim-animations\first-project`: all three saved source hashes matched; the ordered scenes final-rendered and exported in 169.1 seconds to `exports/first-project-20260803-212917-03212628.mp4`.
+- FFprobe verified the installed MP4 as 1920 x 1080, exact 30/1 FPS, H.264, `yuv420p`, 84.100 seconds and 1,643,334 bytes. Its ordered final clips were 40.2, 38.5 and 5.5 seconds.
+- Verification: frontend lint/type-check/build passed; Vitest passed 23 tests; Pytest passed 62 tests with 2 opt-in tests skipped; Rust format passed, strict Clippy passed with `-D warnings`, and 19 Rust tests passed.
+- No provider, network, authentication, AI generation/repair or Phase 7 behavior was added.
+- The separate global Template Portfolio migration remains deferred; the existing Phase 4.2 project-local template behavior is unchanged by this export increment.
+
+Final-video Preview toggle follow-up (2026-08-03; FR-037-045, EX-05, NFR-02-03, NFR-08):
+
+- A Final video button now sits beside Export MP4 and remains disabled until export history supplies a playable latest MP4.
+- Activating it pauses scene playback, disables project-timeline Play, widens the right-hand column and mounts the final MP4 with native controls, export-quality metadata and fullscreen playback.
+- Toggling back restores the normal active-scene Preview without changing scene selection, playhead or retained preview identity.
+- Verification: frontend lint and type-check passed; 25 Vitest tests passed including disabled/readiness and toggle regressions.
+- The former completed-export card and Reveal popup are removed; the compact card exists only during active export progress/cancellation.
+- Selecting a Code scene or timeline scene is authoritative: it closes Final video mode, mounts that scene's retained Preview and immediately restores timeline Play eligibility.
+- Verification: frontend lint/type-check/build passed; 27 Vitest tests passed, including terminal-card removal and Final video readiness/toggle coverage.

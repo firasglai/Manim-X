@@ -58,6 +58,8 @@ pub struct SceneRecord {
     pub template_origin: Option<TemplateOrigin>,
     pub current_code_hash: String,
     pub last_render_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub final_render_hash: Option<String>,
     pub status: String,
     pub created_at: String,
     pub updated_at: String,
@@ -105,10 +107,76 @@ pub struct ArtifactRevisionRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RenderRecordRequest {
     pub scene_id: String,
+    #[serde(default = "preview_render_mode")]
+    pub mode: String,
     pub video_path: String,
     pub thumbnail_path: Option<String>,
     pub render_hash: String,
     pub duration_seconds: Option<f64>,
+}
+
+fn preview_render_mode() -> String {
+    "preview".into()
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportSceneRequest {
+    pub scene_id: String,
+    pub code_path: String,
+    pub class_name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportProjectRequest {
+    pub project_path: String,
+    pub project_id: String,
+    pub project_title: String,
+    pub scenes: Vec<ExportSceneRequest>,
+    pub render_settings: RenderSettings,
+    pub timeout_seconds: Option<f64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FinalRenderRecord {
+    pub scene_id: String,
+    pub video_path: String,
+    pub render_hash: String,
+    pub duration_seconds: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExportResult {
+    pub export_id: String,
+    pub path: String,
+    pub scene_ids: Vec<String>,
+    pub duration_seconds: f64,
+    pub width: u32,
+    pub height: u32,
+    pub fps: f64,
+    pub codec: String,
+    pub pixel_format: String,
+    pub file_size_bytes: u64,
+    pub render_hash: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExportRecordRequest {
+    pub project_id: String,
+    pub final_renders: Vec<FinalRenderRecord>,
+    pub export: ExportResult,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExportHistory {
+    pub schema_version: u32,
+    pub exports: Vec<ExportResult>,
 }
 
 #[derive(Default)]
@@ -224,8 +292,7 @@ impl ProjectManager {
             || settings.height < 2
             || settings.width > 8192
             || settings.height > 8192
-            || settings.fps == 0
-            || settings.fps > 120
+            || ![24, 30, 60].contains(&settings.fps)
         {
             return Err("Render settings are invalid.".into());
         }
@@ -353,6 +420,42 @@ impl ProjectManager {
         Ok(self.document()?.render_settings.clone())
     }
 
+    pub fn export_request(
+        &self,
+        timeout_seconds: Option<f64>,
+    ) -> Result<ExportProjectRequest, String> {
+        let root = self.root()?;
+        let doc = self.document()?;
+        if min_dimension(&doc.render_settings) < 720 {
+            return Err("Choose a 720p or higher export preset before exporting.".into());
+        }
+        if ![24, 30, 60].contains(&doc.render_settings.fps) {
+            return Err("Export FPS must be 24, 30, or 60.".into());
+        }
+        let mut scenes = Vec::with_capacity(doc.scene_order.len());
+        for scene_id in &doc.scene_order {
+            let scene = find_scene(doc, scene_id)?;
+            let source = safe_join(root, &scene.code_path)?;
+            let code = fs::read_to_string(&source).map_err(io_error)?;
+            if sha256(code.as_bytes()) != scene.current_code_hash {
+                return Err(format!("Scene {} has unsaved source changes.", scene.title));
+            }
+            scenes.push(ExportSceneRequest {
+                scene_id: scene.id.clone(),
+                code_path: scene.code_path.clone(),
+                class_name: scene.class_name.clone(),
+            });
+        }
+        Ok(ExportProjectRequest {
+            project_path: root.to_string_lossy().into_owned(),
+            project_id: doc.id.clone(),
+            project_title: doc.title.clone(),
+            scenes,
+            render_settings: doc.render_settings.clone(),
+            timeout_seconds,
+        })
+    }
+
     pub fn validate_render_target(
         &self,
         scene_id: &str,
@@ -399,13 +502,23 @@ impl ProjectManager {
         let video = PathBuf::from(&request.video_path)
             .canonicalize()
             .map_err(io_error)?;
-        if !video.starts_with(&root) {
-            return Err("Rendered video escaped the active project.".into());
+        let expected_video_root = match request.mode.as_str() {
+            "preview" => root.join("renders/previews"),
+            "final" => root.join("renders/final"),
+            _ => return Err("Render result mode is invalid.".into()),
+        }
+        .canonicalize()
+        .map_err(io_error)?;
+        if !video.starts_with(expected_video_root) {
+            return Err("Rendered video escaped its approved project folder.".into());
         }
         let thumbnail = match request.thumbnail_path {
             Some(path) => {
+                if request.mode != "preview" {
+                    return Err("Final renders cannot replace preview thumbnails.".into());
+                }
                 let value = PathBuf::from(path).canonicalize().map_err(io_error)?;
-                if !value.starts_with(&root) {
+                if !value.starts_with(root.join("thumbnails").canonicalize().map_err(io_error)?) {
                     return Err("Thumbnail escaped the active project.".into());
                 }
                 Some(
@@ -424,14 +537,97 @@ impl ProjectManager {
             .to_string_lossy()
             .replace('\\', "/");
         let scene = find_scene_mut(self.document_mut()?, &request.scene_id)?;
-        scene.preview_path = Some(relative_video);
-        scene.thumbnail_path = thumbnail;
-        scene.last_render_hash = Some(request.render_hash);
+        if request.mode == "preview" {
+            scene.preview_path = Some(relative_video);
+            scene.thumbnail_path = thumbnail;
+            scene.last_render_hash = Some(request.render_hash);
+        } else {
+            scene.final_path = Some(relative_video);
+            scene.final_render_hash = Some(request.render_hash);
+        }
         scene.duration_seconds = request.duration_seconds;
         scene.status = "ready".into();
         scene.updated_at = timestamp();
         self.persist()?;
         self.snapshot()
+    }
+
+    pub fn record_export_result(
+        &mut self,
+        mut request: ExportRecordRequest,
+    ) -> Result<ProjectSnapshot, String> {
+        if self.document()?.id != request.project_id {
+            return Err("The completed export belongs to a different active project.".into());
+        }
+        for render in request.final_renders {
+            self.record_render_result(RenderRecordRequest {
+                scene_id: render.scene_id,
+                mode: "final".into(),
+                video_path: render.video_path,
+                thumbnail_path: None,
+                render_hash: render.render_hash,
+                duration_seconds: render.duration_seconds,
+            })?;
+        }
+        let root = self.root()?.to_owned();
+        let exports_root = root.join("exports").canonicalize().map_err(io_error)?;
+        let export_path = PathBuf::from(&request.export.path)
+            .canonicalize()
+            .map_err(io_error)?;
+        if !export_path.starts_with(&exports_root) || !export_path.is_file() {
+            return Err("Exported video escaped the active project's exports folder.".into());
+        }
+        let settings = self.document()?.render_settings.clone();
+        if request.export.width != settings.width
+            || request.export.height != settings.height
+            || (request.export.fps - f64::from(settings.fps)).abs() > 0.01
+            || request.export.codec != "h264"
+            || request.export.pixel_format != "yuv420p"
+            || request.export.duration_seconds <= 0.0
+            || request.export.file_size_bytes == 0
+        {
+            return Err("Export metadata does not match the active project settings.".into());
+        }
+        request.export.path = export_path
+            .strip_prefix(&root)
+            .map_err(io_error)?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let mut history = load_export_history(&root)?;
+        if history
+            .exports
+            .iter()
+            .any(|entry| entry.export_id == request.export.export_id)
+        {
+            return Err("Export result was already recorded.".into());
+        }
+        history.exports.push(request.export);
+        write_json_atomic(
+            &root.join("exports/export-history.json"),
+            &serde_json::to_value(history).map_err(io_error)?,
+        )?;
+        self.persist()?;
+        self.snapshot()
+    }
+
+    pub fn export_history(&self) -> Result<ExportHistory, String> {
+        load_export_history(self.root()?)
+    }
+
+    pub fn export_path(&self, export_id: &str) -> Result<PathBuf, String> {
+        let root = self.root()?;
+        let entry = load_export_history(root)?
+            .exports
+            .into_iter()
+            .find(|entry| entry.export_id == export_id)
+            .ok_or("Export was not found.")?;
+        let path = safe_join(root, &entry.path)?
+            .canonicalize()
+            .map_err(io_error)?;
+        if !path.starts_with(root.join("exports").canonicalize().map_err(io_error)?) {
+            return Err("Export path escaped the active project.".into());
+        }
+        Ok(path)
     }
 
     pub fn import_assets(
@@ -895,6 +1091,7 @@ fn new_scene_from_code(
         template_origin,
         current_code_hash: sha256(code.as_bytes()),
         last_render_hash: None,
+        final_render_hash: None,
         status: "modified".into(),
         created_at: now.clone(),
         updated_at: now,
@@ -991,6 +1188,26 @@ fn revoke_affected_gates(root: &Path, changed: &str) -> Result<(), String> {
     run["status"] = Value::String("waiting_approval".into());
     run.as_object_mut().map(|value| value.remove("completedAt"));
     write_json_atomic(&path, &run)
+}
+
+fn load_export_history(root: &Path) -> Result<ExportHistory, String> {
+    let path = root.join("exports/export-history.json");
+    if !path.exists() {
+        return Ok(ExportHistory {
+            schema_version: 1,
+            exports: Vec::new(),
+        });
+    }
+    let history: ExportHistory =
+        serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)?;
+    if history.schema_version != 1 {
+        return Err("Unsupported export history schema.".into());
+    }
+    Ok(history)
+}
+
+fn min_dimension(settings: &RenderSettings) -> u32 {
+    settings.width.min(settings.height)
 }
 
 fn validate_project(root: &Path, doc: &ProjectDocument) -> Result<(), String> {
@@ -1339,5 +1556,88 @@ mod tests {
                 .source,
             prepared.source
         );
+    }
+
+    #[test]
+    fn export_request_and_history_are_bounded_to_the_active_project() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let created = manager
+            .create(temp.0.to_str().unwrap(), "Export Course")
+            .unwrap();
+        let root = PathBuf::from(&created.root_path);
+        let scene_id = created.project.scene_order[0].clone();
+        let request = manager.export_request(Some(300.0)).unwrap();
+        assert_eq!(request.project_id, created.project.id);
+        assert_eq!(request.scenes[0].scene_id, scene_id);
+        assert_eq!(
+            (
+                request.render_settings.width,
+                request.render_settings.height,
+                request.render_settings.fps
+            ),
+            (1920, 1080, 30)
+        );
+
+        let final_path = root.join("renders/final").join(format!("{scene_id}.mp4"));
+        let export_path = root.join("exports/export-course-20260803.mp4");
+        fs::write(&final_path, b"final-media").unwrap();
+        fs::write(&export_path, b"combined-media").unwrap();
+        let result = manager
+            .record_export_result(ExportRecordRequest {
+                project_id: created.project.id.clone(),
+                final_renders: vec![FinalRenderRecord {
+                    scene_id: scene_id.clone(),
+                    video_path: final_path.to_string_lossy().into_owned(),
+                    render_hash: "a".repeat(64),
+                    duration_seconds: Some(1.0),
+                }],
+                export: ExportResult {
+                    export_id: "export_1".into(),
+                    path: export_path.to_string_lossy().into_owned(),
+                    scene_ids: vec![scene_id.clone()],
+                    duration_seconds: 1.0,
+                    width: 1920,
+                    height: 1080,
+                    fps: 30.0,
+                    codec: "h264".into(),
+                    pixel_format: "yuv420p".into(),
+                    file_size_bytes: 14,
+                    render_hash: "b".repeat(64),
+                    created_at: "2026-08-03T00:00:00Z".into(),
+                },
+            })
+            .unwrap();
+        let scene = result
+            .project
+            .scenes
+            .iter()
+            .find(|item| item.id == scene_id)
+            .unwrap();
+        assert_eq!(
+            scene.final_path.as_deref(),
+            Some(format!("renders/final/{scene_id}.mp4").as_str())
+        );
+        assert_eq!(
+            scene.final_render_hash.as_deref(),
+            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        );
+        let history = manager.export_history().unwrap();
+        assert_eq!(history.exports.len(), 1);
+        assert_eq!(
+            history.exports[0].path,
+            "exports/export-course-20260803.mp4"
+        );
+        assert_eq!(
+            manager.export_path("export_1").unwrap(),
+            export_path.canonicalize().unwrap()
+        );
+        assert!(manager
+            .record_export_result(ExportRecordRequest {
+                project_id: "other-project".into(),
+                final_renders: vec![],
+                export: history.exports[0].clone(),
+            })
+            .is_err());
     }
 }

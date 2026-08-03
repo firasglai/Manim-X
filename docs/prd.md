@@ -1015,7 +1015,9 @@ When the hash matches the last successful render, the existing output may be reu
 
 ### EX-01: Scene validation
 
-Every scene must have a successful final render before export.
+Every scene must have a successful final render before export. Export uses saved source code in visible order. If editor buffers are dirty, the UI offers one confirmed Save All operation and aborts before rendering if any scene cannot be saved. A `modified` scene status means its preview is stale and does not by itself block final export.
+
+Final output presets are 1280 x 720 or 1920 x 1080 for 16:9, 720 x 1280 or 1080 x 1920 for 9:16, and 720 x 720 or 1080 x 1080 for 1:1, at exactly 24, 30 or 60 FPS. Existing valid custom resolutions with a short edge of at least 720 pixels remain valid; older lower-resolution settings are upgraded through confirmed export preflight. Preview quality remains independent and bounded to 854 x 480 at 15 FPS.
 
 ### EX-02: Consistent media format
 
@@ -1039,7 +1041,7 @@ The MVP export format will be:
 * MP4 container.
 * H.264 video.
 * `yuv420p` pixel format.
-* No audio unless all scenes contain compatible audio.
+* No audio in the Phase 6 MVP.
 
 ### EX-05: Export result
 
@@ -1050,6 +1052,9 @@ The export result must include:
 * Resolution.
 * File size.
 * Export timestamp.
+* Ordered scene IDs, codec, pixel format, frame rate and content render hash.
+
+Successful results are appended atomically to `exports/export-history.json`; timestamped MP4 files are retained.
 
 ### EX-06: Failure behavior
 
@@ -1120,8 +1125,11 @@ stop_render_agent
 render_scene
 cancel_render
 export_project
+cancel_export(jobId)
+record_export_result
+list_export_history
 check_dependencies
-reveal_in_file_explorer
+reveal_export(exportId)
 select_asset_files
 open_project_folder
 ```
@@ -1248,6 +1256,7 @@ Zustand is recommended for the MVP because the state model is local and moderate
 **FR-042** Scenes are concatenated in the visible order.
 **FR-043** Export progress is displayed.
 **FR-044** The user can open the exported file location.
+**FR-045** Once a successful export is recorded, a Final video control becomes enabled beside Export MP4 and toggles the latest complete project MP4 into the enlarged right-hand Preview area without mutating synchronized scene playback state. Selecting any scene from Code or the timeline automatically returns the right-hand area to that scene's Preview and restores timeline playback.
 
 ### Dependencies
 
@@ -1518,9 +1527,9 @@ Deliverables: approved-source ingestion, deterministic local extraction with sou
 
 Success criterion: given the same approved source-pack revision, retrieval settings and query, the application reproduces the ordered evidence used by a cited planning artifact without network access.
 
-### Phase 6: Final multi-scene export
+### Phase 6: Final multi-scene export - implemented
 
-Deliverables: final-quality rendering, normalization, FFmpeg concatenation, export progress and final player.
+Deliverables: final-quality rendering, final-mode cache identity, 720p/1080p and 24/30/60 presets, H.264/`yuv420p` normalization, ordered FFmpeg concatenation, cancellation, atomic history, progress, final player and reveal-by-export-ID.
 
 Success criterion: the user exports one valid MP4 containing all ordered scenes through the reliable manual production path.
 

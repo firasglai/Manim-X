@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Callable
+
+from renderer_agent.rendering.engine import build_render_environment, _terminate_process_tree
+
+
+class ExportCancelled(RuntimeError):
+    pass
+
+
+class ExportFailure(RuntimeError):
+    def __init__(self, category: str, message: str, details: str | None = None) -> None:
+        super().__init__(message)
+        self.category = category
+        self.message = message
+        self.details = details
+
+
+def normalize_video(
+    source: Path,
+    destination: Path,
+    width: int,
+    height: int,
+    fps: int,
+    cancelled: Callable[[], bool],
+) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    filter_graph = (
+        f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps={fps}"
+    )
+    command = [
+        "ffmpeg", "-y", "-i", str(source), "-an", "-vf", filter_graph,
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(fps),
+        "-movflags", "+faststart", str(destination),
+    ]
+    _run_ffmpeg(command, destination.parent, cancelled, "normalization")
+
+
+def concatenate_videos(
+    sources: list[Path], destination: Path, cancelled: Callable[[], bool]
+) -> None:
+    if not sources:
+        raise ExportFailure("EXPORT_VALIDATION_ERROR", "The project has no scene videos to export.")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    concat_file = destination.parent / "concat.txt"
+    concat_file.write_text(
+        "".join(f"file '{_concat_escape(path.resolve())}'\n" for path in sources), encoding="utf-8"
+    )
+    command = [
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file),
+        "-c", "copy", "-movflags", "+faststart", str(destination),
+    ]
+    _run_ffmpeg(command, destination.parent, cancelled, "concatenation")
+
+
+def install_export(temporary: Path, exports_dir: Path, project_title: str, job_id: str) -> Path:
+    exports_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    destination = exports_dir / f"{_slug(project_title) or 'educational-video'}-{stamp}-{job_id[-8:]}.mp4"
+    install_tmp = destination.with_suffix(".mp4.tmp")
+    shutil.copy2(temporary, install_tmp)
+    os.replace(install_tmp, destination)
+    return destination.resolve()
+
+
+def probe_export(path: Path) -> dict[str, object]:
+    command = [
+        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+        "stream=codec_name,pix_fmt,width,height,avg_frame_rate:format=duration,size",
+        "-of", "json", str(path),
+    ]
+    try:
+        process = subprocess.run(
+            command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=build_render_environment(), shell=False, timeout=20, check=False,
+        )
+        payload = json.loads(process.stdout) if process.returncode == 0 else {}
+        stream = payload.get("streams", [{}])[0]
+        media_format = payload.get("format", {})
+        width = int(stream.get("width", 0))
+        height = int(stream.get("height", 0))
+        fps = _rate(stream.get("avg_frame_rate", "0/1"))
+        duration = float(media_format.get("duration", 0))
+        size = int(media_format.get("size", path.stat().st_size))
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError, subprocess.TimeoutExpired) as exc:
+        raise ExportFailure("FFPROBE_ERROR", "The exported MP4 could not be validated.", str(exc)) from exc
+    if (
+        width <= 0 or height <= 0 or fps <= 0 or duration <= 0
+        or stream.get("codec_name") != "h264" or stream.get("pix_fmt") != "yuv420p"
+    ):
+        raise ExportFailure(
+            "EXPORT_VALIDATION_ERROR", "FFprobe rejected the exported MP4.",
+            json.dumps(payload, sort_keys=True),
+        )
+    return {
+        "durationSeconds": duration, "width": width, "height": height, "fps": fps,
+        "codec": "h264", "pixelFormat": "yuv420p", "fileSizeBytes": size,
+    }
+
+
+def compute_export_hash(scene_hashes: list[str], width: int, height: int, fps: int) -> str:
+    payload = {"sceneHashes": scene_hashes, "width": width, "height": height, "fps": fps, "audio": False}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _run_ffmpeg(
+    command: list[str], cwd: Path, cancelled: Callable[[], bool], stage: str
+) -> None:
+    stdout_path = cwd / f"ffmpeg-{stage}.stdout.log"
+    stderr_path = cwd / f"ffmpeg-{stage}.stderr.log"
+    kwargs: dict[str, object] = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    try:
+        with stdout_path.open("w", encoding="utf-8") as stdout, stderr_path.open("w", encoding="utf-8") as stderr:
+            process = subprocess.Popen(
+                command, cwd=cwd, env=build_render_environment(), stdin=subprocess.DEVNULL,
+                stdout=stdout, stderr=stderr, text=True, shell=False, **kwargs,
+            )
+            while process.poll() is None:
+                if cancelled():
+                    _terminate_process_tree(process)
+                    raise ExportCancelled("Export was cancelled.")
+                time.sleep(0.05)
+    except OSError as exc:
+        raise ExportFailure("MISSING_DEPENDENCY", "FFmpeg could not be started.", str(exc)) from exc
+    if process.returncode != 0:
+        details = stderr_path.read_text(encoding="utf-8", errors="replace")[-16_000:]
+        raise ExportFailure("FFMPEG_ERROR", f"FFmpeg {stage} failed.", details.strip() or None)
+    if not Path(command[-1]).is_file():
+        raise ExportFailure("FFMPEG_ERROR", f"FFmpeg {stage} completed without producing an MP4.")
+
+
+def _concat_escape(path: Path) -> str:
+    return path.as_posix().replace("'", "'\\''")
+
+
+def _rate(value: object) -> float:
+    text = str(value)
+    if "/" not in text:
+        return float(text)
+    numerator, denominator = text.split("/", 1)
+    return float(numerator) / float(denominator)
+
+
+def _slug(value: str) -> str:
+    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", value.lower())).strip("-")

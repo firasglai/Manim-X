@@ -4,12 +4,14 @@ mod template_library;
 
 use agent_manager::{AgentManager, AgentStatus};
 use project_manager::{
-    ArtifactRevisionRequest, ProjectManager, ProjectSnapshot, RenderRecordRequest, SceneUpdate,
+    ArtifactRevisionRequest, ExportRecordRequest, ProjectManager, ProjectSnapshot,
+    RenderRecordRequest, SceneUpdate,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     path::{Path, PathBuf},
+    process::Command,
     sync::Mutex,
 };
 use tauri::{AppHandle, Manager, State, WindowEvent};
@@ -127,6 +129,33 @@ fn render_scene(
         "jobId": request.job_id,
         "renderSettings": render_settings,
     }))
+}
+
+#[tauri::command]
+fn export_project(
+    app: AppHandle,
+    agent: State<'_, AgentState>,
+    project: State<'_, ProjectState>,
+) -> Result<Value, String> {
+    let request = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .export_request(Some(300.0))?;
+    let mut agent = agent
+        .lock()
+        .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
+    if !agent.is_running() {
+        agent.start(app)?;
+    }
+    agent.export_project(serde_json::to_value(request).map_err(|error| error.to_string())?)
+}
+
+#[tauri::command]
+fn cancel_export(state: State<'_, AgentState>, job_id: String) -> Result<Value, String> {
+    state
+        .lock()
+        .map_err(|_| "Renderer agent state is unavailable.".to_owned())?
+        .cancel_render(&job_id)
 }
 
 #[tauri::command]
@@ -349,11 +378,64 @@ fn record_render_result(
     Ok(snapshot)
 }
 
+#[tauri::command]
+fn record_export_result(
+    app: AppHandle,
+    state: State<'_, ProjectState>,
+    request: ExportRecordRequest,
+) -> Result<ProjectSnapshot, String> {
+    let snapshot = state
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .record_export_result(request)?;
+    allow_project_media(&app, &snapshot)?;
+    Ok(snapshot)
+}
+
+#[tauri::command]
+fn list_export_history(
+    state: State<'_, ProjectState>,
+) -> Result<project_manager::ExportHistory, String> {
+    state
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .export_history()
+}
+
+#[tauri::command]
+fn reveal_export(state: State<'_, ProjectState>, export_id: String) -> Result<(), String> {
+    let path = state
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .export_path(&export_id)?;
+    #[cfg(target_os = "windows")]
+    let status = Command::new("explorer")
+        .arg(format!("/select,{}", path.to_string_lossy()))
+        .status();
+    #[cfg(target_os = "macos")]
+    let status = Command::new("open").arg("-R").arg(&path).status();
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    let status = Command::new("xdg-open")
+        .arg(path.parent().ok_or("Export folder is unavailable.")?)
+        .status();
+    let status = status.map_err(|error| format!("Could not open the export location: {error}"))?;
+    if !status.success() {
+        return Err("The file explorer could not reveal the export.".into());
+    }
+    Ok(())
+}
+
 fn allow_project_media(app: &AppHandle, snapshot: &ProjectSnapshot) -> Result<(), String> {
     let root = non_verbatim_path(Path::new(&snapshot.root_path));
     let scope = app.asset_protocol_scope();
     scope
         .allow_directory(root.join("renders").join("previews"), true)
+        .map_err(|error| error.to_string())?;
+    scope
+        .allow_directory(root.join("renders").join("final"), true)
+        .map_err(|error| error.to_string())?;
+    scope
+        .allow_directory(root.join("exports"), true)
         .map_err(|error| error.to_string())?;
     scope
         .allow_directory(root.join("thumbnails"), true)
@@ -486,7 +568,9 @@ pub fn run() {
             validate_planning_artifact,
             validate_planning_run,
             render_scene,
+            export_project,
             cancel_render,
+            cancel_export,
             stop_render_agent,
             create_project,
             open_project,
@@ -504,6 +588,9 @@ pub fn run() {
             read_scene_code,
             write_scene_code,
             record_render_result,
+            record_export_result,
+            list_export_history,
+            reveal_export,
             import_assets,
             read_planning_artifact,
             list_planning_artifact_revisions,

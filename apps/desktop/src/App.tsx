@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import "./App.css";
 import { CodeWorkspace } from "./components/CodeWorkspace";
+import { ExportPanel } from "./components/ExportPanel";
 import { EditWorkspace } from "./components/EditWorkspace";
+import { FinalVideoPreview } from "./components/FinalVideoPreview";
 import { PlanningWorkspace } from "./components/PlanningWorkspace";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { ProjectBar } from "./components/ProjectBar";
@@ -13,15 +15,16 @@ import { TimelinePanel } from "./components/TimelinePanel";
 import { TemplatesWorkspace } from "./components/TemplatesWorkspace";
 import { useDependencyCheck } from "./hooks/useDependencyCheck";
 import { buildTimelineSegments, clampSceneTime, findTimelineSegment } from "./playback/timeline";
+import { useExportStore } from "./state/exportStore";
 import { usePlaybackStore } from "./state/playbackStore";
 import { useRenderStore } from "./state/renderStore";
 import { useStudioStore } from "./state/studioStore";
 import type { ProjectSnapshot, TemplateContent, TemplateLibrarySnapshot } from "./types/project";
 import {
-  cancelRender, createProject, createScene, createSceneFromTemplate, deleteScene, duplicateScene, importAssets,
-  initializeProjectTemplates, isDesktopRuntime, listenToRenderEvents, listProjectTemplates, localMediaUrl, openProject,
-  readProjectTemplate, readSceneCode, recordRenderResult, renderScene, reorderScenes, saveProject, updateRenderSettings,
-  updateScene, writeSceneCode,
+  cancelExport, cancelRender, createProject, createScene, createSceneFromTemplate, deleteScene, duplicateScene, exportProject, importAssets,
+  initializeProjectTemplates, isDesktopRuntime, listenToExportEvents, listenToRenderEvents, listExportHistory, listProjectTemplates,
+  localMediaUrl, openProject, readProjectTemplate, readSceneCode, recordExportResult, recordRenderResult, renderScene,
+  reorderScenes, saveProject, updateRenderSettings, updateScene, writeSceneCode,
 } from "./services/tauriCommands";
 
 const RECENT_KEY = "evs.recent-projects.v1";
@@ -30,6 +33,7 @@ const projectMediaPath = (root: string, relative: string | null | undefined) => 
 export default function App() {
   const studio = useStudioStore();
   const render = useRenderStore();
+  const exporting = useExportStore();
   const playback = usePlaybackStore();
   const dependencies = useDependencyCheck();
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
@@ -37,6 +41,7 @@ export default function App() {
   const [templateLibrary, setTemplateLibrary] = useState<TemplateLibrarySnapshot | null>(null);
   const [templateSource, setTemplateSource] = useState<TemplateContent | null>(null);
   const [templateLoading, setTemplateLoading] = useState(false);
+  const [finalVideoOpen, setFinalVideoOpen] = useState(false);
   const [recentPaths, setRecentPaths] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as string[]; } catch { return []; }
   });
@@ -54,7 +59,7 @@ export default function App() {
         setNotice("Preview rendered successfully.");
         const mediaDurationSeconds = result.mediaDurationMs && result.mediaDurationMs > 0 ? result.mediaDurationMs / 1000 : null;
         void recordRenderResult({
-          sceneId: result.sceneId, videoPath: result.videoPath, thumbnailPath: result.thumbnailPath,
+          sceneId: result.sceneId, mode: "preview", videoPath: result.videoPath, thumbnailPath: result.thumbnailPath,
           renderHash: result.renderHash, durationSeconds: mediaDurationSeconds,
         }).then((snapshot) => {
           setProject(snapshot);
@@ -72,6 +77,31 @@ export default function App() {
             }, segment?.startSeconds ?? 0);
           }
         }).catch((error) => setNotice(`Preview rendered, but its project record could not be saved: ${String(error)}`));
+      }
+    }).then((unlisten) => { dispose = unlisten; });
+    return () => dispose?.();
+  }, []);
+
+  useEffect(() => {
+    if (!isDesktopRuntime()) return;
+    let dispose: (() => void) | undefined;
+    void listenToExportEvents((event) => {
+      useExportStore.getState().applyEvent(event);
+      const result = event.result;
+      if (event.event === "completed" && result?.projectId && result.export) {
+        const finalRenders = (result.finalRenders ?? []).map((item) => ({
+          sceneId: item.sceneId,
+          videoPath: item.videoPath,
+          renderHash: item.renderHash,
+          durationSeconds: item.mediaDurationMs && item.mediaDurationMs > 0 ? item.mediaDurationMs / 1000 : item.durationSeconds ?? null,
+        }));
+        void recordExportResult({ projectId: result.projectId, finalRenders, export: result.export }).then((snapshot) => {
+          setProject(snapshot);
+          useStudioStore.getState().syncSceneRecords(snapshot.project.scenes);
+          setNotice("All scenes were exported successfully.");
+        }).catch((error) => setNotice(`MP4 created, but export history could not be saved: ${String(error)}`));
+      } else if (event.event === "failed") {
+        setNotice(event.error?.category === "CANCELLED" ? "Export cancelled. Previous exports were preserved." : `Export failed: ${event.error?.message ?? "Unknown error"}`);
       }
     }).then((unlisten) => { dispose = unlisten; });
     return () => dispose?.();
@@ -115,7 +145,11 @@ export default function App() {
     const next = [rootPath, ...recentPaths.filter((path) => path !== rootPath)].slice(0, 8);
     setRecentPaths(next); localStorage.setItem(RECENT_KEY, JSON.stringify(next));
   };
-  const canReplaceProject = () => !studio.dirtySceneIds.length || window.confirm("Discard unsaved scene edits and change projects?");
+  const exportActive = exporting.status === "queued" || exporting.status === "exporting";
+  const canReplaceProject = () => {
+    if (exportActive) { setNotice("Wait for or cancel the active export before changing projects."); return false; }
+    return !studio.dirtySceneIds.length || window.confirm("Discard unsaved scene edits and change projects?");
+  };
   const loadSnapshot = async (snapshot: ProjectSnapshot, preferredSceneId?: string, resetRender = true) => {
     const entries = await Promise.all(snapshot.project.scenes.map(async (scene) => [scene.id, await readSceneCode(scene.id)] as const));
     if (resetRender) useRenderStore.getState().reset();
@@ -129,6 +163,12 @@ export default function App() {
     const selected = snapshot.project.scenes.find((scene) => scene.id === selectedId);
     const loadedSegments = buildTimelineSegments(useStudioStore.getState().scenes);
     const selectedSegment = loadedSegments.find((segment) => segment.sceneId === selectedId);
+    try {
+      const history = await listExportHistory();
+      const latest = history.exports[history.exports.length - 1];
+      useExportStore.getState().reset();
+      if (latest) useExportStore.getState().applyEvent({ id: "export-history", event: "completed", result: { export: latest } });
+    } catch { useExportStore.getState().reset(); }
     usePlaybackStore.getState().selectScene({
       sceneId: selectedId,
       path: projectMediaPath(snapshot.rootPath, selected?.previewPath),
@@ -157,6 +197,7 @@ export default function App() {
   };
   const selectScene = (sceneId: string, openCode = false, localSeconds = 0) => {
     studio.selectScene(sceneId, openCode);
+    setFinalVideoOpen(false);
     const segment = segments.find((item) => item.sceneId === sceneId);
     const summary = studio.scenes.find((scene) => scene.id === sceneId);
     const record = project?.project.scenes.find((scene) => scene.id === sceneId);
@@ -178,8 +219,44 @@ export default function App() {
       setNotice("Scene code and metadata saved locally.");
     } catch (error) { setNotice(String(error)); }
   };
+  const requestExport = async () => {
+    if (!project || exportActive) return;
+    try {
+      const dirtyIds = [...useStudioStore.getState().dirtySceneIds];
+      if (dirtyIds.length && !window.confirm(`Save ${dirtyIds.length} edited scene${dirtyIds.length === 1 ? "" : "s"} and export the full project?`)) return;
+      for (const sceneId of dirtyIds) {
+        const scene = useStudioStore.getState().scenes.find((item) => item.id === sceneId);
+        if (!scene) throw new Error(`Scene ${sceneId} is no longer available.`);
+        await writeSceneCode(scene.id, scene.code);
+        await updateScene(scene.id, { className: scene.className, title: scene.title });
+        useStudioStore.getState().markSceneSaved(scene.id);
+      }
+      let snapshot = await saveProject();
+      const settings = snapshot.project.renderSettings;
+      if (Math.min(settings.width, settings.height) < 720) {
+        if (!window.confirm("Final export requires at least 720p. Upgrade this project's export quality to 720p and continue?")) return;
+        const dimensions = settings.aspectRatio === "9:16" ? { width: 720, height: 1280 }
+          : settings.aspectRatio === "1:1" ? { width: 720, height: 720 }
+          : { width: 1280, height: 720 };
+        snapshot = await updateRenderSettings({ ...settings, ...dimensions });
+      }
+      setProject(snapshot);
+      studio.syncSceneRecords(snapshot.project.scenes);
+      useExportStore.getState().reset();
+      await exportProject();
+      setNotice(`Final export started at ${snapshot.project.renderSettings.width}×${snapshot.project.renderSettings.height} and ${snapshot.project.renderSettings.fps} FPS.`);
+    } catch (error) {
+      useExportStore.getState().reset();
+      setNotice(`Export could not start: ${String(error)}`);
+    }
+  };
+  const stopExport = async () => {
+    const jobId = useExportStore.getState().activeJobId;
+    if (!jobId) return;
+    try { await cancelExport(jobId); } catch (error) { setNotice(String(error)); }
+  };
   const requestRender = async () => {
-    if (!project || !active || studio.dirtySceneIds.includes(active.id)) return;
+    if (!project || !active || exportActive || studio.dirtySceneIds.includes(active.id)) return;
     try { await renderScene({ sceneId: active.id, codePath: active.codePath, className: active.className, mode: "preview", timeoutSeconds: studio.settings.maxDurationSeconds }); }
     catch (error) { setNotice(String(error)); }
   };
@@ -220,6 +297,24 @@ export default function App() {
     try { setProject(await updateRenderSettings({ ...project.project.renderSettings, ...dimensions, aspectRatio: value })); }
     catch (error) { setNotice(String(error)); }
   };
+  const changeExportQuality = async (quality: "720p" | "1080p") => {
+    if (!project) return;
+    const aspect = project.project.renderSettings.aspectRatio;
+    const high = quality === "1080p";
+    const dimensions = aspect === "9:16"
+      ? { width: high ? 1080 : 720, height: high ? 1920 : 1280 }
+      : aspect === "1:1"
+        ? { width: high ? 1080 : 720, height: high ? 1080 : 720 }
+        : { width: high ? 1920 : 1280, height: high ? 1080 : 720 };
+    try { setProject(await updateRenderSettings({ ...project.project.renderSettings, ...dimensions })); playback.markOutdated(); }
+    catch (error) { setNotice(String(error)); }
+  };
+  const changeExportFps = async (fps: 24 | 30 | 60) => {
+    if (!project) return;
+    try { setProject(await updateRenderSettings({ ...project.project.renderSettings, fps })); playback.markOutdated(); }
+    catch (error) { setNotice(String(error)); }
+  };
+
   const chooseAssets = async () => {
     if (!project) return;
     const selected = await open({ multiple: true, directory: false, title: "Import local image assets" });
@@ -305,19 +400,33 @@ export default function App() {
     const clamped = clampSceneTime(activeSegment, localSeconds);
     playback.reportMediaTime(active.id, activeSegment.startSeconds + clamped, clamped);
   };
+  const completedExportPath = exporting.result?.path && project
+    ? (/^(?:[A-Za-z]:[\\/]|\\\\)/.test(exporting.result.path) ? exporting.result.path : projectMediaPath(project.rootPath, exporting.result.path))
+    : null;
+  const exportVideoUrl = completedExportPath && isDesktopRuntime() ? localMediaUrl(completedExportPath, exporting.result?.renderHash ?? null) : null;
+  useEffect(() => {
+    if (!exportVideoUrl) setFinalVideoOpen(false);
+  }, [exportVideoUrl]);
+  const toggleFinalVideo = () => {
+    if (!exportVideoUrl || !exporting.result) return;
+    playback.setPlaying(false);
+    setFinalVideoOpen((value) => !value);
+  };
+
 
   return <main className="app-shell">
     <ProjectSidebar activeProject={project?.project.title ?? "Sample workspace"} rendererReady={dependencies.report?.readyForRendering ?? false} projectOpen={Boolean(project)} templatesActive={studio.activeTab === "templates"} recentPaths={recentPaths} onCreateProject={() => void createLocal()} onOpenProject={() => void openLocal()} onOpenTemplates={() => studio.setActiveTab("templates")} onOpenRecent={(path) => void openLocalPath(path)} />
     <section className="studio-shell">
-      <div className="studio-top"><div className="workbench-panel"><StudioTabs activeTab={studio.activeTab} onChange={studio.setActiveTab} /><div className="workbench-content">
+      <div className={finalVideoOpen ? "studio-top final-video-open" : "studio-top"}><div className="workbench-panel"><StudioTabs activeTab={studio.activeTab} onChange={studio.setActiveTab} /><div className="workbench-content">
         {studio.activeTab === "edit" && <EditWorkspace />}
-        {studio.activeTab === "code" && <CodeWorkspace scenes={studio.scenes} activeSceneId={studio.activeSceneId} detailOpen={studio.codeDetailOpen} dirtySceneIds={studio.dirtySceneIds} onSelectScene={(id) => selectScene(id, true)} onBack={studio.closeCodeDetail} onCodeChange={(id, code) => { studio.setSceneCode(id, code); playback.markOutdated(); }} onClassChange={studio.setSceneClass} onRequestRender={() => void requestRender()} onCreateScene={() => void addScene()} onDeleteScene={(id) => void removeScene(id)} onDuplicateScene={(id) => void copyScene(id)} onRenameScene={() => void renameActive()} onImportAssets={() => void chooseAssets()} renderDisabled={!project || !dependencies.report?.readyForRendering || studio.dirtySceneIds.includes(studio.activeSceneId) || render.status === "rendering" || render.status === "queued"} />}
+        {studio.activeTab === "code" && <CodeWorkspace scenes={studio.scenes} activeSceneId={studio.activeSceneId} detailOpen={studio.codeDetailOpen} dirtySceneIds={studio.dirtySceneIds} onSelectScene={(id) => selectScene(id, true)} onBack={studio.closeCodeDetail} onCodeChange={(id, code) => { studio.setSceneCode(id, code); playback.markOutdated(); }} onClassChange={studio.setSceneClass} onRequestRender={() => void requestRender()} onCreateScene={() => void addScene()} onDeleteScene={(id) => void removeScene(id)} onDuplicateScene={(id) => void copyScene(id)} onRenameScene={() => void renameActive()} onImportAssets={() => void chooseAssets()} renderDisabled={!project || !dependencies.report?.readyForRendering || exportActive || studio.dirtySceneIds.includes(studio.activeSceneId) || render.status === "rendering" || render.status === "queued"} />}
         {studio.activeTab === "planning" && <PlanningWorkspace projectOpen={Boolean(project)} activeSceneId={studio.activeSceneId} />}
         {studio.activeTab === "templates" && <TemplatesWorkspace projectOpen={Boolean(project)} snapshot={templateLibrary} source={templateSource} loading={templateLoading} thumbnailUrl={(relativePath, hash) => { const path = projectMediaPath(project?.rootPath ?? "", `templates/${relativePath}`); return path && isDesktopRuntime() ? localMediaUrl(path, hash) : null; }} onInitialize={() => void initializeTemplates()} onRefresh={() => void refreshTemplates()} onPreview={(id) => void previewTemplateSource(id)} onCreate={(id, title) => void addSceneFromTemplate(id, title)} />}
-        {studio.activeTab === "settings" && <SettingsWorkspace aiRules={studio.settings.aiRules} aspectRatio={studio.settings.aspectRatio} maxDurationSeconds={studio.settings.maxDurationSeconds} generatorModel={studio.settings.generatorModel} onAiRulesChange={studio.setAiRules} onAspectRatioChange={(value) => void changeAspect(value)} onMaxDurationChange={studio.setMaxDurationSeconds} onGeneratorModelChange={studio.setGeneratorModel} />}
-      </div></div><PreviewPanel scene={active} aspectRatio={studio.settings.aspectRatio} isPlaying={playback.isPlaying} onPlayingChange={setPlaying} localTimeSeconds={playback.sceneTimeSeconds} durationSeconds={activeSegment?.durationSeconds ?? 0} pendingSeek={playback.pendingSeek} onSeekRequest={seekPreview} onMediaTimeChange={reportMediaTime} onDurationChange={(duration) => playback.reconcileDuration(active.id, duration)} onSeekApplied={playback.clearPendingSeek} onEnded={() => playback.setPlaying(false)} previewUrl={previewUrl} renderStatus={render.status} elapsedMs={render.elapsedMs} outdated={playback.selectedPreview?.outdated ?? false} onCancel={() => render.activeJobId && void cancelRender(render.activeJobId)} onPlaybackError={setNotice} /></div>
-      <TimelinePanel scenes={studio.scenes} segments={segments} activeSceneId={studio.activeSceneId} playheadSeconds={playback.projectTimeSeconds} isPlaying={playback.isPlaying} canPlay={Boolean(previewUrl)} onSelectScene={(id) => selectScene(id)} onPlayheadChange={seekTimeline} onPlayingChange={setPlaying} onReorder={(order) => void reorder(order)} />
-      <ProjectBar projectName={project?.project.title ?? "Sample workspace"} dirtyCount={studio.dirtySceneIds.length} onProjectNameChange={() => {}} onSave={() => void saveActive()} />
+        {studio.activeTab === "settings" && <SettingsWorkspace aiRules={studio.settings.aiRules} aspectRatio={studio.settings.aspectRatio} maxDurationSeconds={studio.settings.maxDurationSeconds} generatorModel={studio.settings.generatorModel} exportWidth={project?.project.renderSettings.width ?? 1920} exportHeight={project?.project.renderSettings.height ?? 1080} exportFps={project?.project.renderSettings.fps ?? 30} onAiRulesChange={studio.setAiRules} onAspectRatioChange={(value) => void changeAspect(value)} onMaxDurationChange={studio.setMaxDurationSeconds} onGeneratorModelChange={studio.setGeneratorModel} onExportQualityChange={(value) => void changeExportQuality(value)} onExportFpsChange={(value) => void changeExportFps(value)} />}
+      </div></div>{finalVideoOpen && exporting.result && exportVideoUrl ? <FinalVideoPreview result={exporting.result} videoUrl={exportVideoUrl} onPlaybackError={setNotice} /> : <PreviewPanel scene={active} aspectRatio={studio.settings.aspectRatio} isPlaying={playback.isPlaying} onPlayingChange={setPlaying} localTimeSeconds={playback.sceneTimeSeconds} durationSeconds={activeSegment?.durationSeconds ?? 0} pendingSeek={playback.pendingSeek} onSeekRequest={seekPreview} onMediaTimeChange={reportMediaTime} onDurationChange={(duration) => playback.reconcileDuration(active.id, duration)} onSeekApplied={playback.clearPendingSeek} onEnded={() => playback.setPlaying(false)} previewUrl={previewUrl} renderStatus={render.status} elapsedMs={render.elapsedMs} outdated={playback.selectedPreview?.outdated ?? false} onCancel={() => render.activeJobId && void cancelRender(render.activeJobId)} onPlaybackError={setNotice} />}</div>
+      <TimelinePanel scenes={studio.scenes} segments={segments} activeSceneId={studio.activeSceneId} playheadSeconds={playback.projectTimeSeconds} isPlaying={playback.isPlaying} canPlay={!finalVideoOpen && Boolean(previewUrl)} onSelectScene={(id) => selectScene(id)} onPlayheadChange={seekTimeline} onPlayingChange={setPlaying} onReorder={(order) => void reorder(order)} />
+      <ExportPanel status={exporting.status} stage={exporting.stage} sceneIndex={exporting.sceneIndex} totalScenes={exporting.totalScenes} percentage={exporting.percentage} onCancel={() => void stopExport()} />
+      <ProjectBar projectName={project?.project.title ?? "Sample workspace"} dirtyCount={studio.dirtySceneIds.length} onProjectNameChange={() => {}} onSave={() => void saveActive()} onExport={() => void requestExport()} exportDisabled={!project || !dependencies.report?.readyForRendering || exportActive || render.status === "rendering" || render.status === "queued"} exporting={exportActive} finalVideoReady={Boolean(exportVideoUrl && exporting.result)} finalVideoOpen={finalVideoOpen} onToggleFinalVideo={toggleFinalVideo} />
     </section>
     {render.error && <aside className="render-error-panel"><h3>{render.error.category}</h3><p>{render.error.message}</p>{render.error.file && <p>{render.error.file}{render.error.line ? `:${render.error.line}` : ""}</p>}{render.error.details && <pre>{render.error.details}</pre>}{(render.stdoutPath || render.stderrPath) && <details><summary>Preserved render logs</summary>{render.stdoutPath && <p>stdout: {render.stdoutPath}</p>}{render.stderrPath && <p>stderr: {render.stderrPath}</p>}</details>}<div><button onClick={() => void navigator.clipboard?.writeText(JSON.stringify(render.error, null, 2))}>Copy error</button><button onClick={render.clearError}>Clear error</button></div></aside>}
     {notice && <div className="studio-notice" role="status" onClick={() => setNotice(null)}>{notice}</div>}

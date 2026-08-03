@@ -2,15 +2,16 @@
 
 A local-first desktop workspace for building Manim educational videos scene by scene.
 
-The reliable offline workflow is implemented through Phase 4.2 and Phase 4C:
+The reliable offline workflow is implemented through Phase 4.2, Phase 4C, and Phase 6:
 
 1. a persistent JSONL render agent with one FIFO Manim worker, progress, cancellation, structured failures, preserved logs and exact preview caching;
 2. a Tauri/React manual render loop with dependency gating, video playback, stale-preview behavior and graceful shutdown;
 3. portable project/scene/asset persistence plus Monaco planning revisions, cross-artifact validation and two approval gates;
 4. an original project-local Manim template pack with verified manifests/hashes, portable thumbnails, source preview and provenance-preserving scene creation;
 5. six hashed provider-neutral specialist charters, a no-model stage assembler and deterministic offline evaluation reports.
+6. final-quality 720p/1080p multi-scene export at 24/30/60 FPS with ordered H.264 concatenation, progress, cancellation and retained history.
 
-Live Codex/Sol integration, provider credentials/calls, source ingestion, RAG, Manim code generation, AI repair and final multi-scene export remain disabled for later phases.
+Live Codex/Sol integration, provider credentials/calls, source ingestion, RAG, Manim code generation and AI repair remain disabled for later phases.
 
 The canonical product specification is [`docs/prd.md`](docs/prd.md), and implementation evidence is tracked in [`docs/implementation-ledger.md`](docs/implementation-ledger.md).
 

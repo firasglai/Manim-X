@@ -69,6 +69,8 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                     writer.emit(completed(request_id, validate_run(params.get("run") if isinstance(params, dict) else None)))
                 elif method == "renderScene":
                     jobs.submit(request_id, params)
+                elif method == "exportProject":
+                    jobs.submit_export(request_id, params)
                 elif method == "cancelJob":
                     if not isinstance(params, dict) or not isinstance(params.get("jobId"), str):
                         raise ValueError("cancelJob requires a jobId string.")

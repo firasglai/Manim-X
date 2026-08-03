@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { AgentStatus, DependencyReport, RenderEvent, RenderRequest } from "../types/agent";
-import type { ArtifactRevisionRequest, ProjectSnapshot, RenderRecordRequest, RenderSettings, SceneUpdate, TemplateContent, TemplateLibrarySnapshot } from "../types/project";
+import type { AgentStatus, DependencyReport, ExportEvent, RenderEvent, RenderRequest } from "../types/agent";
+import type { ArtifactRevisionRequest, ExportHistory, ExportRecordRequest, ProjectSnapshot, RenderRecordRequest, RenderSettings, SceneUpdate, TemplateContent, TemplateLibrarySnapshot } from "../types/project";
 
 export function isDesktopRuntime(): boolean { return "__TAURI_INTERNALS__" in window; }
 export async function startRenderAgent(): Promise<AgentStatus> { return invoke("start_render_agent"); }
@@ -10,6 +10,10 @@ export async function stopRenderAgent(): Promise<void> { await invoke("stop_rend
 export async function renderScene(request: RenderRequest): Promise<{ jobId: string; sceneId: string }> { return invoke("render_scene", { request }); }
 export async function cancelRender(jobId: string): Promise<{ jobId: string; accepted: boolean; previousState: string }> { return invoke("cancel_render", { jobId }); }
 export async function listenToRenderEvents(handler: (event: RenderEvent) => void): Promise<UnlistenFn> { return listen<RenderEvent>("render://job-event", ({ payload }) => handler(payload)); }
+export async function exportProject(): Promise<{jobId:string;kind:"export";projectId:string}> { return invoke("export_project"); }
+export async function cancelExport(jobId:string): Promise<{jobId:string;accepted:boolean;previousState:string}> { return invoke("cancel_export", {jobId}); }
+export async function listenToExportEvents(handler:(event:ExportEvent)=>void):Promise<UnlistenFn> { return listen<ExportEvent>("export://job-event", ({payload})=>handler(payload)); }
+export async function revealExport(exportId:string):Promise<void> { await invoke("reveal_export", {exportId}); }
 export function normalizeLocalMediaPath(path: string): string {
   if (path.startsWith("\\\\?\\UNC\\")) return `\\\\${path.slice(8)}`;
   if (path.startsWith("\\\\?\\")) return path.slice(4);
@@ -42,6 +46,8 @@ export async function detectSceneClasses(code: string): Promise<{ classes: strin
 export async function validatePlanningArtifact(artifact: Record<string, unknown>): Promise<{ valid: boolean; errors: Array<{path:string;message:string}> }> { return invoke("validate_planning_artifact", { artifact }); }
 export async function validatePlanningRun(run: Record<string, unknown>): Promise<{ valid: boolean; errors: Array<{path:string;message:string}> }> { return invoke("validate_planning_run", { run }); }
 export async function recordRenderResult(request: RenderRecordRequest): Promise<ProjectSnapshot> { return invoke("record_render_result", { request }); }
+export async function recordExportResult(request:ExportRecordRequest):Promise<ProjectSnapshot> { return invoke("record_export_result", {request}); }
+export async function listExportHistory():Promise<ExportHistory> { return invoke("list_export_history"); }
 export async function importAssets(sourcePaths: string[], category: "images" | "audio" | "fonts" | "data" | "sources" = "images"): Promise<string[]> { return invoke("import_assets", { sourcePaths, category }); }
 export async function readPlanningArtifact(artifactType: string, sceneId?: string): Promise<Record<string, unknown>> { return invoke("read_planning_artifact", { artifactType, sceneId }); }
 export async function listPlanningArtifactRevisions(artifactType: string, sceneId?: string): Promise<Record<string, unknown>[]> { return invoke("list_planning_artifact_revisions", { artifactType, sceneId }); }

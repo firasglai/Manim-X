@@ -13,6 +13,7 @@ use std::{
 use tauri::{AppHandle, Emitter};
 
 pub const RENDER_EVENT: &str = "render://job-event";
+pub const EXPORT_EVENT: &str = "export://job-event";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -135,6 +136,18 @@ impl AgentManager {
         }
     }
 
+    pub fn export_project(&mut self, params: Value) -> Result<Value, String> {
+        let response = self.request("exportProject", params, Duration::from_secs(10))?;
+        if response.get("event").and_then(Value::as_str) == Some("queued") {
+            response
+                .get("result")
+                .cloned()
+                .ok_or("Queued export omitted its result.".into())
+        } else {
+            response_result(response)
+        }
+    }
+
     pub fn cancel_render(&mut self, job_id: &str) -> Result<Value, String> {
         let response = self.request(
             "cancelJob",
@@ -249,7 +262,13 @@ fn spawn_reader(stdout: std::process::ChildStdout, pending: PendingRequests, app
                 let _ = sender.send(message.clone());
             }
             if is_render_event(&message) {
-                let _ = app.emit(RENDER_EVENT, message);
+                let channel =
+                    if message.pointer("/result/kind").and_then(Value::as_str) == Some("export") {
+                        EXPORT_EVENT
+                    } else {
+                        RENDER_EVENT
+                    };
+                let _ = app.emit(channel, message);
             }
         }
         let _ = app.emit(

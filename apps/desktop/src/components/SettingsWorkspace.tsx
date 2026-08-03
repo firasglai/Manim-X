@@ -6,6 +6,11 @@ interface SettingsWorkspaceProps {
   aiRules: string;
   aspectRatio: AspectRatio;
   maxDurationSeconds: number;
+  exportWidth: number;
+  exportHeight: number;
+  exportFps: number;
+  onExportQualityChange: (quality: "720p" | "1080p") => void;
+  onExportFpsChange: (fps: 24 | 30 | 60) => void;
   generatorModel: string;
   onAiRulesChange: (value: string) => void;
   onAspectRatioChange: (value: AspectRatio) => void;
@@ -19,7 +24,7 @@ const ratios: Array<{ value: AspectRatio; title: string; subtitle: string }> = [
   { value: "1:1", title: "Square", subtitle: "1:1 social" },
 ];
 
-export function SettingsWorkspace({ aiRules, aspectRatio, maxDurationSeconds, generatorModel, onAiRulesChange, onAspectRatioChange, onMaxDurationChange, onGeneratorModelChange }: SettingsWorkspaceProps) {
+export function SettingsWorkspace({ aiRules, aspectRatio, maxDurationSeconds, generatorModel, exportWidth, exportHeight, exportFps, onAiRulesChange, onAspectRatioChange, onMaxDurationChange, onGeneratorModelChange, onExportQualityChange, onExportFpsChange }: SettingsWorkspaceProps) {
   const [saved, setSaved] = useState(false);
 
   return (
@@ -52,7 +57,25 @@ export function SettingsWorkspace({ aiRules, aspectRatio, maxDurationSeconds, ge
         </div>
 
         <div className="settings-field compact-field">
+          <label htmlFor="export-quality"><Gauge size={16} /><span><strong>Final export quality</strong><small>Preview stays bounded to 854×480 at 15 FPS</small></span></label>
+          <select id="export-quality" value={Math.min(exportWidth, exportHeight) >= 1080 ? "1080p" : "720p"} onChange={(event) => onExportQualityChange(event.target.value as "720p" | "1080p")}>
+            <option value="720p">720p minimum</option>
+            <option value="1080p">1080p</option>
+          </select>
+          <small className="settings-current-value">Current: {exportWidth}×{exportHeight}</small>
+        </div>
+
+        <div className="settings-field compact-field">
+          <label htmlFor="export-fps"><Timer size={16} /><span><strong>Final export frame rate</strong><small>Applied exactly to every normalized scene</small></span></label>
+          <select id="export-fps" value={exportFps} onChange={(event) => onExportFpsChange(Number(event.target.value) as 24 | 30 | 60)}>
+            <option value={24}>24 FPS</option>
+            <option value={30}>30 FPS</option>
+            <option value={60}>60 FPS</option>
+          </select>
+        </div>
+
           <label htmlFor="max-duration"><Timer size={16} /><span><strong>Max project duration</strong><small>Generation planning limit in seconds</small></span></label>
+        <div className="settings-field compact-field">
           <div className="number-input"><input id="max-duration" type="number" min="5" max="900" value={maxDurationSeconds} onChange={(event) => onMaxDurationChange(Math.max(5, Number(event.target.value) || 5))} /><span>seconds</span></div>
         </div>
 

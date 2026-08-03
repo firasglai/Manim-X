@@ -9,10 +9,20 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable
 from uuid import uuid4
 
+from renderer_agent.exporting import (
+    ExportCancelled,
+    ExportFailure,
+    compute_export_hash,
+    concatenate_videos,
+    install_export,
+    normalize_video,
+    probe_export,
+)
 from renderer_agent.protocol import AgentError, completed, event, failed
 from renderer_agent.rendering import RenderController, RenderMode, RenderRequest, compute_render_hash
 from renderer_agent.rendering.engine import build_render_environment
@@ -34,14 +44,36 @@ class QueuedRender:
     cancelled: bool = False
 
 
+@dataclass
+class ExportScene:
+    scene_id: str
+    code_path: Path
+    class_name: str
+
+
+@dataclass
+class QueuedExport:
+    request_id: str
+    job_id: str
+    project_path: Path
+    project_id: str
+    project_title: str
+    scenes: list[ExportScene]
+    width: int
+    height: int
+    frame_rate: int
+    timeout_seconds: float | None
+    cancelled: bool = False
+
+
 class RenderJobManager:
     """Single-worker FIFO render queue with responsive cancellation."""
 
     def __init__(self, emit: Callable[[dict[str, Any]], None]) -> None:
         self._emit = emit
-        self._queue: queue.Queue[QueuedRender | None] = queue.Queue()
-        self._jobs: dict[str, QueuedRender] = {}
-        self._active: QueuedRender | None = None
+        self._queue: queue.Queue[QueuedRender | QueuedExport | None] = queue.Queue()
+        self._jobs: dict[str, QueuedRender | QueuedExport] = {}
+        self._active: QueuedRender | QueuedExport | None = None
         self._controller: RenderController | None = None
         self._lock = threading.Lock()
         self._closed = False
@@ -57,6 +89,22 @@ class RenderJobManager:
                 raise ValueError(f"Render job {job.job_id!r} already exists.")
             self._jobs[job.job_id] = job
         self._emit(event(request_id, "queued", {"jobId": job.job_id, "sceneId": job.scene_id}))
+        self._queue.put(job)
+        return job.job_id
+
+    def submit_export(self, request_id: str, params: Any) -> str:
+        job = parse_export_job(request_id, params)
+        with self._lock:
+            if self._closed:
+                raise ValueError("The render queue is shutting down.")
+            if job.job_id in self._jobs:
+                raise ValueError(f"Export job {job.job_id!r} already exists.")
+            self._jobs[job.job_id] = job
+        self._emit(event(request_id, "queued", {
+            "jobId": job.job_id,
+            "kind": "export",
+            "projectId": job.project_id,
+        }))
         self._queue.put(job)
         return job.job_id
 
@@ -100,6 +148,9 @@ class RenderJobManager:
                 return
             if job.cancelled:
                 self._finish(job)
+                continue
+            if isinstance(job, QueuedExport):
+                self._run_export(job)
                 continue
             controller = RenderController()
             with self._lock:
@@ -156,7 +207,125 @@ class RenderJobManager:
                 ticker.join(timeout=1)
                 self._finish(job)
 
-    def _finish(self, job: QueuedRender) -> None:
+    def _run_export(self, job: QueuedExport) -> None:
+        started = time.monotonic()
+        job_root = job.project_path / ".cache" / "export-jobs" / job.job_id
+        normalized: list[Path] = []
+        final_results: list[dict[str, Any]] = []
+        try:
+            job_root.mkdir(parents=True, exist_ok=False)
+            total = len(job.scenes)
+            self._emit(event(job.request_id, "started", {
+                "jobId": job.job_id, "kind": "export", "stage": "validating", "totalScenes": total,
+            }))
+            for index, scene in enumerate(job.scenes):
+                if job.cancelled:
+                    raise ExportCancelled("Export was cancelled.")
+                self._emit(event(job.request_id, "progress", {
+                    "jobId": job.job_id, "kind": "export", "stage": "renderingScene",
+                    "sceneId": scene.scene_id, "sceneIndex": index + 1, "totalScenes": total,
+                    "percentage": round(index / max(total, 1) * 70),
+                }))
+                render_job = QueuedRender(
+                    job.request_id,
+                    f"{job.job_id}-{index + 1}",
+                    job.project_path,
+                    scene.scene_id,
+                    scene.code_path,
+                    scene.class_name,
+                    RenderMode.FINAL,
+                    job.timeout_seconds,
+                    job.width,
+                    job.height,
+                    job.frame_rate,
+                )
+                request = RenderRequest(
+                    scene_path=scene.code_path,
+                    class_name=scene.class_name,
+                    output_root=job.project_path / "logs" / "render-jobs",
+                    mode=RenderMode.FINAL,
+                    timeout_seconds=job.timeout_seconds,
+                    job_id=render_job.job_id,
+                    width=job.width,
+                    height=job.height,
+                    frame_rate=job.frame_rate,
+                )
+                cached = cached_render(render_job, request)
+                if cached is None:
+                    controller = RenderController()
+                    with self._lock:
+                        self._active = job
+                        self._controller = controller
+                    result = controller.render(request)
+                    if result.status != "completed":
+                        error = result.error
+                        raise ExportFailure(
+                            error.category if error else "MANIM_RUNTIME_ERROR",
+                            error.message if error else "A scene could not be rendered for export.",
+                            error.details if error else None,
+                        )
+                    render_payload = public_result(render_job, result.to_dict())
+                    render_payload.update(install_successful_render(render_job, Path(result.video_path or "")))
+                else:
+                    render_payload = cached
+                final_results.append(render_payload)
+
+            for index, result in enumerate(final_results):
+                if job.cancelled:
+                    raise ExportCancelled("Export was cancelled.")
+                self._emit(event(job.request_id, "progress", {
+                    "jobId": job.job_id, "kind": "export", "stage": "normalizingScene",
+                    "sceneId": result["sceneId"], "sceneIndex": index + 1,
+                    "totalScenes": len(final_results),
+                    "percentage": 70 + round(index / max(len(final_results), 1) * 20),
+                }))
+                target = job_root / f"normalized-{index + 1:04d}.mp4"
+                normalize_video(
+                    Path(result["videoPath"]), target, job.width, job.height, job.frame_rate,
+                    lambda: job.cancelled,
+                )
+                normalized.append(target)
+
+            self._emit(event(job.request_id, "progress", {
+                "jobId": job.job_id, "kind": "export", "stage": "concatenating",
+                "percentage": 92, "totalScenes": len(final_results),
+            }))
+            assembled = job_root / "assembled.mp4"
+            concatenate_videos(normalized, assembled, lambda: job.cancelled)
+            destination = install_export(
+                assembled, job.project_path / "exports", job.project_title, job.job_id
+            )
+            media = probe_export(destination)
+            scene_hashes = [str(result["renderHash"]) for result in final_results]
+            export_result = {
+                "exportId": f"export_{uuid4().hex}",
+                "path": str(destination),
+                "sceneIds": [scene.scene_id for scene in job.scenes],
+                "renderHash": compute_export_hash(
+                    scene_hashes, job.width, job.height, job.frame_rate
+                ),
+                "createdAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+                **media,
+            }
+            self._emit(completed(job.request_id, {
+                "jobId": job.job_id, "kind": "export", "projectId": job.project_id,
+                "durationMs": round((time.monotonic() - started) * 1000),
+                "finalRenders": final_results, "export": export_result,
+            }))
+        except ExportCancelled:
+            self._emit(export_failed(job, AgentError("CANCELLED", "Export was cancelled.")))
+        except ExportFailure as exc:
+            self._emit(export_failed(job, AgentError(exc.category, exc.message, exc.details)))
+        except Exception as exc:
+            self._emit(export_failed(
+                job,
+                AgentError("EXPORT_ERROR", "Project export failed.", str(exc)),
+            ))
+        finally:
+            shutil.rmtree(job_root, ignore_errors=True)
+            self._finish(job)
+
+    def _finish(self, job: QueuedRender | QueuedExport) -> None:
         with self._lock:
             self._jobs.pop(job.job_id, None)
             if self._active is job:
@@ -200,6 +369,63 @@ def parse_job(request_id: str, params: Any) -> QueuedRender:
     return QueuedRender(request_id, job_id, project, params["sceneId"], code, params["className"], mode, float(timeout) if timeout is not None else None, width, height, frame_rate)
 
 
+def parse_export_job(request_id: str, params: Any) -> QueuedExport:
+    if not isinstance(params, dict):
+        raise ValueError("exportProject params must be an object.")
+    project_path = params.get("projectPath")
+    project_id = params.get("projectId")
+    project_title = params.get("projectTitle")
+    scenes_value = params.get("scenes")
+    if not all(
+        isinstance(value, str) and value.strip()
+        for value in (project_path, project_id, project_title)
+    ):
+        raise ValueError("Export project identity is incomplete.")
+    if not isinstance(scenes_value, list) or not scenes_value:
+        raise ValueError("Export requires at least one scene.")
+    project = Path(project_path).resolve(strict=True)
+    scenes: list[ExportScene] = []
+    seen: set[str] = set()
+    for value in scenes_value:
+        if not isinstance(value, dict):
+            raise ValueError("Export scenes must be objects.")
+        scene_id = value.get("sceneId")
+        code_path = value.get("codePath")
+        class_name = value.get("className")
+        if not all(
+            isinstance(item, str) and item.strip()
+            for item in (scene_id, code_path, class_name)
+        ):
+            raise ValueError("Export scene metadata is incomplete.")
+        if scene_id in seen:
+            raise ValueError("Export scene IDs must be unique.")
+        seen.add(scene_id)
+        source = (project / code_path).resolve(strict=True)
+        if not source.is_file() or not is_within(source, project):
+            raise ValueError("Export scene source escaped the project.")
+        scenes.append(ExportScene(scene_id, source, class_name))
+    settings = params.get("renderSettings")
+    if not isinstance(settings, dict):
+        raise ValueError("Export renderSettings must be an object.")
+    width, height, fps = settings.get("width"), settings.get("height"), settings.get("fps")
+    if not all(isinstance(value, int) for value in (width, height, fps)):
+        raise ValueError("Export settings must be integers.")
+    if width < 2 or height < 2 or width > 8192 or height > 8192 or fps not in (24, 30, 60):
+        raise ValueError("Export settings are outside the supported presets.")
+    if min(width, height) < 720:
+        raise ValueError("Final export resolution must be at least 720 pixels on its short edge.")
+    timeout = params.get("timeoutSeconds")
+    if timeout is not None and (not isinstance(timeout, (int, float)) or timeout <= 0):
+        raise ValueError("timeoutSeconds must be greater than zero.")
+    job_id = params.get("jobId") or f"export_{uuid4().hex}"
+    if not isinstance(job_id, str):
+        raise ValueError("jobId must be a string.")
+    return QueuedExport(
+        request_id, job_id, project, project_id, project_title, scenes,
+        width, height, fps, float(timeout) if timeout is not None else None,
+    )
+
+
 def is_within(path: Path, parent: Path) -> bool:
     try:
         path.relative_to(parent)
@@ -229,16 +455,17 @@ def install_successful_render(job: QueuedRender, source: Path) -> dict[str, Any]
     temporary = destination.with_suffix(".mp4.tmp")
     shutil.copy2(source, temporary)
     os.replace(temporary, destination)
-    thumbnail = thumbnail_dir / f"{job.scene_id}.png"
-    thumbnail_tmp = thumbnail.with_name(f".{job.scene_id}.tmp.png")
-    command = ["ffmpeg", "-y", "-i", str(destination), "-frames:v", "1", str(thumbnail_tmp)]
-    process = subprocess.run(command, capture_output=True, text=True, shell=False, timeout=30, check=False)
     thumbnail_path: str | None = None
-    if process.returncode == 0 and thumbnail_tmp.is_file():
-        os.replace(thumbnail_tmp, thumbnail)
-        thumbnail_path = str(thumbnail.resolve())
-    else:
-        thumbnail_tmp.unlink(missing_ok=True)
+    if job.mode is RenderMode.PREVIEW:
+        thumbnail = thumbnail_dir / f"{job.scene_id}.png"
+        thumbnail_tmp = thumbnail.with_name(f".{job.scene_id}.tmp.png")
+        command = ["ffmpeg", "-y", "-i", str(destination), "-frames:v", "1", str(thumbnail_tmp)]
+        process = subprocess.run(command, capture_output=True, text=True, shell=False, timeout=30, check=False)
+        if process.returncode == 0 and thumbnail_tmp.is_file():
+            os.replace(thumbnail_tmp, thumbnail)
+            thumbnail_path = str(thumbnail.resolve())
+        else:
+            thumbnail_tmp.unlink(missing_ok=True)
     return {
         "videoPath": str(destination.resolve()),
         "thumbnailPath": thumbnail_path,
@@ -275,7 +502,8 @@ def cached_render(job: QueuedRender, request: RenderRequest) -> dict[str, Any] |
         render_hash = compute_render_hash(job.code_path.read_text(encoding="utf-8-sig"), request)
     except (OSError, ValueError, KeyError, StopIteration, TypeError):
         return None
-    if scene.get("lastRenderHash") != render_hash:
+    hash_field = "lastRenderHash" if job.mode is RenderMode.PREVIEW else "finalRenderHash"
+    if scene.get(hash_field) != render_hash:
         return None
     thumbnail = job.project_path / "thumbnails" / f"{job.scene_id}.png"
     return {
@@ -285,3 +513,9 @@ def cached_render(job: QueuedRender, request: RenderRequest) -> dict[str, Any] |
         "mediaDurationMs": probe_media_duration_ms(destination),
         "cached": True,
     }
+
+
+def export_failed(job: QueuedExport, error: AgentError) -> dict[str, Any]:
+    payload = failed(job.request_id, error)
+    payload["result"] = {"jobId": job.job_id, "kind": "export"}
+    return payload
