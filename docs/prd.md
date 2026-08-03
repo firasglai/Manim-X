@@ -209,10 +209,11 @@ The initial version will not include:
 ### 8.3 Edit a scene
 
 1. The user selects a scene from the scene list.
-2. The scene’s Manim code appears in the code editor.
-3. The user edits the code.
-4. The application detects unsaved changes.
-5. The scene is saved automatically or manually.
+2. Playback pauses and the project playhead moves to the selected scene’s start.
+3. The scene’s Manim code appears in the code editor.
+4. The user edits the code.
+5. The application detects unsaved changes.
+6. The scene is saved automatically or manually.
 
 ### 8.4 Preview a scene
 
@@ -245,7 +246,9 @@ The initial version will not include:
 1. The user adds multiple scenes.
 2. Scenes appear in an ordered list.
 3. The user drags scenes to reorder them.
-4. Each scene shows:
+4. Selecting a scene moves the project playhead to that scene and prepares its retained preview for explicit playback.
+5. Scrubbing across a scene boundary selects the target scene and seeks its preview to the corresponding local time.
+6. Each scene shows:
 
    * Name.
    * Preview thumbnail.
@@ -318,6 +321,7 @@ The preview panel includes:
 
 * HTML video player.
 * Play and pause controls.
+* Synchronized project playhead and selected-scene playback state.
 * Timeline scrubbing.
 * Current scene duration.
 * Preview quality label.
@@ -1176,6 +1180,7 @@ Zustand is recommended for the MVP because the state model is local and moderate
 **FR-036** Failed rendering displays a structured error.
 **FR-037** A successful preview remains available after later failures.
 **FR-038** An outdated preview is visually identified.
+**FR-039** Scene selection, Preview playback and the project timeline share one synchronized playback state; project Play runs the selected scene preview and stops at its end.
 
 ### Exporting
 
@@ -1421,6 +1426,12 @@ Success criterion: a real sample scene renders through the persistent local brid
 Deliverables: portable atomic project persistence, scene CRUD/reordering, AST class selection, native local assets, recent projects, preview caching, immutable planning revisions, schema/cross-chain validation and two approval gates.
 
 Success criterion: a movable multi-scene local project can be edited, rendered, reopened and managed through an offline artifact workspace without a live provider.
+
+### Phase 4.1: Synchronized scene timeline and preview playback — implemented
+
+Deliverables: one selected-scene playback coordinator, global-to-local timeline mapping, Preview media-event synchronization, accurate MP4 duration reporting and retained-preview behavior.
+
+Success criterion: selecting or scrubbing to a scene positions the project playhead correctly, and either Play control drives the same Preview video without automatic scene advancement.
 
 ### Phase 4C: Offline specialist charter rehearsal — implemented
 

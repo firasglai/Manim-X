@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from renderer_agent.jobs import RenderJobManager, cached_render, parse_job
+from renderer_agent.jobs import RenderJobManager, cached_render, parse_job, probe_media_duration_ms
 from renderer_agent.rendering import RenderError, RenderMode, RenderRequest, RenderResult, compute_render_hash
 
 
@@ -132,3 +132,24 @@ def test_parse_job_scales_vertical_preview_settings(tmp_path):
     project, _ = make_project(tmp_path)
     job = parse_job("request", {"projectPath": str(project), "sceneId": "scene", "codePath": "scenes/scene.py", "className": "Demo", "mode": "preview", "renderSettings": {"width": 1080, "height": 1920, "fps": 30}})
     assert (job.width, job.height, job.frame_rate) == (270, 480, 15)
+
+def test_media_duration_probe_is_bounded_argument_array_and_filters_environment(tmp_path, monkeypatch):
+    video = tmp_path / "preview.mp4"
+    video.write_bytes(b"video")
+    observed = {}
+
+    class Result:
+        returncode = 0
+        stdout = "4.250000\n"
+
+    def fake_run(command, **kwargs):
+        observed["command"] = command
+        observed["kwargs"] = kwargs
+        return Result()
+
+    monkeypatch.setenv("OPENAI_API_KEY", "must-not-pass")
+    monkeypatch.setattr("renderer_agent.jobs.subprocess.run", fake_run)
+    assert probe_media_duration_ms(video) == 4250
+    assert observed["command"][0] == "ffprobe"
+    assert observed["command"][-1] == str(video)
+    assert observed["kwargs"]["shell"] is False

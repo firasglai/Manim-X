@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import queue
 import shutil
@@ -14,6 +15,7 @@ from uuid import uuid4
 
 from renderer_agent.protocol import AgentError, completed, event, failed
 from renderer_agent.rendering import RenderController, RenderMode, RenderRequest, compute_render_hash
+from renderer_agent.rendering.engine import build_render_environment
 
 
 @dataclass
@@ -237,7 +239,29 @@ def install_successful_render(job: QueuedRender, source: Path) -> dict[str, Any]
         thumbnail_path = str(thumbnail.resolve())
     else:
         thumbnail_tmp.unlink(missing_ok=True)
-    return {"videoPath": str(destination.resolve()), "thumbnailPath": thumbnail_path}
+    return {
+        "videoPath": str(destination.resolve()),
+        "thumbnailPath": thumbnail_path,
+        "mediaDurationMs": probe_media_duration_ms(destination),
+    }
+
+
+def probe_media_duration_ms(path: Path) -> int | None:
+    command = [
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", str(path),
+    ]
+    try:
+        process = subprocess.run(
+            command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=build_render_environment(), shell=False, timeout=10, check=False,
+        )
+        seconds = float(process.stdout.strip()) if process.returncode == 0 else math.nan
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    if not math.isfinite(seconds) or seconds <= 0:
+        return None
+    return round(seconds * 1000)
 
 
 def cached_render(job: QueuedRender, request: RenderRequest) -> dict[str, Any] | None:
@@ -258,5 +282,6 @@ def cached_render(job: QueuedRender, request: RenderRequest) -> dict[str, Any] |
         "jobId": job.job_id, "sceneId": job.scene_id, "mode": job.mode.value,
         "durationMs": 0, "renderHash": render_hash, "videoPath": str(destination.resolve()),
         "thumbnailPath": str(thumbnail.resolve()) if thumbnail.is_file() else None,
+        "mediaDurationMs": probe_media_duration_ms(destination),
         "cached": True,
     }

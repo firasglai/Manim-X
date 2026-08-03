@@ -11,6 +11,7 @@ This ledger tracks implementation against the canonical [`prd.md`](prd.md). Prod
 | 2B. Persistent render agent | Phase 2B; Section 14; FR-030-038; RE-01-10; NFR-01-08 | Implemented locally | FIFO/cancellation/cache tests, persistent-agent protocol tests, and real Manim smoke render passed | One isolated Manim subprocess at a time; no shell text or arbitrary output roots |
 | 3. Desktop manual render loop | Phase 3; Section 9; FR-030-038, FR-050-052; NFR-01-08 | Implemented locally | Rust correlation tests, 5 frontend tests, production build, Windows Tauri debug build and bounded runtime launch passed | Normalized `render://job-event`, cancellation, structured errors, retained/stale previews and local video playback |
 | 4. Projects, scenes, and artifact workspace | Phase 4; FR-001-025, FR-060-069; RE-08, RE-11; NFR-02-11 | Implemented locally | 11 Rust tests cover schema rejection, portable move/reopen, scene workflows, assets, immutable revisions and staleness; schema/chain tests pass | Native selection, ID-bounded commands, AST classes, exact cache keys, approval gates and offline Monaco history |
+| 4.1. Synchronized scene timeline and preview playback | Phase 4.1; Sections 8.3, 8.4, 8.6, 9.4; FR-015, FR-030, FR-035, FR-037-039; NFR-02, NFR-05, NFR-08 | Implemented locally | Lint/type-check/build passed; 18 frontend tests and 43 Python tests passed with 1 opt-in render skipped | One Preview video is authoritative; scene selection, global/local seeking and both Play controls share playback state. Three-rendered-scene interactive desktop QA remains pending. |
 | 4C. Offline specialist charter rehearsal | Phase 4C; CH-01-06; FR-060-069; NFR-05, NFR-09-11 | Implemented locally | Six hashed charters, 12 frozen JSONL cases, deterministic passing report with `modelCalls: 0`, and focused Python tests | Contract/evaluation rehearsal only; semantic quality and live Codex/Sol remain deferred |
 | 5. AI educational planning | Phase 5; Section 22; FR-060-069 | Planned | - | Prompt to reviewed planning artifacts; no code generation |
 | 5A. Optional local RAG | Section 22.5; Optional Phase 5A; RAG-01-10; NFR-04, NFR-07, NFR-09-10 | Documented; implementation deferred | PRD defines the approved-source pipeline, frozen retrieval evidence, invalidation rules and local architecture boundary | No ingestion, OCR, index, embeddings, model adapter, provider credential, network call or runtime command added |
@@ -108,6 +109,18 @@ Latest local evidence (2026-07-30):
 - [x] Individual schemas and cross-artifact source/citation/revision/order rules are validated before approvals.
 - [x] Educational/production gates freeze exact revisions; upstream edits revoke gates and propagate staleness.
 
+## Increment 4.1 acceptance
+
+- [x] Selecting a scene pauses playback and positions the project playhead at the scene start.
+- [x] Timeline and Preview Play controls drive the same HTML video element.
+- [x] Preview media events update the scene-local and project-global playheads.
+- [x] Scrubbing across a boundary selects the target scene and applies a delayed metadata-safe seek.
+- [x] Scene playback stops at the selected scene end; it does not advance automatically.
+- [x] Missing previews disable playback while retained outdated previews remain available.
+- [x] Render wall-clock duration remains separate from probed MP4 media duration.
+- [x] A non-selected scene render completion cannot replace the selected Preview.
+- [ ] Interactive desktop QA completed with at least three rendered scene previews.
+
 ## Increment 4C acceptance
 
 - [x] Exactly six ordered Markdown charters cover all eight artifact outputs.
@@ -175,3 +188,13 @@ Render-result persistence and preview refresh correction (2026-08-02; FR-032, FR
 - Local preview URLs are versioned by the completed render hash, forcing the video element to reload a newly installed MP4 even though the safe project-relative preview path remains stable.
 - Focused Rust and frontend regressions cover camelCase render-record deserialization and render-hash URL versioning.
 - Verification: frontend lint and type-check passed; 11 Vitest tests passed; the production frontend build passed; Rust formatting passed and 12 Rust tests passed. The running Tauri development process rebuilt and relaunched with the native correction.
+
+Synchronized timeline and Preview playback (2026-08-03; FR-015, FR-030, FR-035, FR-037-039; NFR-02, NFR-05, NFR-08):
+
+- A dedicated playback store now owns selected-preview identity, project/local playheads, playing state, pending seek and reconciled media durations; render-job progress remains independent.
+- Timeline segment mapping assigns exact boundaries to the following scene, preserves the final scene at project end and uses metadata, persisted duration or a one-second non-playable placeholder in that order.
+- The ruler now chooses a small set of readable time markers from adaptive 1/2/5/15/30/60-second intervals instead of rendering every second across long projects.
+- Preview `loadedmetadata`, `durationchange`, `timeupdate`, `seeking`, `play`, `pause` and `ended` events drive the shared state; the custom Preview scrubber and main timeline both control the same video.
+- Completed render events retain `durationMs` as render elapsed time and add optional `mediaDurationMs` from a bounded, no-shell `ffprobe` argument array with a filtered environment.
+- Verification: `pnpm lint`, `pnpm typecheck`, `pnpm test:python` and `pnpm build` passed; Vitest passed 18 tests and Pytest passed 43 tests with 1 opt-in real-render test skipped.
+- Desktop evidence is limited to the already running responsive Tauri development process; no three-rendered-scene project was available for the planned interactive playback smoke, so that acceptance item remains open.

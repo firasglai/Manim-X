@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import "./App.css";
 import { CodeWorkspace } from "./components/CodeWorkspace";
@@ -11,6 +11,8 @@ import { SettingsWorkspace } from "./components/SettingsWorkspace";
 import { StudioTabs } from "./components/StudioTabs";
 import { TimelinePanel } from "./components/TimelinePanel";
 import { useDependencyCheck } from "./hooks/useDependencyCheck";
+import { buildTimelineSegments, clampSceneTime, findTimelineSegment } from "./playback/timeline";
+import { usePlaybackStore } from "./state/playbackStore";
 import { useRenderStore } from "./state/renderStore";
 import { useStudioStore } from "./state/studioStore";
 import type { ProjectSnapshot } from "./types/project";
@@ -21,11 +23,12 @@ import {
 } from "./services/tauriCommands";
 
 const RECENT_KEY = "evs.recent-projects.v1";
-const projectMediaPath = (root: string, relative: string | null) => relative ? `${root}\\${relative.replaceAll("/", "\\")}` : null;
+const projectMediaPath = (root: string, relative: string | null | undefined) => relative ? `${root}\\${relative.replaceAll("/", "\\")}` : null;
 
 export default function App() {
   const studio = useStudioStore();
   const render = useRenderStore();
+  const playback = usePlaybackStore();
   const dependencies = useDependencyCheck();
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -33,6 +36,8 @@ export default function App() {
     try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as string[]; } catch { return []; }
   });
   const active = studio.scenes.find((scene) => scene.id === studio.activeSceneId) ?? studio.scenes[0];
+  const segments = useMemo(() => buildTimelineSegments(studio.scenes, playback.mediaDurations), [studio.scenes, playback.mediaDurations]);
+  const activeSegment = segments.find((segment) => segment.sceneId === active?.id) ?? null;
 
   useEffect(() => {
     if (!isDesktopRuntime()) return;
@@ -42,10 +47,26 @@ export default function App() {
       const result = event.result;
       if (event.event === "completed" && result?.jobId && result.sceneId && result.videoPath && result.renderHash) {
         setNotice("Preview rendered successfully.");
+        const mediaDurationSeconds = result.mediaDurationMs && result.mediaDurationMs > 0 ? result.mediaDurationMs / 1000 : null;
         void recordRenderResult({
           sceneId: result.sceneId, videoPath: result.videoPath, thumbnailPath: result.thumbnailPath,
-          renderHash: result.renderHash, durationSeconds: result.durationMs ? result.durationMs / 1000 : null,
-        }).then(setProject).catch((error) => setNotice(`Preview rendered, but its project record could not be saved: ${String(error)}`));
+          renderHash: result.renderHash, durationSeconds: mediaDurationSeconds,
+        }).then((snapshot) => {
+          setProject(snapshot);
+          useStudioStore.getState().syncSceneRecords(snapshot.project.scenes);
+          if (mediaDurationSeconds) usePlaybackStore.getState().reconcileDuration(result.sceneId!, mediaDurationSeconds);
+          if (useStudioStore.getState().activeSceneId === result.sceneId) {
+            const record = snapshot.project.scenes.find((scene) => scene.id === result.sceneId);
+            const currentSegments = buildTimelineSegments(useStudioStore.getState().scenes, usePlaybackStore.getState().mediaDurations);
+            const segment = currentSegments.find((item) => item.sceneId === result.sceneId);
+            usePlaybackStore.getState().selectScene({
+              sceneId: result.sceneId!,
+              path: projectMediaPath(snapshot.rootPath, record?.previewPath),
+              renderHash: record?.lastRenderHash ?? result.renderHash!,
+              outdated: false,
+            }, segment?.startSeconds ?? 0);
+          }
+        }).catch((error) => setNotice(`Preview rendered, but its project record could not be saved: ${String(error)}`));
       }
     }).then((unlisten) => { dispose = unlisten; });
     return () => dispose?.();
@@ -59,18 +80,55 @@ export default function App() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [studio.dirtySceneIds.length]);
 
+  useEffect(() => {
+    if (!project || !isDesktopRuntime()) return;
+    const mediaElements = project.project.scenes.flatMap((scene) => {
+      const path = projectMediaPath(project.rootPath, scene.previewPath);
+      if (!path) return [];
+      const video = document.createElement("video");
+      video.preload = "metadata";
+      const reconcile = () => {
+        if (Number.isFinite(video.duration) && video.duration > 0) usePlaybackStore.getState().reconcileDuration(scene.id, video.duration);
+      };
+      video.addEventListener("loadedmetadata", reconcile);
+      video.src = localMediaUrl(path, scene.lastRenderHash);
+      return [{ video, reconcile }];
+    });
+    return () => mediaElements.forEach(({ video, reconcile }) => {
+      video.removeEventListener("loadedmetadata", reconcile);
+      video.removeAttribute("src");
+    });
+  }, [project]);
+
+  const activeSceneId = active?.id;
+  const activeStartSeconds = activeSegment?.startSeconds;
+  useEffect(() => {
+    if (activeSceneId && activeStartSeconds !== undefined) usePlaybackStore.getState().syncProjectStart(activeSceneId, activeStartSeconds);
+  }, [activeSceneId, activeStartSeconds]);
+
   const remember = (rootPath: string) => {
     const next = [rootPath, ...recentPaths.filter((path) => path !== rootPath)].slice(0, 8);
     setRecentPaths(next); localStorage.setItem(RECENT_KEY, JSON.stringify(next));
   };
   const canReplaceProject = () => !studio.dirtySceneIds.length || window.confirm("Discard unsaved scene edits and change projects?");
-  const loadSnapshot = async (snapshot: ProjectSnapshot) => {
+  const loadSnapshot = async (snapshot: ProjectSnapshot, preferredSceneId?: string, resetRender = true) => {
     const entries = await Promise.all(snapshot.project.scenes.map(async (scene) => [scene.id, await readSceneCode(scene.id)] as const));
-    studio.replaceScenes(snapshot.project.scenes, Object.fromEntries(entries));
+    if (resetRender) useRenderStore.getState().reset();
+    usePlaybackStore.getState().reset();
+    studio.replaceScenes(snapshot.project.scenes, Object.fromEntries(entries), preferredSceneId);
     if (["16:9", "9:16", "1:1"].includes(snapshot.project.renderSettings.aspectRatio)) studio.setAspectRatio(snapshot.project.renderSettings.aspectRatio as "16:9" | "9:16" | "1:1");
-    setProject(snapshot); render.reset();
-    const first = snapshot.project.scenes.slice().sort((a, b) => a.order - b.order)[0];
-    render.hydratePreview(projectMediaPath(snapshot.rootPath, first?.previewPath ?? null), first?.lastRenderHash, first?.status !== "ready"); remember(snapshot.rootPath);
+    setProject(snapshot);
+    const selectedId = useStudioStore.getState().activeSceneId;
+    const selected = snapshot.project.scenes.find((scene) => scene.id === selectedId);
+    const loadedSegments = buildTimelineSegments(useStudioStore.getState().scenes);
+    const selectedSegment = loadedSegments.find((segment) => segment.sceneId === selectedId);
+    usePlaybackStore.getState().selectScene({
+      sceneId: selectedId,
+      path: projectMediaPath(snapshot.rootPath, selected?.previewPath),
+      renderHash: selected?.lastRenderHash ?? null,
+      outdated: Boolean(selected?.previewPath) && selected?.status !== "ready",
+    }, selectedSegment?.startSeconds ?? 0);
+    remember(snapshot.rootPath);
   };
   const createLocal = async () => {
     if (!isDesktopRuntime()) { setNotice("Project creation is available in the Tauri desktop window."); return; }
@@ -90,16 +148,26 @@ export default function App() {
     const path = await open({ directory: true, multiple: false, title: "Open a portable project folder" });
     if (typeof path === "string") await openLocalPath(path);
   };
-  const selectScene = (sceneId: string, openCode = false) => {
+  const selectScene = (sceneId: string, openCode = false, localSeconds = 0) => {
     studio.selectScene(sceneId, openCode);
+    const segment = segments.find((item) => item.sceneId === sceneId);
+    const summary = studio.scenes.find((scene) => scene.id === sceneId);
     const record = project?.project.scenes.find((scene) => scene.id === sceneId);
-    render.hydratePreview(projectMediaPath(project?.rootPath ?? "", record?.previewPath ?? null), record?.lastRenderHash, record?.status !== "ready");
-  };  const saveActive = async () => {
+    const sceneTime = segment ? clampSceneTime(segment, localSeconds) : 0;
+    playback.selectScene({
+      sceneId,
+      path: projectMediaPath(project?.rootPath ?? "", record?.previewPath),
+      renderHash: record?.lastRenderHash ?? null,
+      outdated: Boolean(record?.previewPath) && summary?.status !== "ready",
+    }, (segment?.startSeconds ?? 0) + sceneTime, sceneTime);
+  };
+  const saveActive = async () => {
     if (!project || !active) return;
     try {
       await writeSceneCode(active.id, active.code);
       await updateScene(active.id, { className: active.className, title: active.title });
-      setProject(await saveProject()); studio.markSceneSaved(active.id);
+      const snapshot = await saveProject();
+      setProject(snapshot); studio.markSceneSaved(active.id); studio.syncSceneRecords(snapshot.project.scenes);
       setNotice("Scene code and metadata saved locally.");
     } catch (error) { setNotice(String(error)); }
   };
@@ -111,51 +179,85 @@ export default function App() {
   const addScene = async () => {
     if (!project) return;
     const title = window.prompt("Scene title", "Untitled Scene")?.trim(); if (!title) return;
-    try { await loadSnapshot(await createScene(title)); } catch (error) { setNotice(String(error)); }
+    try {
+      const snapshot = await createScene(title);
+      await loadSnapshot(snapshot, snapshot.project.scenes[snapshot.project.scenes.length - 1]?.id, false);
+    } catch (error) { setNotice(String(error)); }
   };
   const removeScene = async (id: string) => {
     if (!project || !window.confirm("Delete this scene? Its source will be moved to the project trash folder.")) return;
-    try { await loadSnapshot(await deleteScene(id)); } catch (error) { setNotice(String(error)); }
+    try {
+      const index = studio.scenes.findIndex((scene) => scene.id === id);
+      const snapshot = await deleteScene(id);
+      const fallback = snapshot.project.scenes[Math.min(Math.max(index, 0), Math.max(snapshot.project.scenes.length - 1, 0))]?.id;
+      await loadSnapshot(snapshot, id === studio.activeSceneId ? fallback : studio.activeSceneId, false);
+    } catch (error) { setNotice(String(error)); }
   };
   const copyScene = async (id: string) => {
     if (!project || studio.dirtySceneIds.length) { setNotice("Save scene edits before duplicating."); return; }
-    try { await loadSnapshot(await duplicateScene(id)); } catch (error) { setNotice(String(error)); }
+    try { await loadSnapshot(await duplicateScene(id), studio.activeSceneId, false); } catch (error) { setNotice(String(error)); }
   };
   const renameActive = async () => {
     if (!project || !active || studio.dirtySceneIds.length) { setNotice("Save scene edits before renaming."); return; }
     const title = window.prompt("Scene title", active.title)?.trim(); if (!title) return;
-    try { await loadSnapshot(await updateScene(active.id, { title })); } catch (error) { setNotice(String(error)); }
+    try { await loadSnapshot(await updateScene(active.id, { title }), active.id, false); } catch (error) { setNotice(String(error)); }
   };
   const reorder = async (sceneOrder: string[]) => {
     if (!project || studio.dirtySceneIds.length) { setNotice("Save scene edits before reordering."); return; }
-    try { await loadSnapshot(await reorderScenes(sceneOrder)); } catch (error) { setNotice(String(error)); }
+    try { await loadSnapshot(await reorderScenes(sceneOrder), studio.activeSceneId, false); } catch (error) { setNotice(String(error)); }
   };
   const changeAspect = async (value: "16:9" | "9:16" | "1:1") => {
-    studio.setAspectRatio(value); render.markOutdated();
+    studio.setAspectRatio(value); playback.markOutdated();
     if (!project) return;
     const dimensions = value === "16:9" ? { width: 1920, height: 1080 } : value === "9:16" ? { width: 1080, height: 1920 } : { width: 1080, height: 1080 };
     try { setProject(await updateRenderSettings({ ...project.project.renderSettings, ...dimensions, aspectRatio: value })); }
     catch (error) { setNotice(String(error)); }
-  };  const chooseAssets = async () => {
+  };
+  const chooseAssets = async () => {
     if (!project) return;
     const selected = await open({ multiple: true, directory: false, title: "Import local image assets" });
     const paths = typeof selected === "string" ? [selected] : selected;
     if (!paths?.length) return;
-    try { const imported = await importAssets(paths, "images"); setNotice(`Imported ${imported.length} asset${imported.length === 1 ? "" : "s"} into the project.`); render.markOutdated(); }
+    try { const imported = await importAssets(paths, "images"); setNotice(`Imported ${imported.length} asset${imported.length === 1 ? "" : "s"} into the project.`); playback.markOutdated(); }
     catch (error) { setNotice(String(error)); }
   };
 
-  const previewUrl = render.previewPath && isDesktopRuntime() ? localMediaUrl(render.previewPath, render.renderHash) : null;
+  const previewUrl = playback.selectedPreview?.path && isDesktopRuntime() ? localMediaUrl(playback.selectedPreview.path, playback.selectedPreview.renderHash) : null;
+  const setPlaying = (value: boolean) => {
+    if (!previewUrl || !active || !activeSegment) { playback.setPlaying(false); return; }
+    if (value && playback.sceneTimeSeconds >= activeSegment.durationSeconds - 0.01) {
+      playback.requestSeek(active.id, activeSegment.startSeconds, 0);
+    }
+    playback.setPlaying(value);
+  };
+  const seekTimeline = (projectTimeSeconds: number) => {
+    const target = findTimelineSegment(segments, projectTimeSeconds);
+    if (!target) return;
+    const localSeconds = clampSceneTime(target, projectTimeSeconds - target.startSeconds);
+    if (target.sceneId !== active?.id) selectScene(target.sceneId, false, localSeconds);
+    else playback.requestSeek(target.sceneId, target.startSeconds + localSeconds, localSeconds);
+  };
+  const seekPreview = (localSeconds: number) => {
+    if (!active || !activeSegment) return;
+    const clamped = clampSceneTime(activeSegment, localSeconds);
+    playback.requestSeek(active.id, activeSegment.startSeconds + clamped, clamped);
+  };
+  const reportMediaTime = (localSeconds: number) => {
+    if (!active || !activeSegment) return;
+    const clamped = clampSceneTime(activeSegment, localSeconds);
+    playback.reportMediaTime(active.id, activeSegment.startSeconds + clamped, clamped);
+  };
+
   return <main className="app-shell">
     <ProjectSidebar activeProject={project?.project.title ?? "Sample workspace"} rendererReady={dependencies.report?.readyForRendering ?? false} projectOpen={Boolean(project)} recentPaths={recentPaths} onCreateProject={() => void createLocal()} onOpenProject={() => void openLocal()} onOpenRecent={(path) => void openLocalPath(path)} />
     <section className="studio-shell">
       <div className="studio-top"><div className="workbench-panel"><StudioTabs activeTab={studio.activeTab} onChange={studio.setActiveTab} /><div className="workbench-content">
         {studio.activeTab === "edit" && <EditWorkspace />}
-        {studio.activeTab === "code" && <CodeWorkspace scenes={studio.scenes} activeSceneId={studio.activeSceneId} detailOpen={studio.codeDetailOpen} dirtySceneIds={studio.dirtySceneIds} onSelectScene={(id) => selectScene(id, true)} onBack={studio.closeCodeDetail} onCodeChange={(id, code) => { studio.setSceneCode(id, code); render.markOutdated(); }} onClassChange={studio.setSceneClass} onRequestRender={() => void requestRender()} onCreateScene={() => void addScene()} onDeleteScene={(id) => void removeScene(id)} onDuplicateScene={(id) => void copyScene(id)} onRenameScene={() => void renameActive()} onImportAssets={() => void chooseAssets()} renderDisabled={!project || !dependencies.report?.readyForRendering || studio.dirtySceneIds.includes(studio.activeSceneId) || render.status === "rendering" || render.status === "queued"} />}
+        {studio.activeTab === "code" && <CodeWorkspace scenes={studio.scenes} activeSceneId={studio.activeSceneId} detailOpen={studio.codeDetailOpen} dirtySceneIds={studio.dirtySceneIds} onSelectScene={(id) => selectScene(id, true)} onBack={studio.closeCodeDetail} onCodeChange={(id, code) => { studio.setSceneCode(id, code); playback.markOutdated(); }} onClassChange={studio.setSceneClass} onRequestRender={() => void requestRender()} onCreateScene={() => void addScene()} onDeleteScene={(id) => void removeScene(id)} onDuplicateScene={(id) => void copyScene(id)} onRenameScene={() => void renameActive()} onImportAssets={() => void chooseAssets()} renderDisabled={!project || !dependencies.report?.readyForRendering || studio.dirtySceneIds.includes(studio.activeSceneId) || render.status === "rendering" || render.status === "queued"} />}
         {studio.activeTab === "planning" && <PlanningWorkspace projectOpen={Boolean(project)} activeSceneId={studio.activeSceneId} />}
         {studio.activeTab === "settings" && <SettingsWorkspace aiRules={studio.settings.aiRules} aspectRatio={studio.settings.aspectRatio} maxDurationSeconds={studio.settings.maxDurationSeconds} generatorModel={studio.settings.generatorModel} onAiRulesChange={studio.setAiRules} onAspectRatioChange={(value) => void changeAspect(value)} onMaxDurationChange={studio.setMaxDurationSeconds} onGeneratorModelChange={studio.setGeneratorModel} />}
-      </div></div><PreviewPanel scene={active} aspectRatio={studio.settings.aspectRatio} isPlaying={studio.isPlaying} onPlayingChange={studio.setIsPlaying} previewUrl={previewUrl} renderStatus={render.status} elapsedMs={render.elapsedMs} outdated={render.outdated} onCancel={() => render.activeJobId && void cancelRender(render.activeJobId)} onPlaybackError={setNotice} /></div>
-      <TimelinePanel scenes={studio.scenes} activeSceneId={studio.activeSceneId} playheadSeconds={studio.playheadSeconds} isPlaying={studio.isPlaying} onSelectScene={(id) => selectScene(id)} onPlayheadChange={studio.setPlayheadSeconds} onPlayingChange={studio.setIsPlaying} onReorder={(order) => void reorder(order)} />
+      </div></div><PreviewPanel scene={active} aspectRatio={studio.settings.aspectRatio} isPlaying={playback.isPlaying} onPlayingChange={setPlaying} localTimeSeconds={playback.sceneTimeSeconds} durationSeconds={activeSegment?.durationSeconds ?? 0} pendingSeek={playback.pendingSeek} onSeekRequest={seekPreview} onMediaTimeChange={reportMediaTime} onDurationChange={(duration) => playback.reconcileDuration(active.id, duration)} onSeekApplied={playback.clearPendingSeek} onEnded={() => playback.setPlaying(false)} previewUrl={previewUrl} renderStatus={render.status} elapsedMs={render.elapsedMs} outdated={playback.selectedPreview?.outdated ?? false} onCancel={() => render.activeJobId && void cancelRender(render.activeJobId)} onPlaybackError={setNotice} /></div>
+      <TimelinePanel scenes={studio.scenes} segments={segments} activeSceneId={studio.activeSceneId} playheadSeconds={playback.projectTimeSeconds} isPlaying={playback.isPlaying} canPlay={Boolean(previewUrl)} onSelectScene={(id) => selectScene(id)} onPlayheadChange={seekTimeline} onPlayingChange={setPlaying} onReorder={(order) => void reorder(order)} />
       <ProjectBar projectName={project?.project.title ?? "Sample workspace"} dirtyCount={studio.dirtySceneIds.length} onProjectNameChange={() => {}} onSave={() => void saveActive()} />
     </section>
     {render.error && <aside className="render-error-panel"><h3>{render.error.category}</h3><p>{render.error.message}</p>{render.error.file && <p>{render.error.file}{render.error.line ? `:${render.error.line}` : ""}</p>}{render.error.details && <pre>{render.error.details}</pre>}{(render.stdoutPath || render.stderrPath) && <details><summary>Preserved render logs</summary>{render.stdoutPath && <p>stdout: {render.stdoutPath}</p>}{render.stderrPath && <p>stderr: {render.stderrPath}</p>}</details>}<div><button onClick={() => void navigator.clipboard?.writeText(JSON.stringify(render.error, null, 2))}>Copy error</button><button onClick={render.clearError}>Clear error</button></div></aside>}

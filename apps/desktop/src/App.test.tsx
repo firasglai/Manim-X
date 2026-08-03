@@ -1,10 +1,19 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { usePlaybackStore } from "./state/playbackStore";
+import { useRenderStore } from "./state/renderStore";
+import { useStudioStore } from "./state/studioStore";
 import App from "./App";
 
 vi.mock("@monaco-editor/react", () => ({
   default: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => <textarea aria-label="Python code editor" value={value} onChange={(event) => onChange(event.target.value)} />,
 }));
+
+beforeEach(() => {
+  usePlaybackStore.getState().reset();
+  useRenderStore.getState().reset();
+  useStudioStore.setState({ activeSceneId: "sample-energy", activeTab: "edit", codeDetailOpen: false, dirtySceneIds: [] });
+});
 
 describe("Studio workflow", () => {
   it("keeps sample work local while exposing code, planning, and settings", () => {
@@ -26,3 +35,10 @@ describe("Studio workflow", () => {
     expect(screen.getByRole("combobox", { name: /Generator model/i })).toHaveValue("manual");
   });
 });
+  it("moves the global playhead to a selected scene and waits for explicit playback", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Select Vector explanation" }));
+    expect(screen.getByRole("slider", { name: "Timeline playhead" })).toHaveValue("4");
+    expect(screen.getByRole("button", { name: "Play timeline" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Select Vector explanation" })).toHaveClass("is-active");
+  });

@@ -188,13 +188,17 @@ button:disabled { cursor: not-allowed; opacity: 0.42; }
 .preview-controls button { width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; color: #a7a8aa; background: transparent; cursor: pointer; }
 .preview-controls button:hover { background: #232426; }
 .preview-controls > span { color: #7a7b7e; font: 8px ui-monospace, monospace; }
-.preview-progress { flex: 1; height: 3px; border-radius: 99px; background: #343539; }
-.preview-progress span { display: block; height: 100%; border-radius: inherit; background: #d8d8d6; }
+.preview-progress { flex: 1; height: 14px; margin: 0; accent-color: #d8d8d6; cursor: ew-resize; }
+.preview-progress:disabled { cursor: default; opacity: .45; }
 
 .timeline-panel { min-width: 0; display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 13px; align-items: center; padding: 15px 20px; border-radius: 8px; background: #242527; }
 .timeline-play { width: 58px; height: 58px; display: grid; place-items: center; justify-self: center; border: 1px solid #515256; border-radius: 18px; color: #f1f1ef; background: #18191b; cursor: pointer; }
+.timeline-play:disabled { cursor: default; opacity: .4; }
 .timeline-main { min-width: 0; align-self: stretch; display: grid; grid-template-rows: 22px minmax(0, 1fr); }
-.timeline-ruler { display: flex; justify-content: space-between; padding: 0 4px; color: #6e6f72; font: 8px ui-monospace, monospace; }
+.timeline-ruler { position: relative; color: #85868a; font: 8px ui-monospace, monospace; }
+.timeline-ruler span { position: absolute; top: 3px; white-space: nowrap; transform: translateX(-50%); }
+.timeline-ruler span:first-child { transform: none; }
+.timeline-ruler span:last-child { transform: translateX(-100%); }
 .timeline-track-shell { position: relative; min-width: 0; }
 .timeline-scenes { position: absolute; inset: 5px 0 3px; display: flex; overflow: hidden; border: 1px solid #444549; border-radius: 6px; background: #353639; }
 .timeline-scenes button { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 10px; border: 0; border-right: 1px solid #55565a; color: #737477; background: #17181a; cursor: pointer; }
