@@ -1,0 +1,841 @@
+"""Schema-bound GPT-5.6 Sol planning through the installed Codex CLI."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Callable
+from uuid import uuid4
+
+from renderer_agent.planning.charters import load_manifest
+from renderer_agent.planning.composer import ComposerFailure, build_scene_code_prompt, materialize_scene_code
+from renderer_agent.planning.validation import ROOT, validate, validate_artifact_chain
+from renderer_agent.protocol import AgentError, event, failed
+
+MODEL = "gpt-5.6-sol"
+ADAPTER = "codex-cli"
+PLANNING_PROMPT_VERSION = "phase5-v3-single-scene"
+MINIMUM_CLI_VERSION = (0, 144, 4)
+ISOLATION_ARGS = [
+    "--disable", "plugins",
+    "--disable", "apps",
+    "--config", "mcp_servers={}",
+]
+SCHEMA_ROOT = ROOT / "schemas"
+CHARTER_ROOT = ROOT / "charters"
+EDUCATIONAL_TYPES = ["intent-brief", "source-pack", "knowledge-map", "curriculum", "math-dossier"]
+PRODUCTION_TYPES = ["style-charter", "storyboard", "scene-spec"]
+ALL_TYPES = EDUCATIONAL_TYPES + PRODUCTION_TYPES
+VERSION_PATTERN = re.compile(r"(?:codex-cli\s+)?(\d+)\.(\d+)\.(\d+)")
+SESSION_PATTERN = re.compile(r"^[0-9a-fA-F-]{20,}$")
+SECRET_TEXT_PATTERN = re.compile(r"(?i)(bearer\s+|(?:sk|sess|token)[-_])[A-Za-z0-9._-]{12,}")
+FORBIDDEN_ENV_PARTS = ("API_KEY", "ACCESS_TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH_TOKEN")
+SAFE_ENV_KEYS = {
+    "APPDATA", "CODEX_HOME", "COMSPEC", "HOME", "LANG", "LC_ALL", "LOCALAPPDATA",
+    "PATH", "PATHEXT", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "WINDIR",
+}
+MANUAL_COMMANDS = [
+    "codex --version", "codex login status", "codex login", "codex login --device-auth",
+    "npm install -g @openai/codex@latest",
+]
+
+
+class SolFailure(RuntimeError):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass
+class CodexRun:
+    result: dict[str, Any]
+    session_id: str | None
+    usage: dict[str, int]
+    cli_version: str
+    resume_mode: str
+
+
+@dataclass
+class PlanningJob:
+    request_id: str
+    job_id: str
+    params: dict[str, Any]
+    cancelled: threading.Event = field(default_factory=threading.Event)
+    process: subprocess.Popen[str] | None = None
+
+
+def utc_now() -> str:
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+def canonical_hash(value: Any) -> str:
+    payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def redact_sensitive_text(value: str) -> str:
+    return SECRET_TEXT_PATTERN.sub("[REDACTED]", value)
+
+
+def write_execution(path: Path, value: dict[str, Any]) -> None:
+    validation = validate("planning-execution.schema.json", value)
+    if not validation["valid"]:
+        raise SolFailure("EXECUTION_SCHEMA_INVALID", json.dumps(validation["errors"], ensure_ascii=False))
+    path.write_text(json.dumps(value, indent=2), encoding="utf-8")
+
+
+def resolve_codex_binary() -> str:
+    override = os.environ.get("EVS_CODEX_BIN", "").strip()
+    if override:
+        path = Path(override).expanduser()
+        if path.is_file():
+            return str(path.resolve())
+        found = shutil.which(override)
+        if found:
+            return found
+        raise SolFailure("CODEX_NOT_FOUND", "EVS_CODEX_BIN does not name an executable Codex CLI.")
+    found = shutil.which("codex")
+    if not found:
+        raise SolFailure("CODEX_NOT_FOUND", "Codex CLI was not found. Install it, then run `codex login` manually.")
+    if os.name == "nt":
+        return _select_windows_codex(found)
+    return found
+
+
+def build_codex_environment(source: dict[str, str] | None = None) -> dict[str, str]:
+    source = source or dict(os.environ)
+    result: dict[str, str] = {}
+    for key, value in source.items():
+        upper = key.upper()
+        if upper not in SAFE_ENV_KEYS:
+            continue
+        if any(part in upper for part in FORBIDDEN_ENV_PARTS):
+            continue
+        result[key] = value
+    result.setdefault("NO_COLOR", "1")
+    return result
+
+
+def _run_probe(args: list[str], timeout: float = 10) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        args,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        env=build_codex_environment(),
+    )
+
+
+def _select_windows_codex(first: str) -> str:
+    first_probe = _run_probe([first, "--version"], timeout=5)
+    first_version = _parsed_version(first_probe.stdout or first_probe.stderr)
+    if first_version and MINIMUM_CLI_VERSION <= first_version < (1, 0, 0):
+        return first
+    candidates = [first]
+    try:
+        discovered = subprocess.run(
+            ["where.exe", "codex"],
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            env=build_codex_environment(),
+        )
+        candidates.extend(line.strip() for line in discovered.stdout.splitlines() if line.strip())
+    except (OSError, subprocess.SubprocessError):
+        pass
+    versions: list[tuple[tuple[int, int, int], str]] = []
+    for candidate in dict.fromkeys(candidates):
+        try:
+            probe = _run_probe([candidate, "--version"], timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        version = _parsed_version(probe.stdout or probe.stderr)
+        if version:
+            versions.append((version, candidate))
+    supported = [item for item in versions if MINIMUM_CLI_VERSION <= item[0] < (1, 0, 0)]
+    if supported:
+        return max(supported)[1]
+    return max(versions)[1] if versions else first
+
+
+def _parsed_version(value: str) -> tuple[int, int, int] | None:
+    match = VERSION_PATTERN.search(value)
+    return tuple(map(int, match.groups())) if match else None
+
+
+def check_codex() -> dict[str, Any]:
+    try:
+        binary = resolve_codex_binary()
+        version_probe = _run_probe([binary, "--version"])
+        version_text = (version_probe.stdout or version_probe.stderr).strip()
+        match = VERSION_PATTERN.search(version_text)
+        version = match.group(0).replace("codex-cli ", "") if match else "unknown"
+        version_ok = bool(match and MINIMUM_CLI_VERSION <= tuple(map(int, match.groups())) < (1, 0, 0))
+        exec_help = _run_probe([binary, "exec", "--help"])
+        resume_help = _run_probe([binary, "exec", "resume", "--help"])
+        exec_text = exec_help.stdout or ""
+        resume_text = resume_help.stdout or ""
+        exec_required = [
+            "--json", "--output-schema", "--ignore-user-config", "--ignore-rules",
+            "--config", "--disable", "--sandbox", "read-only",
+        ]
+        resume_required = [
+            "--json", "--output-schema", "--ignore-user-config", "--ignore-rules",
+            "--config", "--disable", "SESSION_ID",
+        ]
+        missing = [f"exec:{flag}" for flag in exec_required if flag not in exec_text]
+        missing.extend(f"resume:{flag}" for flag in resume_required if flag not in resume_text)
+        login = _run_probe([binary, "login", "status"])
+        login_text = f"{login.stdout}\n{login.stderr}".strip()
+        authenticated = login.returncode == 0 and "logged in" in login_text.lower()
+        ready = version_probe.returncode == 0 and version_ok and not missing and authenticated
+        return {
+            "available": True,
+            "ready": ready,
+            "binary": binary,
+            "version": version,
+            "versionSupported": version_ok,
+            "authenticated": authenticated,
+            "authMethod": "chatgpt" if "chatgpt" in login_text.lower() else ("unknown" if authenticated else None),
+            "missingFeatures": missing,
+            "model": MODEL,
+            "message": "Codex CLI is ready for Phase 5 planning." if ready else _doctor_message(version_ok, authenticated, missing),
+            "manualCommands": MANUAL_COMMANDS,
+        }
+    except (OSError, subprocess.SubprocessError, SolFailure) as exc:
+        return {
+            "available": False,
+            "ready": False,
+            "binary": None,
+            "version": None,
+            "versionSupported": False,
+            "authenticated": False,
+            "authMethod": None,
+            "missingFeatures": [],
+            "model": MODEL,
+            "message": str(exc),
+            "manualCommands": MANUAL_COMMANDS,
+        }
+
+
+def _doctor_message(version_ok: bool, authenticated: bool, missing: list[str]) -> str:
+    if not version_ok:
+        return "Codex CLI 0.144.4 or newer (and below 1.0.0) is required for gpt-5.6-sol. Upgrade Codex manually, then repeat the model-access probe."
+    if missing:
+        return f"Codex CLI is missing required features: {', '.join(missing)}."
+    if not authenticated:
+        return "Codex is not authenticated. Run `codex login` manually, then repeat the check."
+    return "Codex CLI could not be initialized."
+
+
+def build_codex_args(
+    binary: str,
+    schema_path: Path,
+    output_path: Path,
+    session_id: str | None = None,
+    ephemeral: bool = False,
+) -> list[str]:
+    common = [
+        "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
+        *ISOLATION_ARGS, "--config", 'web_search="disabled"', "--model", MODEL,
+        "--json", "--output-schema", str(schema_path),
+        "--output-last-message", str(output_path),
+    ]
+    if session_id:
+        return [
+            binary, "exec", "resume", *common,
+            "--config", 'sandbox_mode="read-only"', session_id, "-",
+        ]
+    args = [binary, "exec", *common, "--sandbox", "read-only"]
+    if ephemeral:
+        args.append("--ephemeral")
+    return [*args, "-"]
+
+
+def run_codex_json(
+    prompt: str,
+    run_dir: Path,
+    schema_path: Path,
+    cancel: threading.Event,
+    session_id: str | None = None,
+    ephemeral: bool = False,
+    process_hook: Callable[[subprocess.Popen[str] | None], None] | None = None,
+) -> CodexRun:
+    doctor = check_codex()
+    if not doctor.get("ready"):
+        raise SolFailure("CODEX_NOT_READY", str(doctor.get("message")))
+    run_dir.mkdir(parents=True, exist_ok=True)
+    output_path = run_dir / "last-message.json"
+    trace_path = run_dir / "trace.jsonl"
+    stderr_path = run_dir / "codex.stderr.log"
+    args = build_codex_args(str(doctor["binary"]), schema_path, output_path, session_id, ephemeral)
+    if any("dangerously-bypass" in arg for arg in args):
+        raise SolFailure("UNSAFE_CODEX_ARGUMENT", "Unsafe Codex sandbox bypass is prohibited.")
+    creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
+    process = subprocess.Popen(
+        args,
+        cwd=run_dir,
+        env=build_codex_environment(),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        creationflags=creationflags,
+    )
+    if process_hook:
+        process_hook(process)
+    assert process.stdin and process.stdout and process.stderr
+    process.stdin.write(prompt)
+    process.stdin.close()
+    session: list[str] = []
+    usage: dict[str, int] = {}
+    stderr_lines: list[str] = []
+    event_errors: list[str] = []
+    trace_lock = threading.Lock()
+
+    def read_stdout() -> None:
+        with trace_path.open("w", encoding="utf-8") as trace:
+            for raw in process.stdout:
+                try:
+                    payload = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
+                _collect_session(payload, session)
+                _collect_usage(payload, usage)
+                event_error = _event_error(payload)
+                if event_error:
+                    event_errors.append(redact_sensitive_text(event_error))
+                safe = _safe_trace_event(payload)
+                if safe:
+                    with trace_lock:
+                        trace.write(json.dumps(safe, ensure_ascii=False) + "\n")
+
+    def read_stderr() -> None:
+        for raw in process.stderr:
+            stderr_lines.append(redact_sensitive_text(raw.rstrip()))
+
+    out_thread = threading.Thread(target=read_stdout, daemon=True)
+    err_thread = threading.Thread(target=read_stderr, daemon=True)
+    out_thread.start(); err_thread.start()
+    while process.poll() is None:
+        if cancel.wait(0.1):
+            _terminate_process_tree(process)
+            out_thread.join(timeout=2); err_thread.join(timeout=2)
+            if process_hook:
+                process_hook(None)
+            raise SolFailure("CANCELLED", "Planning was cancelled.")
+    out_thread.join(timeout=5); err_thread.join(timeout=5)
+    if process_hook:
+        process_hook(None)
+    stderr_path.write_text("\n".join(stderr_lines[-200:]), encoding="utf-8")
+    if process.returncode != 0:
+        details = "\n".join([*event_errors[-10:], *stderr_lines[-20:]]).strip()
+        lowered = details.lower()
+        if session_id and any(marker in lowered for marker in ("session not found", "rollout not found", "unknown session", "could not resume")):
+            raise SolFailure("CODEX_SESSION_UNAVAILABLE", details or "The recorded Codex session is unavailable.")
+        raise SolFailure("CODEX_EXEC_FAILED", details or f"Codex exited with code {process.returncode}.")
+    if not output_path.is_file():
+        raise SolFailure("CODEX_OUTPUT_MISSING", "Codex completed without a structured final response.")
+    try:
+        result = json.loads(output_path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SolFailure("CODEX_OUTPUT_INVALID", f"Codex returned invalid JSON: {exc}") from exc
+    validation = validate(schema_path.name, result)
+    if not validation["valid"]:
+        raise SolFailure("CODEX_OUTPUT_SCHEMA", json.dumps(validation["errors"], ensure_ascii=False))
+    return CodexRun(result, session[-1] if session else session_id, usage, str(doctor["version"]), "same-session" if session_id else "new-session")
+
+
+def _collect_session(value: Any, found: list[str]) -> None:
+    if isinstance(value, dict):
+        event_type = str(value.get("type", value.get("event", ""))).lower()
+        for key, nested in value.items():
+            if key in {"thread_id", "session_id", "threadId", "sessionId"} and isinstance(nested, str) and SESSION_PATTERN.match(nested):
+                found.append(nested)
+            elif key == "id" and ("thread" in event_type or "session" in event_type) and isinstance(nested, str) and SESSION_PATTERN.match(nested):
+                found.append(nested)
+            else:
+                _collect_session(nested, found)
+    elif isinstance(value, list):
+        for nested in value:
+            _collect_session(nested, found)
+
+
+def _collect_usage(value: Any, usage: dict[str, int]) -> None:
+    if isinstance(value, dict):
+        aliases = {
+            "input_tokens": "inputTokens", "inputTokens": "inputTokens",
+            "cached_input_tokens": "cachedInputTokens", "cachedInputTokens": "cachedInputTokens",
+            "output_tokens": "outputTokens", "outputTokens": "outputTokens",
+        }
+        for key, nested in value.items():
+            if key in aliases and isinstance(nested, int):
+                usage[aliases[key]] = max(usage.get(aliases[key], 0), nested)
+            else:
+                _collect_usage(nested, usage)
+    elif isinstance(value, list):
+        for nested in value:
+            _collect_usage(nested, usage)
+
+
+def _safe_trace_event(payload: dict[str, Any]) -> dict[str, Any] | None:
+    event_type = str(payload.get("type", payload.get("event", "")))
+    if not any(term in event_type.lower() for term in ("thread", "turn", "usage", "completed", "failed", "error")):
+        return None
+    safe: dict[str, Any] = {"type": event_type, "recordedAt": utc_now()}
+    session: list[str] = []
+    usage: dict[str, int] = {}
+    _collect_session(payload, session); _collect_usage(payload, usage)
+    if session:
+        safe["sessionId"] = session[-1]
+    if usage:
+        safe["usage"] = usage
+    return safe
+
+
+def _event_error(payload: dict[str, Any]) -> str | None:
+    event_type = str(payload.get("type", payload.get("event", ""))).lower()
+    if "error" not in event_type and "failed" not in event_type:
+        return None
+    value = payload.get("message", payload.get("error"))
+    if value is None:
+        return None
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+def _terminate_process_tree(process: subprocess.Popen[str]) -> None:
+    if process.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], check=False, capture_output=True)
+    else:
+        process.terminate()
+    try:
+        process.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        process.kill(); process.wait(timeout=3)
+
+
+def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
+    manifest = load_manifest()
+    stage_order = {
+        "intent-brief": 1, "source-pack": 1, "knowledge-map": 2, "curriculum": 3,
+        "math-dossier": 4, "style-charter": 5, "storyboard": 5, "scene-spec": 6,
+    }
+    selected_orders = (
+        [stage_order[str(params["stageId"])]]
+        if params.get("stageId")
+        else (range(1, 5) if checkpoint == "educational" else range(5, 7))
+    )
+    charters = []
+    for stage in manifest["stages"]:
+        if stage["order"] in selected_orders:
+            body = (CHARTER_ROOT / stage["document"]).read_text(encoding="utf-8-sig")
+            charters.append({"id": stage["id"], "version": stage["version"], "hash": stage["documentHash"], "instructions": body})
+    schema_names = [f"{kind}.schema.json" for kind in (EDUCATIONAL_TYPES if checkpoint == "educational" else PRODUCTION_TYPES)]
+    schemas = {}
+    for name in schema_names:
+        document = json.loads((SCHEMA_ROOT / name).read_text(encoding="utf-8"))
+        schemas[name] = _content_contract(document, name)
+    allowed_sources = _approved_source_entries(params)
+    payload = {
+        "task": "Produce only the requested Educational Video Studio planning checkpoint. Do not generate Python or Manim code and do not use files, URLs, network, shell, or tools.",
+        "promptTemplateVersion": PLANNING_PROMPT_VERSION,
+        "checkpoint": checkpoint,
+        "projectId": params["projectId"],
+        "runId": params["runId"],
+        "taskId": params.get("taskId"),
+        "operation": params.get("operation", "create"),
+        "targetSceneId": params.get("targetSceneId"),
+        "durationSeconds": params.get("durationSeconds", 30),
+        "request": params.get("prompt") if checkpoint == "educational" else None,
+        "allowedSources": allowed_sources,
+        "renderSettings": params.get("renderSettings", {}),
+        "currentScenes": params.get("currentScenes", []),
+        "authoritativeArtifacts": params.get("currentArtifacts", []),
+        "targetStage": params.get("stageId"),
+        "charters": charters,
+        "contentSchemas": schemas,
+        "rules": [
+            "Return JSON matching the supplied output schema.",
+            "For each artifact, set sceneId to the scene ID only for scene-spec and null otherwise.",
+            "Encode only the artifact's content object as JSON text in contentJson; never encode an artifact envelope, metadata, or another content wrapper.",
+            "The decoded contentJson object must validate against the matching content schema supplied here.",
+            "When targetStage is set, return only that artifact stage; scene-spec may return one item per storyboard scene.",
+            "Every citationIds value must resolve to allowedSources.citationId.",
+            "Produce a focused single-scene educational plan, not a multi-scene lesson or complete course.",
+            "Use durationSeconds exactly for intent-brief durationSeconds.",
+            "If audience is omitted, use a beginner/general learner and state that assumption without inventing credentials or prior study.",
+            "For production, return exactly one storyboard scene and exactly one matching scene-spec.",
+            "The only permitted storyboard and scene-spec scene ID is targetSceneId.",
+            "Make storyboard shot seconds and scene-spec timeline seconds each sum to durationSeconds within 0.1 seconds.",
+            "Before returning production artifacts, cross-check every storyboard shot against its scene specification so coordinates, relative placement, continuity, formulas, durations, and acceptance checks are mutually satisfiable.",
+            "For geometric constructions, preserve the stated half-plane, orientation, incidence, parallelism, and angle relationships across every shot; prefer relative placement constraints over contradictory fixed coordinates.",
+            "List uncertainty in limitations; never invent a source.",
+        ],
+    }
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True)
+
+
+def _content_contract(document: dict[str, Any], name: str) -> dict[str, Any]:
+    for branch in document.get("allOf", []):
+        content = branch.get("properties", {}).get("content") if isinstance(branch, dict) else None
+        if isinstance(content, dict):
+            return content
+    raise SolFailure("CONTENT_SCHEMA_INVALID", f"{name} does not expose a content contract.")
+
+
+def _source_entries(prompt: str, notes: Any) -> list[dict[str, Any]]:
+    entries = [{"sourceId": "source_prompt", "revision": 1, "kind": "user-prompt", "title": "Original lesson request", "citationId": "SRC_PROMPT", "approvedForUse": True, "text": prompt.strip()}]
+    if not isinstance(notes, list):
+        raise SolFailure("INVALID_NOTES", "Planning notes must be an array of text strings.")
+    for index, note in enumerate(notes, 1):
+        if not isinstance(note, str) or not note.strip():
+            raise SolFailure("INVALID_NOTES", "Planning notes must be non-empty text strings.")
+        entries.append({"sourceId": f"source_note_{index:03}", "revision": 1, "kind": "note", "title": f"Planning note {index}", "citationId": f"SRC_NOTE_{index:03}", "approvedForUse": True, "text": note.strip()})
+    return entries
+
+
+def _approved_source_entries(params: dict[str, Any]) -> list[dict[str, Any]]:
+    if params.get("checkpoint") == "production" or params.get("stageId"):
+        source_pack = next(
+            (item for item in params.get("currentArtifacts", []) if item.get("artifactType") == "source-pack"),
+            None,
+        )
+        if source_pack:
+            entries = source_pack.get("content", {}).get("entries")
+            if isinstance(entries, list) and entries:
+                return entries
+    return _source_entries(str(params.get("prompt", "")), params.get("notes", []))
+
+
+def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: str) -> dict[str, Any]:
+    proposal = run.result
+    if proposal.get("checkpoint") != checkpoint:
+        raise SolFailure("CHECKPOINT_MISMATCH", "Codex returned the wrong planning checkpoint.")
+    proposed = _decode_proposed_artifacts(proposal.get("artifacts", []))
+    target = params.get("stageId")
+    expected = [target] if target else (EDUCATIONAL_TYPES if checkpoint == "educational" else PRODUCTION_TYPES)
+    counts = {kind: sum(item.get("artifactType") == kind for item in proposed) for kind in expected}
+    if target and (target != "scene-spec" and counts[target] != 1 or target == "scene-spec" and counts[target] < 1):
+        raise SolFailure("ARTIFACT_SET_INVALID", "Targeted regeneration returned the wrong artifact set.")
+    if not target and checkpoint == "educational" and any(counts[kind] != 1 for kind in expected):
+        raise SolFailure("ARTIFACT_SET_INVALID", "Educational checkpoint must contain exactly the five educational artifacts.")
+    if not target and checkpoint == "production" and (counts["style-charter"] != 1 or counts["storyboard"] != 1 or counts["scene-spec"] < 1):
+        raise SolFailure("ARTIFACT_SET_INVALID", "Production checkpoint requires style, storyboard, and at least one scene specification.")
+    if any(item.get("artifactType") not in expected for item in proposed):
+        raise SolFailure("ARTIFACT_SET_INVALID", "Checkpoint contains an artifact from another phase.")
+    if _contains_manim_code(proposal):
+        raise SolFailure("PHASE_7_OUTPUT_REJECTED", "Phase 5 output contains Manim or Python code.")
+    existing = params.get("currentArtifacts", [])
+    if not isinstance(existing, list):
+        raise SolFailure("INVALID_ARTIFACT_CONTEXT", "Current artifacts must be an array.")
+    accumulated: list[dict[str, Any]] = [dict(item) for item in existing if isinstance(item, dict)]
+    if checkpoint == "educational" and not target:
+        accumulated = []
+    by_proposal: dict[tuple[str, str | None], dict[str, Any]] = {}
+    for item in proposed:
+        by_proposal[(item["artifactType"], item.get("sceneId"))] = item
+    allowed_sources = _approved_source_entries(params)
+    source_refs = [{"sourceId": item["sourceId"], "revision": item["revision"]} for item in allowed_sources]
+    created: list[dict[str, Any]] = []
+    order = ([target] if target and target != "scene-spec" else
+             (EDUCATIONAL_TYPES if checkpoint == "educational" else ["style-charter", "storyboard"]))
+    for kind in order:
+        item = by_proposal.get((kind, None))
+        if not item:
+            raise SolFailure("ARTIFACT_SET_INVALID", f"Missing {kind} proposal.")
+        content = item["content"]
+        if kind == "source-pack":
+            content = {"entries": allowed_sources}
+        artifact = _artifact_envelope(params, kind, content, accumulated, source_refs)
+        accumulated.append(artifact); created.append(artifact)
+    if checkpoint == "production" and (not target or target == "scene-spec"):
+        storyboard = (next((item for item in created if item["artifactType"] == "storyboard"), None)
+                      or next((item for item in accumulated if item.get("artifactType") == "storyboard"), None))
+        if not storyboard:
+            raise SolFailure("SCENE_PLAN_INVALID", "Scene specification regeneration requires a storyboard.")
+        scene_ids = [scene["sceneId"] for scene in storyboard["content"].get("scenes", [])]
+        if not scene_ids or len(scene_ids) != len(set(scene_ids)):
+            raise SolFailure("SCENE_PLAN_INVALID", "Storyboard scene IDs must be non-empty and unique.")
+        if params.get("taskId") and scene_ids != [params.get("targetSceneId")]:
+            raise SolFailure("SINGLE_SCENE_REQUIRED", "A scene task must contain exactly its application-reserved target scene.")
+        existing_ids = {scene.get("id") for scene in params.get("currentScenes", []) if isinstance(scene, dict)}
+        prefix = f"plan_{str(params['runId']).replace('-', '_')}_scene_"
+        for scene_id in scene_ids:
+            if not params.get("taskId") and scene_id not in existing_ids and not scene_id.startswith(prefix):
+                raise SolFailure("SCENE_PLAN_INVALID", f"New scene ID {scene_id!r} is outside the reserved run prefix.")
+            item = by_proposal.get(("scene-spec", scene_id))
+            if not item:
+                raise SolFailure("SCENE_PLAN_INVALID", f"Storyboard scene {scene_id!r} has no scene specification.")
+            artifact = _artifact_envelope(params, "scene-spec", item["content"], accumulated, source_refs, scene_id)
+            created.append(artifact)
+        if counts["scene-spec"] != len(scene_ids):
+            raise SolFailure("SCENE_PLAN_INVALID", "Production output contains scene specifications outside the storyboard.")
+    if params.get("taskId") and not target:
+        duration = float(params.get("durationSeconds", 30))
+        if checkpoint == "educational":
+            intent = next(item for item in created if item["artifactType"] == "intent-brief")
+            if abs(float(intent["content"]["durationSeconds"]) - duration) > 0.1:
+                raise SolFailure("DURATION_MISMATCH", "The intent duration must match the selected scene duration.")
+        else:
+            storyboard = next(item for item in created if item["artifactType"] == "storyboard")
+            scene_spec = next(item for item in created if item["artifactType"] == "scene-spec")
+            shot_total = sum(float(shot["seconds"]) for shot in storyboard["content"]["scenes"][0]["shots"])
+            timeline_total = sum(float(step["seconds"]) for step in scene_spec["content"]["timeline"])
+            if abs(shot_total - duration) > 0.1 or abs(timeline_total - duration) > 0.1:
+                raise SolFailure("DURATION_MISMATCH", "Storyboard and scene-spec timing must match the selected scene duration.")
+    if not target:
+        chain = validate_artifact_chain(accumulated + [item for item in created if item not in accumulated])
+        if not chain["valid"]:
+            raise SolFailure("ARTIFACT_CHAIN_INVALID", json.dumps(chain["errors"], ensure_ascii=False))
+    result = {
+        "schemaVersion": 1,
+        "kind": "planning-checkpoint-result",
+        "runId": params["runId"],
+        "projectId": params["projectId"],
+        "checkpoint": checkpoint,
+        "stageId": target,
+        "sessionId": run.session_id,
+        "resumeMode": run.resume_mode,
+        "adapter": ADAPTER,
+        "model": MODEL,
+        "cliVersion": run.cli_version,
+        "usage": run.usage,
+        "limitations": proposal.get("limitations", []),
+        "artifacts": created,
+    }
+    validation = validate("planning-checkpoint-result.schema.json", result)
+    if not validation["valid"]:
+        raise SolFailure("CHECKPOINT_RESULT_SCHEMA", json.dumps(validation["errors"], ensure_ascii=False))
+    return result
+
+
+def _decode_proposed_artifacts(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        raise SolFailure("ARTIFACT_SET_INVALID", "Checkpoint artifacts must be an array.")
+    decoded: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, dict) or not isinstance(item.get("contentJson"), str):
+            raise SolFailure("ARTIFACT_CONTENT_INVALID", "Every artifact must contain JSON text in contentJson.")
+        try:
+            content = json.loads(item["contentJson"])
+        except json.JSONDecodeError as exc:
+            raise SolFailure("ARTIFACT_CONTENT_INVALID", f"Artifact contentJson is invalid JSON: {exc}") from exc
+        if not isinstance(content, dict):
+            raise SolFailure("ARTIFACT_CONTENT_INVALID", "Artifact contentJson must decode to an object.")
+        if isinstance(content.get("content"), dict) and any(
+            key in content for key in ("artifactType", "artifactId", "revision", "status", "schemaVersion")
+        ):
+            content = content["content"]
+        decoded.append({
+            "artifactType": item.get("artifactType"),
+            "sceneId": item.get("sceneId"),
+            "content": content,
+        })
+    return decoded
+
+
+def _artifact_envelope(
+    params: dict[str, Any],
+    kind: str,
+    content: dict[str, Any],
+    accumulated: list[dict[str, Any]],
+    source_refs: list[dict[str, Any]],
+    scene_id: str | None = None,
+) -> dict[str, Any]:
+    existing = next((item for item in params.get("currentArtifacts", []) if item.get("artifactType") == kind and item.get("sceneId") == scene_id), None)
+    task_id = str(params.get("taskId") or params["runId"])
+    artifact_id = existing.get("artifactId") if existing else (f"artifact_{task_id}_scene_spec_{scene_id}" if scene_id else f"artifact_{task_id}_{kind.replace('-', '_')}")
+    revision = int(existing.get("revision", 0)) + 1 if existing else 1
+    upstream = [
+        {"artifactId": item["artifactId"], "revision": item["revision"], "contentHash": item["contentHash"]}
+        for item in accumulated
+        if ALL_TYPES.index(item["artifactType"]) < ALL_TYPES.index(kind)
+    ]
+    artifact: dict[str, Any] = {
+        "schemaVersion": 2 if params.get("taskId") else 1,
+        "artifactId": artifact_id,
+        "artifactType": kind,
+        "projectId": params["projectId"],
+        **({"taskId": task_id} if params.get("taskId") else {}),
+        "revision": revision,
+        "status": "needs_review",
+        "producer": {"kind": "ai", "adapter": ADAPTER, "model": MODEL, "promptTemplateVersion": PLANNING_PROMPT_VERSION},
+        "createdAt": utc_now(),
+        "contentHash": canonical_hash(content),
+        "upstreamArtifacts": upstream,
+        "sourceReferences": source_refs if ALL_TYPES.index(kind) >= ALL_TYPES.index("knowledge-map") else [],
+        "content": content,
+    }
+    if scene_id:
+        artifact["sceneId"] = scene_id
+    validation = validate(f"{kind}.schema.json", artifact)
+    if not validation["valid"]:
+        raise SolFailure("ARTIFACT_SCHEMA_INVALID", f"{kind}: {json.dumps(validation['errors'], ensure_ascii=False)}")
+    return artifact
+
+
+def _contains_manim_code(value: Any) -> bool:
+    text = json.dumps(value, ensure_ascii=False).lower()
+    return any(marker in text for marker in ("from manim import", "import manim", "```python", "self.play("))
+
+
+class PlanningJobManager:
+    """One active Codex planning process, independent from the render queue."""
+
+    def __init__(self, emit: Callable[[dict[str, Any]], None]) -> None:
+        self._emit = emit
+        self._active: PlanningJob | None = None
+        self._lock = threading.Lock()
+        self._closed = False
+
+    def submit(self, request_id: str, params: Any) -> str:
+        if not isinstance(params, dict):
+            raise ValueError("Planning parameters must be an object.")
+        for key in ("projectPath", "projectId", "runId", "checkpoint", "currentArtifacts", "currentScenes"):
+            if key not in params:
+                raise ValueError(f"Planning parameter {key} is required.")
+        checkpoint = params["checkpoint"]
+        if checkpoint not in {"educational", "production", "code"}:
+            raise ValueError("Planning checkpoint must be educational, production, or code.")
+        if checkpoint == "code":
+            for key in ("taskId", "targetSceneId", "currentSource", "baseCodeHash", "operation", "durationSeconds"):
+                if key not in params:
+                    raise ValueError(f"Code composition parameter {key} is required.")
+        with self._lock:
+            if self._closed:
+                raise ValueError("The planning manager is shutting down.")
+            if self._active is not None:
+                raise ValueError("A planning job is already active.")
+            job = PlanningJob(request_id, str(params.get("jobId") or f"planning_{uuid4().hex}"), dict(params))
+            self._active = job
+        self._emit(event(request_id, "queued", {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint}))
+        threading.Thread(target=self._run, args=(job,), name=f"planning-{job.job_id}", daemon=True).start()
+        return job.job_id
+
+    def cancel(self, job_id: str) -> dict[str, Any]:
+        with self._lock:
+            job = self._active
+            if not job or job.job_id != job_id:
+                return {"jobId": job_id, "accepted": False, "previousState": "unknown"}
+            job.cancelled.set()
+            process = job.process
+        if process:
+            _terminate_process_tree(process)
+        return {"jobId": job_id, "accepted": True, "previousState": "running"}
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._closed = True
+            job = self._active
+        if job:
+            self.cancel(job.job_id)
+
+    def _run(self, job: PlanningJob) -> None:
+        params = job.params
+        checkpoint = params["checkpoint"]
+        project = Path(str(params["projectPath"])).resolve()
+        run_root = project / ".cache" / "planning-runs" / str(params["runId"])
+        job_dir = run_root / "jobs" / job.job_id
+        execution_path = job_dir / "execution.json"
+        staged_path = job_dir / "checkpoint.json"
+        started = utc_now()
+        try:
+            if not project.is_dir() or not (project / "project.json").is_file():
+                raise SolFailure("PROJECT_NOT_FOUND", "Planning requires an open portable project.")
+            job_dir.mkdir(parents=True, exist_ok=False)
+            input_hash = canonical_hash({key: value for key, value in params.items() if key != "jobId"})
+            doctor = check_codex()
+            execution = {
+                "schemaVersion": 1, "executionId": f"execution_{uuid4().hex}", "jobId": job.job_id,
+                "runId": params["runId"], "projectId": params["projectId"], "checkpoint": checkpoint,
+                "adapter": ADAPTER, "model": MODEL, "cliVersion": str(doctor.get("version") or "unknown"),
+                "sessionId": params.get("sessionId"), "status": "running", "startedAt": started,
+                "inputHash": input_hash, "resumeMode": "same-session" if params.get("sessionId") else "new-session",
+            }
+            write_execution(execution_path, execution)
+            self._emit(event(job.request_id, "started", {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint}))
+            self._emit(event(job.request_id, "stage", {
+                "jobId": job.job_id, "kind": "planning", "runId": params["runId"],
+                "checkpoint": checkpoint, "stage": params.get("stageId") or checkpoint,
+            }))
+            prompt = build_scene_code_prompt(params) if checkpoint == "code" else build_checkpoint_prompt(params, checkpoint)
+
+            def hook(process: subprocess.Popen[str] | None) -> None:
+                job.process = process
+
+            output_schema = "scene-code-output.schema.json" if checkpoint == "code" else "planning-checkpoint-proposal.schema.json"
+            try:
+                codex_run = run_codex_json(prompt, job_dir, SCHEMA_ROOT / output_schema, job.cancelled, params.get("sessionId"), process_hook=hook)
+            except SolFailure as first:
+                if checkpoint != "production" or not params.get("sessionId") or first.code != "CODEX_SESSION_UNAVAILABLE":
+                    raise
+                fallback_dir = job_dir / "fresh-context"
+                codex_run = run_codex_json(prompt, fallback_dir, SCHEMA_ROOT / output_schema, job.cancelled, process_hook=hook)
+                codex_run.resume_mode = "fresh-context"
+            if checkpoint == "code":
+                proposal = materialize_scene_code(params, codex_run.result)
+                (job_dir / "proposal.json").write_text(json.dumps(proposal, indent=2, ensure_ascii=False), encoding="utf-8")
+            else:
+                staged = materialize_checkpoint(params, codex_run, checkpoint)
+                staged_path.write_text(json.dumps(staged, indent=2, ensure_ascii=False), encoding="utf-8")
+            execution.update({"sessionId": codex_run.session_id, "cliVersion": codex_run.cli_version, "usage": codex_run.usage, "resumeMode": codex_run.resume_mode, "status": "waitingApproval", "completedAt": utc_now()})
+            write_execution(execution_path, execution)
+            write_execution(run_root / "latest-execution.json", execution)
+            result = {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint, "sessionId": codex_run.session_id, "resumeMode": codex_run.resume_mode, "usage": codex_run.usage}
+            self._emit(event(job.request_id, "waitingApproval", result))
+            self._emit(event(job.request_id, "completed", result))
+        except (SolFailure, ComposerFailure) as exc:
+            self._record_failure(execution_path, params, job, checkpoint, started, exc)
+            result = {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint}
+            if exc.code == "CANCELLED":
+                message = event(job.request_id, "cancelled", result)
+            else:
+                message = failed(job.request_id, AgentError(exc.code, str(exc)))
+                message["result"] = result
+            self._emit(message)
+        except Exception as exc:  # pragma: no cover - defensive agent boundary
+            failure = SolFailure("PLANNING_ERROR", str(exc))
+            self._record_failure(execution_path, params, job, checkpoint, started, failure)
+            message = failed(job.request_id, AgentError(failure.code, str(failure)))
+            message["result"] = {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint}
+            self._emit(message)
+        finally:
+            job.process = None
+            with self._lock:
+                if self._active is job:
+                    self._active = None
+
+    @staticmethod
+    def _record_failure(path: Path, params: dict[str, Any], job: PlanningJob, checkpoint: str, started: str, exc: SolFailure | ComposerFailure) -> None:
+        if not path.parent.exists():
+            return
+        status = "cancelled" if exc.code == "CANCELLED" else "failed"
+        payload = {
+            "schemaVersion": 1, "executionId": f"execution_{uuid4().hex}", "jobId": job.job_id,
+            "runId": params["runId"], "projectId": params["projectId"], "checkpoint": checkpoint,
+            "adapter": ADAPTER, "model": MODEL, "cliVersion": str(check_codex().get("version") or "unknown"),
+            "sessionId": params.get("sessionId"), "status": status, "startedAt": started, "completedAt": utc_now(),
+            "inputHash": canonical_hash({key: value for key, value in params.items() if key != "jobId"}),
+            "resumeMode": "same-session" if params.get("sessionId") else "new-session",
+            "error": {"code": exc.code, "message": str(exc)},
+        }
+        write_execution(path, payload)
+        write_execution(path.parent.parent.parent / "latest-execution.json", payload)

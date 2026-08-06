@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/eval-judge-result.schema.json",
+  "title": "Phase 5 subjective judge result",
+  "type": "object",
+  "required": ["conceptCoverage", "prerequisiteOrdering", "visualFeasibility", "narrativeAlignment", "criticalFailures"],
+  "properties": {
+    "conceptCoverage": { "type": "number", "minimum": 0, "maximum": 1 },
+    "prerequisiteOrdering": { "type": "number", "minimum": 0, "maximum": 1 },
+    "visualFeasibility": { "type": "number", "minimum": 0, "maximum": 1 },
+    "narrativeAlignment": { "type": "number", "minimum": 0, "maximum": 1 },
+    "criticalFailures": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+  },
+  "additionalProperties": false
+}

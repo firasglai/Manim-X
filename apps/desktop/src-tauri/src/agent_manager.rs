@@ -10,10 +10,13 @@ use std::{
     thread,
     time::Duration,
 };
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::project_manager::ProjectManager;
 
 pub const RENDER_EVENT: &str = "render://job-event";
 pub const EXPORT_EVENT: &str = "export://job-event";
+pub const PLANNING_EVENT: &str = "planning://job-event";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -109,6 +112,7 @@ impl AgentManager {
         )?)
     }
 
+    #[allow(dead_code)] // Retained for read-only legacy planning diagnostics and migration tests.
     pub fn validate_planning_chain(&mut self, artifacts: Vec<Value>) -> Result<Value, String> {
         completed_result(self.request(
             "validatePlanningChain",
@@ -121,6 +125,40 @@ impl AgentManager {
             "validatePlanningRun",
             json!({"run": run}),
             Duration::from_secs(15),
+        )?)
+    }
+
+    pub fn check_codex(&mut self) -> Result<Value, String> {
+        completed_result(self.request("checkCodex", json!({}), Duration::from_secs(30))?)
+    }
+
+    pub fn start_planning(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        if !matches!(
+            method,
+            "startPlanningRun"
+                | "resumePlanningRun"
+                | "regeneratePlanningStage"
+                | "generateSceneCode"
+                | "repairSceneCode"
+        ) {
+            return Err("Unsupported planning method.".into());
+        }
+        let response = self.request(method, params, Duration::from_secs(10))?;
+        if response.get("event").and_then(Value::as_str) == Some("queued") {
+            response
+                .get("result")
+                .cloned()
+                .ok_or("Queued planning job omitted its result.".into())
+        } else {
+            response_result(response)
+        }
+    }
+
+    pub fn cancel_planning(&mut self, job_id: &str) -> Result<Value, String> {
+        completed_result(self.request(
+            "cancelPlanningJob",
+            json!({"jobId": job_id}),
+            Duration::from_secs(10),
         )?)
     }
 
@@ -261,13 +299,79 @@ fn spawn_reader(stdout: std::process::ChildStdout, pending: PendingRequests, app
             if let Some(sender) = sender {
                 let _ = sender.send(message.clone());
             }
-            if is_render_event(&message) {
-                let channel =
-                    if message.pointer("/result/kind").and_then(Value::as_str) == Some("export") {
-                        EXPORT_EVENT
-                    } else {
-                        RENDER_EVENT
-                    };
+            if is_job_event(&message) {
+                let channel = match message.pointer("/result/kind").and_then(Value::as_str) {
+                    Some("export") => EXPORT_EVENT,
+                    Some("planning") => PLANNING_EVENT,
+                    _ => RENDER_EVENT,
+                };
+                if channel == PLANNING_EVENT
+                    && message.get("event").and_then(Value::as_str) == Some("completed")
+                {
+                    let commit = message
+                        .pointer("/result/jobId")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| "Completed planning event omitted its job ID.".to_owned())
+                        .and_then(|job_id| {
+                            let checkpoint = message
+                                .pointer("/result/checkpoint")
+                                .and_then(Value::as_str)
+                                .unwrap_or("");
+                            let run_id = message
+                                .pointer("/result/runId")
+                                .and_then(Value::as_str)
+                                .unwrap_or("");
+                            let project_state = app.state::<Mutex<ProjectManager>>();
+                            let mut project = project_state
+                                .lock()
+                                .map_err(|_| "Project state is unavailable.".to_owned())?;
+                            if checkpoint == "code" {
+                                project.commit_scene_code_proposal(job_id).map(|_| ())
+                            } else if run_id.starts_with("task_") {
+                                project.commit_scene_task_checkpoint(job_id).map(|_| ())
+                            } else {
+                                project.commit_planning_checkpoint(job_id).map(|_| ())
+                            }
+                        });
+                    if let Err(error) = commit {
+                        let failure = json!({
+                            "id": id, "event": "failed",
+                            "result": message.get("result").cloned().unwrap_or(Value::Null),
+                            "error": {"category": "CHECKPOINT_COMMIT_FAILED", "message": error}
+                        });
+                        let _ = app.emit(PLANNING_EVENT, failure);
+                        continue;
+                    }
+                }
+                let event_name = message.get("event").and_then(Value::as_str).unwrap_or("");
+                if channel == PLANNING_EVENT && matches!(event_name, "failed" | "cancelled") {
+                    if let Some(task_id) = message
+                        .pointer("/result/runId")
+                        .and_then(Value::as_str)
+                        .filter(|id| id.starts_with("task_"))
+                    {
+                        if let Ok(mut project) = app.state::<Mutex<ProjectManager>>().lock() {
+                            let _ = project.record_scene_task_job_outcome(
+                                task_id,
+                                event_name,
+                                message.get("error"),
+                            );
+                        }
+                    }
+                } else if channel == RENDER_EVENT && event_name == "failed" {
+                    if let (Some(scene_id), Some(error)) = (
+                        message.pointer("/result/sceneId").and_then(Value::as_str),
+                        message.get("error"),
+                    ) {
+                        if let Ok(mut project) = app.state::<Mutex<ProjectManager>>().lock() {
+                            let _ = project.record_scene_task_render_failure(
+                                scene_id,
+                                message.pointer("/result/jobId").and_then(Value::as_str),
+                                error,
+                            );
+                        }
+                    }
+                }
                 let _ = app.emit(channel, message);
             }
         }
@@ -278,11 +382,19 @@ fn spawn_reader(stdout: std::process::ChildStdout, pending: PendingRequests, app
     });
 }
 
-fn is_render_event(message: &Value) -> bool {
+fn is_job_event(message: &Value) -> bool {
+    if matches!(
+        message.pointer("/result/kind").and_then(Value::as_str),
+        Some("planning" | "export")
+    ) {
+        return true;
+    }
     matches!(
         message.get("event").and_then(Value::as_str),
         Some("queued" | "started" | "progress" | "failed")
-    ) || message.pointer("/result/jobId").is_some()
+    ) || (message.get("event").and_then(Value::as_str) == Some("completed")
+        && (message.pointer("/result/videoPath").is_some()
+            || message.pointer("/result/export").is_some()))
 }
 
 fn response_result(response: Value) -> Result<Value, String> {
@@ -395,12 +507,18 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_render_events() {
-        assert!(is_render_event(
+    fn recognizes_job_events() {
+        assert!(is_job_event(
             &json!({"id":"one","event":"progress","result":{"jobId":"job"}})
         ));
-        assert!(!is_render_event(
+        assert!(!is_job_event(
             &json!({"id":"one","event":"completed","result":{"readyForRendering":true}})
+        ));
+        assert!(!is_job_event(
+            &json!({"id":"one","event":"completed","result":{"jobId":"job","accepted":true}})
+        ));
+        assert!(is_job_event(
+            &json!({"id":"one","event":"completed","result":{"jobId":"job","kind":"planning"}})
         ));
     }
 

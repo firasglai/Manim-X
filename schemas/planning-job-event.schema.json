@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/planning-job-event.schema.json",
+  "title": "Phase 5 planning job event",
+  "type": "object",
+  "required": ["id", "event"],
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "event": { "enum": ["queued", "started", "stage", "waitingApproval", "completed", "failed", "cancelled"] },
+    "result": {
+      "type": "object",
+      "properties": {
+        "jobId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "kind": { "const": "planning" },
+        "runId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "checkpoint": { "enum": ["educational", "production", "code"] },
+        "sessionId": { "type": ["string", "null"] },
+        "resumeMode": { "enum": ["new-session", "same-session", "fresh-context"] },
+        "usage": { "type": "object" }
+      },
+      "additionalProperties": true
+    },
+    "error": {
+      "type": "object",
+      "required": ["category", "message"],
+      "properties": {
+        "category": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 },
+        "details": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": false
+}

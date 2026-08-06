@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/scene-code-proposal.schema.json",
+  "title": "Application-owned scene code proposal",
+  "type": "object",
+  "required": ["schemaVersion", "proposalId", "rootProposalId", "taskId", "projectId", "sceneId", "baseCodeHash", "proposedCodeHash", "sourceCode", "className", "summary", "assumptions", "approvedArtifactRevisions", "producer", "attempt", "status", "createdAt"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "proposalId": { "type": "string", "pattern": "^proposal_[A-Za-z0-9_]+$" },
+    "rootProposalId": { "type": "string", "pattern": "^proposal_[A-Za-z0-9_]+$" },
+    "taskId": { "type": "string", "pattern": "^task_[A-Za-z0-9_]+$" },
+    "projectId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+    "sceneId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+    "baseCodeHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "proposedCodeHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "sourceCode": { "type": "string", "minLength": 1 },
+    "className": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+    "summary": { "type": "string", "minLength": 1 },
+    "assumptions": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "approvedArtifactRevisions": { "type": "array", "minItems": 8, "maxItems": 8, "items": { "type": "object", "required": ["artifactId", "revision", "contentHash"], "properties": { "artifactId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" }, "revision": { "type": "integer", "minimum": 1 }, "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }, "additionalProperties": false } },
+    "producer": { "type": "object", "required": ["adapter", "model", "promptTemplateVersion"], "properties": { "adapter": { "const": "codex-cli" }, "model": { "const": "gpt-5.6-sol" }, "promptTemplateVersion": { "const": "phase7-v1" } }, "additionalProperties": false },
+    "attempt": { "type": "integer", "minimum": 0, "maximum": 2 },
+    "status": { "enum": ["needs_review", "accepted", "rejected", "superseded"] },
+    "createdAt": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}

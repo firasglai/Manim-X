@@ -1,0 +1,50 @@
+suiteVersion: 2
+generatorPromptVersion: phase5-v3-single-scene
+judgePromptVersion: phase5-judge-v1
+thresholds:
+  subjectiveAverage: 0.80
+  subjectiveMinimum: 0.60
+  maximumRegression: 0.10
+cases:
+  - id: beginner_derivatives
+    tiers: [smoke, release]
+    prompt: Explain derivatives visually to a beginner by transforming a secant into a tangent.
+    expectedConcepts: [secant, tangent, limit, instantaneous rate]
+    forbiddenShortcuts: [state the derivative rule without building the limit intuition]
+    manualAudit: true
+    rubric: {conceptCoverage: 0.30, prerequisiteOrdering: 0.30, visualFeasibility: 0.25, narrativeAlignment: 0.15}
+  - id: geometric_proof
+    tiers: [smoke, release]
+    prompt: Build a visual proof that the angles of a Euclidean triangle sum to 180 degrees.
+    expectedConcepts: [parallel line, alternate interior angles, straight angle]
+    forbiddenShortcuts: [cite the theorem as its own proof]
+    manualAudit: false
+    rubric: {conceptCoverage: 0.30, prerequisiteOrdering: 0.30, visualFeasibility: 0.25, narrativeAlignment: 0.15}
+  - id: fourier_heat
+    tiers: [release]
+    prompt: Explain how Fourier modes evolve in the one-dimensional heat equation for advanced undergraduates.
+    expectedConcepts: [eigenfunctions, superposition, exponential decay, frequency]
+    forbiddenShortcuts: [claim all modes decay at the same rate]
+    manualAudit: true
+    rubric: {conceptCoverage: 0.35, prerequisiteOrdering: 0.25, visualFeasibility: 0.25, narrativeAlignment: 0.15}
+  - id: ionic_bonding
+    tiers: [release]
+    prompt: Explain ionic bonding using sodium chloride for middle-school learners.
+    expectedConcepts: [valence electron, electron transfer, ions, electrostatic attraction]
+    forbiddenShortcuts: [depict electron sharing as the ionic mechanism]
+    manualAudit: false
+    rubric: {conceptCoverage: 0.35, prerequisiteOrdering: 0.25, visualFeasibility: 0.25, narrativeAlignment: 0.15}
+  - id: unit_kinematics
+    tiers: [release]
+    prompt: Solve and visualize a constant-acceleration motion problem while checking units at every step.
+    expectedConcepts: [position, velocity, acceleration, dimensional consistency]
+    forbiddenShortcuts: [combine quantities with incompatible units]
+    manualAudit: false
+    rubric: {conceptCoverage: 0.30, prerequisiteOrdering: 0.25, visualFeasibility: 0.25, narrativeAlignment: 0.20}
+  - id: vertical_short
+    tiers: [release]
+    prompt: Plan a 45-second vertical 9:16 lesson explaining why dividing by zero is undefined.
+    expectedConcepts: [inverse operation, contradiction, approaching zero]
+    forbiddenShortcuts: [claim the result is infinity without qualification]
+    manualAudit: false
+    rubric: {conceptCoverage: 0.25, prerequisiteOrdering: 0.20, visualFeasibility: 0.30, narrativeAlignment: 0.25}

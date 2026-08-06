@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "suiteVersion": 2,
+  "generatorPromptVersion": "phase5-v3-single-scene",
+  "caseId": "beginner_derivatives",
+  "model": "gpt-5.6-sol",
+  "runId": "task_eval_b12df97816464d689bc6ecfec3f4859b",
+  "artifactIds": [
+    "artifact_task_eval_b12df97816464d689bc6ecfec3f4859b_intent_brief",
+    "artifact_task_eval_b12df97816464d689bc6ecfec3f4859b_source_pack",
+    "artifact_task_eval_b12df97816464d689bc6ecfec3f4859b_knowledge_map",
+    "artifact_task_eval_b12df97816464d689bc6ecfec3f4859b_curriculum",
+    "artifact_task_eval_b12df97816464d689bc6ecfec3f4859b_math_dossier",
+    "artifact_task_eval_b12df97816464d689bc6ecfec3f4859b_style_charter",
+    "artifact_task_eval_b12df97816464d689bc6ecfec3f4859b_storyboard",
+    "artifact_task_eval_b12df97816464d689bc6ecfec3f4859b_scene_spec_plan_task_eval_b12df97816464d689bc6ecfec3f4859b_scene"
+  ],
+  "binary": {
+    "schemaValid": 1,
+    "citationIntegrity": 1,
+    "stageOrdering": 1,
+    "sceneCoverage": 1,
+    "capabilitiesSafe": 1,
+    "noManimCode": 1
+  },
+  "subjective": {
+    "conceptCoverage": 0.98,
+    "prerequisiteOrdering": 0.99,
+    "visualFeasibility": 0.97,
+    "narrativeAlignment": 0.99,
+    "judgePromptVersion": "phase5-judge-v1"
+  },
+  "manualAudit": "pending",
+  "criticalFailures": [],
+  "failureAttribution": "none",
+  "passed": true,
+  "usage": {
+    "inputTokens": 71412,
+    "cachedInputTokens": 14080,
+    "outputTokens": 7984
+  },
+  "latencyMs": 135625
+}

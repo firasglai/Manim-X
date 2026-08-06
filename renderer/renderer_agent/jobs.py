@@ -121,7 +121,9 @@ class RenderJobManager:
         if controller:
             controller.cancel()
         elif not active:
-            self._emit(failed(job.request_id, AgentError("CANCELLED", "Rendering was cancelled before it started.")))
+            message = failed(job.request_id, AgentError("CANCELLED", "Rendering was cancelled before it started."))
+            message["result"] = {"jobId": job.job_id, "sceneId": job.scene_id}
+            self._emit(message)
         return {"jobId": job_id, "accepted": True, "previousState": "running" if active else "queued"}
 
     def shutdown(self) -> None:
@@ -137,7 +139,9 @@ class RenderJobManager:
         if controller:
             controller.cancel()
         for job in queued:
-            self._emit(failed(job.request_id, AgentError("CANCELLED", "Agent shutdown cancelled the job.")))
+            message = failed(job.request_id, AgentError("CANCELLED", "Agent shutdown cancelled the job."))
+            message["result"] = {"jobId": job.job_id, "sceneId": job.scene_id}
+            self._emit(message)
         self._queue.put(None)
         self._worker.join(timeout=5)
 
@@ -193,15 +197,19 @@ class RenderJobManager:
                     self._emit(completed(job.request_id, payload))
                 else:
                     error = result.error
-                    self._emit(failed(job.request_id, AgentError(
+                    message = failed(job.request_id, AgentError(
                         error.category if error else "UNKNOWN_ERROR",
                         error.message if error else "Rendering failed.",
                         error.details if error else None,
                         stdout=result.stdout_path,
                         stderr=result.stderr_path,
-                    )))
+                    ))
+                    message["result"] = {"jobId": job.job_id, "sceneId": job.scene_id}
+                    self._emit(message)
             except Exception as exc:
-                self._emit(failed(job.request_id, AgentError("AGENT_ERROR", "Render job failed.", str(exc))))
+                message = failed(job.request_id, AgentError("AGENT_ERROR", "Render job failed.", str(exc)))
+                message["result"] = {"jobId": job.job_id, "sceneId": job.scene_id}
+                self._emit(message)
             finally:
                 stop_progress.set()
                 ticker.join(timeout=1)

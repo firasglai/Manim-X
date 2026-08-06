@@ -105,8 +105,18 @@ pub struct ArtifactRevisionRequest {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StartSceneTaskRequest {
+    pub operation: String,
+    pub prompt: String,
+    pub duration_seconds: Option<u32>,
+    pub target_scene_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RenderRecordRequest {
     pub scene_id: String,
+    pub job_id: Option<String>,
     #[serde(default = "preview_render_mode")]
     pub mode: String,
     pub video_path: String,
@@ -549,6 +559,9 @@ impl ProjectManager {
         scene.status = "ready".into();
         scene.updated_at = timestamp();
         self.persist()?;
+        if request.mode == "preview" {
+            self.mark_scene_task_completed(&request.scene_id, request.job_id.as_deref())?;
+        }
         self.snapshot()
     }
 
@@ -562,6 +575,7 @@ impl ProjectManager {
         for render in request.final_renders {
             self.record_render_result(RenderRecordRequest {
                 scene_id: render.scene_id,
+                job_id: None,
                 mode: "final".into(),
                 video_path: render.video_path,
                 thumbnail_path: None,
@@ -884,6 +898,932 @@ impl ProjectManager {
         Ok(artifact)
     }
 
+    pub fn begin_scene_task(&mut self, request: StartSceneTaskRequest) -> Result<Value, String> {
+        let operation = request.operation.trim().to_owned();
+        if !matches!(operation.as_str(), "create" | "modify") {
+            return Err("Scene task operation must be create or modify.".into());
+        }
+        let prompt = request.prompt.trim().to_owned();
+        if prompt.is_empty() {
+            return Err("Describe the scene you want to create or modify.".into());
+        }
+        let task_id = format!("task_{}", Uuid::new_v4().simple());
+        let (target_scene_id, duration_seconds) = if operation == "create" {
+            let duration = request
+                .duration_seconds
+                .ok_or("Create mode requires a duration.")?;
+            if ![5, 10, 15, 30, 45, 60].contains(&duration) {
+                return Err("Create duration must be 5, 10, 15, 30, 45, or 60 seconds.".into());
+            }
+            if request.target_scene_id.is_some() {
+                return Err("Create mode cannot reference an existing scene.".into());
+            }
+            (format!("plan_{}_scene", task_id), duration as f64)
+        } else {
+            if request.duration_seconds.is_some() {
+                return Err("Modify mode preserves the referenced scene duration.".into());
+            }
+            let scene_id = request
+                .target_scene_id
+                .ok_or("Modify mode requires one referenced scene.")?;
+            let scene = find_scene(self.document()?, &scene_id)?;
+            (
+                scene_id,
+                scene
+                    .duration_seconds
+                    .filter(|value| *value > 0.0)
+                    .unwrap_or(30.0),
+            )
+        };
+        let now = timestamp();
+        let task = json!({
+            "schemaVersion": 1,
+            "taskId": task_id,
+            "runId": task_id,
+            "projectId": self.document()?.id,
+            "operation": operation,
+            "prompt": prompt,
+            "durationSeconds": duration_seconds,
+            "targetSceneId": target_scene_id,
+            "status": "planningEducational",
+            "createdAt": now,
+            "updatedAt": now,
+            "sessionId": Value::Null,
+            "approvalGates": {"educational": "pending", "production": "pending"},
+            "artifacts": {},
+            "latestJobId": Value::Null,
+            "latestProposal": Value::Null,
+            "renderJobId": Value::Null,
+            "lastRenderFailure": Value::Null,
+            "repairAttempts": 0,
+            "diagnostics": []
+        });
+        let root = self.root()?.to_owned();
+        let directory = root.join("planning/tasks").join(&task_id);
+        fs::create_dir_all(directory.join("revisions")).map_err(io_error)?;
+        fs::create_dir_all(directory.join("proposals")).map_err(io_error)?;
+        fs::create_dir_all(directory.join("reviews")).map_err(io_error)?;
+        fs::create_dir_all(directory.join("approvals")).map_err(io_error)?;
+        fs::create_dir_all(directory.join("source-revisions")).map_err(io_error)?;
+        write_json_atomic(&directory.join("task.json"), &task)?;
+        fs::create_dir_all(root.join("planning/tasks")).map_err(io_error)?;
+        write_json_atomic(
+            &root.join("planning/tasks/latest.json"),
+            &json!({"taskId": task_id}),
+        )?;
+        self.scene_task_planning_request(task["taskId"].as_str().unwrap(), "educational", None)
+    }
+
+    pub fn latest_scene_task(&self) -> Result<Value, String> {
+        let pointer = self.root()?.join("planning/tasks/latest.json");
+        if !pointer.is_file() {
+            return Ok(Value::Null);
+        }
+        let value: Value = serde_json::from_str(&fs::read_to_string(pointer).map_err(io_error)?)
+            .map_err(io_error)?;
+        let task_id = value["taskId"]
+            .as_str()
+            .ok_or("Latest scene-task pointer is invalid.")?;
+        self.read_scene_task(task_id)
+    }
+
+    pub fn list_scene_tasks(&self) -> Result<Vec<Value>, String> {
+        let directory = self.root()?.join("planning/tasks");
+        if !directory.is_dir() {
+            return Ok(Vec::new());
+        }
+        let mut tasks = Vec::new();
+        for entry in fs::read_dir(directory).map_err(io_error)? {
+            let entry = entry.map_err(io_error)?;
+            if !entry.file_type().map_err(io_error)?.is_dir() {
+                continue;
+            }
+            let task_id = entry.file_name().to_string_lossy().to_string();
+            if validate_task_id(&task_id).is_ok() {
+                tasks.push(self.read_scene_task(&task_id)?);
+            }
+        }
+        tasks.sort_by(|left, right| {
+            right["createdAt"]
+                .as_str()
+                .unwrap_or("")
+                .cmp(left["createdAt"].as_str().unwrap_or(""))
+        });
+        Ok(tasks)
+    }
+
+    pub fn read_scene_task(&self, task_id: &str) -> Result<Value, String> {
+        validate_task_id(task_id)?;
+        serde_json::from_str(
+            &fs::read_to_string(
+                self.root()?
+                    .join("planning/tasks")
+                    .join(task_id)
+                    .join("task.json"),
+            )
+            .map_err(io_error)?,
+        )
+        .map_err(io_error)
+    }
+
+    pub fn scene_task_artifact_history(
+        &self,
+        task_id: &str,
+        artifact_type: &str,
+    ) -> Result<Vec<Value>, String> {
+        validate_task_id(task_id)?;
+        if !ARTIFACT_TYPES.contains(&artifact_type) {
+            return Err("Unknown task artifact type.".into());
+        }
+        let task = self.read_scene_task(task_id)?;
+        let artifact = task
+            .pointer(&format!("/artifacts/{artifact_type}"))
+            .ok_or("The task artifact is unavailable.")?;
+        let artifact_id = artifact["artifactId"]
+            .as_str()
+            .ok_or("The task artifact ID is unavailable.")?;
+        let directory = self
+            .root()?
+            .join("planning/tasks")
+            .join(task_id)
+            .join("revisions")
+            .join(artifact_type)
+            .join(artifact_id);
+        if !directory.is_dir() {
+            return Ok(Vec::new());
+        }
+        let mut revisions = Vec::new();
+        for entry in fs::read_dir(directory).map_err(io_error)? {
+            let path = entry.map_err(io_error)?.path();
+            if path.extension().and_then(|value| value.to_str()) != Some("json") {
+                continue;
+            }
+            revisions.push(
+                serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?)
+                    .map_err(io_error)?,
+            );
+        }
+        revisions.sort_by_key(|revision: &Value| revision["revision"].as_u64().unwrap_or(0));
+        Ok(revisions)
+    }
+
+    pub fn scene_task_planning_request(
+        &self,
+        task_id: &str,
+        checkpoint: &str,
+        session_id: Option<String>,
+    ) -> Result<Value, String> {
+        if !matches!(checkpoint, "educational" | "production") {
+            return Err("Scene-task checkpoint must be educational or production.".into());
+        }
+        let task = self.read_scene_task(task_id)?;
+        if checkpoint == "production"
+            && task
+                .pointer("/approvalGates/educational")
+                .and_then(Value::as_str)
+                != Some("approved")
+        {
+            return Err("Approve the educational review before continuing.".into());
+        }
+        let artifacts = ordered_task_artifacts(&task);
+        let target = task["targetSceneId"]
+            .as_str()
+            .ok_or("Scene task target is missing.")?;
+        let current_scenes = if task["operation"] == "modify" {
+            let scene = find_scene(self.document()?, target)?;
+            vec![
+                json!({"id":scene.id,"title":scene.title,"className":scene.class_name,"order":scene.order,"durationSeconds":scene.duration_seconds}),
+            ]
+        } else {
+            Vec::new()
+        };
+        Ok(json!({
+            "projectPath": self.root()?.to_string_lossy(),
+            "projectId": self.document()?.id,
+            "runId": task_id,
+            "taskId": task_id,
+            "checkpoint": checkpoint,
+            "operation": task["operation"],
+            "targetSceneId": target,
+            "durationSeconds": task["durationSeconds"],
+            "prompt": if checkpoint == "educational" { task["prompt"].clone() } else { Value::String(String::new()) },
+            "notes": [],
+            "sessionId": session_id,
+            "renderSettings": self.document()?.render_settings,
+            "currentScenes": current_scenes,
+            "currentArtifacts": if checkpoint == "educational" { Vec::<Value>::new() } else { artifacts },
+        }))
+    }
+
+    pub fn commit_scene_task_checkpoint(&mut self, job_id: &str) -> Result<Value, String> {
+        let checkpoint = self.read_task_job_file(job_id, "checkpoint.json")?;
+        let task_id = checkpoint["runId"]
+            .as_str()
+            .ok_or("Scene task run ID is missing.")?;
+        let checkpoint_name = checkpoint["checkpoint"]
+            .as_str()
+            .ok_or("Checkpoint name is missing.")?;
+        let mut task = self.read_scene_task(task_id)?;
+        let staged = checkpoint["artifacts"]
+            .as_array()
+            .ok_or("Staged scene-task artifacts are missing.")?;
+        let expected: &[&str] = match checkpoint_name {
+            "educational" => &ARTIFACT_TYPES[..5],
+            "production" => &ARTIFACT_TYPES[5..],
+            _ => return Err("Scene-task checkpoint is invalid.".into()),
+        };
+        commit_task_artifact_batch(self.root()?, &mut task, staged, expected)?;
+        task["sessionId"] = checkpoint["sessionId"].clone();
+        task["latestJobId"] = Value::String(job_id.into());
+        task["status"] = Value::String(if checkpoint_name == "educational" {
+            "waitingEducationalApproval".into()
+        } else {
+            "waitingProductionApproval".into()
+        });
+        task["updatedAt"] = Value::String(timestamp());
+        write_scene_task(self.root()?, &task)?;
+        Ok(task)
+    }
+
+    pub fn approve_educational_task(&mut self, task_id: &str) -> Result<Value, String> {
+        let mut task = self.read_scene_task(task_id)?;
+        if task["status"] != "waitingEducationalApproval" {
+            return Err("The educational planning package is not ready for approval.".into());
+        }
+        approve_task_artifact_batch(self.root()?, &mut task, &ARTIFACT_TYPES[..5])?;
+        write_task_approval(self.root()?, &task, "educational", &ARTIFACT_TYPES[..5])?;
+        task["approvalGates"]["educational"] = Value::String("approved".into());
+        task["approvalGates"]["production"] = Value::String("pending".into());
+        task["status"] = Value::String("planningProduction".into());
+        task["updatedAt"] = Value::String(timestamp());
+        write_scene_task(self.root()?, &task)?;
+        self.scene_task_planning_request(
+            task_id,
+            "production",
+            task["sessionId"].as_str().map(str::to_owned),
+        )
+    }
+
+    pub fn regenerate_scene_task(
+        &mut self,
+        task_id: &str,
+        from_artifact_type: &str,
+    ) -> Result<Value, String> {
+        let from_index = ARTIFACT_TYPES
+            .iter()
+            .position(|candidate| *candidate == from_artifact_type)
+            .ok_or("Choose a valid planning stage to regenerate.")?;
+        let checkpoint = if from_index < 5 {
+            "educational"
+        } else {
+            "production"
+        };
+        let mut task = self.read_scene_task(task_id)?;
+        let mut artifacts = task["artifacts"].as_object().cloned().unwrap_or_default();
+        for kind in ARTIFACT_TYPES.iter().skip(from_index) {
+            if let Some(mut artifact) = artifacts.get(*kind).cloned() {
+                artifact["status"] = Value::String("stale".into());
+                artifacts.insert((*kind).to_owned(), artifact);
+            }
+        }
+        task["artifacts"] = Value::Object(artifacts);
+        task["approvalGates"]["production"] = Value::String("revoked".into());
+        if checkpoint == "educational" {
+            task["approvalGates"]["educational"] = Value::String("revoked".into());
+        }
+        task["status"] = Value::String(if checkpoint == "educational" {
+            "planningEducational".into()
+        } else {
+            "planningProduction".into()
+        });
+        task["updatedAt"] = Value::String(timestamp());
+        append_task_diagnostic(
+            &mut task,
+            "STALE_DEPENDENCY_CHAIN",
+            &format!("Regenerating affected planning from {from_artifact_type}."),
+            None,
+        );
+        write_scene_task(self.root()?, &task)?;
+        let session = if checkpoint == "production" {
+            task["sessionId"].as_str().map(str::to_owned)
+        } else {
+            None
+        };
+        self.scene_task_planning_request(task_id, checkpoint, session)
+    }
+
+    pub fn apply_and_approve_scene_task(
+        &mut self,
+        task_id: &str,
+    ) -> Result<ProjectSnapshot, String> {
+        let mut task = self.read_scene_task(task_id)?;
+        if task["status"] != "waitingProductionApproval" {
+            return Err("The one-scene production plan is not ready for approval.".into());
+        }
+        let target = task["targetSceneId"]
+            .as_str()
+            .ok_or("Scene task target is missing.")?
+            .to_owned();
+        let operation = task["operation"].as_str().unwrap_or("");
+        let root = self.root()?.to_owned();
+        if operation == "create" {
+            if self
+                .document()?
+                .scenes
+                .iter()
+                .any(|scene| scene.id == target)
+            {
+                return Err("The reserved scene ID already exists.".into());
+            }
+            let storyboard = task
+                .pointer("/artifacts/storyboard/content/scenes/0")
+                .ok_or("The one-scene storyboard is unavailable.")?;
+            let title = storyboard["title"].as_str().unwrap_or("Planned Scene");
+            let mut scene = new_scene(&root, title, self.document()?.scenes.len())?;
+            let old_path = root.join(&scene.code_path);
+            let code_path = format!("scenes/{target}.py");
+            fs::rename(old_path, root.join(&code_path)).map_err(io_error)?;
+            scene.id = target.clone();
+            scene.code_path = code_path;
+            scene.duration_seconds = task["durationSeconds"].as_f64();
+            self.document_mut()?.scene_order.push(target.clone());
+            self.document_mut()?.scenes.push(scene);
+            normalize_order(self.document_mut()?);
+            initialize_scene_spec(&root, &self.document()?.id, &target)?;
+            self.persist()?;
+        } else {
+            find_scene(self.document()?, &target)?;
+        }
+        approve_task_artifact_batch(self.root()?, &mut task, &ARTIFACT_TYPES[5..])?;
+        write_task_approval(self.root()?, &task, "production", &ARTIFACT_TYPES[5..])?;
+        task["approvalGates"]["production"] = Value::String("approved".into());
+        task["status"] = Value::String("generatingCode".into());
+        task["updatedAt"] = Value::String(timestamp());
+        write_scene_task(self.root()?, &task)?;
+        self.snapshot()
+    }
+
+    pub fn scene_code_request(
+        &self,
+        task_id: &str,
+        render_error: Option<Value>,
+    ) -> Result<Value, String> {
+        let task = self.read_scene_task(task_id)?;
+        if task
+            .pointer("/approvalGates/production")
+            .and_then(Value::as_str)
+            != Some("approved")
+        {
+            return Err("Approve the scene plan before generating Manim code.".into());
+        }
+        let artifacts = ordered_task_artifacts(&task);
+        if artifacts.len() != ARTIFACT_TYPES.len()
+            || artifacts
+                .iter()
+                .any(|artifact| artifact["status"] != "approved")
+        {
+            return Err("The approved planning package is incomplete.".into());
+        }
+        let scene_id = task["targetSceneId"]
+            .as_str()
+            .ok_or("Scene task target is missing.")?;
+        let scene = find_scene(self.document()?, scene_id)?;
+        let source = self.read_scene_code(scene_id)?;
+        let attempt = task["repairAttempts"].as_u64().unwrap_or(0);
+        let template_context = if let Some(origin) = scene.template_origin.as_ref() {
+            let library = self.document()?.template_library.as_ref().ok_or(
+                "The scene references a template, but the project template library is unavailable.",
+            )?;
+            let content = template_library::read(self.root()?, library, &origin.template_id)?;
+            if content.descriptor.version != origin.template_version
+                || content.descriptor.code_hash != origin.template_hash
+            {
+                return Err(
+                    "The originating template no longer matches its verified scene provenance."
+                        .into(),
+                );
+            }
+            Some(
+                json!({"templateId":origin.template_id,"templateVersion":origin.template_version,"templateHash":origin.template_hash,"source":content.source}),
+            )
+        } else {
+            None
+        };
+        Ok(json!({
+            "projectPath": self.root()?.to_string_lossy(),
+            "projectId": self.document()?.id,
+            "runId": task_id,
+            "taskId": task_id,
+            "checkpoint": "code",
+            "operation": task["operation"],
+            "targetSceneId": scene_id,
+            "durationSeconds": task["durationSeconds"],
+            "currentArtifacts": artifacts,
+            "currentScenes": [{"id":scene.id,"title":scene.title,"className":scene.class_name,"order":scene.order}],
+            "currentSource": source,
+            "baseCodeHash": scene.current_code_hash,
+            "renderSettings": self.document()?.render_settings,
+            "templateOrigin": template_context,
+            "renderError": render_error,
+            "repairAttempt": attempt,
+            "rootProposalId": task.pointer("/latestProposal/rootProposalId").cloned().unwrap_or(Value::Null),
+            "sessionId": Value::Null,
+        }))
+    }
+
+    pub fn begin_repair(&mut self, task_id: &str) -> Result<Value, String> {
+        let mut task = self.read_scene_task(task_id)?;
+        let current = task["repairAttempts"].as_u64().unwrap_or(0);
+        if current >= 2 {
+            return Err("This proposal has reached the two-repair limit.".into());
+        }
+        if task
+            .pointer("/latestProposal/status")
+            .and_then(Value::as_str)
+            != Some("accepted")
+            || task["status"] != "failed"
+        {
+            return Err("Only an accepted proposal with a failed render can be repaired.".into());
+        }
+        let render_error = task["lastRenderFailure"].clone();
+        if !repairable_render_category(render_error["category"].as_str().unwrap_or("")) {
+            return Err(
+                "This failure is infrastructure-related and is not eligible for AI repair.".into(),
+            );
+        }
+        task["repairAttempts"] = Value::Number((current + 1).into());
+        task["status"] = Value::String("generatingCode".into());
+        task["updatedAt"] = Value::String(timestamp());
+        write_scene_task(self.root()?, &task)?;
+        self.scene_code_request(task_id, Some(render_error))
+    }
+
+    pub fn commit_scene_code_proposal(&mut self, job_id: &str) -> Result<Value, String> {
+        let proposal = self.read_task_job_file(job_id, "proposal.json")?;
+        let task_id = proposal["taskId"]
+            .as_str()
+            .ok_or("Proposal task ID is missing.")?;
+        let mut task = self.read_scene_task(task_id)?;
+        let proposal_id = proposal["proposalId"]
+            .as_str()
+            .ok_or("Proposal ID is missing.")?;
+        write_json_atomic(
+            &self
+                .root()?
+                .join("planning/tasks")
+                .join(task_id)
+                .join("proposals")
+                .join(format!("{proposal_id}.json")),
+            &proposal,
+        )?;
+        task["latestProposal"] = proposal;
+        task["latestJobId"] = Value::String(job_id.into());
+        task["status"] = Value::String("waitingCodeReview".into());
+        task["updatedAt"] = Value::String(timestamp());
+        write_scene_task(self.root()?, &task)?;
+        Ok(task)
+    }
+
+    pub fn accept_scene_code_proposal(&mut self, task_id: &str) -> Result<ProjectSnapshot, String> {
+        let mut task = self.read_scene_task(task_id)?;
+        if task["status"] != "waitingCodeReview" {
+            return Err("No code proposal is waiting for review.".into());
+        }
+        let proposal = task["latestProposal"].clone();
+        let scene_id = proposal["sceneId"]
+            .as_str()
+            .ok_or("Proposal scene ID is missing.")?
+            .to_owned();
+        let scene = find_scene(self.document()?, &scene_id)?;
+        if scene.current_code_hash != proposal["baseCodeHash"].as_str().unwrap_or("") {
+            return Err(
+                "The scene changed after this proposal was generated. Generate a fresh proposal."
+                    .into(),
+            );
+        }
+        let source = proposal["sourceCode"]
+            .as_str()
+            .ok_or("Proposed source is missing.")?;
+        if sha256(source.as_bytes()) != proposal["proposedCodeHash"].as_str().unwrap_or("") {
+            return Err("The proposal source no longer matches its recorded hash.".into());
+        }
+        let previous = self.read_scene_code(&scene_id)?;
+        let backup = self
+            .root()?
+            .join("planning/tasks")
+            .join(task_id)
+            .join("source-revisions")
+            .join(format!("{}.py", scene.current_code_hash));
+        if !backup.exists() {
+            write_text_atomic(&backup, &previous)?;
+        }
+        let class_name = proposal["className"]
+            .as_str()
+            .ok_or("Proposed class is missing.")?
+            .to_owned();
+        self.write_scene_code(&scene_id, source)?;
+        self.update_scene(
+            &scene_id,
+            SceneUpdate {
+                title: None,
+                class_name: Some(class_name),
+            },
+        )?;
+        task["latestProposal"]["status"] = Value::String("accepted".into());
+        task["status"] = Value::String("rendering".into());
+        task["updatedAt"] = Value::String(timestamp());
+        let review = json!({"proposalId":proposal["proposalId"],"decision":"accepted","decidedAt":timestamp()});
+        write_json_atomic(
+            &self
+                .root()?
+                .join("planning/tasks")
+                .join(task_id)
+                .join("reviews")
+                .join(format!(
+                    "{}.json",
+                    proposal["proposalId"].as_str().unwrap_or("proposal")
+                )),
+            &review,
+        )?;
+        write_scene_task(self.root()?, &task)?;
+        self.snapshot()
+    }
+
+    pub fn reject_scene_code_proposal(&mut self, task_id: &str) -> Result<Value, String> {
+        let mut task = self.read_scene_task(task_id)?;
+        if task["status"] != "waitingCodeReview" {
+            return Err("No code proposal is waiting for review.".into());
+        }
+        task["latestProposal"]["status"] = Value::String("rejected".into());
+        task["status"] = Value::String("rejected".into());
+        task["updatedAt"] = Value::String(timestamp());
+        let proposal_id = task
+            .pointer("/latestProposal/proposalId")
+            .and_then(Value::as_str)
+            .unwrap_or("proposal");
+        write_json_atomic(
+            &self
+                .root()?
+                .join("planning/tasks")
+                .join(task_id)
+                .join("reviews")
+                .join(format!("{proposal_id}.json")),
+            &json!({"proposalId":proposal_id,"decision":"rejected","decidedAt":timestamp()}),
+        )?;
+        write_scene_task(self.root()?, &task)?;
+        Ok(task)
+    }
+
+    pub fn mark_scene_task_completed(
+        &mut self,
+        scene_id: &str,
+        job_id: Option<&str>,
+    ) -> Result<(), String> {
+        let Some(mut task) = self.find_rendering_scene_task(scene_id, job_id)? else {
+            return Ok(());
+        };
+        task["status"] = Value::String("completed".into());
+        task["updatedAt"] = Value::String(timestamp());
+        write_scene_task(self.root()?, &task)
+    }
+
+    pub fn attach_scene_task_render_job(
+        &mut self,
+        task_id: &str,
+        job_id: &str,
+    ) -> Result<Value, String> {
+        let mut task = self.read_scene_task(task_id)?;
+        task["renderJobId"] = Value::String(job_id.to_owned());
+        task["status"] = Value::String("rendering".into());
+        task["lastRenderFailure"] = Value::Null;
+        task["updatedAt"] = Value::String(timestamp());
+        write_scene_task(self.root()?, &task)?;
+        Ok(task)
+    }
+
+    pub fn record_scene_task_job_outcome(
+        &mut self,
+        task_id: &str,
+        event_name: &str,
+        error: Option<&Value>,
+    ) -> Result<(), String> {
+        if !task_id.starts_with("task_") || !matches!(event_name, "failed" | "cancelled") {
+            return Ok(());
+        }
+        let mut task = self.read_scene_task(task_id)?;
+        task["status"] = Value::String(if event_name == "cancelled" {
+            "cancelled".into()
+        } else {
+            "failed".into()
+        });
+        task["updatedAt"] = Value::String(timestamp());
+        let code = error
+            .and_then(|value| value["category"].as_str())
+            .unwrap_or(if event_name == "cancelled" {
+                "CANCELLED"
+            } else {
+                "PLANNING_FAILED"
+            });
+        let message = error
+            .and_then(|value| value["message"].as_str())
+            .unwrap_or(event_name);
+        append_task_diagnostic(&mut task, code, message, error.cloned());
+        write_scene_task(self.root()?, &task)
+    }
+
+    pub fn record_scene_task_render_failure(
+        &mut self,
+        scene_id: &str,
+        job_id: Option<&str>,
+        error: &Value,
+    ) -> Result<(), String> {
+        let Some(mut task) = self.find_rendering_scene_task(scene_id, job_id)? else {
+            return Ok(());
+        };
+        task["status"] = Value::String("failed".into());
+        task["lastRenderFailure"] = error.clone();
+        task["updatedAt"] = Value::String(timestamp());
+        append_task_diagnostic(
+            &mut task,
+            error["category"].as_str().unwrap_or("RENDER_FAILED"),
+            error["message"].as_str().unwrap_or("Rendering failed."),
+            Some(error.clone()),
+        );
+        write_scene_task(self.root()?, &task)
+    }
+
+    fn find_rendering_scene_task(
+        &self,
+        scene_id: &str,
+        job_id: Option<&str>,
+    ) -> Result<Option<Value>, String> {
+        Ok(self.list_scene_tasks()?.into_iter().find(|task| {
+            task["targetSceneId"] == scene_id
+                && task["status"] == "rendering"
+                && job_id.is_none_or(|id| task["renderJobId"].as_str() == Some(id))
+        }))
+    }
+
+    fn read_task_job_file(&self, job_id: &str, name: &str) -> Result<Value, String> {
+        if !job_id.starts_with("planning_")
+            || !job_id
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Err("Planning job ID is invalid.".into());
+        }
+        let latest = self.latest_scene_task()?;
+        let task_id = latest["taskId"]
+            .as_str()
+            .ok_or("No active scene task is available.")?;
+        let path = self
+            .root()?
+            .join(".cache/planning-runs")
+            .join(task_id)
+            .join("jobs")
+            .join(job_id)
+            .join(name);
+        let value: Value =
+            serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)?;
+        if value["taskId"].as_str().is_some_and(|id| id != task_id)
+            || value["runId"].as_str().is_some_and(|id| id != task_id)
+            || value["projectId"] != self.document()?.id
+        {
+            return Err(
+                "Staged scene-task output does not belong to the active project task.".into(),
+            );
+        }
+        Ok(value)
+    }
+
+    #[allow(dead_code)] // Retained to inspect and migrate historical project-level planning runs.
+    pub fn planning_request(
+        &self,
+        checkpoint: &str,
+        prompt: Option<String>,
+        notes: Vec<String>,
+        session_id: Option<String>,
+    ) -> Result<Value, String> {
+        if !matches!(checkpoint, "educational" | "production") {
+            return Err("Planning checkpoint must be educational or production.".into());
+        }
+        let run = self.planning_run()?;
+        let run_id = run["runId"].as_str().ok_or("Planning runId is missing.")?;
+        let mut artifacts = Vec::new();
+        if checkpoint == "production" {
+            let approved = run["approvalGates"]
+                .as_array()
+                .and_then(|gates| gates.iter().find(|gate| gate["gate"] == "educational"))
+                .and_then(|gate| gate["status"].as_str())
+                == Some("approved");
+            if !approved {
+                return Err(
+                    "Approve the educational checkpoint before resuming production planning."
+                        .into(),
+                );
+            }
+            for kind in ARTIFACT_TYPES.iter().take(5) {
+                let artifact = self.read_artifact(kind, None)?;
+                if artifact["status"] != "approved" {
+                    return Err(format!("The approved {kind} revision is unavailable."));
+                }
+                artifacts.push(artifact);
+            }
+        } else if prompt.is_none() {
+            for kind in ARTIFACT_TYPES {
+                artifacts.push(self.read_artifact(kind, None)?);
+            }
+        }
+        Ok(json!({
+            "projectPath": self.root()?.to_string_lossy(),
+            "projectId": self.document()?.id,
+            "runId": run_id,
+            "checkpoint": checkpoint,
+            "prompt": prompt.unwrap_or_default(),
+            "notes": notes,
+            "sessionId": session_id,
+            "renderSettings": self.document()?.render_settings,
+            "currentScenes": self.document()?.scenes.iter().map(|scene| json!({
+                "id": scene.id, "title": scene.title, "className": scene.class_name, "order": scene.order
+            })).collect::<Vec<_>>(),
+            "currentArtifacts": artifacts,
+        }))
+    }
+
+    pub fn latest_planning_execution(&self) -> Result<Value, String> {
+        let run = self.planning_run()?;
+        let run_id = run["runId"].as_str().ok_or("Planning runId is missing.")?;
+        let path = self
+            .root()?
+            .join(".cache/planning-runs")
+            .join(run_id)
+            .join("latest-execution.json");
+        if !path.is_file() {
+            return Ok(Value::Null);
+        }
+        serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)
+    }
+
+    pub fn planning_run_snapshot(&self) -> Result<Value, String> {
+        self.planning_run()
+    }
+
+    pub fn scene_plan_applied(&self) -> bool {
+        self.gate_targets("production").is_ok_and(|targets| {
+            targets
+                .into_iter()
+                .filter(|(kind, _)| *kind == "scene-spec")
+                .all(|(kind, scene_id)| {
+                    self.read_artifact(kind, scene_id.as_deref())
+                        .is_ok_and(|artifact| {
+                            artifact
+                                .get("content")
+                                .and_then(Value::as_object)
+                                .is_some_and(|content| !content.is_empty())
+                                && !matches!(
+                                    artifact.get("status").and_then(Value::as_str),
+                                    Some("draft" | "stale" | "rejected" | "superseded")
+                                )
+                        })
+                })
+        })
+    }
+
+    pub fn commit_planning_checkpoint(&mut self, job_id: &str) -> Result<Value, String> {
+        let checkpoint = self.read_staged_checkpoint(job_id)?;
+        let checkpoint_name = checkpoint["checkpoint"]
+            .as_str()
+            .ok_or("Staged checkpoint name is missing.")?;
+        let stage_id = checkpoint["stageId"].as_str();
+        let expected: &[&str] = if let Some(stage) = stage_id {
+            if !ARTIFACT_TYPES.contains(&stage) {
+                return Err("Staged regeneration has an unknown stage.".into());
+            }
+            std::slice::from_ref(ARTIFACT_TYPES.iter().find(|kind| **kind == stage).unwrap())
+        } else if checkpoint_name == "educational" {
+            &ARTIFACT_TYPES[..5]
+        } else if checkpoint_name == "production" {
+            &ARTIFACT_TYPES[5..7]
+        } else {
+            return Err("Staged checkpoint is invalid.".into());
+        };
+        let staged = checkpoint["artifacts"]
+            .as_array()
+            .ok_or("Staged artifacts are missing.")?;
+        let mut saved = Vec::new();
+        for kind in expected {
+            let mut artifact = staged
+                .iter()
+                .find(|item| item["artifactType"] == *kind)
+                .cloned()
+                .ok_or_else(|| format!("Staged checkpoint omitted {kind}."))?;
+            self.rebind_artifact_upstream(&mut artifact)?;
+            let revision = self.save_artifact_revision(ArtifactRevisionRequest {
+                artifact_type: (*kind).into(),
+                scene_id: None,
+                artifact,
+            })?;
+            saved.push(revision);
+        }
+        self.update_planning_stages(checkpoint_name, &saved)?;
+        Ok(checkpoint)
+    }
+
+    #[allow(dead_code)] // Retained for historical migration tests; the Tauri mutation is disabled.
+    pub fn apply_scene_plan(&mut self, job_id: &str) -> Result<ProjectSnapshot, String> {
+        let checkpoint = self.read_staged_checkpoint(job_id)?;
+        if checkpoint["checkpoint"] != "production" {
+            return Err("Only a production checkpoint can be applied as a scene plan.".into());
+        }
+        let staged = checkpoint["artifacts"]
+            .as_array()
+            .ok_or("Staged artifacts are missing.")?;
+        let storyboard = staged
+            .iter()
+            .find(|item| item["artifactType"] == "storyboard")
+            .ok_or("Staged storyboard is missing.")?;
+        let planned = storyboard
+            .pointer("/content/scenes")
+            .and_then(Value::as_array)
+            .ok_or("Storyboard scenes are missing.")?;
+        let mut planned_ids = Vec::new();
+        for scene in planned {
+            let scene_id = scene["sceneId"]
+                .as_str()
+                .ok_or("Storyboard sceneId is missing.")?
+                .to_owned();
+            if planned_ids.contains(&scene_id) {
+                return Err("Storyboard scene IDs must be unique.".into());
+            }
+            planned_ids.push(scene_id);
+        }
+        let root = self.root()?.to_owned();
+        let existing_ids: Vec<String> = self
+            .document()?
+            .scenes
+            .iter()
+            .map(|scene| scene.id.clone())
+            .collect();
+        for scene_id in planned_ids.iter().filter(|id| !existing_ids.contains(id)) {
+            if !scene_id.starts_with("plan_")
+                || !scene_id
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            {
+                return Err(
+                    "Generated scene ID is outside the application-owned planning namespace."
+                        .into(),
+                );
+            }
+            if root.join(format!("scenes/{scene_id}.py")).exists() {
+                return Err(format!("Scene file collision for {scene_id}."));
+            }
+        }
+        for (index, scene_id) in planned_ids.iter().enumerate() {
+            if existing_ids.contains(scene_id) {
+                continue;
+            }
+            let title = planned[index]["title"].as_str().unwrap_or("Planned Scene");
+            let code_path = format!("scenes/{scene_id}.py");
+            let new_path = root.join(&code_path);
+            let mut scene = new_scene(&root, title, self.document()?.scenes.len())?;
+            let old_path = root.join(&scene.code_path);
+            fs::rename(old_path, new_path).map_err(io_error)?;
+            scene.id = scene_id.clone();
+            scene.code_path = code_path;
+            self.document_mut()?.scenes.push(scene);
+        }
+        let unplanned: Vec<String> = self
+            .document()?
+            .scene_order
+            .iter()
+            .filter(|id| !planned_ids.contains(id))
+            .cloned()
+            .collect();
+        let mut order = planned_ids.clone();
+        order.extend(unplanned);
+        self.document_mut()?.scene_order = order;
+        for (order, id) in self.document()?.scene_order.clone().iter().enumerate() {
+            find_scene_mut(self.document_mut()?, id)?.order = order;
+        }
+        self.persist()?;
+        for scene_id in planned_ids {
+            let mut artifact = staged
+                .iter()
+                .find(|item| item["artifactType"] == "scene-spec" && item["sceneId"] == scene_id)
+                .cloned()
+                .ok_or_else(|| format!("Scene {scene_id} has no staged specification."))?;
+            self.rebind_artifact_upstream(&mut artifact)?;
+            self.save_artifact_revision(ArtifactRevisionRequest {
+                artifact_type: "scene-spec".into(),
+                scene_id: Some(scene_id),
+                artifact,
+            })?;
+        }
+        self.snapshot()
+    }
+
+    #[allow(dead_code)] // Retained for read-only legacy inspection.
     pub fn artifacts_for_gate(&self, gate: &str) -> Result<Vec<Value>, String> {
         let mut targets = self.gate_targets(gate)?;
         if gate == "production" {
@@ -908,18 +1848,25 @@ impl ProjectManager {
                 .collect()),
             "production" => {
                 let mut targets = vec![("style-charter", None), ("storyboard", None)];
-                targets.extend(
-                    self.document()?
-                        .scene_order
-                        .iter()
-                        .cloned()
-                        .map(|scene_id| ("scene-spec", Some(scene_id))),
-                );
+                let storyboard = self.read_artifact("storyboard", None)?;
+                let scenes = storyboard
+                    .pointer("/content/scenes")
+                    .and_then(Value::as_array)
+                    .ok_or("Apply a valid storyboard before production approval.")?;
+                for scene in scenes {
+                    let id = scene["sceneId"]
+                        .as_str()
+                        .ok_or("Storyboard sceneId is missing.")?
+                        .to_owned();
+                    find_scene(self.document()?, &id)?;
+                    targets.push(("scene-spec", Some(id)));
+                }
                 Ok(targets)
             }
             _ => Err("Gate must be educational or production.".into()),
         }
     }
+    #[allow(dead_code)] // Retained for historical migration tests; the Tauri mutation is disabled.
     pub fn revoke_gate(&self, gate: &str) -> Result<Value, String> {
         if !["educational", "production"].contains(&gate) {
             return Err("Gate must be educational or production.".into());
@@ -945,6 +1892,7 @@ impl ProjectManager {
         write_json_atomic(&path, &run)?;
         Ok(run)
     }
+    #[allow(dead_code)] // Retained for historical migration tests; the Tauri mutation is disabled.
     pub fn approve_gate(&mut self, gate: &str) -> Result<Value, String> {
         let targets = self.gate_targets(gate)?;
         let run_path = self.root()?.join("planning/planning-run.json");
@@ -1034,6 +1982,94 @@ impl ProjectManager {
         self.active_root
             .as_deref()
             .ok_or("No project is open.".into())
+    }
+    fn planning_run(&self) -> Result<Value, String> {
+        serde_json::from_str(
+            &fs::read_to_string(self.root()?.join("planning/planning-run.json"))
+                .map_err(io_error)?,
+        )
+        .map_err(io_error)
+    }
+    fn read_staged_checkpoint(&self, job_id: &str) -> Result<Value, String> {
+        if !job_id.starts_with("planning_")
+            || !job_id
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        {
+            return Err("Planning job ID is invalid.".into());
+        }
+        let run = self.planning_run()?;
+        let run_id = run["runId"].as_str().ok_or("Planning runId is missing.")?;
+        let path = self
+            .root()?
+            .join(".cache/planning-runs")
+            .join(run_id)
+            .join("jobs")
+            .join(job_id)
+            .join("checkpoint.json");
+        let value: Value =
+            serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)?;
+        if value["projectId"] != self.document()?.id || value["runId"] != run_id {
+            return Err("Staged checkpoint does not belong to the active planning run.".into());
+        }
+        Ok(value)
+    }
+    fn update_planning_stages(&self, checkpoint: &str, artifacts: &[Value]) -> Result<(), String> {
+        let path = self.root()?.join("planning/planning-run.json");
+        let mut run = self.planning_run()?;
+        let allowed: &[&str] = if checkpoint == "educational" {
+            &ARTIFACT_TYPES[..5]
+        } else {
+            &ARTIFACT_TYPES[5..7]
+        };
+        if let Some(stages) = run["stages"].as_array_mut() {
+            for stage in stages {
+                let name = stage["name"].as_str().unwrap_or("").to_owned();
+                let artifact_type = if name == "intent" {
+                    "intent-brief"
+                } else {
+                    name.as_str()
+                };
+                if allowed.contains(&artifact_type) {
+                    stage["status"] = Value::String("completed".into());
+                    stage["artifactIds"] = Value::Array(
+                        artifacts
+                            .iter()
+                            .filter(|a| a["artifactType"] == artifact_type)
+                            .filter_map(|a| {
+                                a["artifactId"].as_str().map(|id| Value::String(id.into()))
+                            })
+                            .collect(),
+                    );
+                }
+            }
+        }
+        run["status"] = Value::String("waiting_approval".into());
+        write_json_atomic(&path, &run)
+    }
+    fn rebind_artifact_upstream(&self, artifact: &mut Value) -> Result<(), String> {
+        let dependencies = artifact["upstreamArtifacts"]
+            .as_array_mut()
+            .ok_or("Artifact upstream list is invalid.")?;
+        for dependency in dependencies {
+            let artifact_id = dependency["artifactId"]
+                .as_str()
+                .ok_or("Upstream artifactId is missing.")?
+                .to_owned();
+            let mut current = None;
+            for kind in ARTIFACT_TYPES.iter().take(7) {
+                let candidate = self.read_artifact(kind, None)?;
+                if candidate["artifactId"] == artifact_id {
+                    current = Some(candidate);
+                    break;
+                }
+            }
+            let current = current
+                .ok_or_else(|| format!("Upstream artifact {artifact_id} is not current."))?;
+            dependency["revision"] = current["revision"].clone();
+            dependency["contentHash"] = current["contentHash"].clone();
+        }
+        Ok(())
     }
     fn document(&self) -> Result<&ProjectDocument, String> {
         self.project.as_ref().ok_or("No project is open.".into())
@@ -1127,6 +2163,290 @@ fn initialize_planning(root: &Path, project_id: &str, scene_id: &str) -> Result<
         .collect();
     let run = json!({"schemaVersion":1,"runId":format!("run_{}",Uuid::new_v4().simple()),"projectId":project_id,"status":"pending","createdAt":timestamp(),"stages":stages,"approvalGates":[{"gate":"educational","status":"pending","artifactRevisions":[]},{"gate":"production","status":"pending","artifactRevisions":[]}]});
     write_json_atomic(&root.join("planning/planning-run.json"), &run)
+}
+
+fn validate_task_id(task_id: &str) -> Result<(), String> {
+    if !task_id.starts_with("task_")
+        || !task_id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return Err("Scene task ID is invalid.".into());
+    }
+    Ok(())
+}
+
+fn write_scene_task(root: &Path, task: &Value) -> Result<(), String> {
+    let task_id = task["taskId"].as_str().ok_or("Scene task ID is missing.")?;
+    validate_task_id(task_id)?;
+    write_json_atomic(
+        &root.join("planning/tasks").join(task_id).join("task.json"),
+        task,
+    )
+}
+
+fn ordered_task_artifacts(task: &Value) -> Vec<Value> {
+    let Some(artifacts) = task["artifacts"].as_object() else {
+        return Vec::new();
+    };
+    ARTIFACT_TYPES
+        .iter()
+        .filter_map(|kind| artifacts.get(*kind).cloned())
+        .collect()
+}
+
+fn task_revision_path(root: &Path, task_id: &str, artifact: &Value) -> Result<PathBuf, String> {
+    let kind = artifact["artifactType"]
+        .as_str()
+        .ok_or("Artifact type is missing.")?;
+    let artifact_id = artifact["artifactId"]
+        .as_str()
+        .ok_or("Artifact ID is missing.")?;
+    let revision = artifact["revision"]
+        .as_u64()
+        .ok_or("Artifact revision is missing.")?;
+    let directory = root
+        .join("planning/tasks")
+        .join(task_id)
+        .join("revisions")
+        .join(kind)
+        .join(artifact_id);
+    Ok(directory.join(format!("{revision:04}.json")))
+}
+
+fn rebind_task_upstream(
+    artifact: &mut Value,
+    artifacts: &serde_json::Map<String, Value>,
+) -> Result<(), String> {
+    let kind = artifact["artifactType"]
+        .as_str()
+        .ok_or("Artifact type is missing.")?;
+    let position = ARTIFACT_TYPES
+        .iter()
+        .position(|candidate| *candidate == kind)
+        .ok_or("Unknown artifact type.")?;
+    let upstream = ARTIFACT_TYPES[..position]
+        .iter()
+        .filter_map(|candidate| {
+            artifacts.get(*candidate).map(|item| {
+                json!({
+                    "artifactId": item["artifactId"],
+                    "revision": item["revision"],
+                    "contentHash": item["contentHash"]
+                })
+            })
+        })
+        .collect();
+    artifact["upstreamArtifacts"] = Value::Array(upstream);
+    Ok(())
+}
+
+fn validate_task_chain(artifacts: &serde_json::Map<String, Value>) -> Result<(), String> {
+    for kind in ARTIFACT_TYPES {
+        let Some(artifact) = artifacts.get(kind) else {
+            continue;
+        };
+        if matches!(
+            artifact["status"].as_str(),
+            Some("stale" | "rejected" | "superseded")
+        ) {
+            return Err(format!("{kind} is stale and must be regenerated."));
+        }
+        for dependency in artifact["upstreamArtifacts"]
+            .as_array()
+            .ok_or("Artifact upstream list is invalid.")?
+        {
+            let resolved = artifacts
+                .values()
+                .find(|candidate| candidate["artifactId"] == dependency["artifactId"]);
+            if resolved.is_none_or(|candidate| {
+                candidate["revision"] != dependency["revision"]
+                    || candidate["contentHash"] != dependency["contentHash"]
+            }) {
+                return Err(format!(
+                    "{kind} references an outdated upstream planning revision."
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn commit_task_artifact_batch(
+    root: &Path,
+    task: &mut Value,
+    staged: &[Value],
+    expected: &[&str],
+) -> Result<(), String> {
+    let task_id = task["taskId"]
+        .as_str()
+        .ok_or("Scene task ID is missing.")?
+        .to_owned();
+    let mut artifacts = task["artifacts"].as_object().cloned().unwrap_or_default();
+    let mut pending = Vec::new();
+    for kind in expected {
+        let mut artifact = staged
+            .iter()
+            .find(|item| item["artifactType"] == *kind)
+            .cloned()
+            .ok_or_else(|| format!("Staged checkpoint omitted {kind}."))?;
+        let previous = artifacts
+            .get(*kind)
+            .and_then(|item| item["revision"].as_u64())
+            .unwrap_or(0);
+        artifact["schemaVersion"] = Value::Number(2.into());
+        artifact["taskId"] = Value::String(task_id.clone());
+        artifact["revision"] = Value::Number((previous + 1).into());
+        artifact["status"] = Value::String("needs_review".into());
+        rebind_task_upstream(&mut artifact, &artifacts)?;
+        validate_task_artifact_contract(&artifact, &task_id, kind)?;
+        pending.push((
+            task_revision_path(root, &task_id, &artifact)?,
+            artifact.clone(),
+        ));
+        artifacts.insert((*kind).to_owned(), artifact);
+    }
+    validate_task_chain(&artifacts)?;
+    for (path, artifact) in pending {
+        write_immutable_json(&path, &artifact)?;
+    }
+    task["artifacts"] = Value::Object(artifacts);
+    Ok(())
+}
+
+fn write_task_approval(
+    root: &Path,
+    task: &Value,
+    gate: &str,
+    expected: &[&str],
+) -> Result<(), String> {
+    let task_id = task["taskId"].as_str().ok_or("Scene task ID is missing.")?;
+    let refs: Vec<Value> = expected.iter().filter_map(|kind| task["artifacts"].get(*kind)).map(|artifact| json!({
+        "artifactId":artifact["artifactId"],"revision":artifact["revision"],"contentHash":artifact["contentHash"]
+    })).collect();
+    if refs.len() != expected.len() {
+        return Err(format!("The {gate} approval package is incomplete."));
+    }
+    let approval = json!({"approvalId":format!("approval_{}",Uuid::new_v4().simple()),"taskId":task_id,"gate":gate,
+        "artifactRevisions":refs,"approvedAt":timestamp()});
+    let path = root
+        .join("planning/tasks")
+        .join(task_id)
+        .join("approvals")
+        .join(format!(
+            "{}-{}.json",
+            gate,
+            approval["approvalId"].as_str().unwrap_or("approval")
+        ));
+    write_immutable_json(&path, &approval)
+}
+
+fn validate_task_artifact_contract(
+    artifact: &Value,
+    task_id: &str,
+    kind: &str,
+) -> Result<(), String> {
+    if artifact["schemaVersion"] != 2
+        || artifact["taskId"] != task_id
+        || artifact["artifactType"] != kind
+        || artifact["revision"].as_u64().is_none()
+        || artifact["content"].as_object().is_none()
+        || artifact["upstreamArtifacts"].as_array().is_none()
+        || artifact["sourceReferences"].as_array().is_none()
+    {
+        return Err(format!(
+            "{kind} does not satisfy the task-scoped artifact contract."
+        ));
+    }
+    let content = serde_json::to_vec(&artifact["content"]).map_err(io_error)?;
+    if artifact["contentHash"].as_str() != Some(&sha256(&content)) {
+        return Err(format!("{kind} content hash is invalid."));
+    }
+    Ok(())
+}
+
+fn write_immutable_json(path: &Path, value: &Value) -> Result<(), String> {
+    if path.exists() {
+        let current: Value =
+            serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)?;
+        return if current == *value {
+            Ok(())
+        } else {
+            Err("An immutable task revision already exists with different content.".into())
+        };
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(io_error)?;
+    }
+    write_json_atomic(path, value)
+}
+
+fn append_task_diagnostic(task: &mut Value, code: &str, message: &str, details: Option<Value>) {
+    let diagnostic =
+        json!({"code":code,"message":message,"details":details,"createdAt":timestamp()});
+    if let Some(items) = task["diagnostics"].as_array_mut() {
+        items.push(diagnostic);
+    }
+}
+
+fn repairable_render_category(category: &str) -> bool {
+    matches!(
+        category,
+        "SYNTAX_ERROR"
+            | "INVALID_SCENE_CLASS"
+            | "SCENE_CLASS_NOT_FOUND"
+            | "UNSAFE_CODE"
+            | "REMOTE_ASSET"
+            | "MISSING_ASSET"
+            | "PYTHON_RUNTIME_ERROR"
+            | "MANIM_RUNTIME_ERROR"
+            | "LATEX_ERROR"
+            | "TIMEOUT"
+    )
+}
+
+fn approve_task_artifact_batch(
+    root: &Path,
+    task: &mut Value,
+    expected: &[&str],
+) -> Result<(), String> {
+    let task_id = task["taskId"]
+        .as_str()
+        .ok_or("Scene task ID is missing.")?
+        .to_owned();
+    let mut artifacts = task["artifacts"]
+        .as_object()
+        .cloned()
+        .ok_or("Scene task artifacts are unavailable.")?;
+    let mut pending = Vec::new();
+    for kind in expected {
+        let mut artifact = artifacts
+            .get(*kind)
+            .cloned()
+            .ok_or_else(|| format!("{kind} is unavailable."))?;
+        if matches!(
+            artifact["status"].as_str(),
+            Some("stale" | "rejected" | "superseded")
+        ) {
+            return Err(format!("{kind} must be regenerated before approval."));
+        }
+        artifact["revision"] =
+            Value::Number((artifact["revision"].as_u64().unwrap_or(0) + 1).into());
+        artifact["status"] = Value::String("approved".into());
+        rebind_task_upstream(&mut artifact, &artifacts)?;
+        validate_task_artifact_contract(&artifact, &task_id, kind)?;
+        pending.push((
+            task_revision_path(root, &task_id, &artifact)?,
+            artifact.clone(),
+        ));
+        artifacts.insert((*kind).to_owned(), artifact);
+    }
+    validate_task_chain(&artifacts)?;
+    for (path, artifact) in pending {
+        write_immutable_json(&path, &artifact)?;
+    }
+    task["artifacts"] = Value::Object(artifacts);
+    Ok(())
 }
 
 fn initialize_scene_spec(root: &Path, project_id: &str, scene_id: &str) -> Result<(), String> {
@@ -1396,6 +2716,401 @@ mod tests {
     #[test]
     fn slug_is_portable() {
         assert_eq!(slug("Energy & Relativity"), "energy-relativity");
+    }
+
+    fn scene_task_request(
+        operation: &str,
+        prompt: &str,
+        duration_seconds: Option<u32>,
+        target_scene_id: Option<String>,
+    ) -> StartSceneTaskRequest {
+        StartSceneTaskRequest {
+            operation: operation.into(),
+            prompt: prompt.into(),
+            duration_seconds,
+            target_scene_id,
+        }
+    }
+
+    fn task_artifact(project_id: &str, kind: &str, content: Value) -> Value {
+        let content_hash = sha256(&serde_json::to_vec(&content).unwrap());
+        json!({
+            "schemaVersion": 2,
+            "artifactId": format!("artifact_{}", kind.replace('-', "_")),
+            "artifactType": kind,
+            "projectId": project_id,
+            "taskId": "placeholder",
+            "revision": 1,
+            "status": "needs_review",
+            "producer": {"kind":"ai","adapter":"codex-cli","model":"gpt-5.6-sol","promptTemplateVersion":"phase5-v3-single-scene"},
+            "createdAt": "2026-08-05T00:00:00.000Z",
+            "contentHash": content_hash,
+            "upstreamArtifacts": [],
+            "sourceReferences": [],
+            "content": content
+        })
+    }
+
+    #[test]
+    fn scene_task_requests_are_exclusive_and_preserve_modify_identity() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let created = manager
+            .create(temp.0.to_str().unwrap(), "Task contracts")
+            .unwrap();
+        let existing_id = created.project.scene_order[0].clone();
+        {
+            let scene = find_scene_mut(manager.document_mut().unwrap(), &existing_id).unwrap();
+            scene.duration_seconds = Some(15.0);
+            scene.title = "Keep title".into();
+        }
+        manager.persist().unwrap();
+
+        assert!(manager
+            .begin_scene_task(scene_task_request("create", "x", None, None))
+            .is_err());
+        assert!(manager
+            .begin_scene_task(scene_task_request(
+                "create",
+                "x",
+                Some(30),
+                Some(existing_id.clone())
+            ))
+            .is_err());
+        assert!(manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "x",
+                Some(30),
+                Some(existing_id.clone())
+            ))
+            .is_err());
+        assert!(manager
+            .begin_scene_task(scene_task_request("modify", "x", None, None))
+            .is_err());
+
+        let create_params = manager
+            .begin_scene_task(scene_task_request(
+                "create",
+                "Explain exponentials",
+                Some(30),
+                None,
+            ))
+            .unwrap();
+        let create_task = manager
+            .read_scene_task(create_params["taskId"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(create_task["durationSeconds"], 30.0);
+        assert!(create_task["targetSceneId"]
+            .as_str()
+            .unwrap()
+            .starts_with("plan_task_"));
+
+        let modify_params = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Clarify labels",
+                None,
+                Some(existing_id.clone()),
+            ))
+            .unwrap();
+        let modify_task = manager
+            .read_scene_task(modify_params["taskId"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(modify_task["targetSceneId"], existing_id);
+        assert_eq!(modify_task["durationSeconds"], 15.0);
+        assert_eq!(modify_params["currentScenes"][0]["title"], "Keep title");
+        assert_eq!(manager.list_scene_tasks().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn task_artifact_batches_validate_before_writing_and_retry_exact_content() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Atomic tasks")
+            .unwrap();
+        let params = manager
+            .begin_scene_task(scene_task_request(
+                "create",
+                "Atomic lesson",
+                Some(30),
+                None,
+            ))
+            .unwrap();
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        let mut task = manager.read_scene_task(&task_id).unwrap();
+        let mut educational: Vec<Value> = ARTIFACT_TYPES[..5]
+            .iter()
+            .map(|kind| task_artifact(&snapshot.project.id, kind, json!({})))
+            .collect();
+        educational[4]["contentHash"] = Value::String("0".repeat(64));
+        assert!(commit_task_artifact_batch(
+            manager.root().unwrap(),
+            &mut task,
+            &educational,
+            &ARTIFACT_TYPES[..5]
+        )
+        .is_err());
+        let revision_root = manager
+            .root()
+            .unwrap()
+            .join("planning/tasks")
+            .join(&task_id)
+            .join("revisions");
+        assert_eq!(fs::read_dir(&revision_root).unwrap().count(), 0);
+
+        educational[4] = task_artifact(&snapshot.project.id, ARTIFACT_TYPES[4], json!({}));
+        commit_task_artifact_batch(
+            manager.root().unwrap(),
+            &mut task,
+            &educational,
+            &ARTIFACT_TYPES[..5],
+        )
+        .unwrap();
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        let needs_review = task.clone();
+        approve_task_artifact_batch(manager.root().unwrap(), &mut task, &ARTIFACT_TYPES[..5])
+            .unwrap();
+        let mut retry = needs_review;
+        approve_task_artifact_batch(manager.root().unwrap(), &mut retry, &ARTIFACT_TYPES[..5])
+            .unwrap();
+        assert_eq!(task["artifacts"], retry["artifacts"]);
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        assert_eq!(
+            manager
+                .scene_task_artifact_history(&task_id, "intent-brief")
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn task_regeneration_revokes_gates_and_marks_exact_downstream_stale() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager.create(temp.0.to_str().unwrap(), "Cascade").unwrap();
+        let params = manager
+            .begin_scene_task(scene_task_request("create", "Cascade", Some(30), None))
+            .unwrap();
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        let mut task = manager.read_scene_task(&task_id).unwrap();
+        let staged: Vec<Value> = ARTIFACT_TYPES
+            .iter()
+            .map(|kind| task_artifact(&snapshot.project.id, kind, json!({})))
+            .collect();
+        commit_task_artifact_batch(
+            manager.root().unwrap(),
+            &mut task,
+            &staged[..5],
+            &ARTIFACT_TYPES[..5],
+        )
+        .unwrap();
+        commit_task_artifact_batch(
+            manager.root().unwrap(),
+            &mut task,
+            &staged[5..],
+            &ARTIFACT_TYPES[5..],
+        )
+        .unwrap();
+        task["approvalGates"] = json!({"educational":"approved","production":"approved"});
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+
+        manager
+            .regenerate_scene_task(&task_id, "source-pack")
+            .unwrap();
+        let regenerated = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(
+            regenerated["artifacts"]["intent-brief"]["status"],
+            "needs_review"
+        );
+        for kind in ARTIFACT_TYPES.iter().skip(1) {
+            assert_eq!(regenerated["artifacts"][*kind]["status"], "stale");
+        }
+        assert_eq!(
+            regenerated.pointer("/approvalGates/educational").unwrap(),
+            "revoked"
+        );
+        assert_eq!(
+            regenerated.pointer("/approvalGates/production").unwrap(),
+            "revoked"
+        );
+    }
+
+    #[test]
+    fn task_failures_cancellations_and_proposal_hash_guards_are_persisted() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Task safety")
+            .unwrap();
+        let scene_id = snapshot.project.scene_order[0].clone();
+        let params = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Modify safely",
+                None,
+                Some(scene_id.clone()),
+            ))
+            .unwrap();
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        manager
+            .record_scene_task_job_outcome(
+                &task_id,
+                "cancelled",
+                Some(&json!({"category":"CANCELLED","message":"Stopped"})),
+            )
+            .unwrap();
+        assert_eq!(
+            manager.read_scene_task(&task_id).unwrap()["status"],
+            "cancelled"
+        );
+
+        let original = manager.read_scene_code(&scene_id).unwrap();
+        let mut task = manager.read_scene_task(&task_id).unwrap();
+        task["status"] = Value::String("waitingCodeReview".into());
+        task["latestProposal"] = json!({
+            "proposalId":"proposal_hash_guard","sceneId":scene_id,
+            "baseCodeHash":"0".repeat(64),"proposedCodeHash":sha256(b"replacement"),
+            "sourceCode":"replacement","className":"GenScene","status":"needs_review"
+        });
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        assert!(manager.accept_scene_code_proposal(&task_id).is_err());
+        assert_eq!(manager.read_scene_code(&scene_id).unwrap(), original);
+        let rejected = manager.reject_scene_code_proposal(&task_id).unwrap();
+        assert_eq!(rejected["status"], "rejected");
+        assert_eq!(manager.read_scene_code(&scene_id).unwrap(), original);
+        assert!(repairable_render_category("LATEX_ERROR"));
+        assert!(repairable_render_category("TIMEOUT"));
+        assert!(!repairable_render_category("FFMPEG_ERROR"));
+        assert!(!repairable_render_category("AGENT_INFRASTRUCTURE"));
+    }
+
+    #[test]
+    fn render_outcomes_are_correlated_to_the_owning_task_job() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Render ownership")
+            .unwrap();
+        let scene_id = snapshot.project.scene_order[0].clone();
+        let first = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "First",
+                None,
+                Some(scene_id.clone()),
+            ))
+            .unwrap();
+        let first_id = first["taskId"].as_str().unwrap().to_owned();
+        let second = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Second",
+                None,
+                Some(scene_id.clone()),
+            ))
+            .unwrap();
+        let second_id = second["taskId"].as_str().unwrap().to_owned();
+        for (task_id, job_id) in [(&first_id, "render_first"), (&second_id, "render_second")] {
+            let mut task = manager.read_scene_task(task_id).unwrap();
+            task["status"] = Value::String("rendering".into());
+            task["renderJobId"] = Value::String(job_id.into());
+            write_scene_task(manager.root().unwrap(), &task).unwrap();
+        }
+
+        manager
+            .mark_scene_task_completed(&scene_id, Some("render_first"))
+            .unwrap();
+        assert_eq!(
+            manager.read_scene_task(&first_id).unwrap()["status"],
+            "completed"
+        );
+        assert_eq!(
+            manager.read_scene_task(&second_id).unwrap()["status"],
+            "rendering"
+        );
+
+        manager
+            .record_scene_task_render_failure(
+                &scene_id,
+                Some("render_second"),
+                &json!({"category":"LATEX_ERROR","message":"Formula failed"}),
+            )
+            .unwrap();
+        assert_eq!(
+            manager.read_scene_task(&second_id).unwrap()["status"],
+            "failed"
+        );
+        assert_eq!(
+            manager.read_scene_task(&first_id).unwrap()["status"],
+            "completed"
+        );
+    }
+
+    #[test]
+    fn scene_plan_reuses_existing_creates_placeholders_and_preserves_unplanned_order() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let created = manager
+            .create(temp.0.to_str().unwrap(), "Phase Five")
+            .unwrap();
+        let reused = created.project.scene_order[0].clone();
+        let with_extra = manager.create_scene("Keep me").unwrap();
+        let unplanned = with_extra.project.scene_order[1].clone();
+        let run = manager.planning_run().unwrap();
+        let run_id = run["runId"].as_str().unwrap();
+        let project_id = with_extra.project.id.clone();
+        let new_id = format!("plan_{}_scene_001", run_id.replace('-', "_"));
+        let artifact = |kind: &str, scene_id: Option<&str>, content: Value| {
+            let mut value = json!({
+                "schemaVersion":1,"artifactId":format!("artifact_{kind}_{}", scene_id.unwrap_or("main")),
+                "artifactType":kind,"projectId":project_id,"revision":1,"status":"needs_review",
+                "producer":{"kind":"ai","adapter":"codex-cli","model":"gpt-5.6-sol"},
+                "createdAt":timestamp(),"contentHash":sha256(b"staged"),"upstreamArtifacts":[],
+                "sourceReferences":[],"content":content
+            });
+            if let Some(id) = scene_id {
+                value["sceneId"] = Value::String(id.into());
+            }
+            value
+        };
+        let storyboard_content = json!({"scenes":[
+            {"sceneId":reused,"title":"Reuse","actNumbers":[1],"shots":[{"shotId":"s1","verb":"show","description":"Reuse it","seconds":1}]},
+            {"sceneId":new_id,"title":"Generated placeholder","actNumbers":[1],"shots":[{"shotId":"s2","verb":"show","description":"Create it","seconds":1}]}
+        ]});
+        let staged = json!({
+            "runId":run_id,"projectId":project_id,"checkpoint":"production",
+            "artifacts":[
+                artifact("style-charter",None,json!({"palette":{"background":"#000000","primary":"#FFFFFF","secondary":"#00FFFF","accent":"#FF00FF"},"typography":{"title":"sans","body":"sans","math":"latex"},"layout":{"safeMargin":0.5,"defaultAnchor":"center"},"motion":{"defaultRunTime":1,"transitionStyle":"fade"},"aspectRules":{"16:9":"landscape"}})),
+                artifact("storyboard",None,storyboard_content),
+                artifact("scene-spec",Some(&reused),json!({"sceneClass":"Scene","objects":[{"id":"o1","kind":"text","specification":{}}],"timeline":[{"step":1,"action":"show","targetIds":["o1"],"seconds":1}],"constraints":["safe"],"acceptanceChecks":["visible"]})),
+                artifact("scene-spec",Some(&new_id),json!({"sceneClass":"Scene","objects":[{"id":"o2","kind":"text","specification":{}}],"timeline":[{"step":1,"action":"show","targetIds":["o2"],"seconds":1}],"constraints":["safe"],"acceptanceChecks":["visible"]}))
+            ]
+        });
+        let path = manager
+            .root()
+            .unwrap()
+            .join(".cache/planning-runs")
+            .join(run_id)
+            .join("jobs/planning_test");
+        fs::create_dir_all(&path).unwrap();
+        write_json_atomic(&path.join("checkpoint.json"), &staged).unwrap();
+        manager.commit_planning_checkpoint("planning_test").unwrap();
+        let applied = manager.apply_scene_plan("planning_test").unwrap();
+        assert_eq!(
+            applied.project.scene_order,
+            vec![reused.clone(), new_id.clone(), unplanned.clone()]
+        );
+        assert_eq!(applied.project.scenes.len(), 3);
+        assert!(applied.root_path.contains("phase-five"));
+        assert!(
+            manager.read_artifact("scene-spec", Some(&new_id)).unwrap()["content"]
+                .as_object()
+                .is_some()
+        );
+        assert_eq!(manager.gate_targets("production").unwrap().len(), 4);
     }
 
     #[test]

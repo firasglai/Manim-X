@@ -53,7 +53,7 @@
         "content"
       ],
       "properties": {
-        "schemaVersion": { "const": 1 },
+        "schemaVersion": { "enum": [1, 2] },
         "artifactId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
         "artifactType": {
           "enum": [
@@ -68,6 +68,7 @@
           ]
         },
         "projectId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "taskId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
         "sceneId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
         "revision": { "type": "integer", "minimum": 1 },
         "status": { "$ref": "#/$defs/artifactStatus" },
@@ -86,6 +87,12 @@
         },
         "content": { "type": "object" }
       },
+      "allOf": [
+        {
+          "if": { "properties": { "schemaVersion": { "const": 2 } }, "required": ["schemaVersion"] },
+          "then": { "required": ["taskId"] }
+        }
+      ],
       "additionalProperties": false
     }
   },

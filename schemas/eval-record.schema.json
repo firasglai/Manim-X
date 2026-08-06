@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/eval-record.schema.json",
+  "title": "Phase 5 evaluation record",
+  "type": "object",
+  "required": ["schemaVersion", "suiteVersion", "generatorPromptVersion", "caseId", "model", "binary", "subjective", "manualAudit", "passed", "criticalFailures", "failureAttribution"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "suiteVersion": { "type": "integer", "minimum": 1 },
+    "generatorPromptVersion": { "type": "string", "minLength": 1 },
+    "caseId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+    "model": { "type": "string", "minLength": 1 },
+    "runId": { "type": ["string", "null"] },
+    "artifactIds": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "binary": {
+      "type": "object",
+      "required": ["schemaValid", "citationIntegrity", "stageOrdering", "sceneCoverage", "capabilitiesSafe", "noManimCode"],
+      "properties": {
+        "schemaValid": { "enum": [0, 1] },
+        "citationIntegrity": { "enum": [0, 1] },
+        "stageOrdering": { "enum": [0, 1] },
+        "sceneCoverage": { "enum": [0, 1] },
+        "capabilitiesSafe": { "enum": [0, 1] },
+        "noManimCode": { "enum": [0, 1] }
+      },
+      "additionalProperties": false
+    },
+    "subjective": {
+      "type": "object",
+      "required": ["conceptCoverage", "prerequisiteOrdering", "visualFeasibility", "narrativeAlignment", "judgePromptVersion"],
+      "properties": {
+        "conceptCoverage": { "type": "number", "minimum": 0, "maximum": 1 },
+        "prerequisiteOrdering": { "type": "number", "minimum": 0, "maximum": 1 },
+        "visualFeasibility": { "type": "number", "minimum": 0, "maximum": 1 },
+        "narrativeAlignment": { "type": "number", "minimum": 0, "maximum": 1 },
+        "judgePromptVersion": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "manualAudit": { "enum": ["not-required", "pending", "passed", "failed"] },
+    "criticalFailures": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "failureAttribution": { "enum": ["none", "adapter", "generator", "schema", "judge", "human-audit"] },
+    "passed": { "type": "boolean" },
+    "usage": { "type": "object" },
+    "latencyMs": { "type": "integer", "minimum": 0 }
+  },
+  "additionalProperties": false
+}

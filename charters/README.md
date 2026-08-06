@@ -5,3 +5,5 @@ These six provider-neutral charters are product-owned working drafts for pre-cod
 `renderer_agent.planning.charters` assembles a deterministic stage request from exact artifact revisions and performs no model call. The frozen JSONL rehearsal covers valid assembly plus schema/content failures, citation integrity, stage ordering, stale inputs, missing approval and forbidden capabilities. Its JSON report records `modelCalls: 0`.
 
 This verifies contracts, ordering, hashing and evaluation plumbing only. It does not measure prompt quality or semantic model quality. Charter wording may be revised later through prompt engineering while the manifest and artifact contracts remain stable. Live Codex/Sol integration belongs to a separate phase.
+
+`07-manim-scene-composer.md` is not a seventh pre-code stage and is intentionally absent from `manifest.json`. Phase 7 registers it separately in `scene-composer-manifest.json`; it consumes the complete approved eight-artifact chain and returns a reviewable code proposal without execution or file access.

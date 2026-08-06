@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { AgentStatus, DependencyReport, ExportEvent, RenderEvent, RenderRequest } from "../types/agent";
-import type { ArtifactRevisionRequest, ExportHistory, ExportRecordRequest, ProjectSnapshot, RenderRecordRequest, RenderSettings, SceneUpdate, TemplateContent, TemplateLibrarySnapshot } from "../types/project";
+import type { AgentStatus, CodexDoctor, DependencyReport, ExportEvent, PlanningEvent, PlanningExecution, RenderEvent, RenderRequest, SceneTask, SceneTaskJobResult, StartSceneTaskRequest } from "../types/agent";
+import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, RenderRecordRequest, RenderSettings, SceneUpdate, TemplateContent, TemplateLibrarySnapshot } from "../types/project";
 
 export function isDesktopRuntime(): boolean { return "__TAURI_INTERNALS__" in window; }
 export async function startRenderAgent(): Promise<AgentStatus> { return invoke("start_render_agent"); }
@@ -13,6 +13,23 @@ export async function listenToRenderEvents(handler: (event: RenderEvent) => void
 export async function exportProject(): Promise<{jobId:string;kind:"export";projectId:string}> { return invoke("export_project"); }
 export async function cancelExport(jobId:string): Promise<{jobId:string;accepted:boolean;previousState:string}> { return invoke("cancel_export", {jobId}); }
 export async function listenToExportEvents(handler:(event:ExportEvent)=>void):Promise<UnlistenFn> { return listen<ExportEvent>("export://job-event", ({payload})=>handler(payload)); }
+export async function checkCodex():Promise<CodexDoctor> { return invoke("check_codex"); }
+export async function cancelPlanningJob(jobId:string):Promise<{jobId:string;accepted:boolean;previousState:string}> { return invoke("cancel_planning_job", {jobId}); }
+export async function listenToPlanningEvents(handler:(event:PlanningEvent)=>void):Promise<UnlistenFn> { return listen<PlanningEvent>("planning://job-event", ({payload})=>handler(payload)); }
+export async function getPlanningExecution():Promise<PlanningExecution|null> { return invoke("get_planning_execution"); }
+export async function getPlanningRun():Promise<Record<string,unknown>> { return invoke("get_planning_run"); }
+export async function isScenePlanApplied():Promise<boolean> { return invoke("is_scene_plan_applied"); }
+export async function startSceneTask(request: StartSceneTaskRequest): Promise<SceneTaskJobResult> { return invoke("start_scene_task", {request}); }
+export async function listSceneTasks(): Promise<SceneTask[]> { return invoke("list_scene_tasks"); }
+export async function getSceneTask(taskId: string): Promise<SceneTask> { return invoke("get_scene_task", {taskId}); }
+export async function listSceneTaskArtifactRevisions(taskId: string, artifactType: string): Promise<Record<string, unknown>[]> { return invoke("list_scene_task_artifact_revisions", {taskId, artifactType}); }
+export async function getLatestSceneTask(): Promise<SceneTask | null> { return invoke("get_latest_scene_task"); }
+export async function approveEducationalAndContinue(taskId: string): Promise<SceneTaskJobResult> { return invoke("approve_educational_and_continue", {taskId}); }
+export async function approveProductionAndGenerate(taskId: string): Promise<{snapshot: ProjectSnapshot; task: SceneTask; job: {jobId: string}}> { return invoke("approve_production_and_generate", {taskId}); }
+export async function regenerateSceneTask(taskId: string, fromArtifactType: string): Promise<SceneTaskJobResult> { return invoke("regenerate_scene_task", {taskId, fromArtifactType}); }
+export async function acceptSceneCodeProposal(taskId: string): Promise<{snapshot: ProjectSnapshot; task: SceneTask; renderJob: {jobId: string; sceneId: string}}> { return invoke("accept_scene_code_proposal", {taskId}); }
+export async function rejectSceneCodeProposal(taskId: string): Promise<SceneTask> { return invoke("reject_scene_code_proposal", {taskId}); }
+export async function repairSceneCode(taskId: string): Promise<SceneTaskJobResult> { return invoke("repair_scene_code", {taskId}); }
 export async function revealExport(exportId:string):Promise<void> { await invoke("reveal_export", {exportId}); }
 export function normalizeLocalMediaPath(path: string): string {
   if (path.startsWith("\\\\?\\UNC\\")) return `\\\\${path.slice(8)}`;
@@ -51,8 +68,3 @@ export async function listExportHistory():Promise<ExportHistory> { return invoke
 export async function importAssets(sourcePaths: string[], category: "images" | "audio" | "fonts" | "data" | "sources" = "images"): Promise<string[]> { return invoke("import_assets", { sourcePaths, category }); }
 export async function readPlanningArtifact(artifactType: string, sceneId?: string): Promise<Record<string, unknown>> { return invoke("read_planning_artifact", { artifactType, sceneId }); }
 export async function listPlanningArtifactRevisions(artifactType: string, sceneId?: string): Promise<Record<string, unknown>[]> { return invoke("list_planning_artifact_revisions", { artifactType, sceneId }); }
-export async function savePlanningArtifactRevision(request: ArtifactRevisionRequest): Promise<Record<string, unknown>> { return invoke("save_planning_artifact_revision", { request }); }
-export async function approvePlanningGate(gate: "educational" | "production"): Promise<Record<string, unknown>> { return invoke("approve_planning_gate", { gate }); }
-
-
-export async function revokePlanningGate(gate: "educational" | "production"): Promise<Record<string, unknown>> { return invoke("revoke_planning_gate", { gate }); }

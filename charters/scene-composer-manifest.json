@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "kind": "phase7-scene-composer",
+  "id": "manim-scene-composer",
+  "document": "07-manim-scene-composer.md",
+  "version": 1,
+  "documentHash": "d266020cae1184c0c729722838823ab3ab8f14e167a91ae15170ff79aa6725ea",
+  "promptTemplateVersion": "phase7-v1",
+  "inputArtifactTypes": [
+    "intent-brief",
+    "source-pack",
+    "knowledge-map",
+    "curriculum",
+    "math-dossier",
+    "style-charter",
+    "storyboard",
+    "scene-spec"
+  ],
+  "output": "scene-code-proposal",
+  "capabilities": {
+    "filesystem": false,
+    "tools": false,
+    "shell": false,
+    "network": false,
+    "providerSelection": false,
+    "approval": false,
+    "codeExecution": false,
+    "templateMutation": false
+  }
+}

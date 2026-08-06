@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/planning-checkpoint-result.schema.json",
+  "title": "Validated Phase 5 planning checkpoint",
+  "type": "object",
+  "required": ["schemaVersion", "kind", "runId", "projectId", "checkpoint", "adapter", "model", "cliVersion", "resumeMode", "usage", "limitations", "artifacts"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "kind": { "const": "planning-checkpoint-result" },
+    "runId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+    "projectId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+    "checkpoint": { "enum": ["educational", "production"] },
+    "stageId": { "type": ["string", "null"], "enum": ["intent-brief", "source-pack", "knowledge-map", "curriculum", "math-dossier", "style-charter", "storyboard", "scene-spec", null] },
+    "sessionId": { "type": ["string", "null"] },
+    "resumeMode": { "enum": ["new-session", "same-session", "fresh-context"] },
+    "adapter": { "const": "codex-cli" },
+    "model": { "const": "gpt-5.6-sol" },
+    "cliVersion": { "type": "string", "minLength": 1 },
+    "usage": { "type": "object" },
+    "limitations": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "planning-artifact.schema.json#/$defs/baseArtifact" }
+    }
+  },
+  "additionalProperties": false
+}

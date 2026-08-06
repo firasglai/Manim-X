@@ -5,7 +5,7 @@ import { CodeWorkspace } from "./components/CodeWorkspace";
 import { ExportPanel } from "./components/ExportPanel";
 import { EditWorkspace } from "./components/EditWorkspace";
 import { FinalVideoPreview } from "./components/FinalVideoPreview";
-import { PlanningWorkspace } from "./components/PlanningWorkspace";
+import { ProjectChatSidebar } from "./components/ProjectChatSidebar";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { ProjectBar } from "./components/ProjectBar";
 import { ProjectSidebar } from "./components/ProjectSidebar";
@@ -20,16 +20,25 @@ import { usePlaybackStore } from "./state/playbackStore";
 import { useRenderStore } from "./state/renderStore";
 import { useStudioStore } from "./state/studioStore";
 import type { ProjectSnapshot, TemplateContent, TemplateLibrarySnapshot } from "./types/project";
+import type { CodexDoctor, PlanningExecution, SceneTask, StartSceneTaskRequest } from "./types/agent";
 import {
-  cancelExport, cancelRender, createProject, createScene, createSceneFromTemplate, deleteScene, duplicateScene, exportProject, importAssets,
+  acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, cancelExport, cancelPlanningJob, cancelRender, checkCodex, createProject, createScene, createSceneFromTemplate, deleteScene, duplicateScene, exportProject, getPlanningExecution, getPlanningRun, importAssets,
   initializeProjectTemplates, isDesktopRuntime, listenToExportEvents, listenToRenderEvents, listExportHistory, listProjectTemplates,
-  localMediaUrl, openProject, readProjectTemplate, readSceneCode, recordExportResult, recordRenderResult, renderScene,
-  reorderScenes, saveProject, updateRenderSettings, updateScene, writeSceneCode,
+  listSceneTasks, listenToPlanningEvents, localMediaUrl, openProject, readPlanningArtifact, readProjectTemplate, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, renderScene, repairSceneCode,
+  reorderScenes, saveProject, startSceneTask, updateRenderSettings, updateScene, writeSceneCode,
 } from "./services/tauriCommands";
 
 const RECENT_KEY = "evs.recent-projects.v1";
 const projectMediaPath = (root: string, relative: string | null | undefined) => relative ? `${root}\\${relative.replaceAll("/", "\\")}` : null;
 
+interface LegacyPlanningSnapshot { run: Record<string, unknown>; prompt: string; }
+const planningStageLabel = (stage: string | undefined) => stage === "educational"
+  ? "Building educational plan"
+  : stage === "production"
+    ? "Building visual production plan"
+    : stage === "code"
+      ? "Generating Manim proposal"
+      : "Preparing AI task";
 export default function App() {
   const studio = useStudioStore();
   const render = useRenderStore();
@@ -42,10 +51,23 @@ export default function App() {
   const [templateSource, setTemplateSource] = useState<TemplateContent | null>(null);
   const [templateLoading, setTemplateLoading] = useState(false);
   const [finalVideoOpen, setFinalVideoOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(true);
+  const [codexDoctor, setCodexDoctor] = useState<CodexDoctor | null>(null);
+  const [planningExecution, setPlanningExecution] = useState<PlanningExecution | null>(null);
+  const [planningJobId, setPlanningJobId] = useState<string | null>(null);
+  const [activePlanningTaskId, setActivePlanningTaskId] = useState<string | null>(null);
+  const [planningStatus, setPlanningStatus] = useState("Idle");
+  const [sceneTasks, setSceneTasks] = useState<SceneTask[]>([]);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [legacyPromptSeed, setLegacyPromptSeed] = useState("");
+  const [legacyOpen, setLegacyOpen] = useState(false);
+  const [legacyPlanning, setLegacyPlanning] = useState<LegacyPlanningSnapshot | null>(null);
+  const [newChatKey, setNewChatKey] = useState(0);
   const [recentPaths, setRecentPaths] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as string[]; } catch { return []; }
   });
   const active = studio.scenes.find((scene) => scene.id === studio.activeSceneId) ?? studio.scenes[0];
+  const activeTask = sceneTasks.find((task) => task.taskId === activeTaskId) ?? null;
   const segments = useMemo(() => buildTimelineSegments(studio.scenes, playback.mediaDurations), [studio.scenes, playback.mediaDurations]);
   const activeSegment = segments.find((segment) => segment.sceneId === active?.id) ?? null;
 
@@ -59,7 +81,7 @@ export default function App() {
         setNotice("Preview rendered successfully.");
         const mediaDurationSeconds = result.mediaDurationMs && result.mediaDurationMs > 0 ? result.mediaDurationMs / 1000 : null;
         void recordRenderResult({
-          sceneId: result.sceneId, mode: "preview", videoPath: result.videoPath, thumbnailPath: result.thumbnailPath,
+          sceneId: result.sceneId, jobId: result.jobId, mode: "preview", videoPath: result.videoPath, thumbnailPath: result.thumbnailPath,
           renderHash: result.renderHash, durationSeconds: mediaDurationSeconds,
         }).then((snapshot) => {
           setProject(snapshot);
@@ -77,6 +99,42 @@ export default function App() {
             }, segment?.startSeconds ?? 0);
           }
         }).catch((error) => setNotice(`Preview rendered, but its project record could not be saved: ${String(error)}`));
+        void listSceneTasks().then((tasks) => {
+          setSceneTasks(tasks);
+          setActiveTaskId((current) => current && tasks.some((task) => task.taskId === current) ? current : null);
+        });
+      } else if (event.event === "failed") {
+        void listSceneTasks().then((tasks) => setSceneTasks(tasks));
+      }
+    }).then((unlisten) => { dispose = unlisten; });
+    return () => dispose?.();
+  }, []);
+
+  useEffect(() => {
+    if (!isDesktopRuntime()) return;
+    let dispose: (() => void) | undefined;
+    void listenToPlanningEvents((event) => {
+      const jobId = event.result?.jobId;
+      if (jobId) setPlanningJobId(jobId);
+      if (event.result?.runId?.startsWith("task_")) setActivePlanningTaskId(event.result.runId);
+      setPlanningStatus(event.event === "stage" ? planningStageLabel(event.result?.stage)
+        : event.event === "started" || event.event === "queued" ? "Starting AI task"
+          : event.event);
+      if (event.event === "completed" && jobId) {
+        void Promise.all([getPlanningExecution(), listSceneTasks()])
+          .then(([execution, tasks]) => {
+            setPlanningExecution(execution);
+            setSceneTasks(tasks);
+            setPlanningJobId(null);
+            setActivePlanningTaskId(null);
+            setPlanningStatus(execution?.checkpoint === "educational" ? "Educational review" : execution?.checkpoint === "production" ? "Production review" : "Code review");
+          })
+          .catch((error) => setPlanningStatus(`Invalid output: ${String(error)}`));
+      } else if (event.event === "failed" || event.event === "cancelled") {
+        setPlanningJobId(null);
+        setPlanningStatus(event.error?.message ?? event.event);
+        void listSceneTasks().then((tasks) => setSceneTasks(tasks));
+        setActivePlanningTaskId(null);
       }
     }).then((unlisten) => { dispose = unlisten; });
     return () => dispose?.();
@@ -157,6 +215,24 @@ export default function App() {
     studio.replaceScenes(snapshot.project.scenes, Object.fromEntries(entries), preferredSceneId);
     if (["16:9", "9:16", "1:1"].includes(snapshot.project.renderSettings.aspectRatio)) studio.setAspectRatio(snapshot.project.renderSettings.aspectRatio as "16:9" | "9:16" | "1:1");
     setProject(snapshot);
+    try {
+      const execution = await getPlanningExecution();
+      setPlanningExecution(execution);
+      setActivePlanningTaskId(execution?.status === "running" && execution.runId.startsWith("task_") ? execution.runId : null);
+      setPlanningJobId(execution?.status === "running" ? execution.jobId : null);
+    } catch { setPlanningExecution(null); setActivePlanningTaskId(null); setPlanningJobId(null); }
+    try {
+      const tasks = await listSceneTasks();
+      setSceneTasks(tasks);
+      setActiveTaskId((current) => !resetRender && current && tasks.some((task) => task.taskId === current) ? current : tasks[0]?.taskId ?? null);
+    } catch { setSceneTasks([]); setActiveTaskId(null); }
+    if (resetRender) setLegacyOpen(false);
+    try {
+      const [run, sources, intent] = await Promise.all([getPlanningRun(), readPlanningArtifact("source-pack"), readPlanningArtifact("intent-brief")]);
+      const entries = (sources as {content?: {entries?: Array<{kind?: string; text?: string}>}})?.content?.entries ?? [];
+      const prompt = entries.find((entry) => entry.kind === "user-prompt")?.text ?? String((intent as {content?: {coreClaim?: string}})?.content?.coreClaim ?? "");
+      setLegacyPlanning({run,prompt});
+    } catch { setLegacyPlanning(null); }
     setTemplateLibrary(null);
     setTemplateSource(null);
     const selectedId = useStudioStore.getState().activeSceneId;
@@ -323,6 +399,56 @@ export default function App() {
     try { const imported = await importAssets(paths, "images"); setNotice(`Imported ${imported.length} asset${imported.length === 1 ? "" : "s"} into the project.`); playback.markOutdated(); }
     catch (error) { setNotice(String(error)); }
   };
+  const beginPlanning = async (request: StartSceneTaskRequest) => {
+    if (!project) throw new Error("Open or create a project first.");
+    const result = await startSceneTask(request);
+    setSceneTasks((tasks) => [result.task, ...tasks.filter((task) => task.taskId !== result.task.taskId)]);
+    setActiveTaskId(result.task.taskId); setLegacyOpen(false); setActivePlanningTaskId(result.task.taskId);
+    setPlanningJobId(result.job.jobId); setPlanningStatus("Building educational plan");
+  };
+  const cancelPlanning = async () => {
+    if (!planningJobId) return;
+    await cancelPlanningJob(planningJobId);
+    setPlanningStatus("Cancelling");
+  };
+  const approveEducational = async (taskId: string) => {
+    const result = await approveEducationalAndContinue(taskId);
+    setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
+    setActivePlanningTaskId(taskId); setPlanningJobId(result.job.jobId); setPlanningStatus("Building visual production plan");
+  };
+  const regenerateStage = async (taskId: string, stage: string) => {
+    const result = await regenerateSceneTask(taskId, stage);
+    setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
+    setActivePlanningTaskId(taskId); setPlanningJobId(result.job.jobId); setPlanningStatus(`Regenerating from ${stage}`);
+  };
+  const approveProduction = async (taskId: string) => {
+    if (exportActive || render.status === "rendering" || render.status === "queued") throw new Error("Wait for render/export mutation to finish before applying the scene plan.");
+    const result = await approveProductionAndGenerate(taskId);
+    await loadSnapshot(result.snapshot, result.task.targetSceneId, false);
+    setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
+    setActiveTaskId(taskId); setLegacyOpen(false); setActivePlanningTaskId(taskId);
+    setPlanningJobId(result.job.jobId); setPlanningStatus("Generating Manim proposal");
+  };
+  const acceptProposal = async (taskId: string) => {
+    const result = await acceptSceneCodeProposal(taskId);
+    setFinalVideoOpen(false); playback.markOutdated();
+    await loadSnapshot(result.snapshot, result.task.targetSceneId, false);
+    setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
+    setPlanningStatus("Rendering accepted proposal");
+  };
+  const rejectProposal = async (taskId: string) => {
+    const task = await rejectSceneCodeProposal(taskId);
+    setSceneTasks((tasks) => tasks.map((item) => item.taskId === taskId ? task : item));
+    setPlanningStatus("Proposal rejected; source unchanged");
+  };
+  const repairProposal = async (taskId: string) => {
+    const result = await repairSceneCode(taskId);
+    setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
+    setActivePlanningTaskId(taskId); setPlanningJobId(result.job.jobId); setPlanningStatus("Generating reviewed repair proposal");
+  };
+  const refreshCodex = async () => {
+    const result = await checkCodex(); setCodexDoctor(result);
+  };
 
   useEffect(() => {
     if (studio.activeTab !== "templates" || !project || !isDesktopRuntime()) return;
@@ -412,21 +538,54 @@ export default function App() {
     playback.setPlaying(false);
     setFinalVideoOpen((value) => !value);
   };
+  const togglePreview = () => {
+    playback.setPlaying(false);
+    setPreviewOpen((value) => !value);
+  };
+  useEffect(() => {
+    const handlePreviewShortcut = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.key.toLowerCase() !== "t") return;
+      event.preventDefault();
+      playback.setPlaying(false);
+      setPreviewOpen((value) => !value);
+    };
+    window.addEventListener("keydown", handlePreviewShortcut);
+    return () => window.removeEventListener("keydown", handlePreviewShortcut);
+  }, [playback]);
+  const openNewChat = (seed = "") => {
+    setActiveTaskId(null); setLegacyOpen(false); setLegacyPromptSeed(seed); setNewChatKey((value) => value + 1);
+    studio.setActiveTab("chat");
+  };
+  const openTaskHistory = (taskId: string) => {
+    setActiveTaskId(taskId); setLegacyOpen(false); studio.setActiveTab("chat");
+  };
+  const openLegacyHistory = () => {
+    setActiveTaskId(null); setLegacyOpen(true); studio.setActiveTab("chat");
+  };
+  const renderTaskId = render.activeJobId ? sceneTasks.find((task) => task.renderJobId === render.activeJobId
+    || (task.status === "rendering" && task.targetSceneId === render.sceneId))?.taskId ?? null : null;
+  const activeWorkTaskIds = [activePlanningTaskId, renderTaskId].filter((value): value is string => Boolean(value));
 
 
   return <main className="app-shell">
     <ProjectSidebar activeProject={project?.project.title ?? "Sample workspace"} rendererReady={dependencies.report?.readyForRendering ?? false} projectOpen={Boolean(project)} templatesActive={studio.activeTab === "templates"} recentPaths={recentPaths} onCreateProject={() => void createLocal()} onOpenProject={() => void openLocal()} onOpenTemplates={() => studio.setActiveTab("templates")} onOpenRecent={(path) => void openLocalPath(path)} />
     <section className="studio-shell">
-      <div className={finalVideoOpen ? "studio-top final-video-open" : "studio-top"}><div className="workbench-panel"><StudioTabs activeTab={studio.activeTab} onChange={studio.setActiveTab} /><div className="workbench-content">
-        {studio.activeTab === "edit" && <EditWorkspace />}
-        {studio.activeTab === "code" && <CodeWorkspace scenes={studio.scenes} activeSceneId={studio.activeSceneId} detailOpen={studio.codeDetailOpen} dirtySceneIds={studio.dirtySceneIds} onSelectScene={(id) => selectScene(id, true)} onBack={studio.closeCodeDetail} onCodeChange={(id, code) => { studio.setSceneCode(id, code); playback.markOutdated(); }} onClassChange={studio.setSceneClass} onRequestRender={() => void requestRender()} onCreateScene={() => void addScene()} onDeleteScene={(id) => void removeScene(id)} onDuplicateScene={(id) => void copyScene(id)} onRenameScene={() => void renameActive()} onImportAssets={() => void chooseAssets()} renderDisabled={!project || !dependencies.report?.readyForRendering || exportActive || studio.dirtySceneIds.includes(studio.activeSceneId) || render.status === "rendering" || render.status === "queued"} />}
-        {studio.activeTab === "planning" && <PlanningWorkspace projectOpen={Boolean(project)} activeSceneId={studio.activeSceneId} />}
-        {studio.activeTab === "templates" && <TemplatesWorkspace projectOpen={Boolean(project)} snapshot={templateLibrary} source={templateSource} loading={templateLoading} thumbnailUrl={(relativePath, hash) => { const path = projectMediaPath(project?.rootPath ?? "", `templates/${relativePath}`); return path && isDesktopRuntime() ? localMediaUrl(path, hash) : null; }} onInitialize={() => void initializeTemplates()} onRefresh={() => void refreshTemplates()} onPreview={(id) => void previewTemplateSource(id)} onCreate={(id, title) => void addSceneFromTemplate(id, title)} />}
-        {studio.activeTab === "settings" && <SettingsWorkspace aiRules={studio.settings.aiRules} aspectRatio={studio.settings.aspectRatio} maxDurationSeconds={studio.settings.maxDurationSeconds} generatorModel={studio.settings.generatorModel} exportWidth={project?.project.renderSettings.width ?? 1920} exportHeight={project?.project.renderSettings.height ?? 1080} exportFps={project?.project.renderSettings.fps ?? 30} onAiRulesChange={studio.setAiRules} onAspectRatioChange={(value) => void changeAspect(value)} onMaxDurationChange={studio.setMaxDurationSeconds} onGeneratorModelChange={studio.setGeneratorModel} onExportQualityChange={(value) => void changeExportQuality(value)} onExportFpsChange={(value) => void changeExportFps(value)} />}
-      </div></div>{finalVideoOpen && exporting.result && exportVideoUrl ? <FinalVideoPreview result={exporting.result} videoUrl={exportVideoUrl} onPlaybackError={setNotice} /> : <PreviewPanel scene={active} aspectRatio={studio.settings.aspectRatio} isPlaying={playback.isPlaying} onPlayingChange={setPlaying} localTimeSeconds={playback.sceneTimeSeconds} durationSeconds={activeSegment?.durationSeconds ?? 0} pendingSeek={playback.pendingSeek} onSeekRequest={seekPreview} onMediaTimeChange={reportMediaTime} onDurationChange={(duration) => playback.reconcileDuration(active.id, duration)} onSeekApplied={playback.clearPendingSeek} onEnded={() => playback.setPlaying(false)} previewUrl={previewUrl} renderStatus={render.status} elapsedMs={render.elapsedMs} outdated={playback.selectedPreview?.outdated ?? false} onCancel={() => render.activeJobId && void cancelRender(render.activeJobId)} onPlaybackError={setNotice} />}</div>
-      <TimelinePanel scenes={studio.scenes} segments={segments} activeSceneId={studio.activeSceneId} playheadSeconds={playback.projectTimeSeconds} isPlaying={playback.isPlaying} canPlay={!finalVideoOpen && Boolean(previewUrl)} onSelectScene={(id) => selectScene(id)} onPlayheadChange={seekTimeline} onPlayingChange={setPlaying} onReorder={(order) => void reorder(order)} />
-      <ExportPanel status={exporting.status} stage={exporting.stage} sceneIndex={exporting.sceneIndex} totalScenes={exporting.totalScenes} percentage={exporting.percentage} onCancel={() => void stopExport()} />
-      <ProjectBar projectName={project?.project.title ?? "Sample workspace"} dirtyCount={studio.dirtySceneIds.length} onProjectNameChange={() => {}} onSave={() => void saveActive()} onExport={() => void requestExport()} exportDisabled={!project || !dependencies.report?.readyForRendering || exportActive || render.status === "rendering" || render.status === "queued"} exporting={exportActive} finalVideoReady={Boolean(exportVideoUrl && exporting.result)} finalVideoOpen={finalVideoOpen} onToggleFinalVideo={toggleFinalVideo} />
+      <div className={`studio-top${finalVideoOpen ? " final-video-open" : ""}${!previewOpen ? " preview-hidden" : ""}`}>
+        <div className="workbench-panel">
+          <StudioTabs activeTab={studio.activeTab} previewOpen={previewOpen} onChange={studio.setActiveTab} onTogglePreview={togglePreview}/>
+          <div className={`workbench-content ${studio.activeTab === "chat" && project ? "chat-workbench" : ""}`}>
+            {studio.activeTab === "chat" && project && <ProjectChatSidebar projectName={project.project.title} tasks={sceneTasks} activeTaskId={activeTaskId} activeWorkTaskIds={activeWorkTaskIds} legacyAvailable={Boolean(legacyPlanning)} legacyOpen={legacyOpen} onNewChat={() => openNewChat()} onSelectTask={openTaskHistory} onSelectLegacy={openLegacyHistory}/>}
+            {studio.activeTab === "chat" && <EditWorkspace key={legacyOpen ? "legacy" : activeTaskId ?? `new-${newChatKey}`} projectOpen={Boolean(project)} scenes={studio.scenes} activeTask={activeTask} legacyOpen={legacyOpen} legacyPlanning={legacyPlanning} seedPrompt={legacyPromptSeed} runningTaskId={activePlanningTaskId} status={planningStatus} renderActive={renderTaskId === activeTaskId} renderPercentage={render.percentage} renderElapsedMs={render.elapsedMs} onStart={beginPlanning} onApproveEducational={approveEducational} onApproveProduction={approveProduction} onAccept={acceptProposal} onReject={rejectProposal} onRepair={repairProposal} onRegenerate={regenerateStage} onCancelPlanning={cancelPlanning} onCancelRender={() => render.activeJobId ? cancelRender(render.activeJobId).then(() => undefined) : Promise.resolve()} onCopyLegacyPrompt={openNewChat}/>}
+            {studio.activeTab === "code" && <CodeWorkspace scenes={studio.scenes} activeSceneId={studio.activeSceneId} detailOpen={studio.codeDetailOpen} dirtySceneIds={studio.dirtySceneIds} onSelectScene={(id) => selectScene(id, true)} onBack={studio.closeCodeDetail} onCodeChange={(id, code) => { studio.setSceneCode(id, code); playback.markOutdated(); }} onClassChange={studio.setSceneClass} onRequestRender={() => void requestRender()} onCreateScene={() => void addScene()} onDeleteScene={(id) => void removeScene(id)} onDuplicateScene={(id) => void copyScene(id)} onRenameScene={() => void renameActive()} onImportAssets={() => void chooseAssets()} renderDisabled={!project || !dependencies.report?.readyForRendering || exportActive || studio.dirtySceneIds.includes(studio.activeSceneId) || render.status === "rendering" || render.status === "queued"}/>}
+            {studio.activeTab === "templates" && <TemplatesWorkspace projectOpen={Boolean(project)} snapshot={templateLibrary} source={templateSource} loading={templateLoading} thumbnailUrl={(relativePath, hash) => { const path = projectMediaPath(project?.rootPath ?? "", `templates/${relativePath}`); return path && isDesktopRuntime() ? localMediaUrl(path, hash) : null; }} onInitialize={() => void initializeTemplates()} onRefresh={() => void refreshTemplates()} onPreview={(id) => void previewTemplateSource(id)} onCreate={(id, title) => void addSceneFromTemplate(id, title)}/>}
+            {studio.activeTab === "settings" && <SettingsWorkspace aspectRatio={studio.settings.aspectRatio} doctor={codexDoctor} execution={planningExecution} exportWidth={project?.project.renderSettings.width ?? 1920} exportHeight={project?.project.renderSettings.height ?? 1080} exportFps={project?.project.renderSettings.fps ?? 30} onCheckCodex={refreshCodex} onAspectRatioChange={(value) => void changeAspect(value)} onExportQualityChange={(value) => void changeExportQuality(value)} onExportFpsChange={(value) => void changeExportFps(value)}/>}
+          </div>
+        </div>
+        {previewOpen && (finalVideoOpen && exporting.result && exportVideoUrl ? <FinalVideoPreview result={exporting.result} videoUrl={exportVideoUrl} onPlaybackError={setNotice}/> : <PreviewPanel scene={active} aspectRatio={studio.settings.aspectRatio} isPlaying={playback.isPlaying} onPlayingChange={setPlaying} localTimeSeconds={playback.sceneTimeSeconds} durationSeconds={activeSegment?.durationSeconds ?? 0} pendingSeek={playback.pendingSeek} onSeekRequest={seekPreview} onMediaTimeChange={reportMediaTime} onDurationChange={(duration) => playback.reconcileDuration(active.id,duration)} onSeekApplied={playback.clearPendingSeek} onEnded={() => playback.setPlaying(false)} previewUrl={previewUrl} renderStatus={render.status} elapsedMs={render.elapsedMs} outdated={playback.selectedPreview?.outdated ?? false} onCancel={() => render.activeJobId && void cancelRender(render.activeJobId)} onPlaybackError={setNotice}/>)}
+      </div>
+      <TimelinePanel scenes={studio.scenes} segments={segments} activeSceneId={studio.activeSceneId} playheadSeconds={playback.projectTimeSeconds} isPlaying={playback.isPlaying} canPlay={previewOpen && !finalVideoOpen && Boolean(previewUrl)} onSelectScene={(id) => selectScene(id)} onPlayheadChange={seekTimeline} onPlayingChange={setPlaying} onReorder={(order) => void reorder(order)}/>
+      <ExportPanel status={exporting.status} stage={exporting.stage} sceneIndex={exporting.sceneIndex} totalScenes={exporting.totalScenes} percentage={exporting.percentage} onCancel={() => void stopExport()}/>
+      <ProjectBar projectName={project?.project.title ?? "Sample workspace"} dirtyCount={studio.dirtySceneIds.length} onProjectNameChange={() => {}} onSave={() => void saveActive()} onExport={() => void requestExport()} exportDisabled={!project || !dependencies.report?.readyForRendering || exportActive || render.status === "rendering" || render.status === "queued"} exporting={exportActive} finalVideoReady={Boolean(exportVideoUrl && exporting.result)} finalVideoOpen={finalVideoOpen} onToggleFinalVideo={toggleFinalVideo}/>
     </section>
     {render.error && <aside className="render-error-panel"><h3>{render.error.category}</h3><p>{render.error.message}</p>{render.error.file && <p>{render.error.file}{render.error.line ? `:${render.error.line}` : ""}</p>}{render.error.details && <pre>{render.error.details}</pre>}{(render.stdoutPath || render.stderrPath) && <details><summary>Preserved render logs</summary>{render.stdoutPath && <p>stdout: {render.stdoutPath}</p>}{render.stderrPath && <p>stderr: {render.stderrPath}</p>}</details>}<div><button onClick={() => void navigator.clipboard?.writeText(JSON.stringify(render.error, null, 2))}>Copy error</button><button onClick={render.clearError}>Clear error</button></div></aside>}
     {notice && <div className="studio-notice" role="status" onClick={() => setNotice(null)}>{notice}</div>}

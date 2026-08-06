@@ -273,7 +273,7 @@ The initial version will not include:
 
 ## 9. Product interface
 
-The initial desktop interface will contain five main areas.
+The desktop interface contains a project navigator, a project-scoped AI workspace, the code workspace, a toggleable Preview, the project timeline and the project controls.
 
 ### 9.1 Application header
 
@@ -299,7 +299,20 @@ The scene sidebar includes:
 * Delete action.
 * Drag-and-drop reordering.
 
-### 9.3 Code editor
+### 9.3 AI chat workspace
+
+The AI chat workspace includes:
+
+* A project-scoped history sidebar whose entries are independent single-scene tasks, newest first.
+* A New chat action that opens the existing Create/Modify composer without mutating prior tasks.
+* User prompts, real stage-based planning or generation activity, both approval checkpoints, code-proposal review and render outcomes in one conversation.
+* Circular indeterminate progress for AI work, because the provider does not expose a trustworthy percentage, and percentage only for render events that supply one.
+* Expandable typed planning artifacts and immutable revision history inside the relevant approval messages.
+* A read-only legacy planning entry that can seed a new task from its original prompt.
+
+The history sidebar is visible only in AI Chat. It is replaced whenever the active project changes and never merges tasks from different project folders.
+
+### 9.4 Code editor
 
 The code editor includes:
 
@@ -315,7 +328,7 @@ The code editor includes:
 
 Monaco Editor is recommended for the code-editing component.
 
-### 9.4 Preview panel
+### 9.5 Preview panel
 
 The preview panel includes:
 
@@ -328,8 +341,11 @@ The preview panel includes:
 * Empty state before first render.
 * Loading and rendering states.
 * Outdated-preview indicator.
+* A visible Show/Hide Preview control and `Ctrl+T` shortcut.
 
-### 9.5 Error and logs panel
+Preview starts open for each application session. Hiding it pauses media and expands the active AI Chat or Code workspace without changing the selected scene, synchronized playhead, retained preview identity or selected final video. Completing a render does not override the user's hidden state.
+
+### 9.6 Error and logs panel
 
 The panel includes:
 
@@ -1145,19 +1161,23 @@ create_scene_from_template(templateId, title)
 
 These commands accept template IDs, never frontend-supplied template paths. Rust resolves and canonicalizes all template files under the active project's `templates/` directory. Listing and source preview validate metadata and hashes without executing template code. Scene creation re-verifies the manifest and source hash, uses the local Python agent for AST-only class/import validation, copies independent source to `scenes/<scene-id>.py`, initializes its scene specification and records template provenance.
 
-Future planning and AI commands:
+Task-scoped planning and generation commands:
 
 ```text
-create_planning_run
-read_planning_artifact
-save_planning_artifact_revision
-regenerate_planning_artifact
-approve_planning_gate
-generate_scene_code
-repair_scene_code
+start_scene_task(request)
+list_scene_tasks
+get_scene_task(taskId)
+get_latest_scene_task
+list_scene_task_artifact_revisions(taskId, artifactType)
+approve_educational_and_continue(taskId)
+approve_production_and_generate(taskId)
+regenerate_scene_task(taskId, fromArtifactType)
+accept_scene_code_proposal(taskId)
+reject_scene_code_proposal(taskId)
+repair_scene_code(taskId)
 ```
 
-Phase 2A defines the portable JSON contracts only. It does not expose or implement the future planning and AI commands.
+Legacy project-level planning artifacts, revisions, execution metadata and history remain readable. Legacy start, resume, regeneration, gate, artifact-write and scene-plan-apply commands return a migration error. A legacy user-prompt source entry, or the intent core claim as fallback, can seed a new 30-second Create task.
 
 The frontend must not receive unrestricted shell execution or unrestricted filesystem access. Planning commands may read or write only validated paths inside the active project folder. Future provider calls must be explicit user actions and must never run inside the Manim subprocess.
 
@@ -1294,6 +1314,20 @@ Zustand is recommended for the MVP because the state model is local and moderate
 **FR-073** Accepted generated code passes the existing AST and isolated-render boundary.
 **FR-074** Repair attempts are bounded and use the frozen approved scene specification plus structured failure evidence.
 
+### Unified single-scene tasks
+
+**FR-075** Every Create or Modify submission creates one independent task containing exactly one storyboard scene and one scene specification. Task state, jobs and reviews never merge with another submission.
+**FR-076** Create reserves a new scene ID before planning, appends the scene only after production approval and requires one of 5, 10, 15, 30, 45 or 60 seconds, defaulting to 30 seconds.
+**FR-077** Modify requires exactly one existing scene and preserves its ID, order, title and recorded duration. A missing duration uses a visible frozen 30-second fallback for that task.
+**FR-078** A task owns immutable artifact revisions, approval records, code proposals, proposal reviews, diagnostics and accepted-source backups. `planning/tasks/<taskId>/task.json` is the authoritative atomic manifest; `latest.json` is only a navigation index.
+**FR-079** Regeneration marks the exact affected dependency suffix stale and revokes affected gates in one manifest update. Crossing the educational gate requires renewed approval. A legacy failure can seed a new independent Create task without blocking it.
+
+### Project-scoped AI workspace
+
+**FR-080** For the active project, AI Chat lists its independent scene tasks newest first as local conversation histories. Selecting a history reconstructs its prompt, stage results, approvals, proposal review and render outcome; New chat clears the selection without modifying saved histories, and project changes replace rather than merge the list.
+**FR-081** After submission, the active task immediately displays cancellable, stage-based activity for educational planning, visual production planning, Manim generation and preview rendering. Waiting approvals, code review and terminal outcomes stop the activity indicator. Both mandatory approval gates and expandable artifact/revision inspection remain inside AI Chat, and no artificial AI percentage is displayed.
+**FR-082** Preview is open by default and can be hidden or restored through one accessible control or `Ctrl+T`. Hiding Preview pauses media and expands the active workspace while preserving selected scene, playhead, retained-preview identity and final-video selection; later render completion does not reopen it automatically.
+
 ---
 
 ## 21. Non-functional requirements
@@ -1382,15 +1416,37 @@ Approval records freeze exact artifact revisions and hashes. Editing an approved
 
 ### 22.3 Provider-neutral adapter boundary
 
-A later adapter receives only the explicit stage request, approved artifact revisions, relevant source context, project render settings, allowed Manim version and local asset metadata. Provider-specific messages and credentials remain inside that adapter.
+Phase 5 uses an application-owned adapter contract implemented by the installed Codex CLI with the fixed model **gpt-5.6-sol**. The adapter receives only the explicit prompt, explicitly pasted notes, project render settings, the selected charter documents and hashes, exact approved artifact revisions and the output schema. File/media attachments and URLs are not read, fetched or transmitted in Phase 5.
 
-No provider is selected in Phase 2A. No model credential may be exposed to React, stored in project artifacts, written to render logs or forwarded to Manim.
+Checkpoint one creates intent, source pack, knowledge map, curriculum and math dossier revisions with **needs_review** status. Educational approval freezes those exact revisions. Checkpoint two resumes the recorded Codex session UUID and resends the approved educational package as authoritative context before producing style, storyboard and per-scene specifications. If the session is unavailable, a fresh isolated invocation receives the same approved package and records **resumeMode: fresh-context**.
+
+Codex is launched with an argument array in an isolated project-local planning-run directory. Prompt input uses stdin; output uses JSONL plus the output schema flag. Required controls ignore user config/rules, skip repository discovery, disable web search, plugins, apps and MCP servers, fix the Sol model, select the read-only sandbox and resume an explicit session UUID. The initial invocation uses --sandbox read-only; because Codex 0.146.0 does not expose that flag on exec resume, resume uses the equivalent sandbox_mode="read-only" configuration override. Last-session selection and sandbox bypass are prohibited. Supported CLI versions are 0.144.4 through any version below 1.0.0 and must pass feature probes before planning. On Windows the doctor evaluates discovered Codex candidates and selects the newest compatible version, preventing a stale desktop shim from masking an updated npm CLI.
+
+The Codex output-schema transport uses a strict structured-output envelope. Each artifact carries a nullable scene ID and contentJson, which is JSON text for the content object only. The prompt includes the exact matching content contract. The Python adapter decodes that text, while the application-owned artifact schemas validate the decoded content and Rust creates the authoritative metadata envelope before atomic persistence. Codex JSONL error events are redacted and retained as structured diagnostics; hidden reasoning and authentication material are not retained.
+
+The child environment retains CODEX_HOME only so the user's cached ChatGPT authentication remains usable. API keys, access tokens, application secrets and render-provider variables are removed. The application never starts login, accepts an API key or stores authentication material. Settings displays login status and manual Codex login/device-auth instructions.
+
+PlanningExecution, PlanningCheckpointResult, PlanningJobEvent and EvalRecord are application-owned public contracts. Adapter session metadata, sanitized lifecycle trace, usage, hashes and errors live under derived planning-run cache storage and never inside educational artifacts. One planning job may be active per project; render work remains independent. Cancellation terminates only the Codex child tree.
+
+No model output writes authoritative project files directly. Rust commits a schema-valid completed checkpoint atomically into immutable artifact revisions. Applying a production scene plan requires explicit confirmation, reuses referenced existing scenes, creates missing records with application-owned placeholder code, preserves unreferenced scenes after the planned order and never deletes a scene. Production approval remains blocked until every storyboard scene resolves to an actual scene and a valid current scene specification.
+
+Phase 5 evaluation is layered: prompt interpretation, schema/citation/gate validity, prerequisite pedagogy, Manim visual feasibility and frozen-case regression. The existing twelve-case zero-model charter suite remains a mandatory CI gate. A runner-neutral YAML suite defines two opt-in live smoke cases and six release cases. Routine CI performs no login or model call; live evaluation requires an explicit environment flag and the user's cached ChatGPT session, runs inside disposable projects and uses a synthetic evaluation-only educational approval.
+
+Every release binary check must equal one: schema/envelope validity, citation resolution, stage/gate ordering, storyboard-to-scene-spec coverage, capability/source safety and absence of Manim code. A separate versioned Sol judge receives artifacts but no generator trace and scores concept coverage, prerequisite ordering, visual feasibility and narrative alignment from zero to one. Release requires an average of at least 0.80, no category below 0.60, no critical failure and no frozen-case regression above 0.10 without an approved baseline update. Two of six release cases require human audit; judge prompt/version, audit result, usage, latency and failure attribution are retained in EvalRecord.
 
 ### 22.4 Code proposal and repair
 
 Code generation begins only from an approved scene specification. The result is a proposal, not an automatic file replacement. The application displays a diff, and the user accepts or rejects it.
 
 Accepted code passes existing AST checks and runs only in the isolated Manim subprocess. A failed render may trigger a bounded repair attempt using the frozen approved scene specification, current proposal and structured error evidence. Every repaired proposal requires review before it replaces accepted code.
+
+The Phase 7 composer is registered separately as `07-manim-scene-composer.md`; it does not change the six pre-code charter manifest or CH-01-06. New planning artifacts use schema version 2, `taskId` and prompt version `phase5-v3-single-scene`; code proposals use `phase7-v1`. Schema-v1 and `phase5-v2` records remain historical and read-only.
+
+Each task batch precomputes new revisions and exact downstream references, validates every artifact plus the complete resulting chain, writes immutable revision files, then atomically replaces `task.json`. A retry may reuse an immutable path only when its complete JSON content matches. Every planning failure, cancellation, rejection, render-start failure, render failure and completion is persisted with a structured code and expandable diagnostics.
+
+Production approval reserves or reuses exactly one scene and starts composition immediately. Proposal acceptance rechecks the accepted-source base hash and proposal hash, repeats AST/import/class validation, backs up the prior source, atomically installs the proposal, selects the scene and starts the existing isolated 480p preview render. Template-origin scenes receive only the Rust-verified original project-local template ID, version, hash and source; the frontend supplies none of them.
+
+Repair reads only the stored failed-render record. Syntax, scene-class, safety, missing-asset, Python, Manim, LaTeX and timeout categories may create a reviewed repair proposal. Dependency, FFmpeg, cancellation and agent-infrastructure failures are diagnostic-only. Two repair proposals are permitted per root proposal, and neither is installed automatically.
 
 ### 22.5 Optional local RAG add-on
 
@@ -1513,11 +1569,11 @@ Deliverables: six readable provider-neutral charters, a hashed six-to-eight mani
 
 Success criterion: all eight artifact types are covered in the required order and contract failures reproduce offline with zero model calls; semantic model quality is explicitly not claimed.
 
-### Phase 5: AI educational planning
+### Phase 5: AI educational planning - implemented locally
 
-Deliverables: provider-neutral adapter interface, a schema-bound `gpt-5.6-sol` Codex CLI adapter activating the six existing charters, prompt-to-artifact stages, citation-aware context assembly, two approval workflows, targeted artifact regeneration and stage caching. The adapter boundary follows Decision 0005 and the `SOL_5_6_SILO.md` isolation methodology.
+Deliverables: provider-neutral adapter interface, a schema-bound **gpt-5.6-sol** Codex CLI adapter activating the six existing charters, two same-logical-session checkpoints, citation-aware context assembly, immutable revisions, targeted fresh-invocation regeneration, non-destructive scene-plan application and layered prompt/schema/pedagogy/visual/regression evaluation. The adapter boundary follows Decisions 0005-0006 and the SOL_5_6_SILO isolation methodology.
 
-Success criterion: a prompt produces a complete reviewed planning package, but no Manim code is generated before both gates are approved.
+Success criterion: for each independent single-scene task, a real prompt produces five reviewed educational artifacts, pauses for exact-revision approval, resumes the recorded session for one storyboard scene and one scene specification, and reaches production approval without silently installing model-generated Manim code.
 
 ### Optional Phase 5A: local retrieval support
 
@@ -1533,11 +1589,11 @@ Deliverables: final-quality rendering, final-mode cache identity, 720p/1080p and
 
 Success criterion: the user exports one valid MP4 containing all ordered scenes through the reliable manual production path.
 
-### Phase 7: AI code generation and repair
+### Phase 7: AI code generation and repair - implemented locally; live acceptance pending
 
 Deliverables: a seventh Manim Scene Composer charter, approved scene-specification code generation, optional exact originating-template context, complete `SceneCodeProposal` diff review, acceptance/rejection, bounded error repair, version restoration and deterministic benchmark evaluation. Template context includes its project-local ID, version, original source and verified hash; the composer cannot choose another template, mutate the library, execute Manim or replace accepted code. Rejection preserves the scene, acceptance passes AST validation and isolated rendering, and user-triggered repair is limited to two proposals per root proposal.
 
-Success criterion: the user generates or modifies one scene from approved artifacts while retaining full control over source code and rendering.
+Success criterion: the user generates or modifies one scene from approved artifacts, reviews the diff, accepts or rejects it, receives an automatic isolated preview, and can review at most two eligible repair proposals while retaining full control over source code and rendering. Phase 7 is not considered acceptance-complete until the six live desktop scenarios pass.
 
 ---
 

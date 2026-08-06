@@ -1,7 +1,7 @@
 # Decision 0005: Staged Codex CLI adapter and Manim Scene Composer
 
 Date: 2026-08-03  
-Status: Accepted roadmap decision; runtime implementation deferred
+Status: Accepted; Phase 5 adapter implemented by Decision 0006, Phase 7 deferred
 
 ## Context
 
@@ -15,7 +15,7 @@ Phase 7 will add a seventh charter, Manim Scene Composer. Its optional template 
 
 The composer returns one complete `SceneCodeProposal` for diff review. It cannot choose another template, alter the library, execute Manim or replace accepted code. Rejection preserves current code; acceptance goes through AST validation and isolated rendering. Repair is user-triggered and limited to two proposals per root proposal.
 
-No Codex process, credential discovery, provider call, generation command or repair command is introduced in Phase 4.2.
+No Codex process, credential discovery, provider call, generation command or repair command is introduced in Phase 4.2. Decision 0006 activates only the schema-bound Phase 5 planning half; the seventh composer and repair remain deferred to Phase 7.
 
 ## Consequences
 

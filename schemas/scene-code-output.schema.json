@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/scene-code-output.schema.json",
+  "title": "Schema-bound Manim scene composer output",
+  "type": "object",
+  "required": ["sourceCode", "summary", "assumptions"],
+  "properties": {
+    "sourceCode": { "type": "string", "minLength": 1 },
+    "summary": { "type": "string", "minLength": 1 },
+    "assumptions": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+  },
+  "additionalProperties": false
+}

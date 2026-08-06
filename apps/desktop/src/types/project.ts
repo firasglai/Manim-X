@@ -11,7 +11,7 @@ export interface ProjectDocument { schemaVersion: 1; id: string; title: string; 
 export interface ProjectSnapshot { rootPath: string; project: ProjectDocument; }
 export interface SceneUpdate { title?: string; className?: string; }
 export interface ArtifactRevisionRequest { artifactType: string; sceneId?: string; artifact: Record<string, unknown>; }
-export interface RenderRecordRequest { sceneId:string; mode:"preview"|"final"; videoPath:string; thumbnailPath?:string|null; renderHash:string; durationSeconds?:number|null; }
+export interface RenderRecordRequest { sceneId:string; jobId?:string|null; mode:"preview"|"final"; videoPath:string; thumbnailPath?:string|null; renderHash:string; durationSeconds?:number|null; }
 export interface FinalRenderRecord { sceneId:string; videoPath:string; renderHash:string; durationSeconds:number|null; }
 export interface ExportResult { exportId:string; path:string; sceneIds:string[]; durationSeconds:number; width:number; height:number; fps:number; codec:"h264"; pixelFormat:"yuv420p"; fileSizeBytes:number; renderHash:string; createdAt:string; }
 export interface ExportRecordRequest { projectId:string; finalRenders:FinalRenderRecord[]; export:ExportResult; }

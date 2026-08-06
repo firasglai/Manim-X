@@ -11,6 +11,7 @@ from renderer_agent.protocol import AgentError, completed, failed
 from renderer_agent.scene_analysis import detect_scene_classes
 from renderer_agent.template_validation import validate_template_scene
 from renderer_agent.planning.validation import validate_artifact, validate_artifact_chain, validate_run
+from renderer_agent.planning.sol import PlanningJobManager, check_codex
 
 
 class JsonlWriter:
@@ -39,6 +40,7 @@ def request_identity(message: Any) -> tuple[str, str]:
 def run(input_stream: TextIO, output_stream: TextIO) -> int:
     writer = JsonlWriter(output_stream)
     jobs = RenderJobManager(writer.emit)
+    planning = PlanningJobManager(writer.emit)
     try:
         for raw_line in input_stream:
             line = raw_line.strip()
@@ -67,6 +69,14 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                     writer.emit(completed(request_id, validate_artifact_chain(params.get("artifacts") if isinstance(params, dict) else None)))
                 elif method == "validatePlanningRun":
                     writer.emit(completed(request_id, validate_run(params.get("run") if isinstance(params, dict) else None)))
+                elif method == "checkCodex":
+                    writer.emit(completed(request_id, check_codex()))
+                elif method in {"startPlanningRun", "resumePlanningRun", "regeneratePlanningStage", "generateSceneCode", "repairSceneCode"}:
+                    planning.submit(request_id, params)
+                elif method == "cancelPlanningJob":
+                    if not isinstance(params, dict) or not isinstance(params.get("jobId"), str):
+                        raise ValueError("cancelPlanningJob requires a jobId string.")
+                    writer.emit(completed(request_id, planning.cancel(params["jobId"])))
                 elif method == "renderScene":
                     jobs.submit(request_id, params)
                 elif method == "exportProject":
@@ -76,6 +86,7 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                         raise ValueError("cancelJob requires a jobId string.")
                     writer.emit(completed(request_id, jobs.cancel(params["jobId"])))
                 elif method == "shutdown":
+                    planning.shutdown()
                     jobs.shutdown()
                     writer.emit(completed(request_id, {"stopped": True}))
                     break
@@ -88,6 +99,7 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                 request_id = message.get("id", "unknown") if isinstance(message, dict) else "unknown"
                 writer.emit(failed(str(request_id), AgentError("AGENT_ERROR", "Renderer agent failed.", str(exc))))
     finally:
+        planning.shutdown()
         jobs.shutdown()
     return 0
 

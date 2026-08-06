@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "suiteVersion": 1,
+  "generatorPromptVersion": "phase5-v2",
+  "caseId": "beginner_derivatives",
+  "model": "gpt-5.6-sol",
+  "runId": "eval_fa179d37c6584809b01a20f9dea1f6c9",
+  "artifactIds": [
+    "artifact_intent_brief",
+    "artifact_source_pack",
+    "artifact_knowledge_map",
+    "artifact_curriculum",
+    "artifact_math_dossier",
+    "artifact_style_charter",
+    "artifact_storyboard",
+    "artifact_scene_spec_plan_eval_fa179d37c6584809b01a20f9dea1f6c9_scene_001",
+    "artifact_scene_spec_plan_eval_fa179d37c6584809b01a20f9dea1f6c9_scene_002",
+    "artifact_scene_spec_plan_eval_fa179d37c6584809b01a20f9dea1f6c9_scene_003",
+    "artifact_scene_spec_plan_eval_fa179d37c6584809b01a20f9dea1f6c9_scene_004"
+  ],
+  "binary": {
+    "schemaValid": 1,
+    "citationIntegrity": 1,
+    "stageOrdering": 1,
+    "sceneCoverage": 1,
+    "capabilitiesSafe": 1,
+    "noManimCode": 1
+  },
+  "subjective": {
+    "conceptCoverage": 0.98,
+    "prerequisiteOrdering": 1.0,
+    "visualFeasibility": 0.91,
+    "narrativeAlignment": 0.99,
+    "judgePromptVersion": "phase5-judge-v1"
+  },
+  "manualAudit": "pending",
+  "criticalFailures": [],
+  "failureAttribution": "none",
+  "passed": true,
+  "usage": {
+    "inputTokens": 74710,
+    "cachedInputTokens": 14080,
+    "outputTokens": 10493
+  },
+  "latencyMs": 181188
+}

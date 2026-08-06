@@ -6,5 +6,6 @@ Requires-Python: >=3.11
 Provides-Extra: dev
 Requires-Dist: jsonschema<5,>=4.23; extra == "dev"
 Requires-Dist: pytest>=8.3; extra == "dev"
+Requires-Dist: PyYAML<7,>=6; extra == "dev"
 Provides-Extra: render
 Requires-Dist: manim==0.20.1; extra == "render"

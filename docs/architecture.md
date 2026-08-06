@@ -1,4 +1,4 @@
-# Local-first architecture through Phase 4.2 and Phase 4C
+# Local-first architecture through the unified single-scene Phase 5/7 workflow
 
 ```text
 React + TypeScript + Zustand + Monaco + video preview
@@ -7,6 +7,7 @@ React + TypeScript + Zustand + Monaco + video preview
             -> JSON Lines over one stdin/stdout session
                  -> local Python agent
                       -> offline schemas, chain validation and charter rehearsal
+                      -> one isolated schema-bound Codex CLI child for planning or composition
                       -> FIFO render queue
                            -> one isolated Manim subprocess at a time
                                 -> project-scoped logs, MP4 and FFmpeg thumbnail
@@ -30,9 +31,23 @@ The original EVS default pack is embedded in the desktop binary and copied atomi
 
 Six Markdown charters and one hashed manifest cover the eight artifact types. The offline stage-request assembler freezes charter version/hash and artifact revisions, has every execution capability disabled and records `modelCall: false`. Frozen JSONL mutations produce deterministic reports. This tests contracts and evaluation plumbing, not semantic model quality.
 
+## Task-scoped Phase 5/7 boundary
+
+React can request only Codex readiness and bounded task actions: start one Create/Modify task, inspect task/revision history, approve one of two gates, regenerate an affected suffix, accept/reject one code proposal, request an eligible repair and cancel the active planning job. Rust assembles active-project context and never accepts a frontend project path, template path/source or render diagnostic. The persistent Python agent owns one planning/composition job independently from rendering, creates an isolated task-local run directory and starts Codex with an argument array, stdin prompt, read-only sandbox, fixed Sol model, JSONL and output schema. It captures an explicit session UUID, sanitized lifecycle events and usage; it never stores reasoning or authentication material.
+
+Checkpoint one returns five educational proposals and pauses. Rust persists only a completed, schema-valid checkpoint. After exact-revision approval, checkpoint two resumes that UUID and resends the approved package; session loss falls back to a fresh invocation with the same context. Targeted regeneration is a fresh invocation and normal revision persistence propagates staleness/revocation.
+
+Every submission owns exactly one reserved or reused scene ID. Create appends the reserved scene only after production approval; Modify preserves the selected scene's ID, order, title and recorded duration. Six pre-code charters remain unchanged, while the separate seventh composer consumes the exact approved eight-artifact chain and optional Rust-verified originating-template context.
+
+`planning/tasks/<taskId>/task.json` is the sole authoritative task manifest. Immutable artifact revisions, approvals, proposals, proposal reviews and source backups live under that task. Batch commits validate and bind the complete resulting chain before immutable writes and one atomic manifest replacement; `latest.json` is a navigation pointer only. Schema-v1 and `phase5-v2` project-level records remain readable but all legacy mutation commands return a migration error.
+
+Code composition returns a proposal only. Rust rechecks the accepted-source and proposed-source hashes plus AST/import/class safety before installation, saves the previous accepted source, and immediately starts the existing isolated 480p render. Render events update both the normal render state and the task manifest. Only stored code-related failures can seed either of two reviewed repair proposals; repairs never install themselves.
+
+Codex authentication is user-owned and cached under CODEX_HOME. The filtered child environment contains no API keys, access tokens, application secrets or render-provider variables. The UI can show manual login commands but cannot initiate authentication.
+
 ## Deferred boundary
 
-No live Codex process, Sol orchestration, login inspection, credential handling, provider call, automatic source ingestion, RAG, Manim generation, AI repair or multi-scene export is reachable. `SOL_5_6_SILO.md` is a future isolation reference only. Decision 0005 assigns it to the planned schema-bound Phase 5 Codex CLI adapter and later seventh Manim Scene Composer; neither runtime is reachable in Phase 4.2.
+Automatic source ingestion, URL fetching, RAG, cloud services, authentication changes, collaboration and multi-scene generation remain unreachable. Phase 5A retains its own explicit boundary, and the unified workflow remains local, task-scoped and single-scene.
 
 ## Open-source boundary
 
