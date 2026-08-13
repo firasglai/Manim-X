@@ -49,6 +49,14 @@ python -m pip install -e "./renderer[dev,render]"
 pnpm desktop
 ```
 
+Physics-category AI scenes may use the application-approved `manim-physics` capability. Its published 0.4.0 metadata targets an older Manim release, so EVS preserves ManimCE 0.20.1 and installs the compatibility set through the bounded project script instead of allowing dependency-driven downgrade:
+
+```powershell
+.\renderer\scripts\install-physics-capability.ps1
+```
+
+The dependency inspector reports Manim Physics separately. It is optional for ordinary scenes and required only when an approved Physics scene specification declares `runtimeCapabilities: ["manim-physics"]`.
+
 On macOS or Linux, activate the virtual environment with `source .venv/bin/activate`.
 
 The Tauri bridge automatically prefers the repository's `.venv`. To override it:
@@ -105,5 +113,5 @@ Before changing the product:
 3. Implement and verify the smallest coherent increment.
 4. Update `docs/implementation-ledger.md` with evidence and deviations.
 
-Generative Manim and Math-To-Manim are commit-pinned research references, not installed runtime dependencies. See [Decision 0001](docs/decisions/0001-generative-manim-reuse.md), [Decision 0002](docs/decisions/0002-typed-ai-planning-pipeline.md), [Decision 0003](docs/decisions/0003-offline-specialist-charters.md), [Decision 0004](docs/decisions/0004-portable-project-template-library.md), [Decision 0005](docs/decisions/0005-staged-codex-cli-and-scene-composer-boundary.md), and [open-source references](docs/open-source-references.md).
+Generative Manim and Math-To-Manim are commit-pinned research references, not installed runtime dependencies. See [Decision 0001](docs/decisions/0001-generative-manim-reuse.md), [Decision 0002](docs/decisions/0002-typed-ai-planning-pipeline.md), [Decision 0003](docs/decisions/0003-offline-specialist-charters.md), [Decision 0004](docs/decisions/0004-portable-project-template-library.md), [Decision 0005](docs/decisions/0005-staged-codex-cli-and-scene-composer-boundary.md), [Decision 0015](docs/decisions/0015-visual-language-and-physics-capability.md), and [open-source references](docs/open-source-references.md).
 

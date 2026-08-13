@@ -26,14 +26,62 @@
       "fontFamily": "Inter",
       "headlineSize": 64,
       "bodySize": 32,
-      "mathSize": 56
+      "mathSize": 56,
+      "mathRenderer": "latex",
+      "roles": [
+        { "id": "display", "fontFamily": "Inter", "fontSize": 72, "weight": "bold", "colorToken": "text", "lineSpacing": 1.1, "maxWidthPercent": 88 },
+        { "id": "headline", "fontFamily": "Inter", "fontSize": 64, "weight": "semibold", "colorToken": "text", "lineSpacing": 1.15, "maxWidthPercent": 86 },
+        { "id": "body", "fontFamily": "Inter", "fontSize": 32, "weight": "normal", "colorToken": "text", "lineSpacing": 1.25, "maxWidthPercent": 72 },
+        { "id": "caption", "fontFamily": "Inter", "fontSize": 26, "weight": "medium", "colorToken": "text", "lineSpacing": 1.2, "maxWidthPercent": 74 },
+        { "id": "annotation", "fontFamily": "Inter", "fontSize": 22, "weight": "medium", "colorToken": "accent", "lineSpacing": 1.15, "maxWidthPercent": 36 },
+        { "id": "objectLabel", "fontFamily": "Inter", "fontSize": 24, "weight": "semibold", "colorToken": "text", "lineSpacing": 1.1, "maxWidthPercent": 32 },
+        { "id": "mathPrimary", "fontFamily": "LaTeX", "fontSize": 56, "weight": "medium", "colorToken": "text", "lineSpacing": 1.1, "maxWidthPercent": 82 },
+        { "id": "mathSecondary", "fontFamily": "LaTeX", "fontSize": 40, "weight": "normal", "colorToken": "text", "lineSpacing": 1.1, "maxWidthPercent": 72 }
+      ]
     },
     "palette": {
       "background": "#0C0C0B",
       "text": "#FAF9F5",
-      "accents": ["#D97757", "#6A9BCC", "#788C5D"]
+      "accents": ["#D97757", "#6A9BCC", "#788C5D"],
+      "tokens": [
+        { "id": "text", "label": "Text", "color": "#FAF9F5" },
+        { "id": "primary", "label": "Primary", "color": "#D97757" },
+        { "id": "secondary", "label": "Secondary", "color": "#6A9BCC" },
+        { "id": "accent", "label": "Accent", "color": "#788C5D" },
+        { "id": "guide", "label": "Guide", "color": "#767676" }
+      ]
     },
     "layout": ["Keep formulas inside the central safe area.", "Show at most two text blocks."],
+    "shapeLanguage": {
+      "primaryStrokeWidth": 3,
+      "secondaryStrokeWidth": 2,
+      "guideStrokeWidth": 1,
+      "focalFillOpacity": 0.9,
+      "supportingFillOpacity": 0.35,
+      "dotRadius": 0.09,
+      "arrowStrokeWidth": 3,
+      "maxArrowTipRatio": 0.16,
+      "cornerRadius": 0.16,
+      "rules": ["Guides remain subordinate to focal geometry."]
+    },
+    "composition": {
+      "density": "balanced",
+      "maxSimultaneousTextBlocks": 2,
+      "maxDominantObjects": 2,
+      "layerOrder": ["background", "guide", "supporting", "focal", "annotation"],
+      "cleanupPolicy": "transform",
+      "layouts": ["central-demonstration", "diagram-panel"],
+      "rules": ["Keep one teaching relationship dominant per beat."]
+    },
+    "motionGrammar": {
+      "recipes": ["guided-reveal", "parameter-morph", "cause-effect-transform", "reading-hold"],
+      "revealSeconds": 0.7,
+      "transitionSeconds": 1.2,
+      "holdSeconds": 1.8,
+      "rateFunction": "smooth",
+      "continuityPolicy": "preserve-transform",
+      "rules": ["Motion must expose an approved relationship."]
+    },
     "camera": ["Use camera movement only when it directs attention."],
     "pacing": ["Hold each completed formula for at least one second."],
     "captions": ["Use one concise lower-third caption per formula."],

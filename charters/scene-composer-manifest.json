@@ -3,9 +3,9 @@
     "kind":  "phase7-scene-composer",
     "id":  "manim-scene-composer",
     "document":  "07-manim-scene-composer.md",
-    "version":  4,
-    "documentHash":  "76b87688bd4f185223da46c6fd0cfda75ff126570e0525d2025994afae2c245d",
-    "promptTemplateVersion":  "phase7-v4-repair-evidence",
+    "version":  6,
+    "documentHash":  "ddc64d4b5017aef93cc236cca0526cd469fd96cf02ad58572e0ec73481e97fbb",
+    "promptTemplateVersion":  "phase7-v6-code-follow-up",
     "inputArtifactTypes":  [
                                "intent-brief",
                                "source-pack",

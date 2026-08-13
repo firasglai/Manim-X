@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bot, Check, Gauge, Palette, ShieldCheck, Terminal, Timer, WandSparkles } from "lucide-react";
 import type { CodexDoctor, PlanningExecution } from "../types/agent";
-import type { ProjectStyleContent, ProjectStyleState, SceneRecord } from "../types/project";
+import type { CompleteProjectStyleContent, ProjectStyleContent, ProjectStyleState, SceneRecord, TypographyRoleId } from "../types/project";
 import type { AspectRatio } from "../state/studioStore";
 
 interface Props {
@@ -17,33 +17,65 @@ const ratios: Array<{ value: AspectRatio; title: string; subtitle: string }> = [
   { value: "9:16", title: "Reels & Shorts", subtitle: "9:16 vertical" },
   { value: "1:1", title: "Square", subtitle: "1:1 social" },
 ];
-const defaultStyle: ProjectStyleContent = {
-  typography: {fontFamily:"Arial",headlineSize:48,bodySize:32,mathSize:38,mathRenderer:"latex"},
-  palette: {background:"#1A1A2E",text:"#FFFFFF",accents:["#22C55E","#3B82F6","#EF4444"],tokens:[
-    {id:"primary",label:"Primary",color:"#3B82F6"},{id:"success",label:"Success",color:"#22C55E"},{id:"duplicate",label:"Duplicate",color:"#EF4444"},
+const defaultStyle: CompleteProjectStyleContent = {
+  typography: {fontFamily:"DejaVu Sans",headlineSize:44,bodySize:28,mathSize:42,mathRenderer:"latex",roles:[
+    {id:"display",fontFamily:"DejaVu Sans",fontSize:56,weight:"bold",colorToken:"text",lineSpacing:1.1,maxWidthPercent:88},
+    {id:"headline",fontFamily:"DejaVu Sans",fontSize:44,weight:"semibold",colorToken:"text",lineSpacing:1.15,maxWidthPercent:86},
+    {id:"body",fontFamily:"DejaVu Sans",fontSize:28,weight:"normal",colorToken:"text",lineSpacing:1.25,maxWidthPercent:72},
+    {id:"caption",fontFamily:"DejaVu Sans",fontSize:24,weight:"medium",colorToken:"text",lineSpacing:1.2,maxWidthPercent:74},
+    {id:"annotation",fontFamily:"DejaVu Sans",fontSize:20,weight:"medium",colorToken:"accent",lineSpacing:1.15,maxWidthPercent:36},
+    {id:"objectLabel",fontFamily:"DejaVu Sans",fontSize:22,weight:"semibold",colorToken:"text",lineSpacing:1.1,maxWidthPercent:32},
+    {id:"mathPrimary",fontFamily:"LaTeX",fontSize:42,weight:"medium",colorToken:"text",lineSpacing:1.1,maxWidthPercent:82},
+    {id:"mathSecondary",fontFamily:"LaTeX",fontSize:32,weight:"normal",colorToken:"text",lineSpacing:1.1,maxWidthPercent:72},
+  ]},
+  palette: {background:"#1A1A2E",text:"#FAF9F5",accents:["#90E0EF","#9B5DE5","#F4D35E","#E63946","#4CC9F0"],tokens:[
+    {id:"text",label:"Text",color:"#FAF9F5"},{id:"primary",label:"Primary",color:"#90E0EF"},{id:"secondary",label:"Secondary",color:"#9B5DE5"},
+    {id:"accent",label:"Accent",color:"#F4D35E"},{id:"positive",label:"Positive",color:"#E63946"},{id:"negative",label:"Negative",color:"#4CC9F0"},{id:"guide",label:"Guide",color:"#6B7280"},
   ]},
   layout:{safeMarginPercent:5,rules:["Keep titles above the main teaching area.","Keep formulas inside the lower safe area."]},
+  shapeLanguage:{primaryStrokeWidth:3,secondaryStrokeWidth:2,guideStrokeWidth:1,focalFillOpacity:.9,supportingFillOpacity:.35,dotRadius:.09,arrowStrokeWidth:3,maxArrowTipRatio:.16,cornerRadius:.16,rules:["Filled focal objects anchor attention.","Guides remain thinner and quieter than teaching geometry."]},
+  composition:{density:"balanced",maxSimultaneousTextBlocks:2,maxDominantObjects:1,layerOrder:["background","guide","supporting","focal","annotation"],cleanupPolicy:"transform",layouts:["central-demonstration","diagram-panel","split-comparison","full-stage-trace"],rules:["Keep one dominant teaching focus per beat.","Transform, dim, or remove obsolete layers before the next focus."]},
+  motionGrammar:{recipes:["guided-reveal","continuous-trace","parameter-morph","projection-mapping","progressive-accumulation","field-reconfiguration","object-transfer","cause-effect-transform","emphasis-pulse","reading-hold"],revealSeconds:.7,transitionSeconds:1.2,holdSeconds:1.8,rateFunction:"smooth",continuityPolicy:"preserve-transform",rules:["Motion must expose an educational relationship.","Clear updaters when their teaching phase ends."]},
   camera:["Prefer a stable camera unless movement teaches spatial structure."], pacing:["Use explicit holds after each major reveal."],
   captions:["Keep captions concise and inside the safe frame."], accessibility:["Maintain readable contrast and do not rely on color alone."],
 };
+const normalizeStyle = (value?: ProjectStyleContent): CompleteProjectStyleContent => ({
+  ...defaultStyle,...value,
+  typography:{...defaultStyle.typography,...value?.typography,roles:value?.typography?.roles ?? defaultStyle.typography.roles},
+  palette:{...defaultStyle.palette,...value?.palette,tokens:value?.palette?.tokens ?? defaultStyle.palette.tokens},
+  layout:{...defaultStyle.layout,...value?.layout},shapeLanguage:{...defaultStyle.shapeLanguage,...value?.shapeLanguage},
+  composition:{...defaultStyle.composition,...value?.composition},motionGrammar:{...defaultStyle.motionGrammar,...value?.motionGrammar},
+});
 export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, exportFps, doctor, execution, projectStyle, scenes = [], onCheckCodex, onAspectRatioChange, onExportQualityChange, onExportFpsChange, onActivateProjectStyle, onUpdateSceneTheme }: Props) {
   const usage = execution?.usage; const activeContent = projectStyle?.active?.content;
-  const [style, setStyle] = useState<ProjectStyleContent>(activeContent ?? defaultStyle); const [saving, setSaving] = useState(false);
-  useEffect(() => { setStyle(activeContent ?? defaultStyle); }, [activeContent]);
+  const [style, setStyle] = useState<CompleteProjectStyleContent>(()=>normalizeStyle(activeContent)); const [saving, setSaving] = useState(false);
+  useEffect(() => { setStyle(normalizeStyle(activeContent)); }, [activeContent]);
   const setPalette = (key:"background"|"text", value:string) => setStyle((current)=>({...current,palette:{...current.palette,[key]:value}}));
+  const setRole = (id:TypographyRoleId, update:Partial<CompleteProjectStyleContent["typography"]["roles"][number]>) => setStyle((current)=>({...current,typography:{...current.typography,roles:current.typography.roles.map((role)=>role.id===id?{...role,...update}:role)}}));
+  const setTextFont = (fontFamily:string) => setStyle((current)=>({...current,typography:{...current.typography,fontFamily,roles:current.typography.roles.map((role)=>role.id.startsWith("math")?role:{...role,fontFamily})}}));
   const activate = async () => { if (!onActivateProjectStyle) return; setSaving(true); try { await onActivateProjectStyle(style, projectStyle?.activeRef?.revision ?? null); } finally { setSaving(false); } };
   return <section className="settings-workspace" aria-label="Studio settings">
     <article className="settings-card project-theme-card">
       <div className="settings-card-heading"><div><Palette size={17}/><span><strong>Project theme</strong><small>One approved visual language shared by generated scenes</small></span></div><b>{projectStyle?.activeRef ? "Revision "+projectStyle.activeRef.revision : "Not activated"}</b></div>
       <div className="theme-form-grid">
-        <label>Text font<input value={style.typography.fontFamily} onChange={(event)=>setStyle((current)=>({...current,typography:{...current.typography,fontFamily:event.target.value}}))}/></label>
+        <label>Text font<input value={style.typography.fontFamily} onChange={(event)=>setTextFont(event.target.value)}/></label>
         <label>Math renderer<input value="LaTeX" disabled/></label>
+        <label>Headline size<input type="number" min="24" max="96" value={style.typography.headlineSize} onChange={(event)=>{const value=Number(event.target.value);setStyle((current)=>({...current,typography:{...current.typography,headlineSize:value}}));setRole("headline",{fontSize:value});}}/></label>
+        <label>Headline weight<select value={style.typography.roles.find((role)=>role.id==="headline")?.weight ?? "semibold"} onChange={(event)=>setRole("headline",{weight:event.target.value as "normal"|"medium"|"semibold"|"bold"})}><option value="normal">Normal</option><option value="medium">Medium</option><option value="semibold">Semibold</option><option value="bold">Bold</option></select></label>
+        <label>Body size<input type="number" min="16" max="64" value={style.typography.bodySize} onChange={(event)=>{const value=Number(event.target.value);setStyle((current)=>({...current,typography:{...current.typography,bodySize:value}}));setRole("body",{fontSize:value});}}/></label>
+        <label>Math size<input type="number" min="20" max="80" value={style.typography.mathSize} onChange={(event)=>{const value=Number(event.target.value);setStyle((current)=>({...current,typography:{...current.typography,mathSize:value}}));setRole("mathPrimary",{fontSize:value});}}/></label>
         <label>Background<input type="color" value={style.palette.background} onChange={(event)=>setPalette("background",event.target.value)}/></label>
         <label>Text<input type="color" value={style.palette.text} onChange={(event)=>setPalette("text",event.target.value)}/></label>
         <label>Safe margin<input type="number" min="0" max="20" value={style.layout.safeMarginPercent} onChange={(event)=>setStyle((current)=>({...current,layout:{...current.layout,safeMarginPercent:Number(event.target.value)}}))}/></label>
+        <label>Visual density<select value={style.composition.density} onChange={(event)=>setStyle((current)=>({...current,composition:{...current.composition,density:event.target.value as "sparse"|"balanced"|"dense"}}))}><option value="sparse">Sparse</option><option value="balanced">Balanced</option><option value="dense">Dense</option></select></label>
+        <label>Phase cleanup<select value={style.composition.cleanupPolicy} onChange={(event)=>setStyle((current)=>({...current,composition:{...current.composition,cleanupPolicy:event.target.value as "remove"|"dim"|"transform"}}))}><option value="transform">Transform</option><option value="dim">Dim</option><option value="remove">Remove</option></select></label>
+        <label>Primary stroke<input type="number" min="1" max="12" step=".5" value={style.shapeLanguage.primaryStrokeWidth} onChange={(event)=>setStyle((current)=>({...current,shapeLanguage:{...current.shapeLanguage,primaryStrokeWidth:Number(event.target.value)}}))}/></label>
+        <label>Guide stroke<input type="number" min=".5" max="6" step=".5" value={style.shapeLanguage.guideStrokeWidth} onChange={(event)=>setStyle((current)=>({...current,shapeLanguage:{...current.shapeLanguage,guideStrokeWidth:Number(event.target.value)}}))}/></label>
+        <label>Reveal time<input type="number" min=".2" max="3" step=".1" value={style.motionGrammar.revealSeconds} onChange={(event)=>setStyle((current)=>({...current,motionGrammar:{...current.motionGrammar,revealSeconds:Number(event.target.value)}}))}/></label>
+        <label>Reading hold<input type="number" min=".5" max="6" step=".1" value={style.motionGrammar.holdSeconds} onChange={(event)=>setStyle((current)=>({...current,motionGrammar:{...current.motionGrammar,holdSeconds:Number(event.target.value)}}))}/></label>
       </div>
       <div className="theme-token-row">{style.palette.tokens.map((token,index)=><label key={token.id}>{token.label}<input type="color" value={token.color} onChange={(event)=>setStyle((current)=>({...current,palette:{...current.palette,tokens:current.palette.tokens.map((item,itemIndex)=>itemIndex===index?{...item,color:event.target.value}:item)}}))}/></label>)}</div>
-      <div className="theme-preview" style={{background:style.palette.background,color:style.palette.text,borderColor:style.palette.tokens[0]?.color}}><strong style={{fontFamily:style.typography.fontFamily}}>Visual explanation</strong><span style={{color:style.palette.tokens[0]?.color}}>Named theme token</span><code>f(x) = x²</code></div>
+      <div className="theme-preview" style={{background:style.palette.background,color:style.palette.text,borderColor:style.palette.tokens.find((token)=>token.id==="primary")?.color}}><strong style={{fontFamily:style.typography.fontFamily,fontWeight:style.typography.roles.find((role)=>role.id==="headline")?.weight,fontSize:Math.min(style.typography.headlineSize,48)}}>Visual explanation</strong><span style={{color:style.palette.tokens.find((token)=>token.id==="accent")?.color}}>Motion reveals the relationship</span><div className="theme-preview-stage"><i style={{borderColor:style.palette.tokens.find((token)=>token.id==="guide")?.color,borderWidth:style.shapeLanguage.guideStrokeWidth}}/><b style={{background:style.palette.tokens.find((token)=>token.id==="secondary")?.color,borderColor:style.palette.tokens.find((token)=>token.id==="primary")?.color,borderWidth:style.shapeLanguage.primaryStrokeWidth,opacity:style.shapeLanguage.focalFillOpacity}}/><em style={{background:style.palette.tokens.find((token)=>token.id==="accent")?.color}}/></div><code style={{fontSize:Math.min(style.typography.mathSize,42)}}>f(x) = x²</code><small>{style.composition.density} composition · {style.motionGrammar.continuityPolicy} · {style.motionGrammar.holdSeconds}s hold</small></div>
       <button type="button" className="settings-save" disabled={saving || !onActivateProjectStyle} onClick={()=>void activate()}>{saving?"Activating…":"Activate immutable revision"}</button>
       {projectStyle?.mismatchedSceneIds.length ? <div className="theme-mismatches"><strong>{projectStyle.mismatchedSceneIds.length} AI scene{projectStyle.mismatchedSceneIds.length===1?"":"s"} use an older theme</strong>{projectStyle.mismatchedSceneIds.map((id)=><button key={id} onClick={()=>onUpdateSceneTheme?.(id)}>Modify {scenes.find((scene)=>scene.id===id)?.title ?? id}</button>)}</div> : <small>Accepted AI scenes match the active theme revision.</small>}
     </article>

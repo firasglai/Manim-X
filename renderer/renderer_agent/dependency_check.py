@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
-from importlib import metadata, util
+from importlib import import_module, metadata, util
 from pathlib import Path
 from typing import Iterable
 
@@ -90,6 +90,7 @@ def check_dependencies() -> dict[str, object]:
             True,
             "Install the supported Manim Community Edition environment (0.20.1).",
         ),
+        _manim_physics_probe(),
         _probe(
             "ffmpeg",
             "FFmpeg",
@@ -114,6 +115,34 @@ def check_dependencies() -> dict[str, object]:
         "readyForRendering": all(bool(dependency["available"]) for dependency in required),
         "dependencies": dependencies,
     }
+
+
+def manim_physics_available() -> bool:
+    if util.find_spec("manim_physics") is None:
+        return False
+    try:
+        module = import_module("manim_physics")
+        return (
+            metadata.version("manim-physics") == "0.4.0"
+            and hasattr(module, "Charge")
+            and hasattr(module, "ElectricField")
+        )
+    except (ImportError, AttributeError, metadata.PackageNotFoundError):
+        return False
+
+
+def _manim_physics_probe() -> dict[str, object]:
+    status = _python_module_probe(
+        "manim_physics",
+        "Manim Physics",
+        "0.4.0 (Physics capability)",
+        False,
+        "Install the application-approved Manim Physics compatibility set for Physics scenes only.",
+    )
+    status["available"] = manim_physics_available()
+    if not status["available"] and status["version"]:
+        status["guidance"] = f"{status['guidance']} The installed plugin or one of its compatibility dependencies failed its import probe."
+    return status
 
 
 def _python_module_probe(

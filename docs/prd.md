@@ -295,11 +295,11 @@ The main sidebar includes:
 * Collapsible project rows showing the active project and bounded recent local projects.
 * A closed-folder icon for a collapsed project and an open-folder icon for an expanded project.
 * Project switching that replaces, rather than merges, scene and AI history context.
-* For the expanded active project, one navigation row per project scene plus its latest task state, New scene chat, draft tasks and read-only legacy planning when available.
+* For the expanded active project, one navigation row per project scene plus its latest task state, New scene chat, draft tasks and read-only legacy planning when available. Scene and draft chat rows are ordered by creation time from newest to oldest; long titles truncate with an ellipsis before row actions while their full accessible names remain available. Every saved scene or draft chat row displays a compact trash action; active task deletion remains visible but disabled until work finishes or is cancelled.
 * Scene selection that opens the matching scene chat and synchronizes Preview and the whole-project timeline without replacing that timeline with a scene-only player.
 * One visible toolbar toggle and `Ctrl+B` to hide or restore the complete main sidebar.
 
-Scene creation, rename, duplicate and ordered source editing remain in the Code workspace. Scene deletion is available both there and through a compact trash action beside each materialized scene in the main sidebar; both entry points use the same confirmed, recoverable deletion path.
+Scene creation, rename, duplicate and ordered source editing remain in the Code workspace. Scene deletion is available both there and through a compact trash action beside each materialized scene in the main sidebar; both entry points use the same confirmed, recoverable deletion path. Draft chat deletion uses a separate confirmed, ID-bounded task command that moves the complete immutable task directory into project trash. New scene chat is an action rather than saved history and has no delete control.
 
 ### 9.3 AI chat workspace
 
@@ -1248,24 +1248,24 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 ### AI code assistance
 
-**FR-070** The configured adapter can generate one code proposal from an approved scene specification.
+**FR-070** The configured adapter can generate one code proposal from an approved scene specification. For a completed generated scene, a bounded follow-up may reuse the exact immutable approved planning package and add one user change request without regenerating that package.
 **FR-071** Generated code is presented as a diff and never silently replaces the accepted scene source.
 **FR-072** A rejected proposal leaves the current source unchanged.
 **FR-073** Accepted generated code passes the existing AST and isolated-render boundary.
-**FR-074** Repair attempts are bounded and use the frozen approved scene specification plus structured failure evidence.
+**FR-074** Repair attempts are bounded and use the frozen approved scene specification plus structured failure evidence. Code-only follow-ups use the same diff review, isolated render, stored diagnostics, same-source retry and two-proposal repair limit as the initial proposal.
 
 ### Unified single-scene tasks
 
-**FR-075** Every Create or Modify submission creates one independent task containing exactly one storyboard scene and one scene specification. Task state, jobs and reviews never merge with another submission.
+**FR-075** Every Create or Modify submission creates one independent task. Create and planning-required Modify tasks contain exactly one storyboard scene and one scene specification. A Modify submitted from a completed AI-generated scene with a complete approved planning source is a code-follow-up task: it records its immediate parent and immutable planning-source task, reuses that approved package without copying or regenerating it, and begins at Manim composition. Task state, jobs and reviews never merge with another submission.
 **FR-076** Create reserves a new scene ID before planning, appends the scene only after production approval and requires one of 5, 10, 15, 30, 45 or 60 seconds, defaulting to 30 seconds.
 **FR-077** Modify requires exactly one existing scene and preserves its ID, order, title and recorded duration. A missing duration uses a visible frozen 30-second fallback for that task.
-**FR-078** A task owns immutable artifact revisions, approval records, code proposals, proposal reviews, diagnostics and accepted-source backups. `planning/tasks/<taskId>/task.json` is the authoritative atomic manifest; `latest.json` is only a navigation index.
+**FR-078** A task owns immutable artifact revisions or an explicit immutable planning-source reference, approval records, code proposals, proposal reviews, diagnostics and accepted-source backups. `planning/tasks/<taskId>/task.json` is the authoritative atomic manifest; `latest.json` is only a navigation index. Code-follow-up lineage never mutates or relocates the source planning task.
 **FR-079** Regeneration marks the exact affected dependency suffix stale and revokes affected gates in one manifest update. Crossing the educational gate requires renewed approval. A failed educational or production planning job exposes a task-safe retry from the appropriate checkpoint without asking the user to repair artifact hashes. A legacy failure can seed a new independent Create task without blocking it.
 
 ### Project-scoped AI workspace
 
-**FR-080** For the active project, the expanded main-sidebar project row lists local scene histories backed by independent scene tasks. Selecting a scene resolves its newest task and reconstructs its prompt, stage results, approvals, proposal review and render outcome; New scene chat clears the task selection without modifying saved histories, and project changes replace rather than merge the list.
-**FR-081** After submission, the active task immediately displays cancellable, stage-based activity for educational planning, visual production planning, Manim generation and preview rendering. While AI planning is active, AI Chat may show a sanitized live reasoning summary derived only from application-owned lifecycle and validation stages; hidden model chain-of-thought is never captured, retained or presented. Waiting approvals, code review and terminal outcomes stop the activity indicator. Both mandatory approval gates and expandable artifact/revision inspection remain inside AI Chat, and no artificial AI percentage is displayed.
+**FR-080** For the active project, the expanded main-sidebar project row lists local scene histories backed by independent scene tasks. Selecting a scene resolves its newest task and reconstructs the complete chronological scene conversation: the initial prompt, stage results, approvals, inspectable planning, follow-up prompts, proposal reviews and render outcomes remain visible. New scene chat clears the task selection without modifying saved histories, and project changes replace rather than merge the list.
+**FR-081** After submission, the active task immediately displays cancellable, stage-based activity appropriate to its workflow. Initial planning displays educational planning, visual production planning, Manim generation and preview rendering; a code-follow-up displays only Manim generation, code review and Preview. While AI planning is active, AI Chat may show a sanitized live reasoning summary derived only from application-owned lifecycle and validation stages; hidden model chain-of-thought is never captured, retained or presented. Waiting approvals, code review and terminal outcomes stop the activity indicator. Required approval gates and expandable artifact/revision inspection remain inside AI Chat, and no artificial AI percentage is displayed.
 **FR-082** Preview is open by default and can be hidden or restored through one accessible control or `Ctrl+T`. Hiding Preview pauses media and expands the active workspace while preserving selected scene, playhead, retained-preview identity and final-video selection; later render completion does not reopen it automatically.
 **FR-083** Each project may own one active immutable style-charter revision containing typography roles, LaTeX math rendering, named semantic colors, safe margins, reusable layout, camera, pacing, caption and accessibility rules.
 
@@ -1273,7 +1273,7 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 **FR-085** Every new scene-specification revision contains contiguous numbered phases, normalized spatial areas, phase-linked timeline actions and bounded assets/dependencies in addition to objects, constraints, citations and acceptance checks.
 
-**FR-086** Application-owned validation requires phase and timeline duration agreement, valid object/area references, safe-frame bounds, project-relative asset paths, approved theme tokens, the project Manim version and no third-party runtime packages. A recoverable area edge overflow may be deterministically clamped to the approved safe frame before hashing and persistence and must be recorded as an application adjustment; inverted, empty or wholly off-frame areas remain rejected.
+**FR-086** Application-owned validation requires phase and timeline duration agreement, valid object/area references, safe-frame bounds, project-relative asset paths, approved theme tokens, the project Manim version and no model-selected third-party runtime packages. The only application-owned exception is the bounded Physics capability in FR-098. A recoverable area edge overflow may be deterministically clamped to the approved safe frame before hashing and persistence and must be recorded as an application adjustment; inverted, empty or wholly off-frame areas remain rejected.
 
 **FR-087** Accepted AI-generated scenes record the exact style artifact ID, revision and hash. Activating a newer theme marks only older AI-managed lineage as theme-outdated and offers explicit single-scene Modify tasks; it never rewrites source or deletes media.
 
@@ -1285,13 +1285,19 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 **FR-091** A reference template guides phase structure, spatial composition, motion grammar and Manim technique only. It cannot override approved educational content, the active project theme, safety validation or the one-scene boundary.
 
-**FR-092** AI Chat exposes a toggleable planning-options panel containing only video category and timer context. New scene chat implies Create; composing from a materialized scene history implies Modify for that exact scene and preserves its recorded duration, so action and target-scene selectors are not shown. A Templates action beside Parameters opens the global catalog, each template has a simple immutable-source preview modal, and Copy reference provides an application-owned `@reference:<templateId>` code. Pasting exactly one valid code into the composer resolves the bounded template ID into task metadata; the control token is removed from the educational prompt before submission. Scene histories remain navigated from the main project tree.
+**FR-092** AI Chat exposes a toggleable planning-options panel containing only video category and timer context. New scene chat implies Create; composing from a materialized scene history implies Modify for that exact scene and preserves its recorded duration, so action and target-scene selectors are not shown. When the scene has completed approved AI planning, the composer labels the submission as a code-only follow-up, preserves the scene category/duration and does not accept a new source attachment or global reference because those require planning. A Templates action beside Parameters opens the global catalog, each template has a simple immutable-source preview modal, and Copy reference provides an application-owned `@reference:<templateId>` code. Pasting exactly one valid code into a planning composer resolves the bounded template ID into task metadata; the control token is removed from the educational prompt before submission. Scene histories remain navigated from the main project tree.
 
 **FR-093** Before a new task starts, AI Chat exposes application-owned Model and Reasoning effort selectors. Model IDs are limited to `gpt-5.6-sol` and `gpt-5.6-terra`; effort is limited to `low`, `medium` or `high`, defaulting to `gpt-5.6-sol` and `medium`. Rust freezes both values in the task, every continuation/repair inherits them, and execution/proposal provenance records them. Natural-language prompt text cannot override these controls.
 
-**FR-094** The persistent left navigation provides collapsible folder rows for the active and recent local projects. A collapsed row uses a closed-folder icon; an expanded row uses an open-folder icon and, for the active project, reveals its scene histories. Each materialized scene row provides a compact, accessible trash action that uses the same confirmed, recoverable deletion path as Code without first selecting the scene. Switching projects replaces all visible histories and never merges task state across project folders. The complete sidebar is toggleable by one accessible toolbar control or `Ctrl+B`.
+**FR-094** The persistent left navigation provides collapsible folder rows for the active and recent local projects. A collapsed row uses a closed-folder icon; an expanded row uses an open-folder icon and, for the active project, reveals its scene histories ordered by chat creation time from newest to oldest. Long chat titles truncate with an ellipsis before row actions while preserving the full accessible name. Every saved materialized-scene or draft-task chat row provides a compact, accessible trash action without first selecting the row. Scene deletion uses the same confirmed, recoverable path as Code; draft-task deletion uses a confirmed, ID-bounded command that moves the complete task directory to project trash and refreshes the latest-task pointer. A task actively planning, generating or rendering keeps a visible disabled trash action until it finishes or is cancelled. New scene chat is not saved history and has no trash action. Switching projects replaces all visible histories and never merges task state across project folders. The complete sidebar is toggleable by one accessible toolbar control or `Ctrl+B`.
 
 **FR-095** Selecting a scene history runs the same bounded scene-selection path used by Code and the timeline: it selects the scene and newest associated task, restores the scene Preview when available and moves the shared global playhead to that scene while retaining the whole-project timeline player.
+
+**FR-096** New project style revisions define structured display/headline/body/caption/annotation/math typography roles, semantic shape strokes and fills, reusable composition density/layer/cleanup rules, and an application-owned motion grammar. Motion recipes describe educational relationships such as continuous tracing, parameter morphing, projection mapping, progressive accumulation, field reconfiguration, object transfer and cause-effect transformation; decorative motion never substitutes for an approved learning act.
+
+**FR-097** New phased scene specifications assign each object a visual role and each timeline action a named motion recipe, lifecycle state and educational relationship. Production validation requires those references to resolve against the approved project style, keeps at most one dominant teaching focus unless an approved comparison requires two, and makes enter/persist/transform/dim/remove behavior inspectable before code generation.
+
+**FR-098** Physics tasks may declare the application-owned `manim-physics` runtime capability. The declaration is valid only for category Physics, pins plugin release 0.4.0 without changing application-owned ManimCE 0.20.1, requires a successful local dependency/compatibility probe, and permits only the `manim_physics` import after production approval. General, Math and Chemistry tasks cannot request or import it. Generation never installs packages, chooses versions, fetches assets or broadens the renderer environment.
 
 ### Global reference templates
 
@@ -1419,7 +1425,7 @@ Code generation begins only from an approved scene specification. The result is 
 
 Accepted code passes existing AST checks and runs only in the isolated Manim subprocess. A failed render may trigger a bounded repair attempt using the frozen approved scene specification, current proposal and structured error evidence. Every repaired proposal requires review before it replaces accepted code.
 
-The Phase 7 composer is registered separately as `07-manim-scene-composer.md`; it does not change the six pre-code charter manifest or CH-01-06. Current task manifests use schema version 3, phased planning uses `phase5-v7-latex-rag`, and code proposals use `phase7-v4-repair-evidence`. Legacy schema-v1/v2, `phase5-v2`/`phase5-v3-single-scene`/`phase5-v4-phased-scene`/`phase5-v5-global-reference`/`phase5-v6-manim-pin`, and `phase7-v1`/`phase7-v2`/`phase7-v3` records remain historical and readable.
+The Phase 7 composer is registered separately as `07-manim-scene-composer.md`; it does not change the six pre-code charter manifest or CH-01-06. Current task manifests use schema version 3, phased planning uses `phase5-v8-visual-language`, and code proposals use `phase7-v6-code-follow-up`. Legacy schema-v1/v2, `phase5-v2`/`phase5-v3-single-scene`/`phase5-v4-phased-scene`/`phase5-v5-global-reference`/`phase5-v6-manim-pin`/`phase5-v7-latex-rag`, and `phase7-v1`/`phase7-v2`/`phase7-v3`/`phase7-v4-repair-evidence`/`phase7-v5-visual-language` records remain historical and readable.
 
 Each task batch precomputes new revisions and exact downstream references, validates every artifact plus the complete resulting chain, writes immutable revision files, then atomically replaces `task.json`. A retry may reuse an immutable path only when its complete JSON content matches. Every planning failure, cancellation, rejection, render-start failure, render failure and completion is persisted with a structured code and expandable diagnostics.
 
@@ -1596,7 +1602,7 @@ Deliverables: provider-neutral adapter interface, a schema-bound Codex CLI adapt
 
 Success criterion: for each independent single-scene task, a real prompt produces five reviewed educational artifacts, pauses for exact-revision approval, resumes the recorded session for one storyboard scene and one scene specification, and reaches production approval without silently installing model-generated Manim code.
 
-Current contract: new planning artifacts use schema version 3 and prompt `phase5-v7-latex-rag`. Historical live semantic-evaluation results remain evidence for their recorded prompt versions; release evidence for the latest prompt version is tracked separately in the implementation ledger.
+Current contract: new planning artifacts use schema version 3 and prompt `phase5-v8-visual-language`. Historical live semantic-evaluation results remain evidence for their recorded prompt versions; release evidence for the latest prompt version is tracked separately in the implementation ledger.
 
 ### Phase 5A.1: local LaTeX lexical retrieval - implemented locally
 
@@ -1659,6 +1665,18 @@ Success criterion: a new chat visibly selects its model and effort, Rust rejects
 Deliverables: replacement of the project selector and separate AI Chat history rail with one collapsible main-sidebar project tree; closed/open folder states; active-project scene-chat rows; shared scene/Preview/timeline selection; a persistent toolbar toggle; and `Ctrl+B` sidebar behavior independent of the existing `Ctrl+T` Preview behavior.
 
 Success criterion: the user can collapse or expand a project, see the folder icon reflect that state, switch to a bounded recent project, open any active-project scene history and observe the selected scene and global project playhead synchronize while the whole-project timeline remains present. Automated component and application tests are necessary, but the rebuilt native desktop layout must be verified separately.
+
+### Phase 7.8: Visual-language fidelity and bounded Physics motion - active increment
+
+Deliverables: structured project typography roles, shape language, composition grammar and motion recipes; motion/lifecycle-aware scene plans; enhanced Settings controls and preview; stricter planning/composer prompts and validation; an optional diagnosed `manim-physics` 0.4.0 capability gated by Physics category and the approved scene specification; and a real compatibility render that preserves ManimCE 0.20.1.
+
+Success criterion: a new project style produces visibly hierarchical, branded scene code; a scene plan identifies how each focal object enters, changes and leaves; non-Physics tasks cannot request or import `manim_physics`; a Physics task cannot import it without an approved capability declaration; ordinary rendering remains usable when the optional plugin is missing; and the pinned plugin renders a representative `Charge`/`ElectricField` scene without downgrading Manim.
+
+### Phase 7.9: Conversational code-only scene follow-ups - active increment
+
+Deliverables: immutable parent/planning-source lineage for follow-up tasks, direct Phase 7 composition from the accepted source plus a bounded change request, chronological same-scene chat reconstruction, a three-stage Manim/code-review/Preview UI, and unchanged diff acceptance, isolated rendering and repair/self-healing boundaries.
+
+Success criterion: after one generated scene reaches Preview, a user can submit a narrow follow-up in the same chat without repeating or hiding the initial planning; the proposal modifies the same scene, remains reviewable and either renders successfully or enters the existing bounded diagnostic/repair path.
 
 ---
 

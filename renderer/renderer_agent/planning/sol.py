@@ -25,7 +25,7 @@ ALLOWED_MODELS = ("gpt-5.6-sol", "gpt-5.6-terra")
 DEFAULT_REASONING_EFFORT = "medium"
 ALLOWED_REASONING_EFFORTS = ("low", "medium", "high")
 ADAPTER = "codex-cli"
-PLANNING_PROMPT_VERSION = "phase5-v7-latex-rag"
+PLANNING_PROMPT_VERSION = "phase5-v8-visual-language"
 PINNED_MANIM_VERSION = "0.20.1"
 MINIMUM_CLI_VERSION = (0, 144, 4)
 ISOLATION_ARGS = [
@@ -527,11 +527,14 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
             "If audience is omitted, use a beginner/general learner and state that assumption without inventing credentials or prior study.",
             "For production, return exactly one storyboard scene and exactly one matching scene-spec.",
             "Return a style-charter only when styleMode is bootstrap; in reuse mode the activeStyleCharter is authoritative and must not be replaced.",
+            "A bootstrap style-charter must define all eight typography roles plus shapeLanguage, composition, and motionGrammar. Use named palette tokens for typography and visual roles; preserve a clear stroke/fill hierarchy, bounded visual density, explicit layer order, and phase cleanup.",
             "For schemaVersion 3 scene-specs, provide phases, normalized areas, phase-linked timeline steps, and resources.",
+            "For a new phased scene, assign every object a styleRole and every timeline step a motionRecipe, lifecycle, and educational relationship. Choose continuous motion only when it demonstrates causality, projection, change, accumulation, transfer, or reconfiguration; use reading-hold for comprehension time rather than decorative animation.",
             "Area bounds use normalized 0..1 coordinates. Keep every xMin, xMax, yMin, and yMax inside the style charter safe frame: safeMarginPercent / 100 through 1 - safeMarginPercent / 100. Cross-check proposed bootstrap style margins against every proposed area before returning.",
             "Treat videoCategory as authoritative subject context. Use a selected reference template for motion grammar, phase structure, and visual quality only; do not copy its educational claims or silently change the project theme.",
             "Phase numbers start at 1, are contiguous, and phase and per-phase timeline durations match durationSeconds within 0.1 seconds.",
             "Resource paths must be project-relative under assets/, color aliases must reference active style tokens, and resources.manimVersion must equal engineVersion exactly. engineVersion is application-owned and authoritative.",
+            "resources.runtimeCapabilities is application-owned. It may be empty, or contain only manim-physics when videoCategory is Physics and the approved scene genuinely needs that plugin. Never request it for General, Math, or Chemistry, and never request any other package.",
             "The only permitted storyboard and scene-spec scene ID is targetSceneId.",
             "Make storyboard shot seconds and scene-spec timeline seconds each sum to durationSeconds within 0.1 seconds.",
             "Before returning production artifacts, cross-check every storyboard shot against its scene specification so coordinates, relative placement, continuity, formulas, durations, and acceptance checks are mutually satisfiable.",
@@ -622,6 +625,8 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
                 created.append(authoritative)
                 continue
             content = expected_content
+        if kind == "style-charter":
+            validate_visual_style_content(content, required=bool(params.get("taskId")))
         artifact = _artifact_envelope(params, kind, content, accumulated, source_refs)
         accumulated.append(artifact); created.append(artifact)
     if checkpoint == "production" and (not target or target == "scene-spec"):
@@ -652,7 +657,14 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
                     + ", ".join(normalized_areas)
                     + "."
                 )
-            validate_phased_scene_spec(item["content"], float(params.get("durationSeconds", 30)), style_context, engine_version, required=bool(params.get("styleMode")))
+            validate_phased_scene_spec(
+                item["content"],
+                float(params.get("durationSeconds", 30)),
+                style_context,
+                engine_version,
+                required=bool(params.get("styleMode")),
+                video_category=str(params.get("videoCategory", "General")),
+            )
             artifact = _artifact_envelope(params, "scene-spec", item["content"], accumulated, source_refs, scene_id)
             created.append(artifact)
         if counts["scene-spec"] != len(scene_ids):
@@ -753,7 +765,61 @@ def normalize_scene_spec_area_bounds(content: dict[str, Any], style: Any) -> lis
     return normalized
 
 
-def validate_phased_scene_spec(content: dict[str, Any], duration: float, style: Any, engine_version: str, *, required: bool = False) -> None:
+_TYPOGRAPHY_ROLE_IDS = {
+    "display", "headline", "body", "caption", "annotation", "objectLabel", "mathPrimary", "mathSecondary",
+}
+_MOTION_RECIPES = {
+    "guided-reveal", "continuous-trace", "parameter-morph", "projection-mapping",
+    "progressive-accumulation", "field-reconfiguration", "object-transfer",
+    "cause-effect-transform", "emphasis-pulse", "reading-hold",
+}
+
+
+def validate_visual_style_content(content: dict[str, Any], *, required: bool = False) -> None:
+    modern_keys = ("shapeLanguage", "composition", "motionGrammar")
+    if not all(key in content for key in modern_keys):
+        if required:
+            raise SolFailure(
+                "VISUAL_LANGUAGE_REQUIRED",
+                "New project styles must define typography roles, shape language, composition, and motion grammar.",
+            )
+        return
+    typography = content.get("typography", {})
+    roles = typography.get("roles") if isinstance(typography, dict) else None
+    if not isinstance(roles, list) or {item.get("id") for item in roles if isinstance(item, dict)} != _TYPOGRAPHY_ROLE_IDS:
+        raise SolFailure("TYPOGRAPHY_ROLES_INVALID", "The project style must define each typography role exactly once.")
+    tokens = {
+        item.get("id") for item in content.get("palette", {}).get("tokens", []) if isinstance(item, dict)
+    }
+    role_tokens = {item.get("colorToken") for item in roles if isinstance(item, dict)}
+    if unknown := role_tokens - tokens:
+        raise SolFailure("THEME_TOKEN_INVALID", f"Typography roles reference unknown theme tokens: {sorted(unknown)}")
+    shape = content.get("shapeLanguage", {})
+    try:
+        guide = float(shape["guideStrokeWidth"])
+        secondary = float(shape["secondaryStrokeWidth"])
+        primary = float(shape["primaryStrokeWidth"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise SolFailure("SHAPE_LANGUAGE_INVALID", "The project style has an invalid stroke hierarchy.") from exc
+    if not 0 < guide <= secondary <= primary:
+        raise SolFailure("SHAPE_LANGUAGE_INVALID", "Guide strokes must not outweigh secondary or primary strokes.")
+    composition = content.get("composition", {})
+    if composition.get("layerOrder") != ["background", "guide", "supporting", "focal", "annotation"]:
+        raise SolFailure("COMPOSITION_INVALID", "Composition layer order must progress from background to annotation.")
+    recipes = content.get("motionGrammar", {}).get("recipes")
+    if not isinstance(recipes, list) or len(set(recipes)) < 3 or set(recipes) - _MOTION_RECIPES:
+        raise SolFailure("MOTION_GRAMMAR_INVALID", "The project style must approve at least three application-owned motion recipes.")
+
+
+def validate_phased_scene_spec(
+    content: dict[str, Any],
+    duration: float,
+    style: Any,
+    engine_version: str,
+    *,
+    required: bool = False,
+    video_category: str = "General",
+) -> None:
     phases = content.get("phases")
     if not isinstance(phases, list):
         if required:
@@ -764,7 +830,17 @@ def validate_phased_scene_spec(content: dict[str, Any], duration: float, style: 
         raise SolFailure("PHASE_PLAN_INVALID", "Scene phases must be contiguous and start at 1.")
     if abs(sum(float(item["durationSeconds"]) for item in phases) - duration) > 0.1:
         raise SolFailure("DURATION_MISMATCH", "Scene phase durations must match the selected duration.")
-    objects = {item.get("id") for item in content.get("objects", []) if isinstance(item, dict)}
+    object_items = [item for item in content.get("objects", []) if isinstance(item, dict)]
+    objects = {item.get("id") for item in object_items}
+    object_roles = {item.get("id"): item.get("styleRole") for item in object_items}
+    style_content = style.get("content", style) if isinstance(style, dict) else {}
+    modern_style = isinstance(style_content, dict) and all(
+        key in style_content for key in ("shapeLanguage", "composition", "motionGrammar")
+    )
+    if modern_style and any(not role for role in object_roles.values()):
+        raise SolFailure("VISUAL_ROLE_REQUIRED", "Every object in a modern scene plan must declare a visual style role.")
+    approved_recipes = set(style_content.get("motionGrammar", {}).get("recipes", [])) if modern_style else set()
+    max_dominant = int(style_content.get("composition", {}).get("maxDominantObjects", 1)) if modern_style else 1
     phase_totals = {number: 0.0 for number in numbers}
     for step in content.get("timeline", []):
         phase_number = step.get("phaseNumber")
@@ -773,12 +849,20 @@ def validate_phased_scene_spec(content: dict[str, Any], duration: float, style: 
         unknown = set(step.get("targetIds", [])) - objects
         if unknown:
             raise SolFailure("SCENE_REFERENCE_INVALID", f"Timeline references unknown objects: {sorted(unknown)}")
+        if modern_style:
+            recipe = step.get("motionRecipe")
+            if recipe not in approved_recipes:
+                raise SolFailure("MOTION_RECIPE_INVALID", f"Timeline step {step.get('step')} does not use an approved motion recipe.")
+            if not step.get("lifecycle") or not step.get("relationship"):
+                raise SolFailure("MOTION_PLAN_REQUIRED", "Every modern timeline step needs lifecycle and educational relationship details.")
+            focal_targets = sum(object_roles.get(target) == "focal" for target in step.get("targetIds", []))
+            if focal_targets > max_dominant:
+                raise SolFailure("COMPOSITION_INVALID", "A timeline step exceeds the project limit for simultaneous dominant objects.")
         phase_totals[phase_number] += float(step["seconds"])
     for phase in phases:
         if abs(phase_totals[phase["phaseNumber"]] - float(phase["durationSeconds"])) > 0.1:
             raise SolFailure("DURATION_MISMATCH", f"Timeline duration does not match phase {phase['phaseNumber']}.")
     safe_margin, safe_max = _safe_frame(style)
-    style_content = style.get("content", style) if isinstance(style, dict) else {}
     for area in content.get("areas", []):
         bounds = area.get("bounds", {})
         if not (safe_margin <= float(bounds.get("xMin", -1)) < float(bounds.get("xMax", 2)) <= safe_max
@@ -808,6 +892,11 @@ def validate_phased_scene_spec(content: dict[str, Any], duration: float, style: 
     }
     if unknown_tokens:
         raise SolFailure("THEME_TOKEN_INVALID", f"Scene color aliases reference unknown theme tokens: {sorted(unknown_tokens)}")
+    capabilities = set(resources.get("runtimeCapabilities", []))
+    if capabilities - {"manim-physics"}:
+        raise SolFailure("RUNTIME_CAPABILITY_INVALID", "Scene resources request an unsupported runtime capability.")
+    if "manim-physics" in capabilities and video_category != "Physics":
+        raise SolFailure("PHYSICS_CAPABILITY_CATEGORY_INVALID", "manim-physics is available only to Physics-category tasks.")
 
 
 def _decode_proposed_artifacts(value: Any) -> list[dict[str, Any]]:

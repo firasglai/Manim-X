@@ -5,6 +5,8 @@ import { PreviewPanel } from "./PreviewPanel";
 import type { PendingSeek } from "../state/playbackStore";
 import type { SceneSummary } from "../state/studioStore";
 
+const playerActions = vi.hoisted(() => ({ play: vi.fn(() => Promise.resolve()), pause: vi.fn() }));
+
 vi.mock("@mux/mux-player-react", async () => {
   const { forwardRef } = await import("react");
   interface MockMuxProps extends VideoHTMLAttributes<HTMLVideoElement> {
@@ -18,8 +20,8 @@ vi.mock("@mux/mux-player-react", async () => {
       const setRef = (node: HTMLVideoElement | null) => {
         if (node) {
           Object.defineProperties(node, {
-            pause: { configurable: true, value: () => {} },
-            play: { configurable: true, value: () => Promise.resolve() },
+            pause: { configurable: true, value: playerActions.pause },
+            play: { configurable: true, value: playerActions.play },
           });
         }
         if (typeof ref === "function") ref(node);
@@ -46,7 +48,7 @@ function Harness({ previewUrl = "asset://preview.mp4", onDownload = vi.fn().mock
   const [localTime, setLocalTime] = useState(0);
   const [duration, setDuration] = useState(4);
   const [pendingSeek, setPendingSeek] = useState<PendingSeek | null>(null);
-  return <PreviewPanel
+  return <><output aria-label="Playback state">{isPlaying ? "playing" : "paused"}</output><PreviewPanel
     scene={scene}
     aspectRatio="16:9"
     isPlaying={isPlaying}
@@ -66,11 +68,11 @@ function Harness({ previewUrl = "asset://preview.mp4", onDownload = vi.fn().mock
     onDownload={onDownload}
     onCancel={() => {}}
     onPlaybackError={() => {}}
-  />;
+  /></>;
 }
 
 describe("PreviewPanel playback", () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => { vi.restoreAllMocks(); playerActions.play.mockClear(); playerActions.pause.mockClear(); });
 
   it("renders the local MP4 through Mux Player with contain sizing", () => {
     render(<Harness />);
@@ -89,6 +91,26 @@ describe("PreviewPanel playback", () => {
     expect(document.querySelector("video[data-mux-player]")).toBeNull();
     expect(screen.getByRole("button", { name: "Download preview" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Fullscreen preview" })).toBeDisabled();
+  });
+
+  it("keeps a native pause authoritative after playback updates rerender the panel", async () => {
+    render(<Harness />);
+    const player = document.querySelector("video[data-mux-player]") as HTMLVideoElement;
+    playerActions.play.mockClear();
+    playerActions.pause.mockClear();
+
+    fireEvent.play(player);
+    await waitFor(() => expect(screen.getByLabelText("Playback state")).toHaveTextContent("playing"));
+    expect(playerActions.play).toHaveBeenCalledOnce();
+
+    Object.defineProperty(player, "currentTime", { configurable: true, value: 1.5, writable: true });
+    fireEvent.timeUpdate(player);
+    expect(playerActions.play).toHaveBeenCalledOnce();
+
+    fireEvent.pause(player);
+    await waitFor(() => expect(screen.getByLabelText("Playback state")).toHaveTextContent("paused"));
+    expect(playerActions.pause).toHaveBeenCalledOnce();
+    expect(playerActions.play).toHaveBeenCalledOnce();
   });
 
   it("enters and exits fullscreen on the complete Preview panel", async () => {

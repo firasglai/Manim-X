@@ -18,3 +18,6 @@ Create a dated Markdown file here only when implementation intentionally diverge
 - [0012: Compact sidebar scene deletion](0012-compact-sidebar-scene-delete.md)
 - [0013: Application-owned LaTeX source pack and lexical-first retrieval](0013-application-owned-latex-source-pack-and-lexical-retrieval.md)
 - [0014: Minimal shell hides Timeline and ProjectBar](0014-minimal-shell-hides-timeline-and-project-bar.md)
+- [0015: Structured visual language and bounded Manim Physics capability](0015-visual-language-and-physics-capability.md)
+- [0016: Recoverable draft-chat deletion](0016-recoverable-draft-chat-deletion.md)
+- [0017: Code-only follow-ups for completed generated scenes](0017-code-only-scene-follow-ups.md)

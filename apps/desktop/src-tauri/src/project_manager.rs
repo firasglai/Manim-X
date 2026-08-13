@@ -1177,6 +1177,93 @@ impl ProjectManager {
             )
         };
         let now = timestamp();
+        let follow_up_parent = if operation == "modify" {
+            self.list_scene_tasks()?.into_iter().find(|task| {
+                task["targetSceneId"] == target_scene_id
+                    && matches!(
+                        task["status"].as_str().unwrap_or(""),
+                        "completed" | "failed" | "cancelled" | "rejected"
+                    )
+            })
+        } else {
+            None
+        };
+        if let Some(parent) = follow_up_parent {
+            let planning_source_task_id = parent["planningSourceTaskId"]
+                .as_str()
+                .or_else(|| parent["taskId"].as_str())
+                .ok_or("The prior scene task has no planning lineage.")?
+                .to_owned();
+            let planning_source = self.read_scene_task(&planning_source_task_id)?;
+            let approved_artifacts = ordered_task_artifacts(&planning_source);
+            let planning_is_complete = approved_artifacts.len() == ARTIFACT_TYPES.len()
+                && approved_artifacts
+                    .iter()
+                    .all(|artifact| artifact["status"] == "approved")
+                && planning_source
+                    .pointer("/approvalGates/production")
+                    .and_then(Value::as_str)
+                    == Some("approved");
+            if planning_is_complete {
+                if latex_source_ref.is_some() || reference_template_ref.is_some() {
+                    return Err("Code-only scene follow-ups cannot attach a new source or template reference; start a newly planned scene for that context.".into());
+                }
+                let task = json!({
+                    "schemaVersion": 3,
+                    "taskId": task_id,
+                    "runId": task_id,
+                    "projectId": self.document()?.id,
+                    "operation": "modify",
+                    "workflowMode": "code-follow-up",
+                    "parentTaskId": parent["taskId"],
+                    "planningSourceTaskId": planning_source_task_id,
+                    "prompt": prompt,
+                    "model": model,
+                    "reasoningEffort": reasoning_effort,
+                    "videoCategory": planning_source.get("videoCategory").cloned().unwrap_or(Value::String(video_category)),
+                    "referenceTemplateRef": planning_source.get("referenceTemplateRef").cloned().unwrap_or(Value::Null),
+                    "durationSeconds": duration_seconds,
+                    "targetSceneId": target_scene_id,
+                    "styleMode": planning_source.get("styleMode").cloned().unwrap_or_else(|| Value::String("reuse".into())),
+                    "styleCharterRef": planning_source.get("styleCharterRef").cloned().unwrap_or(Value::Null),
+                    "sourceRefs": planning_source.get("sourceRefs").cloned().unwrap_or_else(|| json!([])),
+                    "retrievalEvidenceRefs": planning_source.get("retrievalEvidenceRefs").cloned().unwrap_or_else(|| json!([])),
+                    "status": "generatingCode",
+                    "createdAt": now,
+                    "updatedAt": now,
+                    "sessionId": Value::Null,
+                    "approvalGates": {"educational": "approved", "production": "approved"},
+                    "artifacts": {},
+                    "latestJobId": Value::Null,
+                    "latestProposal": Value::Null,
+                    "renderJobId": Value::Null,
+                    "lastRenderFailure": Value::Null,
+                    "repairAttempts": 0,
+                    "pendingRepairAttempt": Value::Null,
+                    "repairHistory": [],
+                    "diagnostics": []
+                });
+                let root = self.root()?.to_owned();
+                let directory = root.join("planning/tasks").join(&task_id);
+                for child in [
+                    "revisions",
+                    "proposals",
+                    "reviews",
+                    "approvals",
+                    "source-revisions",
+                    "sources",
+                    "retrieval-evidence",
+                ] {
+                    fs::create_dir_all(directory.join(child)).map_err(io_error)?;
+                }
+                write_json_atomic(&directory.join("task.json"), &task)?;
+                write_json_atomic(
+                    &root.join("planning/tasks/latest.json"),
+                    &json!({"taskId": task_id}),
+                )?;
+                return self.scene_code_request(task["taskId"].as_str().unwrap(), None);
+            }
+        }
         let active_style_ref = self.document()?.active_style_charter.clone();
         let active_style = active_style_ref
             .as_ref()
@@ -1327,6 +1414,54 @@ impl ProjectManager {
                 .cmp(left["createdAt"].as_str().unwrap_or(""))
         });
         Ok(tasks)
+    }
+
+    pub fn delete_scene_task(&mut self, task_id: &str) -> Result<Vec<Value>, String> {
+        validate_task_id(task_id)?;
+        let root = self.root()?.to_owned();
+        let task = self.read_scene_task(task_id)?;
+        let status = task["status"].as_str().unwrap_or("");
+        if matches!(
+            status,
+            "preparingSources"
+                | "planningEducational"
+                | "planningProduction"
+                | "generatingCode"
+                | "rendering"
+        ) {
+            return Err("An active scene chat must finish or be cancelled before deletion.".into());
+        }
+
+        let source = root.join("planning/tasks").join(task_id);
+        let trash = root.join(".trash/tasks");
+        fs::create_dir_all(&trash).map_err(io_error)?;
+        fs::rename(
+            &source,
+            trash.join(format!("{}-{}", timestamp_compact(), task_id)),
+        )
+        .map_err(io_error)?;
+
+        let remaining = self.list_scene_tasks()?;
+        let latest_pointer = root.join("planning/tasks/latest.json");
+        let deleted_was_latest = latest_pointer
+            .is_file()
+            .then(|| fs::read_to_string(&latest_pointer).ok())
+            .flatten()
+            .and_then(|content| serde_json::from_str::<Value>(&content).ok())
+            .and_then(|value| value["taskId"].as_str().map(str::to_owned))
+            .as_deref()
+            == Some(task_id);
+        if deleted_was_latest {
+            if let Some(latest) = remaining.first() {
+                write_json_atomic(
+                    &latest_pointer,
+                    &json!({"taskId": latest["taskId"], "updatedAt": timestamp()}),
+                )?;
+            } else if latest_pointer.exists() {
+                fs::remove_file(latest_pointer).map_err(io_error)?;
+            }
+        }
+        Ok(remaining)
     }
 
     pub fn reconcile_orphaned_scene_tasks(
@@ -1908,7 +2043,15 @@ impl ProjectManager {
         {
             return Err("Approve the scene plan before generating Manim code.".into());
         }
-        let artifacts = ordered_task_artifacts(&task);
+        let planning_source = if task["workflowMode"] == "code-follow-up" {
+            let source_task_id = task["planningSourceTaskId"]
+                .as_str()
+                .ok_or("The code follow-up planning source is missing.")?;
+            self.read_scene_task(source_task_id)?
+        } else {
+            task.clone()
+        };
+        let artifacts = ordered_task_artifacts(&planning_source);
         if artifacts.len() != ARTIFACT_TYPES.len()
             || artifacts
                 .iter()
@@ -1966,6 +2109,9 @@ impl ProjectManager {
             "taskId": task_id,
             "checkpoint": "code",
             "operation": task["operation"],
+            "workflowMode": task.get("workflowMode").cloned().unwrap_or_else(|| Value::String("full-planning".into())),
+            "changeRequest": task["prompt"],
+            "planningSourceTaskId": task.get("planningSourceTaskId").cloned().unwrap_or(Value::Null),
             "targetSceneId": scene_id,
             "durationSeconds": task["durationSeconds"],
             "model": task.get("model").cloned().unwrap_or_else(|| Value::String(DEFAULT_AI_MODEL.into())),
@@ -2922,6 +3068,86 @@ fn validate_project_style_content(content: &Value) -> Result<(), String> {
     {
         return Err("Theme safe margin must be between 0 and 20 percent.".into());
     }
+    let modern_keys = ["shapeLanguage", "composition", "motionGrammar"];
+    let modern_count = modern_keys
+        .iter()
+        .filter(|key| object.contains_key(**key))
+        .count();
+    if modern_count > 0 && modern_count != modern_keys.len() {
+        return Err("Modern project themes must define shape language, composition and motion grammar together.".into());
+    }
+    if modern_count == modern_keys.len() {
+        let roles = typography
+            .get("roles")
+            .and_then(Value::as_array)
+            .ok_or("Modern theme typography requires structured roles.")?;
+        let expected_roles = [
+            "display",
+            "headline",
+            "body",
+            "caption",
+            "annotation",
+            "objectLabel",
+            "mathPrimary",
+            "mathSecondary",
+        ];
+        let role_ids: std::collections::HashSet<&str> = roles
+            .iter()
+            .filter_map(|role| role["id"].as_str())
+            .collect();
+        if roles.len() != expected_roles.len()
+            || expected_roles.iter().any(|role| !role_ids.contains(role))
+        {
+            return Err("Modern theme typography must define each role exactly once.".into());
+        }
+        if roles.iter().any(|role| {
+            role["colorToken"]
+                .as_str()
+                .is_none_or(|token| !ids.contains(token))
+        }) {
+            return Err("Theme typography roles must reference named palette tokens.".into());
+        }
+        let shape = content["shapeLanguage"]
+            .as_object()
+            .ok_or("Theme shape language is invalid.")?;
+        let guide = shape
+            .get("guideStrokeWidth")
+            .and_then(Value::as_f64)
+            .ok_or("Theme guide stroke is missing.")?;
+        let secondary = shape
+            .get("secondaryStrokeWidth")
+            .and_then(Value::as_f64)
+            .ok_or("Theme secondary stroke is missing.")?;
+        let primary = shape
+            .get("primaryStrokeWidth")
+            .and_then(Value::as_f64)
+            .ok_or("Theme primary stroke is missing.")?;
+        if !(guide > 0.0 && guide <= secondary && secondary <= primary) {
+            return Err(
+                "Theme strokes must progress from quiet guides to dominant primary geometry."
+                    .into(),
+            );
+        }
+        let composition = content["composition"]
+            .as_object()
+            .ok_or("Theme composition is invalid.")?;
+        let layer_order: Vec<&str> = composition
+            .get("layerOrder")
+            .and_then(Value::as_array)
+            .ok_or("Theme composition layer order is missing.")?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        if layer_order != ["background", "guide", "supporting", "focal", "annotation"] {
+            return Err("Theme layer order must progress from background to annotation.".into());
+        }
+        let recipes = content["motionGrammar"]["recipes"]
+            .as_array()
+            .ok_or("Theme motion recipes are missing.")?;
+        if recipes.len() < 3 {
+            return Err("Theme motion grammar requires at least three recipes.".into());
+        }
+    }
     Ok(())
 }
 
@@ -3756,6 +3982,130 @@ mod tests {
     }
 
     #[test]
+    fn completed_generated_scene_follow_ups_reuse_planning_and_start_at_code() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Code follow ups")
+            .unwrap();
+        let scene_id = snapshot.project.scene_order[0].clone();
+        let initial_params = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Initial planned explanation",
+                None,
+                Some(scene_id.clone()),
+            ))
+            .unwrap();
+        let initial_id = initial_params["taskId"].as_str().unwrap().to_owned();
+        let mut initial = manager.read_scene_task(&initial_id).unwrap();
+        let mut artifacts = serde_json::Map::new();
+        for kind in ARTIFACT_TYPES {
+            let mut artifact = task_artifact(&snapshot.project.id, kind, json!({"kind":kind}));
+            artifact["taskId"] = Value::String(initial_id.clone());
+            artifact["status"] = Value::String("approved".into());
+            artifacts.insert(kind.into(), artifact);
+        }
+        initial["artifacts"] = Value::Object(artifacts);
+        initial["approvalGates"] = json!({"educational":"approved","production":"approved"});
+        initial["status"] = Value::String("completed".into());
+        initial["videoCategory"] = Value::String("Physics".into());
+        write_scene_task(manager.root().unwrap(), &initial).unwrap();
+
+        let follow_up_params = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Replace the title with Tangent line",
+                None,
+                Some(scene_id.clone()),
+            ))
+            .unwrap();
+        let follow_up_id = follow_up_params["taskId"].as_str().unwrap().to_owned();
+        let follow_up = manager.read_scene_task(&follow_up_id).unwrap();
+        assert_eq!(follow_up["workflowMode"], "code-follow-up");
+        assert_eq!(follow_up["parentTaskId"], initial_id);
+        assert_eq!(follow_up["planningSourceTaskId"], initial_id);
+        assert_eq!(follow_up["status"], "generatingCode");
+        assert_eq!(follow_up["videoCategory"], "Physics");
+        assert_eq!(follow_up["artifacts"], json!({}));
+        assert_eq!(follow_up_params["checkpoint"], "code");
+        assert_eq!(follow_up_params["workflowMode"], "code-follow-up");
+        assert_eq!(
+            follow_up_params["changeRequest"],
+            "Replace the title with Tangent line"
+        );
+        assert_eq!(
+            follow_up_params["currentArtifacts"]
+                .as_array()
+                .unwrap()
+                .len(),
+            8
+        );
+
+        let mut completed_follow_up = follow_up;
+        completed_follow_up["status"] = Value::String("completed".into());
+        write_scene_task(manager.root().unwrap(), &completed_follow_up).unwrap();
+        let next = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Make the title yellow",
+                None,
+                Some(scene_id),
+            ))
+            .unwrap();
+        let next_task = manager
+            .read_scene_task(next["taskId"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(next_task["parentTaskId"], follow_up_id);
+        assert_eq!(next_task["planningSourceTaskId"], initial_id);
+    }
+
+    #[test]
+    fn scene_task_deletion_is_recoverable_and_refreshes_latest_pointer() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        manager
+            .create(temp.0.to_str().unwrap(), "Task deletion")
+            .unwrap();
+        let first = manager
+            .begin_scene_task(scene_task_request("create", "First chat", Some(30), None))
+            .unwrap()["taskId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(manager.delete_scene_task(&first).is_err());
+        let mut first_task = manager.read_scene_task(&first).unwrap();
+        first_task["status"] = Value::String("failed".into());
+        write_scene_task(manager.root().unwrap(), &first_task).unwrap();
+
+        let second = manager
+            .begin_scene_task(scene_task_request("create", "Second chat", Some(30), None))
+            .unwrap()["taskId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let mut second_task = manager.read_scene_task(&second).unwrap();
+        second_task["status"] = Value::String("cancelled".into());
+        write_scene_task(manager.root().unwrap(), &second_task).unwrap();
+
+        let remaining = manager.delete_scene_task(&second).unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0]["taskId"], first);
+        assert_eq!(manager.latest_scene_task().unwrap()["taskId"], first);
+        assert!(!manager
+            .root()
+            .unwrap()
+            .join("planning/tasks")
+            .join(&second)
+            .exists());
+        let trashed = fs::read_dir(manager.root().unwrap().join(".trash/tasks"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|entry| entry.file_name().to_string_lossy().ends_with(&second));
+        assert!(trashed);
+    }
+
+    #[test]
     fn latex_task_freezes_source_pack_and_commits_id_bounded_evidence() {
         let temp = TestRoot::new();
         let source_path = temp.0.join("lesson.tex");
@@ -4566,6 +4916,39 @@ mod tests {
             "layout":{"safeMarginPercent":5,"rules":["Keep content inside the safe frame."]},
             "camera":["Stable"],"pacing":["Hold after reveals"],"captions":["Concise"],"accessibility":["High contrast"]
         })
+    }
+
+    #[test]
+    fn modern_theme_validation_enforces_roles_tokens_and_visual_hierarchy() {
+        let mut theme = theme_content("#1A1A2E");
+        theme["palette"]["tokens"] = json!([
+            {"id":"text","label":"Text","color":"#FAF9F5"},
+            {"id":"accent","label":"Accent","color":"#F4D35E"}
+        ]);
+        theme["typography"]["roles"] = json!([
+            {"id":"display","colorToken":"text"},
+            {"id":"headline","colorToken":"text"},
+            {"id":"body","colorToken":"text"},
+            {"id":"caption","colorToken":"text"},
+            {"id":"annotation","colorToken":"accent"},
+            {"id":"objectLabel","colorToken":"text"},
+            {"id":"mathPrimary","colorToken":"text"},
+            {"id":"mathSecondary","colorToken":"text"}
+        ]);
+        theme["shapeLanguage"] =
+            json!({"guideStrokeWidth":1,"secondaryStrokeWidth":2,"primaryStrokeWidth":3});
+        theme["composition"] = json!({
+            "layerOrder":["background","guide","supporting","focal","annotation"]
+        });
+        theme["motionGrammar"] = json!({
+            "recipes":["guided-reveal","parameter-morph","reading-hold"]
+        });
+        assert!(validate_project_style_content(&theme).is_ok());
+
+        theme["shapeLanguage"]["guideStrokeWidth"] = json!(4);
+        assert!(validate_project_style_content(&theme)
+            .unwrap_err()
+            .contains("quiet guides"));
     }
 
     #[test]

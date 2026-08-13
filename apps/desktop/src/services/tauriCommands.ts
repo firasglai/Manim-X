@@ -25,6 +25,7 @@ export async function approveLatexAttachment(sourcePath:string,expectedChecksum:
 export async function readTaskRetrievalEvidence(taskId:string,bundleId:string):Promise<RetrievalEvidence> { return invoke("read_task_retrieval_evidence", {taskId,bundleId}); }
 export async function listSceneTasks(): Promise<SceneTask[]> { return invoke("list_scene_tasks"); }
 export async function getSceneTask(taskId: string): Promise<SceneTask> { return invoke("get_scene_task", {taskId}); }
+export async function deleteSceneTask(taskId: string): Promise<SceneTask[]> { return invoke("delete_scene_task", {taskId}); }
 export async function listSceneTaskArtifactRevisions(taskId: string, artifactType: string): Promise<Record<string, unknown>[]> { return invoke("list_scene_task_artifact_revisions", {taskId, artifactType}); }
 export async function getLatestSceneTask(): Promise<SceneTask | null> { return invoke("get_latest_scene_task"); }
 export async function approveEducationalAndContinue(taskId: string): Promise<SceneTaskJobResult> { return invoke("approve_educational_and_continue", {taskId}); }

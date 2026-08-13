@@ -21,7 +21,7 @@ import type { CodexDoctor, PlanningExecution, SceneTask, StartSceneTaskRequest }
 import {
   acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, cancelExport, cancelPlanningJob, cancelRender, checkCodex, activateProjectStyle, createProject, deleteScene, downloadScenePreview, exportProject, getPlanningExecution, getPlanningRun,
   getProjectStyle, isDesktopRuntime, listenToExportEvents, listenToRenderEvents, listExportHistory, listReferenceTemplates, readReferenceTemplate,
-  listSceneTasks, listenToPlanningEvents, localMediaUrl, openProject, readPlanningArtifact, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, repairSceneCode, retrySceneTaskRender,
+  deleteSceneTask, listSceneTasks, listenToPlanningEvents, localMediaUrl, openProject, readPlanningArtifact, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, repairSceneCode, retrySceneTaskRender,
   saveProject, startSceneTask, updateRenderSettings, updateScene, writeSceneCode,
 } from "./services/tauriCommands";
 
@@ -99,7 +99,7 @@ export default function App() {
         void recordRenderResult({
           sceneId: result.sceneId, jobId: result.jobId, mode: "preview", videoPath: result.videoPath, thumbnailPath: result.thumbnailPath,
           renderHash: result.renderHash, durationSeconds: mediaDurationSeconds,
-        }).then((snapshot) => {
+        }).then(async (snapshot) => {
           setProject(snapshot);
           useStudioStore.getState().syncSceneRecords(snapshot.project.scenes);
           if (mediaDurationSeconds) usePlaybackStore.getState().reconcileDuration(result.sceneId!, mediaDurationSeconds);
@@ -114,11 +114,13 @@ export default function App() {
               outdated: false,
             }, segment?.startSeconds ?? 0);
           }
-        }).catch((error) => setNotice(`Preview rendered, but its project record could not be saved: ${String(error)}`));
-        void listSceneTasks().then((tasks) => {
+          // Recording the preview also marks its scene task completed. Reload only
+          // after that atomic write so the follow-up Modify composer cannot remain
+          // hidden behind a stale `rendering` task snapshot.
+          const tasks = await listSceneTasks();
           setSceneTasks(tasks);
           setActiveTaskId((current) => current && tasks.some((task) => task.taskId === current) ? current : null);
-        });
+        }).catch((error) => setNotice(`Preview rendered, but its project record could not be saved: ${String(error)}`));
       } else if (event.event === "failed") {
         void listSceneTasks().then((tasks) => setSceneTasks(tasks));
       }
@@ -366,6 +368,14 @@ export default function App() {
       await loadSnapshot(snapshot, id === studio.activeSceneId ? fallback : studio.activeSceneId, false);
     } catch (error) { setNotice(String(error)); }
   };
+  const removeTask = async (taskId: string) => {
+    if (!project || !window.confirm("Delete this chat? Its task history will be moved to the project trash folder.")) return;
+    try {
+      const tasks = await deleteSceneTask(taskId);
+      setSceneTasks(tasks);
+      if (activeTaskId === taskId) openNewChat();
+    } catch (error) { setNotice(String(error)); }
+  };
   const changeAspect = async (value: "16:9" | "9:16" | "1:1") => {
     studio.setAspectRatio(value); playback.markOutdated();
     if (!project) return;
@@ -396,7 +406,8 @@ export default function App() {
     setSceneTasks((tasks) => [result.task, ...tasks.filter((task) => task.taskId !== result.task.taskId)]);
     setActiveTaskId(result.task.taskId); setLegacyOpen(false);
     if (result.job) {
-      setActivePlanningTaskId(result.task.taskId); setPlanningJobId(result.job.jobId); setPlanningStatus("Building educational plan");
+      setActivePlanningTaskId(result.task.taskId); setPlanningJobId(result.job.jobId);
+      setPlanningStatus(result.task.workflowMode === "code-follow-up" ? "Generating focused Manim update" : "Building educational plan");
     } else {
       setActivePlanningTaskId(null); setPlanningJobId(null); setPlanningStatus("Source preparation failed");
     }
@@ -585,6 +596,9 @@ export default function App() {
   const renderTaskId = render.activeJobId ? sceneTasks.find((task) => task.renderJobId === render.activeJobId
     || (task.status === "rendering" && task.targetSceneId === render.sceneId))?.taskId ?? null : null;
   const activeWorkTaskIds = [activePlanningTaskId, renderTaskId].filter((value): value is string => Boolean(value));
+  const activeSceneTaskHistory = sceneSessionId
+    ? sceneTasks.filter((task) => task.targetSceneId === sceneSessionId).sort((left,right) => left.createdAt.localeCompare(right.createdAt))
+    : [];
 
 
   return <main className={`app-shell ${sidebarOpen ? "" : "sidebar-hidden"}`}>
@@ -605,6 +619,7 @@ export default function App() {
       onNewChat={() => openNewChat()}
       onSelectScene={openSceneChat}
       onDeleteScene={(id) => void removeScene(id)}
+      onDeleteTask={(id) => void removeTask(id)}
       onSelectTask={openTaskHistory}
       onSelectLegacy={openLegacyHistory}
       onToggleSidebar={toggleSidebar}
@@ -630,6 +645,7 @@ export default function App() {
             projectOpen={Boolean(project)}
             scenes={studio.scenes}
             activeTask={activeTask}
+            sceneTaskHistory={activeSceneTaskHistory}
             legacyOpen={legacyOpen}
             legacyPlanning={legacyPlanning}
             sidebarOpen={sidebarOpen}

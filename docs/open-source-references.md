@@ -2,7 +2,31 @@
 
 This register records reviewed upstream commits, license boundaries, extracted concepts and explicit exclusions. Upstream repositories are research sources, not runtime dependencies.
 
-Last reviewed: 2026-08-12. The reviewed main revisions still matched the pinned commits below, so the immutable pins remain unchanged.
+Last reviewed: 2026-08-13. The reviewed main revisions still matched the pinned commits below, so the immutable pins remain unchanged.
+
+## Manim Physics
+
+- Repository: <https://github.com/Matheart/manim-physics>
+- Package: <https://pypi.org/project/manim-physics/>
+- Reviewed release: `0.4.0` (2024-04-17)
+- Runtime role: optional Physics-category capability
+- Declared compatibility: Python 3.9-3.12 and Manim 0.18.x
+- EVS compatibility probe: ManimCE 0.20.1, `manim-physics` 0.4.0, Pymunk 6.6.0, Shapely 2.1.2 and CFFI 2.1.1 on Windows/Python 3.11
+- License: not declared in the 0.4.0 wheel metadata or repository root; redistribution review is required
+- Decision: [`0015-visual-language-and-physics-capability.md`](decisions/0015-visual-language-and-physics-capability.md)
+
+Adopted boundary:
+
+- local user-installed runtime only; EVS does not vendor or redistribute plugin source or wheels;
+- application-owned `manim-physics` capability name and 0.4.0 pin;
+- Physics category plus approved scene-spec declaration plus dependency probe before code composition;
+- exact `manim_physics` import exception while the existing AST, process, path and network restrictions remain active.
+
+Compatibility and release limits:
+
+- the published dependency metadata would downgrade Manim, so the bounded installer uses `--no-deps` for the plugin and installs reviewed compatible transitive versions separately;
+- a real `Charge`/`ElectricField` render passed locally, but upstream does not claim Manim 0.20.1 support;
+- packaging or redistribution stays blocked until license terms are clarified and native Windows/macOS acceptance is completed.
 
 ## BM25S
 

@@ -24,6 +24,7 @@ interface Props {
   onNewChat: () => void;
   onSelectScene: (sceneId: string, taskId: string | null) => void;
   onDeleteScene: (sceneId: string) => void;
+  onDeleteTask: (taskId: string) => void;
   onSelectTask: (taskId: string) => void;
   onSelectLegacy: () => void;
   onToggleSidebar?: () => void;
@@ -32,6 +33,10 @@ interface Props {
 
 const SAMPLE_PATH = "__sample-project__";
 const projectName = (path: string) => path.split(/[\\/]/).filter(Boolean).slice(-1)[0] || path;
+const timestamp = (value?: string) => {
+  const parsed = value ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : 0;
+};
 
 export function ProjectSidebar(props: Props) {
   const paths = useMemo(() => {
@@ -39,17 +44,30 @@ export function ProjectSidebar(props: Props) {
     return localPaths.length > 0 ? localPaths : [SAMPLE_PATH];
   }, [props.activePath, props.recentPaths]);
   const activeProjectPath = props.activePath ?? SAMPLE_PATH;
-  const sortedTasks = useMemo(() => [...props.tasks].sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt) || Date.parse(right.createdAt) - Date.parse(left.createdAt)), [props.tasks]);
+  const sortedTasks = useMemo(() => [...props.tasks].sort((left, right) => timestamp(right.createdAt) - timestamp(left.createdAt) || timestamp(right.updatedAt) - timestamp(left.updatedAt) || right.taskId.localeCompare(left.taskId)), [props.tasks]);
   const [expandedPath, setExpandedPath] = useState<string | null>(activeProjectPath);
 
   useEffect(() => { setExpandedPath(activeProjectPath); }, [activeProjectPath]);
 
   const activeWork = new Set(props.activeWorkTaskIds);
+  const taskIsWorking = (task: SceneTask) => activeWork.has(task.taskId) || ["preparingSources", "planningEducational", "planningProduction", "generatingCode", "rendering"].includes(task.status);
   const knownScenes = new Set(props.scenes.map((scene) => scene.id));
   const draftTasks = Array.from(sortedTasks.reduce((result, task) => {
     if (!knownScenes.has(task.targetSceneId) && !result.has(task.targetSceneId)) result.set(task.targetSceneId, task);
     return result;
   }, new Map<string, SceneTask>()).values());
+  const latestTaskByScene = new Map<string, SceneTask>();
+  sortedTasks.forEach((task) => {
+    if (knownScenes.has(task.targetSceneId) && !latestTaskByScene.has(task.targetSceneId)) latestTaskByScene.set(task.targetSceneId, task);
+  });
+  const chatItems = [
+    ...props.scenes.map((scene, sourceIndex) => ({ kind: "scene" as const, scene, task: latestTaskByScene.get(scene.id) ?? null, sourceIndex })),
+    ...draftTasks.map((task, sourceIndex) => ({ kind: "draft" as const, task, sourceIndex: props.scenes.length + sourceIndex })),
+  ].sort((left, right) => {
+    const leftCreatedAt = left.kind === "scene" ? left.task?.createdAt ?? left.scene.createdAt : left.task.createdAt;
+    const rightCreatedAt = right.kind === "scene" ? right.task?.createdAt ?? right.scene.createdAt : right.task.createdAt;
+    return timestamp(rightCreatedAt) - timestamp(leftCreatedAt) || left.sourceIndex - right.sourceIndex;
+  });
 
   const toggleProject = (path: string) => {
     if (expandedPath === path) {
@@ -62,7 +80,6 @@ export function ProjectSidebar(props: Props) {
 
   return <aside className="project-sidebar" aria-label="Main sidebar">
     <header className="sidebar-brand">
-      <span className="academia-wordmark">Academia Studio</span>
       <button type="button" aria-label="Hide main sidebar" title="Hide main sidebar (Ctrl+B)" onClick={props.onToggleSidebar}><PanelLeftClose size={16}/></button>
     </header>
 
@@ -90,26 +107,35 @@ export function ProjectSidebar(props: Props) {
               <button type="button" className={`scene-chat-row new-scene-chat ${props.activeTaskId === null && !props.legacyOpen ? "is-active" : ""}`} onClick={props.onNewChat}>
                 <Plus size={14}/><span><strong>New scene chat</strong></span>
               </button>
-              {props.scenes.map((scene) => {
-                const task = sortedTasks.find((item) => item.targetSceneId === scene.id) ?? null;
-                const working = Boolean(task && activeWork.has(task.taskId));
+              {chatItems.map((item) => {
+                if (item.kind === "draft") {
+                  const { task } = item;
+                  const title = task.prompt.split(/\r?\n/, 1)[0] || "Draft scene";
+                  const working = taskIsWorking(task);
+                  return <div className="scene-chat-item" key={task.taskId}>
+                    <button type="button" title={title} className={`scene-chat-row ${props.activeTaskId === task.taskId ? "is-active" : ""}`} onClick={() => props.onSelectTask(task.taskId)}>
+                      {working ? <LoaderCircle className="is-spinning" size={14}/> : <MessageSquareText size={14}/>}
+                      <span><strong className="scene-chat-title">{title}</strong></span>
+                    </button>
+                    <button type="button" className="scene-delete-button" aria-label={`Delete ${title}`} title={working ? "Cancel this active chat before deleting it" : `Delete ${title}`} disabled={working} onClick={() => props.onDeleteTask(task.taskId)}><Trash2 size={12}/></button>
+                  </div>;
+                }
+                const { scene, task } = item;
+                const working = Boolean(task && taskIsWorking(task));
                 return <div className="scene-chat-item" key={scene.id}>
                   <button
                     type="button"
                     aria-label={`Open ${scene.title}`}
+                    title={scene.title}
                     className={`scene-chat-row ${props.activeSceneId === scene.id ? "is-selected-scene" : ""} ${task && props.activeTaskId === task.taskId ? "is-active" : ""}`}
                     onClick={() => props.onSelectScene(scene.id, task?.taskId ?? null)}
                   >
                     {working ? <LoaderCircle className="is-spinning" size={14}/> : <MessageSquareText size={14}/>}
-                    <span><strong>{scene.title}</strong></span>
+                    <span><strong className="scene-chat-title">{scene.title}</strong></span>
                   </button>
                   <button type="button" className="scene-delete-button" aria-label={`Delete ${scene.title}`} title={`Delete ${scene.title}`} onClick={() => props.onDeleteScene(scene.id)}><Trash2 size={12}/></button>
                 </div>;
               })}
-              {draftTasks.map((task) => <button type="button" key={task.taskId} className={`scene-chat-row ${props.activeTaskId === task.taskId ? "is-active" : ""}`} onClick={() => props.onSelectTask(task.taskId)}>
-                {activeWork.has(task.taskId) ? <LoaderCircle className="is-spinning" size={14}/> : <MessageSquareText size={14}/>}
-                <span><strong>{task.prompt.split(/\r?\n/, 1)[0] || "Draft scene"}</strong></span>
-              </button>)}
               {props.legacyAvailable && <button type="button" className={`scene-chat-row ${props.legacyOpen ? "is-active" : ""}`} onClick={props.onSelectLegacy}><MessageSquareText size={14}/><span><strong>Legacy planning</strong></span></button>}
             </>}
           </div>}

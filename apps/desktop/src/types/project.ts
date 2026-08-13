@@ -4,7 +4,22 @@ export interface ReferenceTemplateContent { descriptor:ReferenceTemplateDescript
 export interface ReferenceTemplateRef { templateId:string; templateVersion:string; templateHash:string; title:string; category:VideoCategory; }
 export interface ArtifactRef { artifactId:string; revision:number; contentHash:string; }
 export interface ThemeToken { id:string; label:string; color:string; }
-export interface ProjectStyleContent { typography:{fontFamily:string;headlineSize:number;bodySize:number;mathSize:number;mathRenderer:"latex"};palette:{background:string;text:string;accents:string[];tokens:ThemeToken[]};layout:{safeMarginPercent:number;rules:string[]};camera:string[];pacing:string[];captions:string[];accessibility:string[]; }
+export type TypographyRoleId = "display"|"headline"|"body"|"caption"|"annotation"|"objectLabel"|"mathPrimary"|"mathSecondary";
+export type MotionRecipe = "guided-reveal"|"continuous-trace"|"parameter-morph"|"projection-mapping"|"progressive-accumulation"|"field-reconfiguration"|"object-transfer"|"cause-effect-transform"|"emphasis-pulse"|"reading-hold";
+export interface TypographyRole { id:TypographyRoleId;fontFamily:string;fontSize:number;weight:"normal"|"medium"|"semibold"|"bold";colorToken:string;lineSpacing:number;maxWidthPercent:number; }
+export interface ShapeLanguage { primaryStrokeWidth:number;secondaryStrokeWidth:number;guideStrokeWidth:number;focalFillOpacity:number;supportingFillOpacity:number;dotRadius:number;arrowStrokeWidth:number;maxArrowTipRatio:number;cornerRadius:number;rules:string[]; }
+export interface CompositionGrammar { density:"sparse"|"balanced"|"dense";maxSimultaneousTextBlocks:number;maxDominantObjects:number;layerOrder:Array<"background"|"guide"|"supporting"|"focal"|"annotation">;cleanupPolicy:"remove"|"dim"|"transform";layouts:Array<"central-demonstration"|"diagram-panel"|"split-comparison"|"full-stage-trace">;rules:string[]; }
+export interface MotionGrammar { recipes:MotionRecipe[];revealSeconds:number;transitionSeconds:number;holdSeconds:number;rateFunction:"smooth"|"linear"|"ease-in-out";continuityPolicy:"preserve-transform"|"replace-cleanly"|"dim-supporting";rules:string[]; }
+export interface ProjectStyleContent {
+  typography:{fontFamily:string;headlineSize:number;bodySize:number;mathSize:number;mathRenderer:"latex";roles?:TypographyRole[]};
+  palette:{background:string;text:string;accents:string[];tokens:ThemeToken[]};
+  layout:{safeMarginPercent:number;rules:string[]};
+  shapeLanguage?:ShapeLanguage;
+  composition?:CompositionGrammar;
+  motionGrammar?:MotionGrammar;
+  camera:string[];pacing:string[];captions:string[];accessibility:string[];
+}
+export type CompleteProjectStyleContent = Omit<ProjectStyleContent,"typography"|"shapeLanguage"|"composition"|"motionGrammar"> & {typography:Omit<ProjectStyleContent["typography"],"roles">&{roles:TypographyRole[]};shapeLanguage:ShapeLanguage;composition:CompositionGrammar;motionGrammar:MotionGrammar};
 export interface ProjectStyleState { active:({content:ProjectStyleContent}&Record<string,unknown>)|null; activeRef:ArtifactRef|null; mismatchedSceneIds:string[]; }
 export interface StyleExportAcknowledgement { activeStyleHash:string; sceneIds:string[]; }
 export interface RenderSettings { aspectRatio: string; width: number; height: number; fps: number; backgroundColor: string; }

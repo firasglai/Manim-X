@@ -1,3 +1,4 @@
+import MuxPlayer, { type MuxPlayerCSSProperties, type MuxPlayerRefAttributes } from "@mux/mux-player-react";
 import { Film, Maximize2 } from "lucide-react";
 import { useRef } from "react";
 import type { ExportResult } from "../types/project";
@@ -9,7 +10,7 @@ interface FinalVideoPreviewProps {
 }
 
 export function FinalVideoPreview({ result, videoUrl, onPlaybackError }: FinalVideoPreviewProps) {
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const videoRef = useRef<MuxPlayerRefAttributes>(null);
   const openFullscreen = () => {
     const video = videoRef.current;
     if (video?.requestFullscreen) void video.requestFullscreen();
@@ -22,12 +23,22 @@ export function FinalVideoPreview({ result, videoUrl, onPlaybackError }: FinalVi
     </div>
     <div className="preview-stage final-video-stage">
       <div className="preview-canvas final-video-canvas">
-        <video
+        <MuxPlayer
           ref={videoRef}
-          className="preview-video"
+          className="preview-video mux-preview-player"
           src={videoUrl}
-          controls
+          title="Complete project export"
           preload="metadata"
+          playsInline
+          disableTracking
+          disableCookies
+          proudlyDisplayMuxBadge={false}
+          style={{
+            width: "100%",
+            height: "100%",
+            "--media-object-fit": "contain",
+            "--media-object-position": "center",
+          } satisfies MuxPlayerCSSProperties}
           onError={() => onPlaybackError("The final exported video could not be loaded. Reopen the project or export it again.")}
         />
       </div>

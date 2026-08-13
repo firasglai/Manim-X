@@ -45,6 +45,20 @@
                                                       "modify"
                                                   ]
                                      },
+                       "workflowMode": {
+                                           "enum": [
+                                                       "full-planning",
+                                                       "code-follow-up"
+                                                   ]
+                                       },
+                       "parentTaskId": {
+                                           "type": "string",
+                                           "pattern": "^task_[A-Za-z0-9_]+$"
+                                       },
+                       "planningSourceTaskId": {
+                                                   "type": "string",
+                                                   "pattern": "^task_[A-Za-z0-9_]+$"
+                                               },
                        "prompt":  {
                                       "type":  "string",
                                       "minLength":  1
@@ -244,6 +258,20 @@
                                                     "videoCategory"
                                                 ]
                                }
+                  },
+                  {
+                      "if": {
+                                "properties": {
+                                                  "workflowMode": { "const": "code-follow-up" }
+                                              },
+                                "required": ["workflowMode"]
+                            },
+                      "then": {
+                                  "required": ["parentTaskId", "planningSourceTaskId"],
+                                  "properties": {
+                                                    "operation": { "const": "modify" }
+                                                }
+                              }
                   }
               ]
 }

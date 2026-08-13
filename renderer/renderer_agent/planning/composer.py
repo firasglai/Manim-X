@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from renderer_agent.dependency_check import manim_physics_available
 from renderer_agent.planning.validation import ROOT, validate
 from renderer_agent.scene_analysis import detect_scene_classes
 from renderer_agent.template_validation import validate_template_scene
@@ -14,7 +15,7 @@ from renderer_agent.template_validation import validate_template_scene
 MODEL = "gpt-5.6-sol"
 DEFAULT_REASONING_EFFORT = "medium"
 ADAPTER = "codex-cli"
-PROMPT_VERSION = "phase7-v4-repair-evidence"
+PROMPT_VERSION = "phase7-v6-code-follow-up"
 SCHEMA_ROOT = ROOT / "schemas"
 CHARTER = ROOT / "charters" / "07-manim-scene-composer.md"
 
@@ -29,16 +30,29 @@ def _hash_text(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def _approved_runtime_capabilities(artifacts: list[dict[str, Any]]) -> set[str]:
+    scene_spec = next((item for item in artifacts if item.get("artifactType") == "scene-spec"), None)
+    resources = scene_spec.get("content", {}).get("resources", {}) if isinstance(scene_spec, dict) else {}
+    return {str(value) for value in resources.get("runtimeCapabilities", [])} if isinstance(resources, dict) else set()
+
+
 def build_scene_code_prompt(params: dict[str, Any]) -> str:
     artifacts = params.get("currentArtifacts")
     if not isinstance(artifacts, list) or len(artifacts) < 8:
         raise ComposerFailure("PLANNING_NOT_APPROVED", "Code generation requires the complete approved planning package.")
     if any(item.get("status") != "approved" for item in artifacts if isinstance(item, dict)):
         raise ComposerFailure("PLANNING_NOT_APPROVED", "Every planning artifact must be approved before code generation.")
+    runtime_capabilities = _approved_runtime_capabilities(artifacts)
+    if "manim-physics" in runtime_capabilities and params.get("videoCategory") != "Physics":
+        raise ComposerFailure("PHYSICS_CAPABILITY_CATEGORY_INVALID", "manim-physics requires a Physics-category task.")
+    if "manim-physics" in runtime_capabilities and not manim_physics_available():
+        raise ComposerFailure("PHYSICS_CAPABILITY_UNAVAILABLE", "The approved scene requires manim-physics 0.4.0, but it is not available in the renderer environment.")
     payload = {
         "task": "Produce exactly one complete Manim 0.20.1 source proposal. Return JSON only. Do not execute code or use tools.",
         "promptTemplateVersion": PROMPT_VERSION,
         "operation": params["operation"],
+        "workflowMode": params.get("workflowMode", "full-planning"),
+        "changeRequest": params.get("changeRequest"),
         "sceneId": params["targetSceneId"],
         "durationSeconds": params["durationSeconds"],
         "approvedArtifacts": artifacts,
@@ -48,6 +62,7 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
         "templateOrigin": params.get("templateOrigin"),
         "videoCategory": params.get("videoCategory", "General"),
         "referenceTemplate": params.get("referenceTemplate"),
+        "runtimeCapabilities": sorted(runtime_capabilities),
         "renderError": params.get("renderError"),
         "repairAttempt": params.get("repairAttempt", 0),
         "repairHistory": params.get("repairHistory", []),
@@ -56,9 +71,15 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
             "Define exactly one Scene, MovingCameraScene, or ThreeDScene subclass.",
             "Keep the total planned animation and wait time aligned with durationSeconds and the approved phase plan.",
             "Use the approved area bounds, typography roles, and theme-token color aliases exactly.",
+            "Implement the approved shapeLanguage, composition, and motionGrammar exactly. Keep guides subordinate, focal objects visually dominant, and obsolete layers removed, transformed, or dimmed according to each timeline lifecycle.",
+            "Treat each motionRecipe as an educational relationship: use ValueTracker/updaters/always_redraw or traced paths for continuous causality, Transform for state continuity, and explicit reading holds after completed ideas. Do not add decorative motion that is absent from the approved plan.",
+            "Use the exact text font family, size, weight, width, and semantic color role from the approved style. Use MathTex for approved mathematics and Text for prose; do not treat LaTeX as a text font family.",
+            "Import manim_physics only when runtimeCapabilities contains manim-physics. In that case use only its public physics mobjects needed by the approved Physics scene; never import another plugin.",
             "Use only Manim, Python standard math, and project-local asset paths explicitly present in approved context.",
             "Do not read arbitrary files, access the network, spawn processes, inspect environment variables, or use eval/exec.",
             "Return a complete replacement proposal; never include markdown fences.",
+            "For workflowMode code-follow-up, implement only changeRequest against acceptedSource. Preserve every unrelated educational, visual, timing, composition, and motion decision from the approved artifacts and accepted source.",
+            "For a code follow-up, do not reinterpret the request as a new lesson or redesign the scene. Make the smallest complete source change that satisfies the instruction and keep the existing scene class unless changing it is technically required.",
             "For a repair, make the smallest complete correction that addresses the supplied failure while preserving approved behavior.",
             "Use repairHistory to avoid repeating earlier failed approaches or returning any previous proposal hash.",
         ],
@@ -77,9 +98,11 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> di
     classes = detected.get("classes", [])
     if len(classes) != 1:
         raise ComposerFailure("SCENE_CLASS_INVALID", "The proposal must define exactly one supported Manim scene class.")
-    template_validation = validate_template_scene(source, classes[0])
+    capabilities = _approved_runtime_capabilities(params["currentArtifacts"])
+    allowed_modules = {"manim_physics"} if "manim-physics" in capabilities and params.get("videoCategory") == "Physics" else set()
+    template_validation = validate_template_scene(source, classes[0], additional_allowed_modules=allowed_modules)
     if not template_validation.get("valid"):
-        raise ComposerFailure("CODE_SAFETY_INVALID", json.dumps(template_validation.get("errors", []), ensure_ascii=False))
+        raise ComposerFailure("CODE_SAFETY_INVALID", json.dumps(template_validation.get("issues", []), ensure_ascii=False))
     attempt = int(params.get("repairAttempt", 0))
     if attempt < 0 or attempt > 2:
         raise ComposerFailure("REPAIR_LIMIT", "Repair attempts are limited to two.")

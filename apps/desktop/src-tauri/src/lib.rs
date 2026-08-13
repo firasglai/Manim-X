@@ -148,11 +148,23 @@ fn start_scene_task(
         .as_str()
         .ok_or("Scene task ID is unavailable.")?
         .to_owned();
-    let preparing_sources = project
+    let task_status = project
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .read_scene_task(&task_id)?["status"]
-        == "preparingSources";
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
+    if task_status == "generatingCode" {
+        let job =
+            start_scene_task_job(app, &agent, &project, &task_id, "generateSceneCode", params)?;
+        let task = project
+            .lock()
+            .map_err(|_| "Project state is unavailable.".to_owned())?
+            .read_scene_task(&task_id)?;
+        return Ok(json!({"task":task,"job":job}));
+    }
+    let preparing_sources = task_status == "preparingSources";
     let planning_params = if preparing_sources {
         let response = match ensure_agent(app.clone(), &agent)
             .and_then(|mut value| value.prepare_latex_retrieval(params))
@@ -485,6 +497,17 @@ fn get_scene_task(project: State<'_, ProjectState>, task_id: String) -> Result<V
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .read_scene_task(&task_id)
+}
+
+#[tauri::command]
+fn delete_scene_task(
+    project: State<'_, ProjectState>,
+    task_id: String,
+) -> Result<Vec<Value>, String> {
+    project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .delete_scene_task(&task_id)
 }
 
 #[tauri::command]
@@ -1066,6 +1089,7 @@ pub fn run() {
             get_latest_scene_task,
             list_scene_tasks,
             get_scene_task,
+            delete_scene_task,
             list_scene_task_artifact_revisions,
             approve_educational_and_continue,
             regenerate_scene_task,

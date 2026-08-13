@@ -352,12 +352,12 @@ def phased_content() -> dict[str, object]:
             {"phaseNumber": 2, "name": "Tree", "durationSeconds": 6, "description": "Build the branches."},
         ],
         "areas": [{"id": "center", "name": "Center", "bounds": {"xMin": 0.1, "xMax": 0.9, "yMin": 0.1, "yMax": 0.9}, "content": "Tree", "objectIds": ["tree"]}],
-        "objects": [{"id": "tree", "kind": "VGroup", "specification": {}}],
+        "objects": [{"id": "tree", "kind": "VGroup", "specification": {}, "styleRole": "focal"}],
         "timeline": [
-            {"step": 1, "phaseNumber": 1, "action": "show", "targetIds": ["tree"], "seconds": 4},
-            {"step": 2, "phaseNumber": 2, "action": "transform", "targetIds": ["tree"], "seconds": 6},
+            {"step": 1, "phaseNumber": 1, "action": "show", "targetIds": ["tree"], "seconds": 4, "motionRecipe": "guided-reveal", "lifecycle": "enter", "relationship": "Introduce the focal structure."},
+            {"step": 2, "phaseNumber": 2, "action": "transform", "targetIds": ["tree"], "seconds": 6, "motionRecipe": "cause-effect-transform", "lifecycle": "transform", "relationship": "Show how the structure changes."},
         ],
-        "resources": {"assets": [], "typographyRoles": ["headline", "math"], "colorAliases": [{"constantName": "PERM_COLOR", "themeToken": "primary"}], "manimVersion": "0.20.1", "requiresLatex": True},
+        "resources": {"assets": [], "typographyRoles": ["headline", "mathPrimary"], "colorAliases": [{"constantName": "PERM_COLOR", "themeToken": "primary"}], "manimVersion": "0.20.1", "requiresLatex": True, "runtimeCapabilities": []},
         "constraints": ["Stay inside safe bounds."],
         "acceptanceChecks": ["All phases are visible."],
     }
@@ -380,6 +380,11 @@ def test_phased_scene_validation_enforces_duration_references_resources_and_them
     stamp_scene_spec_manim_version(invalid, "0.20.1")
     assert invalid["resources"]["manimVersion"] == "0.20.1"
     validate_phased_scene_spec(invalid, 10, style, "0.20.1")
+    physics = phased_content()
+    physics["resources"]["runtimeCapabilities"] = ["manim-physics"]
+    with pytest.raises(SolFailure, match="Physics-category"):
+        validate_phased_scene_spec(physics, 10, style, "0.20.1", video_category="Math")
+    validate_phased_scene_spec(physics, 10, style, "0.20.1", video_category="Physics")
 
 
 def test_scene_area_edges_are_boundedly_normalized_but_invalid_areas_still_fail() -> None:

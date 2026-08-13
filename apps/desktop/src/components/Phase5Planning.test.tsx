@@ -84,11 +84,14 @@ describe("project AI chat", () => {
   });
   it("infers Modify from a scene session and keeps its timer fixed", () => {
     const onStart=vi.fn(async()=>{});
-    const completedTask:SceneTask={...task,operation:"modify",targetSceneId:"scene_1",status:"completed"};
+    const completedTask:SceneTask={...task,operation:"modify",targetSceneId:"scene_1",status:"completed",approvalGates:{educational:"approved",production:"approved"}};
     const view = render(<EditWorkspace {...baseProps} activeTask={completedTask} sceneSessionId="scene_1" onStart={onStart}/>);
     fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
     expect(screen.getByText("12s")).toBeInTheDocument();
     expect(screen.getByText("kept from this scene")).toBeInTheDocument();
+    expect(screen.getByText("Code-only follow-up")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Video category")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Attach LaTeX source"})).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Attach scene")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Make it clearer"}});
     expect(screen.getByRole("button",{name:"Start scene task"})).toBeEnabled();
@@ -98,6 +101,30 @@ describe("project AI chat", () => {
     expect(screen.getByRole("button",{name:"Approve & continue"})).toBeEnabled();
     fireEvent.click(screen.getByText("View educational plan details"));
     expect(screen.getByLabelText("educational plan artifact")).toHaveValue("intent-brief");
+  });
+
+  it("keeps initial planning in the scene conversation and shows only code stages for a follow-up", () => {
+    const initialTask:SceneTask={...task,taskId:"task_initial",runId:"task_initial",operation:"create",targetSceneId:"scene_1",status:"completed",approvalGates:{educational:"approved",production:"approved"}};
+    const followUpTask:SceneTask={...task,taskId:"task_follow_up",runId:"task_follow_up",operation:"modify",workflowMode:"code-follow-up",parentTaskId:"task_initial",planningSourceTaskId:"task_initial",prompt:'Replace the title with "Tangent line"',targetSceneId:"scene_1",status:"waitingCodeReview",approvalGates:{educational:"approved",production:"approved"},artifacts:{},latestProposal:{proposalId:"proposal_follow_up",rootProposalId:"proposal_follow_up",taskId:"task_follow_up",projectId:"project_1",sceneId:"scene_1",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"class ExistingScene(Scene): pass",className:"ExistingScene",summary:"Changed only the title.",assumptions:[],attempt:0,status:"needs_review"}};
+    render(<EditWorkspace {...baseProps} activeTask={followUpTask} sceneSessionId="scene_1" sceneTaskHistory={[initialTask,followUpTask]}/>);
+    expect(screen.getByText("Explain derivatives")).toBeInTheDocument();
+    expect(screen.getByText("Initial approved planning")).toBeInTheDocument();
+    expect(screen.getByText('Replace the title with "Tangent line"')).toBeInTheDocument();
+    const workflow=screen.getByLabelText("Task workflow progress");
+    expect(workflow).toHaveTextContent("Manim code");
+    expect(workflow).toHaveTextContent("Code review");
+    expect(workflow).toHaveTextContent("Preview");
+    expect(workflow).not.toHaveTextContent("Educational plan");
+    expect(workflow).not.toHaveTextContent("Visual plan");
+    expect(screen.getByRole("button",{name:/Accept & render/})).toBeEnabled();
+  });
+
+  it("keeps the Modify composer available when Preview is ready before task history refreshes", () => {
+    const staleRenderingTask:SceneTask={...task,operation:"create",targetSceneId:"scene_1",status:"rendering"};
+    render(<EditWorkspace {...baseProps} activeTask={staleRenderingTask} sceneSessionId="scene_1" renderActive={false}/>);
+    expect(screen.getByLabelText("Scene task prompt")).toHaveAttribute("placeholder","Message Existing…");
+    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Slow down the final explanation"}});
+    expect(screen.getByRole("button",{name:"Start scene task"})).toBeEnabled();
   });
 
   it("shows real indeterminate AI activity without a fabricated percentage", () => {
@@ -149,9 +176,10 @@ describe("project AI chat", () => {
     const onNewChat=vi.fn();
     const onSelectScene=vi.fn();
     const onDeleteScene=vi.fn();
+    const onDeleteTask=vi.fn();
     const sceneTask:SceneTask={...task,operation:"modify",targetSceneId:"scene_1",status:"completed"};
     const olderTask:SceneTask={...sceneTask,taskId:"task_older",runId:"task_older",createdAt:"2026-08-04T00:00:00Z",updatedAt:"2026-08-04T00:00:00Z"};
-    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen templatesActive={false} recentPaths={["C:\\Projects\\Physics","C:\\Projects\\Biology"]} scenes={[scene]} tasks={[sceneTask,olderTask]} activeWorkTaskIds={[]} legacyAvailable legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenTemplates={vi.fn()} onOpenRecent={onOpenRecent} onNewChat={onNewChat} onSelectScene={onSelectScene} onDeleteScene={onDeleteScene} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
+    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen templatesActive={false} recentPaths={["C:\\Projects\\Physics","C:\\Projects\\Biology"]} scenes={[scene]} tasks={[sceneTask,olderTask]} activeWorkTaskIds={[]} legacyAvailable legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenTemplates={vi.fn()} onOpenRecent={onOpenRecent} onNewChat={onNewChat} onSelectScene={onSelectScene} onDeleteScene={onDeleteScene} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
 
     const physics=screen.getByRole("button",{name:"Physics"});
     expect(physics).toHaveAttribute("aria-expanded","true");
@@ -173,6 +201,31 @@ describe("project AI chat", () => {
     expect(onOpenRecent).toHaveBeenCalledWith("C:\\Projects\\Biology");
   });
 
+  it("orders project chats newest-created-first and truncates long titles before actions", () => {
+    const longTitle="A very long explanation of gravitational potential energy and reference frames";
+    const newerScene={...scene,id:"scene_2",title:longTitle,createdAt:"2026-08-01T00:00:00Z"};
+    const olderSceneTask:SceneTask={...task,taskId:"task_old",runId:"task_old",operation:"modify",targetSceneId:"scene_1",createdAt:"2026-08-05T00:00:00Z",updatedAt:"2026-08-13T00:00:00Z"};
+    const newerSceneTask:SceneTask={...task,taskId:"task_new",runId:"task_new",operation:"modify",targetSceneId:"scene_2",createdAt:"2026-08-07T00:00:00Z",updatedAt:"2026-08-07T00:00:00Z"};
+    const middleDraftTask:SceneTask={...task,taskId:"task_draft",runId:"task_draft",targetSceneId:"scene_draft",prompt:"Middle draft chat",createdAt:"2026-08-06T00:00:00Z",updatedAt:"2026-08-06T00:00:00Z"};
+    const onDeleteTask=vi.fn();
+    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId={null} recentPaths={[]} scenes={[scene,newerScene]} tasks={[olderSceneTask,newerSceneTask,middleDraftTask]} activeWorkTaskIds={[]} legacyAvailable={false} legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
+
+    expect(Array.from(view.container.querySelectorAll(".scene-chat-title"),node=>node.textContent)).toEqual([longTitle,"Middle draft chat","Existing"]);
+    expect(screen.getByRole("button",{name:`Open ${longTitle}`})).toHaveAttribute("title",longTitle);
+    expect(screen.getByText(longTitle)).toHaveClass("scene-chat-title");
+    expect(screen.getByRole("button",{name:`Delete ${longTitle}`})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Delete Middle draft chat"}));
+    expect(onDeleteTask).toHaveBeenCalledWith("task_draft");
+    expect(screen.queryByText("Academia Studio")).not.toBeInTheDocument();
+  });
+
+  it("keeps the draft-chat trash icon visible but disabled during active work", () => {
+    const activeDraft:SceneTask={...task,taskId:"task_active",runId:"task_active",targetSceneId:"scene_draft",prompt:"Active draft chat",status:"planningEducational"};
+    render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId={null} recentPaths={[]} scenes={[scene]} tasks={[activeDraft]} activeWorkTaskIds={[]} legacyAvailable={false} legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
+
+    expect(screen.getByRole("button",{name:"Delete Active draft chat"})).toBeDisabled();
+  });
+
   it("keeps legacy project planning read-only and seeds a new chat", () => {
     render(<EditWorkspace {...baseProps} legacyOpen legacyPlanning={{run:{status:"failed"},prompt:"legacy prompt"}}/>);
     expect(screen.queryByLabelText("Scene task prompt")).not.toBeInTheDocument();
@@ -192,12 +245,15 @@ describe("project AI chat", () => {
       "scene-spec":{artifactId:"spec",artifactType:"scene-spec",revision:1,status:"needs_review",contentHash:"c".repeat(64),content:{
         phases:[{phaseNumber:1,name:"Introduction",durationSeconds:4,description:"Pose the question"}],
         areas:[{id:"center",name:"Center",content:"Tree diagram",notes:"Nodes and edges"}],
-        resources:{manimVersion:"0.20.1",requiresLatex:true,typographyRoles:["headline","math"],assets:[]}
+        timeline:[{step:1,motionRecipe:"field-reconfiguration",lifecycle:"transform",relationship:"Field follows charge position"}],
+        resources:{manimVersion:"0.20.1",requiresLatex:true,typographyRoles:["headline","mathPrimary"],assets:[],runtimeCapabilities:["manim-physics"]}
       }}
     }};
     render(<EditWorkspace {...baseProps} activeTask={productionTask}/>);
     expect(screen.getByText("Introduction")).toBeInTheDocument();
     expect(screen.getByText("Tree diagram")).toBeInTheDocument();
+    expect(screen.getByText("field-reconfiguration")).toBeInTheDocument();
+    expect(screen.getByText(/Runtime: manim-physics/)).toBeInTheDocument();
     expect(screen.getByText(/Manim 0.20.1/)).toBeInTheDocument();
   });
 
@@ -208,7 +264,8 @@ describe("project AI chat", () => {
       onActivateProjectStyle={onActivateProjectStyle} onCheckCodex={vi.fn()} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
     expect(screen.getByText("Revision 2")).toBeInTheDocument();
     expect(screen.getByText(/1 AI scene use an older theme/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Visual density")).toHaveValue("balanced");
     fireEvent.click(screen.getByRole("button",{name:"Activate immutable revision"}));
-    expect(onActivateProjectStyle).toHaveBeenCalled();
+    await waitFor(()=>expect(onActivateProjectStyle).toHaveBeenCalledWith(expect.objectContaining({shapeLanguage:expect.any(Object),composition:expect.any(Object),motionGrammar:expect.any(Object)}),2));
   });
 });

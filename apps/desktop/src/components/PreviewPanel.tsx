@@ -39,9 +39,12 @@ const playerStyle: MuxPlayerCSSProperties = {
 export function PreviewPanel({ scene, aspectRatio, isPlaying, onPlayingChange, durationSeconds, pendingSeek, onMediaTimeChange, onDurationChange, onSeekApplied, onEnded, previewUrl, renderStatus, elapsedMs, outdated, switching = false, onClose, onDownload, onCancel, onPlaybackError }: Props) {
   const panelRef = useRef<HTMLElement>(null);
   const videoRef = useRef<MuxPlayerRefAttributes>(null);
+  const onPlayingChangeRef = useRef(onPlayingChange);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const active = renderStatus === "queued" || renderStatus === "rendering";
+
+  useEffect(() => { onPlayingChangeRef.current = onPlayingChange; }, [onPlayingChange]);
 
   const applyPendingSeek = useCallback(() => {
     const video = videoRef.current;
@@ -68,11 +71,11 @@ export function PreviewPanel({ scene, aspectRatio, isPlaying, onPlayingChange, d
     if (!video) return;
     if (isPlaying) {
       if (video.ended) video.currentTime = 0;
-      void video.play().catch(() => onPlayingChange(false));
+      void video.play().catch(() => onPlayingChangeRef.current(false));
     } else {
       video.pause();
     }
-  }, [isPlaying, previewUrl, onPlayingChange]);
+  }, [isPlaying, previewUrl]);
 
   useEffect(() => {
     const syncFullscreen = () => setIsFullscreen(document.fullscreenElement === panelRef.current);

@@ -9,10 +9,12 @@ Current approved educational artifacts, the same frozen LaTeX evidence excerpts,
 ## Output contract
 Draft one `scene-spec` per selected scene with objects, addressable formula parts, timeline, transitions, constraints, citations and rendered-video acceptance checks.
 
-The scene specification includes a numbered phase plan, normalized spatial areas, phase-linked timeline actions and bounded resource requirements. Asset paths stay under assets/, color aliases resolve to the active project theme, and the Manim version matches the project engine.
+The scene specification includes a numbered phase plan, normalized spatial areas, phase-linked timeline actions and bounded resource requirements. Every object receives a background, guide, supporting, focal or annotation role. Every timeline action selects an approved motion recipe, declares enter/persist/transform/dim/remove lifecycle behavior, and states the educational relationship that the motion makes visible. Asset paths stay under assets/, typography and color aliases resolve to the active project theme, and the Manim version matches the project engine.
+
+`runtimeCapabilities` is application-owned. It is empty unless a Physics-category task genuinely needs `manim-physics`; no other category or package is permitted. Declaring the capability does not install it and does not authorize network, files, processes or arbitrary imports.
 
 ## Quality rubric
-Every target exists, timing is bounded, assets are project-relative, formulas match the dossier, storyboard coverage is complete, and acceptance checks are observable.
+Every target exists, timing is bounded, assets are project-relative, formulas match the dossier, motion recipes resolve to the style charter, no timeline step exceeds the approved dominant-object limit, completed ideas include readable holds, obsolete layers have explicit lifecycle behavior, storyboard coverage is complete, and acceptance checks are observable.
 
 ## Citation rules
 Claims and formulas retain exact approved citation and upstream artifact revisions. No silent retrieval is permitted.

@@ -36,9 +36,18 @@
                         "verb": {
                           "enum": [
                             "headline",
-                            "show",
-                            "transform",
-                            "zoom",
+                             "show",
+                             "transform",
+                            "trace",
+                            "morph",
+                            "project",
+                            "accumulate",
+                            "reconfigure",
+                            "transfer",
+                            "indicate",
+                            "dim",
+                            "remove",
+                             "zoom",
                             "caption",
                             "hold",
                             "fade"
