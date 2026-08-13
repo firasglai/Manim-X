@@ -6,7 +6,7 @@ import { useStudioStore } from "./state/studioStore";
 import App from "./App";
 
 vi.mock("@monaco-editor/react", () => ({
-  default: ({value,onChange}: {value:string;onChange:(value:string)=>void}) => <textarea aria-label="Python code editor" value={value} onChange={(event) => onChange(event.target.value)}/>,
+  default: ({value,onChange}: {value:string;onChange?: (value:string)=>void}) => <textarea aria-label="Manim code editor" value={value} readOnly={!onChange} onChange={(event) => onChange?.(event.target.value)}/>,
   DiffEditor: ({modified}: {modified:string}) => <textarea aria-label="Code diff" value={modified} readOnly/>,
 }));
 
@@ -16,42 +16,63 @@ beforeEach(() => {
   useStudioStore.setState({activeSceneId:"sample-energy",activeTab:"chat",codeDetailOpen:false,dirtySceneIds:[]});
 });
 
-describe("Studio workflow", () => {
-  it("keeps sample work local while exposing AI Chat, Code, and Settings without a Planning tab", () => {
+describe("Academia Studio workflow", () => {
+  it("shows the minimal chat composer with LaTeX, model, effort, and current Manim code", () => {
     render(<App/>);
-    const prompt = screen.getByRole("textbox",{name:"Scene task prompt"});
-    fireEvent.change(prompt,{target:{value:"Animate the energy equation"}});
-    expect(prompt).toHaveValue("Animate the energy equation");
-    expect(screen.getByRole("button",{name:"Start scene task"})).toBeDisabled();
-    expect(screen.queryByRole("tab",{name:/planning/i})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Launch a projectile and split its motion"}));
+    expect(screen.getByRole("textbox",{name:"Scene task prompt"})).toHaveValue("Launch a projectile and split its motion");
+    expect(screen.getByRole("button",{name:"Attach LaTeX source"})).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Model: GPT-5.6 Sol"})).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Reasoning effort: Medium"})).toBeInTheDocument();
+    expect((screen.getByRole("textbox",{name:"Manim code editor"}) as HTMLTextAreaElement).value).toContain("class GenScene");
+    expect(screen.queryByLabelText("Timeline playhead")).not.toBeInTheDocument();
+    expect(document.querySelector(".project-bar")).not.toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole("tab",{name:/code/i}));
-    fireEvent.click(screen.getAllByText("Energy equation")[0].closest("button")!);
-    const codeEditor = screen.getByRole("textbox",{name:"Python code editor"}) as HTMLTextAreaElement;
-    expect(codeEditor.value).toContain("class GenScene");
-    expect(screen.getByRole("button",{name:/Render preview/i})).toBeDisabled();
-
-    fireEvent.click(screen.getByRole("tab",{name:/settings/i}));
-    fireEvent.click(screen.getByRole("button",{name:/Reels & Shorts/i}));
-    expect(screen.getByRole("button",{name:/Reels & Shorts/i})).toHaveClass("is-selected");
-    expect(screen.getByText(/Model: gpt-5.6-sol/)).toBeInTheDocument();
-  }, 10_000);
-
-  it("toggles Preview with the toolbar and Ctrl+T", () => {
+  it("toggles Preview with the header control and Ctrl+T", () => {
     render(<App/>);
     expect(screen.getByLabelText("Scene preview")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button",{name:"Hide Preview"}));
+    fireEvent.click(screen.getAllByRole("button",{name:"Hide Preview"})[0]);
     expect(screen.queryByLabelText("Scene preview")).not.toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Show Preview"})).toBeInTheDocument();
     fireEvent.keyDown(window,{key:"t",ctrlKey:true});
     expect(screen.getByLabelText("Scene preview")).toBeInTheDocument();
   });
 
-  it("moves the global playhead to a selected scene and waits for explicit playback", () => {
+  it("switches the selected scene, preview identity, playhead, and Manim code together", () => {
     render(<App/>);
-    fireEvent.click(screen.getByRole("button",{name:"Select Vector explanation"}));
-    expect(screen.getByRole("slider",{name:"Timeline playhead"})).toHaveValue("4");
-    expect(screen.getByRole("button",{name:"Play timeline"})).toBeDisabled();
-    expect(screen.getByRole("button",{name:"Select Vector explanation"})).toHaveClass("is-active");
+    fireEvent.click(screen.getByRole("button",{name:"Open Vector explanation"}));
+    expect(usePlaybackStore.getState().projectTimeSeconds).toBe(4);
+    expect((screen.getByRole("textbox",{name:"Manim code editor"}) as HTMLTextAreaElement).value).toContain("axes = Axes");
+    expect(screen.getAllByText("Vector explanation").length).toBeGreaterThan(1);
+  });
+
+  it("toggles the main sidebar with the folder-header control and Ctrl+B", () => {
+    render(<App/>);
+    expect(screen.getByLabelText("Main sidebar")).toBeInTheDocument();
+    fireEvent.keyDown(window,{key:"b",ctrlKey:true});
+    expect(screen.queryByLabelText("Main sidebar")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Show main sidebar"}));
+    expect(screen.getByLabelText("Main sidebar")).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Hide main sidebar"})).toBeInTheDocument();
+  });
+
+  it("opens Parameters as a modal without exposing a sign-in action", () => {
+    render(<App/>);
+    fireEvent.click(screen.getByRole("button",{name:"Open Parameters"}));
+    expect(screen.getByRole("dialog",{name:"Parameters"})).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:/sign in/i})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Close Parameters"}));
+    expect(screen.queryByRole("dialog",{name:"Parameters"})).not.toBeInTheDocument();
+  });
+
+  it("opens Templates next to Parameters as a dedicated page", () => {
+    render(<App/>);
+    expect(screen.getByRole("button",{name:"Open Templates"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Open Templates"}));
+    expect(screen.getByLabelText("Templates page")).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Open Templates"})).toHaveAttribute("aria-pressed","true");
+    fireEvent.click(screen.getByRole("button",{name:"Close Templates"}));
+    expect(screen.queryByLabelText("Templates page")).not.toBeInTheDocument();
   });
 });

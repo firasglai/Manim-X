@@ -47,11 +47,12 @@ codex exec `
   --ephemeral `
   --skip-git-repo-check `
   --model gpt-5.6-sol `
+  --config 'model_reasoning_effort="medium"' `
   --sandbox read-only `
   "Reply with exactly: EVS_SOL_READY"
 ```
 
-Do not use the sandbox-bypass option. When this command prints `EVS_SOL_READY`, reopen Settings and choose **Check Codex**, then run the two smoke cases:
+Do not use the sandbox-bypass option. New scene chats default to `gpt-5.6-sol` with `medium` effort; the UI may select only the application-owned Sol/Terra and low/medium/high allowlists recorded in Decision 0010. When this command prints `EVS_SOL_READY`, reopen Settings and choose **Check Codex**, then run the two smoke cases:
 
 ```powershell
 $env:EVS_RUN_SOL_EVAL = "1"

@@ -16,9 +16,13 @@ from renderer_agent.planning.sol import (
     build_codex_environment,
     build_checkpoint_prompt,
     materialize_checkpoint,
+    normalize_scene_spec_area_bounds,
+    project_manim_version,
+    resolve_generation_config,
     redact_sensitive_text,
     check_codex,
     run_codex_json,
+    stamp_scene_spec_manim_version,
     _select_windows_codex,
 )
 
@@ -77,12 +81,28 @@ def test_codex_command_is_schema_bound_and_never_uses_last(tmp_path):
     assert initial[:2] == ["codex", "exec"]
     assert "--output-schema" in initial and ["--sandbox", "read-only"] == initial[initial.index("--sandbox"):initial.index("--sandbox") + 2]
     assert 'web_search="disabled"' in initial
+    assert 'model_reasoning_effort="medium"' in initial
+    assert initial[initial.index("--model") + 1] == "gpt-5.6-sol"
     assert "plugins" in initial and "apps" in initial and "mcp_servers={}" in initial
     assert resumed[:3] == ["codex", "exec", "resume"]
     assert "session-123" in resumed and "--last" not in resumed
     assert "--sandbox" not in resumed
     assert 'sandbox_mode="read-only"' in resumed
     assert not any("dangerously-bypass" in value for value in initial + resumed)
+
+    selected = build_codex_args(
+        "codex", tmp_path / "schema.json", tmp_path / "out.json",
+        model="gpt-5.6-terra", reasoning_effort="high",
+    )
+    assert selected[selected.index("--model") + 1] == "gpt-5.6-terra"
+    assert 'model_reasoning_effort="high"' in selected
+
+
+def test_generation_config_rejects_unowned_model_and_effort_values():
+    with pytest.raises(SolFailure, match="model allowlist"):
+        resolve_generation_config({"model": "arbitrary-model", "reasoningEffort": "medium"})
+    with pytest.raises(SolFailure, match="Reasoning effort"):
+        resolve_generation_config({"model": "gpt-5.6-sol", "reasoningEffort": "ultra"})
 
 
 def test_checkpoint_prompt_supplies_content_contracts_not_artifact_envelopes():
@@ -92,6 +112,20 @@ def test_checkpoint_prompt_supplies_content_contracts_not_artifact_envelopes():
     assert "allOf" not in contract
     assert "only the artifact's content object" in " ".join(payload["rules"])
     assert "mutually satisfiable" in " ".join(payload["rules"])
+
+
+def test_checkpoint_prompt_exposes_the_application_owned_manim_pin():
+    request = params()
+    request["engineVersion"] = "0.20.1"
+    payload = json.loads(build_checkpoint_prompt(request, "production"))
+    assert payload["engineVersion"] == "0.20.1"
+    assert "resources.manimVersion must equal engineVersion exactly" in " ".join(payload["rules"])
+
+
+def test_project_manim_version_rejects_a_project_outside_the_evs_pin():
+    with pytest.raises(SolFailure, match="requires Manim 0.20.1") as failure:
+        project_manim_version({"engineVersion": "0.19.1"})
+    assert failure.value.code == "PROJECT_MANIM_VERSION_UNSUPPORTED"
 
 
 def test_codex_environment_keeps_home_but_strips_secrets():
@@ -107,6 +141,7 @@ def test_codex_environment_keeps_home_but_strips_secrets():
 
 def test_materializes_both_schema_valid_checkpoints():
     request = params()
+    request.update({"model": "gpt-5.6-terra", "reasoningEffort": "high"})
     educational = materialize_checkpoint(
         request, run("educational", ["intent-brief", "source-pack", "knowledge-map", "curriculum", "math-dossier"]),
         "educational",
@@ -115,6 +150,9 @@ def test_materializes_both_schema_valid_checkpoints():
         "intent-brief", "source-pack", "knowledge-map", "curriculum", "math-dossier"
     ]
     assert all(item["status"] == "needs_review" for item in educational["artifacts"])
+    assert educational["model"] == "gpt-5.6-terra"
+    assert educational["reasoningEffort"] == "high"
+    assert all(item["producer"]["model"] == "gpt-5.6-terra" for item in educational["artifacts"])
     request["checkpoint"] = "production"
     request["currentArtifacts"] = educational["artifacts"]
     production = materialize_checkpoint(
@@ -122,6 +160,30 @@ def test_materializes_both_schema_valid_checkpoints():
     )
     assert len(production["artifacts"]) == 3
     assert production["artifacts"][-1]["sceneId"] == "scene_001"
+
+
+def test_authoritative_source_pack_is_echo_verified_and_reused_with_evidence_refs():
+    seed_request = params()
+    seed = materialize_checkpoint(seed_request, run("educational", ["intent-brief", "source-pack", "knowledge-map", "curriculum", "math-dossier"]), "educational")
+    authoritative = next(item for item in seed["artifacts"] if item["artifactType"] == "source-pack")
+    request = params()
+    request["currentArtifacts"] = [authoritative]
+    request["retrievalEvidenceRefs"] = [{"bundleId": "evidence_" + "a" * 24, "contentHash": "b" * 64}]
+    prepared = run("educational", ["intent-brief", "source-pack", "knowledge-map", "curriculum", "math-dossier"])
+    proposed_source = next(item for item in prepared.result["artifacts"] if item["artifactType"] == "source-pack")
+    proposed_source["contentJson"] = json.dumps(authoritative["content"])
+    result = materialize_checkpoint(request, prepared, "educational")
+    returned = next(item for item in result["artifacts"] if item["artifactType"] == "source-pack")
+    assert returned == authoritative
+    assert result["retrievalEvidenceRefs"] == request["retrievalEvidenceRefs"]
+    assert all(item.get("retrievalEvidenceRefs") == request["retrievalEvidenceRefs"] for item in result["artifacts"] if item["artifactType"] != "source-pack")
+
+    altered = json.loads(proposed_source["contentJson"])
+    altered["entries"][0]["title"] = "AI-authored replacement"
+    proposed_source["contentJson"] = json.dumps(altered)
+    with pytest.raises(SolFailure) as failure:
+        materialize_checkpoint(request, prepared, "educational")
+    assert failure.value.code == "AUTHORITATIVE_SOURCE_PACK_MISMATCH"
 
 
 def test_task_scoped_checkpoints_keep_one_target_and_duration():
@@ -141,7 +203,7 @@ def test_task_scoped_checkpoints_keep_one_target_and_duration():
     intent_content["durationSeconds"] = 20
     intent["contentJson"] = json.dumps(intent_content)
     educational = materialize_checkpoint(request, educational_run, "educational")
-    assert all(item["schemaVersion"] == 2 and item["taskId"] == "task_test" for item in educational["artifacts"])
+    assert all(item["schemaVersion"] == 3 and item["scope"] == "task" and item["taskId"] == "task_test" for item in educational["artifacts"])
 
     request.update({"checkpoint": "production", "currentArtifacts": educational["artifacts"]})
     production = materialize_checkpoint(
@@ -280,3 +342,107 @@ def test_windows_selector_prefers_newest_compatible_candidate(monkeypatch):
         ),
     )
     assert _select_windows_codex("old.exe") == "new.cmd"
+
+
+def phased_content() -> dict[str, object]:
+    return {
+        "sceneClass": "Scene",
+        "phases": [
+            {"phaseNumber": 1, "name": "Introduction", "durationSeconds": 4, "description": "Pose the question."},
+            {"phaseNumber": 2, "name": "Tree", "durationSeconds": 6, "description": "Build the branches."},
+        ],
+        "areas": [{"id": "center", "name": "Center", "bounds": {"xMin": 0.1, "xMax": 0.9, "yMin": 0.1, "yMax": 0.9}, "content": "Tree", "objectIds": ["tree"]}],
+        "objects": [{"id": "tree", "kind": "VGroup", "specification": {}}],
+        "timeline": [
+            {"step": 1, "phaseNumber": 1, "action": "show", "targetIds": ["tree"], "seconds": 4},
+            {"step": 2, "phaseNumber": 2, "action": "transform", "targetIds": ["tree"], "seconds": 6},
+        ],
+        "resources": {"assets": [], "typographyRoles": ["headline", "math"], "colorAliases": [{"constantName": "PERM_COLOR", "themeToken": "primary"}], "manimVersion": "0.20.1", "requiresLatex": True},
+        "constraints": ["Stay inside safe bounds."],
+        "acceptanceChecks": ["All phases are visible."],
+    }
+
+
+def test_phased_scene_validation_enforces_duration_references_resources_and_theme() -> None:
+    from renderer_agent.planning.sol import validate_phased_scene_spec
+    style = {"content": {"layout": {"safeMarginPercent": 5, "rules": ["safe"]}, "palette": {"tokens": [{"id": "primary", "label": "Primary", "color": "#3366FF"}]}}}
+    validate_phased_scene_spec(phased_content(), 10, style, "0.20.1")
+    with pytest.raises(SolFailure, match="must include"):
+        validate_phased_scene_spec({"timeline": []}, 10, style, "0.20.1", required=True)
+    invalid = phased_content()
+    invalid["phases"][1]["phaseNumber"] = 3
+    with pytest.raises(SolFailure, match="contiguous"):
+        validate_phased_scene_spec(invalid, 10, style, "0.20.1")
+    invalid = phased_content()
+    invalid["resources"]["manimVersion"] = "0.19.1"
+    with pytest.raises(SolFailure, match="requested Manim 0.19.1"):
+        validate_phased_scene_spec(invalid, 10, style, "0.20.1")
+    stamp_scene_spec_manim_version(invalid, "0.20.1")
+    assert invalid["resources"]["manimVersion"] == "0.20.1"
+    validate_phased_scene_spec(invalid, 10, style, "0.20.1")
+
+
+def test_scene_area_edges_are_boundedly_normalized_but_invalid_areas_still_fail() -> None:
+    style = {"content": {"layout": {"safeMarginPercent": 5}}}
+    recoverable = phased_content()
+    recoverable["areas"][0]["bounds"] = {"xMin": 0, "xMax": 1, "yMin": 0, "yMax": 0.2}
+    assert normalize_scene_spec_area_bounds(recoverable, style) == ["center"]
+    assert recoverable["areas"][0]["bounds"] == {"xMin": 0.05, "xMax": 0.95, "yMin": 0.05, "yMax": 0.2}
+
+    outside = phased_content()
+    outside["areas"][0]["bounds"] = {"xMin": 0.96, "xMax": 1, "yMin": 0.1, "yMax": 0.2}
+    with pytest.raises(SolFailure, match="cannot be repaired safely"):
+        normalize_scene_spec_area_bounds(outside, style)
+
+
+def test_production_prompt_explains_the_safe_frame_formula() -> None:
+    payload = json.loads(build_checkpoint_prompt(params(), "production"))
+    assert any("safeMarginPercent / 100" in rule for rule in payload["rules"])
+
+
+def test_materialized_scene_spec_uses_the_application_owned_manim_pin() -> None:
+    request = params()
+    request.update({
+        "taskId": "task_manim_pin",
+        "runId": "task_manim_pin",
+        "operation": "modify",
+        "targetSceneId": "scene_001",
+        "durationSeconds": 10,
+        "engineVersion": "0.20.1",
+        "styleMode": "bootstrap",
+    })
+    educational_run = run(
+        "educational", ["intent-brief", "source-pack", "knowledge-map", "curriculum", "math-dossier"]
+    )
+    intent = next(item for item in educational_run.result["artifacts"] if item["artifactType"] == "intent-brief")
+    intent_content = json.loads(intent["contentJson"])
+    intent_content["durationSeconds"] = 10
+    intent["contentJson"] = json.dumps(intent_content)
+    educational = materialize_checkpoint(request, educational_run, "educational")
+
+    production_run = run("production", ["style-charter", "storyboard", "scene-spec"])
+    storyboard = next(item for item in production_run.result["artifacts"] if item["artifactType"] == "storyboard")
+    storyboard_content = json.loads(storyboard["contentJson"])
+    storyboard_content["scenes"][0]["shots"][0]["seconds"] = 4
+    storyboard_content["scenes"][0]["shots"][1]["seconds"] = 6
+    storyboard["contentJson"] = json.dumps(storyboard_content)
+    scene_spec = next(item for item in production_run.result["artifacts"] if item["artifactType"] == "scene-spec")
+    generated_content = phased_content()
+    generated_content["resources"]["colorAliases"] = []
+    generated_content["resources"]["manimVersion"] = "0.19.1"
+    scene_spec["contentJson"] = json.dumps(generated_content)
+
+    request.update({"checkpoint": "production", "currentArtifacts": educational["artifacts"]})
+    production = materialize_checkpoint(request, production_run, "production")
+    materialized = next(item for item in production["artifacts"] if item["artifactType"] == "scene-spec")
+    assert materialized["content"]["resources"]["manimVersion"] == "0.20.1"
+
+
+def test_reuse_prompt_keeps_active_project_style_authoritative() -> None:
+    request = params()
+    request.update({"taskId": "task_reuse", "runId": "task_reuse", "styleMode": "reuse", "videoCategory": "Math", "referenceTemplate": {"descriptor": {"id": "permutations-combinations"}, "source": "class PermutationsCombinations: pass"}, "activeStyleCharter": {"artifactType": "style-charter", "content": {"palette": {"tokens": []}}}})
+    payload = json.loads(build_checkpoint_prompt(request, "production"))
+    assert payload["styleMode"] == "reuse"
+    assert payload["videoCategory"] == "Math"
+    assert payload["referenceTemplate"]["descriptor"]["id"] == "permutations-combinations"
+    assert "style-charter.schema.json" not in payload["contentSchemas"]

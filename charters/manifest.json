@@ -1,4 +1,4 @@
-﻿{
+{
     "schemaVersion":  1,
     "providerNeutral":  true,
     "stages":  [
@@ -12,9 +12,9 @@
                                               ],
                        "id":  "learning-intent-source-curator",
                        "document":  "01-learning-intent-source-curator.md",
-                       "version":  1,
+                       "version":  2,
                        "order":  1,
-                       "documentHash":  "0436f849a0cc241d85a62293ee28eb3dd38ce1ec58fbb6d78a9e8869759ea7be",
+                       "documentHash":  "5e21fc1d75cf54e33f867fee48ff9516d1d175c7c7ca1493a9bd87e303f22b69",
                        "capabilities":  {
                                             "filesystem":  false,
                                             "tools":  false,
@@ -36,9 +36,9 @@
                                               ],
                        "id":  "knowledge-cartographer",
                        "document":  "02-knowledge-cartographer.md",
-                       "version":  1,
+                       "version":  2,
                        "order":  2,
-                       "documentHash":  "4ccde0f66ab0b0d5c8a923575c59ea9968c15734e78f00303f654372c0981765",
+                       "documentHash":  "4cd5849d891c13804157f601db5bc99a412f190dc0e3ef744c36748cc814d6d2",
                        "capabilities":  {
                                             "filesystem":  false,
                                             "tools":  false,
@@ -61,9 +61,9 @@
                                               ],
                        "id":  "curriculum-architect",
                        "document":  "03-curriculum-architect.md",
-                       "version":  1,
+                       "version":  2,
                        "order":  3,
-                       "documentHash":  "afb1eec24f8176f9d20d9e8be6dfeeca51f036554451c52f321498aaa86280d6",
+                       "documentHash":  "f00f74231c2b558e83634db978aae1fc147928e1f93b1f81f3a0ba0262f83881",
                        "capabilities":  {
                                             "filesystem":  false,
                                             "tools":  false,
@@ -87,9 +87,9 @@
                                               ],
                        "id":  "math-symbol-director",
                        "document":  "04-math-symbol-director.md",
-                       "version":  1,
+                       "version":  2,
                        "order":  4,
-                       "documentHash":  "f6470889cbc662dd6688db43c2d9c60919aff1561c920145e07f56b6e314ac12",
+                       "documentHash":  "7a5100fa41ffe9af6f7315b303ee6bd94537644fad7d00115657956c68c5db9a",
                        "capabilities":  {
                                             "filesystem":  false,
                                             "tools":  false,
@@ -115,9 +115,9 @@
                                               ],
                        "id":  "visual-language-director",
                        "document":  "05-visual-language-director.md",
-                       "version":  1,
+                       "version":  3,
                        "order":  5,
-                       "documentHash":  "3afac073197ba2da736cbce51d6b0dc3d0dadfc49248d1819d03ad7069ffbef6",
+                       "documentHash":  "d46d4bc2e361c1e18eb98ce552b3e97f61f6b54f11d70701bafcacb59c5be7a4",
                        "capabilities":  {
                                             "filesystem":  false,
                                             "tools":  false,
@@ -144,9 +144,9 @@
                                               ],
                        "id":  "scene-specification-composer",
                        "document":  "06-scene-specification-composer.md",
-                       "version":  1,
+                       "version":  3,
                        "order":  6,
-                       "documentHash":  "6ef53db771944c0bd1a73fd82ffa3a782bf3ee04581dbfed65ee5f62db5c6f54",
+                       "documentHash":  "3d7b281af486fdc4a058a4814f5c785ef42b4e7464e59c04334bdf2c73332282",
                        "capabilities":  {
                                             "filesystem":  false,
                                             "tools":  false,

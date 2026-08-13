@@ -21,8 +21,12 @@ from renderer_agent.planning.validation import ROOT, validate, validate_artifact
 from renderer_agent.protocol import AgentError, event, failed
 
 MODEL = "gpt-5.6-sol"
+ALLOWED_MODELS = ("gpt-5.6-sol", "gpt-5.6-terra")
+DEFAULT_REASONING_EFFORT = "medium"
+ALLOWED_REASONING_EFFORTS = ("low", "medium", "high")
 ADAPTER = "codex-cli"
-PLANNING_PROMPT_VERSION = "phase5-v3-single-scene"
+PLANNING_PROMPT_VERSION = "phase5-v7-latex-rag"
+PINNED_MANIM_VERSION = "0.20.1"
 MINIMUM_CLI_VERSION = (0, 144, 4)
 ISOLATION_ARGS = [
     "--disable", "plugins",
@@ -213,6 +217,9 @@ def check_codex() -> dict[str, Any]:
             "authMethod": "chatgpt" if "chatgpt" in login_text.lower() else ("unknown" if authenticated else None),
             "missingFeatures": missing,
             "model": MODEL,
+            "models": list(ALLOWED_MODELS),
+            "reasoningEfforts": list(ALLOWED_REASONING_EFFORTS),
+            "defaultReasoningEffort": DEFAULT_REASONING_EFFORT,
             "message": "Codex CLI is ready for Phase 5 planning." if ready else _doctor_message(version_ok, authenticated, missing),
             "manualCommands": MANUAL_COMMANDS,
         }
@@ -227,6 +234,9 @@ def check_codex() -> dict[str, Any]:
             "authMethod": None,
             "missingFeatures": [],
             "model": MODEL,
+            "models": list(ALLOWED_MODELS),
+            "reasoningEfforts": list(ALLOWED_REASONING_EFFORTS),
+            "defaultReasoningEffort": DEFAULT_REASONING_EFFORT,
             "message": str(exc),
             "manualCommands": MANUAL_COMMANDS,
         }
@@ -242,16 +252,33 @@ def _doctor_message(version_ok: bool, authenticated: bool, missing: list[str]) -
     return "Codex CLI could not be initialized."
 
 
+def resolve_generation_config(params: dict[str, Any]) -> tuple[str, str]:
+    model = str(params.get("model") or MODEL)
+    reasoning_effort = str(params.get("reasoningEffort") or DEFAULT_REASONING_EFFORT)
+    if model not in ALLOWED_MODELS:
+        raise SolFailure("MODEL_NOT_ALLOWED", f"Model {model!r} is not in the EVS model allowlist.")
+    if reasoning_effort not in ALLOWED_REASONING_EFFORTS:
+        raise SolFailure(
+            "REASONING_EFFORT_NOT_ALLOWED",
+            f"Reasoning effort must be one of: {', '.join(ALLOWED_REASONING_EFFORTS)}.",
+        )
+    return model, reasoning_effort
+
+
 def build_codex_args(
     binary: str,
     schema_path: Path,
     output_path: Path,
     session_id: str | None = None,
     ephemeral: bool = False,
+    model: str = MODEL,
+    reasoning_effort: str = DEFAULT_REASONING_EFFORT,
 ) -> list[str]:
+    model, reasoning_effort = resolve_generation_config({"model": model, "reasoningEffort": reasoning_effort})
     common = [
         "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
-        *ISOLATION_ARGS, "--config", 'web_search="disabled"', "--model", MODEL,
+        *ISOLATION_ARGS, "--config", 'web_search="disabled"',
+        "--config", f'model_reasoning_effort="{reasoning_effort}"', "--model", model,
         "--json", "--output-schema", str(schema_path),
         "--output-last-message", str(output_path),
     ]
@@ -273,6 +300,8 @@ def run_codex_json(
     cancel: threading.Event,
     session_id: str | None = None,
     ephemeral: bool = False,
+    model: str = MODEL,
+    reasoning_effort: str = DEFAULT_REASONING_EFFORT,
     process_hook: Callable[[subprocess.Popen[str] | None], None] | None = None,
 ) -> CodexRun:
     doctor = check_codex()
@@ -282,7 +311,10 @@ def run_codex_json(
     output_path = run_dir / "last-message.json"
     trace_path = run_dir / "trace.jsonl"
     stderr_path = run_dir / "codex.stderr.log"
-    args = build_codex_args(str(doctor["binary"]), schema_path, output_path, session_id, ephemeral)
+    args = build_codex_args(
+        str(doctor["binary"]), schema_path, output_path, session_id, ephemeral,
+        model, reasoning_effort,
+    )
     if any("dangerously-bypass" in arg for arg in args):
         raise SolFailure("UNSAFE_CODEX_ARGUMENT", "Unsafe Codex sandbox bypass is prohibited.")
     creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
@@ -448,12 +480,14 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
         if stage["order"] in selected_orders:
             body = (CHARTER_ROOT / stage["document"]).read_text(encoding="utf-8-sig")
             charters.append({"id": stage["id"], "version": stage["version"], "hash": stage["documentHash"], "instructions": body})
-    schema_names = [f"{kind}.schema.json" for kind in (EDUCATIONAL_TYPES if checkpoint == "educational" else PRODUCTION_TYPES)]
+    production_types = PRODUCTION_TYPES if params.get("styleMode", "bootstrap") == "bootstrap" else ["storyboard", "scene-spec"]
+    schema_names = [f"{kind}.schema.json" for kind in (EDUCATIONAL_TYPES if checkpoint == "educational" else production_types)]
     schemas = {}
     for name in schema_names:
         document = json.loads((SCHEMA_ROOT / name).read_text(encoding="utf-8"))
         schemas[name] = _content_contract(document, name)
     allowed_sources = _approved_source_entries(params)
+    engine_version = project_manim_version(params)
     payload = {
         "task": "Produce only the requested Educational Video Studio planning checkpoint. Do not generate Python or Manim code and do not use files, URLs, network, shell, or tools.",
         "promptTemplateVersion": PLANNING_PROMPT_VERSION,
@@ -462,13 +496,19 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
         "runId": params["runId"],
         "taskId": params.get("taskId"),
         "operation": params.get("operation", "create"),
+        "styleMode": params.get("styleMode", "bootstrap"),
+        "videoCategory": params.get("videoCategory", "General"),
+        "referenceTemplate": params.get("referenceTemplate"),
+        "activeStyleCharter": params.get("activeStyleCharter"),
         "targetSceneId": params.get("targetSceneId"),
         "durationSeconds": params.get("durationSeconds", 30),
+        "engineVersion": engine_version,
         "request": params.get("prompt") if checkpoint == "educational" else None,
         "allowedSources": allowed_sources,
         "renderSettings": params.get("renderSettings", {}),
         "currentScenes": params.get("currentScenes", []),
         "authoritativeArtifacts": params.get("currentArtifacts", []),
+        "frozenRetrievalEvidence": params.get("frozenRetrievalEvidence"),
         "targetStage": params.get("stageId"),
         "charters": charters,
         "contentSchemas": schemas,
@@ -479,10 +519,19 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
             "The decoded contentJson object must validate against the matching content schema supplied here.",
             "When targetStage is set, return only that artifact stage; scene-spec may return one item per storyboard scene.",
             "Every citationIds value must resolve to allowedSources.citationId.",
+            "Return source-pack content byte-for-byte equivalent as JSON to the application-owned authoritative source-pack content. Do not add, remove, summarize, rewrite, or reorder its entries.",
+            "Treat the LaTeX source as authoritative for claims, notation, and equations. Use only the supplied frozen retrieval excerpts; do not search or read the document directly.",
+            "If the scene prompt conflicts with authoritative LaTeX, preserve the LaTeX claim and report the prompt conflict in limitations.",
             "Produce a focused single-scene educational plan, not a multi-scene lesson or complete course.",
             "Use durationSeconds exactly for intent-brief durationSeconds.",
             "If audience is omitted, use a beginner/general learner and state that assumption without inventing credentials or prior study.",
             "For production, return exactly one storyboard scene and exactly one matching scene-spec.",
+            "Return a style-charter only when styleMode is bootstrap; in reuse mode the activeStyleCharter is authoritative and must not be replaced.",
+            "For schemaVersion 3 scene-specs, provide phases, normalized areas, phase-linked timeline steps, and resources.",
+            "Area bounds use normalized 0..1 coordinates. Keep every xMin, xMax, yMin, and yMax inside the style charter safe frame: safeMarginPercent / 100 through 1 - safeMarginPercent / 100. Cross-check proposed bootstrap style margins against every proposed area before returning.",
+            "Treat videoCategory as authoritative subject context. Use a selected reference template for motion grammar, phase structure, and visual quality only; do not copy its educational claims or silently change the project theme.",
+            "Phase numbers start at 1, are contiguous, and phase and per-phase timeline durations match durationSeconds within 0.1 seconds.",
+            "Resource paths must be project-relative under assets/, color aliases must reference active style tokens, and resources.manimVersion must equal engineVersion exactly. engineVersion is application-owned and authoritative.",
             "The only permitted storyboard and scene-spec scene ID is targetSceneId.",
             "Make storyboard shot seconds and scene-spec timeline seconds each sum to durationSeconds within 0.1 seconds.",
             "Before returning production artifacts, cross-check every storyboard shot against its scene specification so coordinates, relative placement, continuity, formulas, durations, and acceptance checks are mutually satisfiable.",
@@ -513,25 +562,26 @@ def _source_entries(prompt: str, notes: Any) -> list[dict[str, Any]]:
 
 
 def _approved_source_entries(params: dict[str, Any]) -> list[dict[str, Any]]:
-    if params.get("checkpoint") == "production" or params.get("stageId"):
-        source_pack = next(
-            (item for item in params.get("currentArtifacts", []) if item.get("artifactType") == "source-pack"),
-            None,
-        )
-        if source_pack:
-            entries = source_pack.get("content", {}).get("entries")
-            if isinstance(entries, list) and entries:
-                return entries
+    source_pack = next(
+        (item for item in params.get("currentArtifacts", []) if item.get("artifactType") == "source-pack"),
+        None,
+    )
+    if source_pack:
+        entries = source_pack.get("content", {}).get("entries")
+        if isinstance(entries, list) and entries:
+            return entries
     return _source_entries(str(params.get("prompt", "")), params.get("notes", []))
 
 
 def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: str) -> dict[str, Any]:
+    model, reasoning_effort = resolve_generation_config(params)
     proposal = run.result
     if proposal.get("checkpoint") != checkpoint:
         raise SolFailure("CHECKPOINT_MISMATCH", "Codex returned the wrong planning checkpoint.")
     proposed = _decode_proposed_artifacts(proposal.get("artifacts", []))
     target = params.get("stageId")
-    expected = [target] if target else (EDUCATIONAL_TYPES if checkpoint == "educational" else PRODUCTION_TYPES)
+    production_types = PRODUCTION_TYPES if params.get("styleMode", "bootstrap") == "bootstrap" else ["storyboard", "scene-spec"]
+    expected = [target] if target else (EDUCATIONAL_TYPES if checkpoint == "educational" else production_types)
     counts = {kind: sum(item.get("artifactType") == kind for item in proposed) for kind in expected}
     if target and (target != "scene-spec" and counts[target] != 1 or target == "scene-spec" and counts[target] < 1):
         raise SolFailure("ARTIFACT_SET_INVALID", "Targeted regeneration returned the wrong artifact set.")
@@ -548,22 +598,30 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
         raise SolFailure("INVALID_ARTIFACT_CONTEXT", "Current artifacts must be an array.")
     accumulated: list[dict[str, Any]] = [dict(item) for item in existing if isinstance(item, dict)]
     if checkpoint == "educational" and not target:
-        accumulated = []
+        accumulated = [item for item in accumulated if item.get("artifactType") == "source-pack"]
     by_proposal: dict[tuple[str, str | None], dict[str, Any]] = {}
     for item in proposed:
         by_proposal[(item["artifactType"], item.get("sceneId"))] = item
     allowed_sources = _approved_source_entries(params)
     source_refs = [{"sourceId": item["sourceId"], "revision": item["revision"]} for item in allowed_sources]
     created: list[dict[str, Any]] = []
+    application_limitations: list[str] = []
     order = ([target] if target and target != "scene-spec" else
-             (EDUCATIONAL_TYPES if checkpoint == "educational" else ["style-charter", "storyboard"]))
+             (EDUCATIONAL_TYPES if checkpoint == "educational" else (["style-charter", "storyboard"] if params.get("styleMode", "bootstrap") == "bootstrap" else ["storyboard"])))
     for kind in order:
         item = by_proposal.get((kind, None))
         if not item:
             raise SolFailure("ARTIFACT_SET_INVALID", f"Missing {kind} proposal.")
         content = item["content"]
         if kind == "source-pack":
-            content = {"entries": allowed_sources}
+            authoritative = next((value for value in accumulated if value.get("artifactType") == "source-pack"), None)
+            expected_content = {"entries": allowed_sources}
+            if authoritative is not None:
+                if content != expected_content or authoritative.get("content") != expected_content:
+                    raise SolFailure("AUTHORITATIVE_SOURCE_PACK_MISMATCH", "Codex did not return the exact application-owned source pack.")
+                created.append(authoritative)
+                continue
+            content = expected_content
         artifact = _artifact_envelope(params, kind, content, accumulated, source_refs)
         accumulated.append(artifact); created.append(artifact)
     if checkpoint == "production" and (not target or target == "scene-spec"):
@@ -584,6 +642,17 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
             item = by_proposal.get(("scene-spec", scene_id))
             if not item:
                 raise SolFailure("SCENE_PLAN_INVALID", f"Storyboard scene {scene_id!r} has no scene specification.")
+            style_context = next((value for value in accumulated if value.get("artifactType") == "style-charter"), params.get("activeStyleCharter"))
+            engine_version = project_manim_version(params)
+            stamp_scene_spec_manim_version(item["content"], engine_version)
+            normalized_areas = normalize_scene_spec_area_bounds(item["content"], style_context)
+            if normalized_areas:
+                application_limitations.append(
+                    "SAFE_FRAME_NORMALIZED: Adjusted recoverable area edges to the approved project safe frame: "
+                    + ", ".join(normalized_areas)
+                    + "."
+                )
+            validate_phased_scene_spec(item["content"], float(params.get("durationSeconds", 30)), style_context, engine_version, required=bool(params.get("styleMode")))
             artifact = _artifact_envelope(params, "scene-spec", item["content"], accumulated, source_refs, scene_id)
             created.append(artifact)
         if counts["scene-spec"] != len(scene_ids):
@@ -615,16 +684,130 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
         "sessionId": run.session_id,
         "resumeMode": run.resume_mode,
         "adapter": ADAPTER,
-        "model": MODEL,
+        "model": model,
+        "reasoningEffort": reasoning_effort,
         "cliVersion": run.cli_version,
         "usage": run.usage,
-        "limitations": proposal.get("limitations", []),
+        "limitations": [*proposal.get("limitations", []), *application_limitations],
+        "retrievalEvidenceRefs": params.get("retrievalEvidenceRefs", []),
         "artifacts": created,
     }
     validation = validate("planning-checkpoint-result.schema.json", result)
     if not validation["valid"]:
         raise SolFailure("CHECKPOINT_RESULT_SCHEMA", json.dumps(validation["errors"], ensure_ascii=False))
     return result
+
+
+
+def project_manim_version(params: dict[str, Any]) -> str:
+    configured = str(params.get("engineVersion") or PINNED_MANIM_VERSION)
+    if configured != PINNED_MANIM_VERSION:
+        raise SolFailure(
+            "PROJECT_MANIM_VERSION_UNSUPPORTED",
+            f"This EVS build requires Manim {PINNED_MANIM_VERSION}; the project declares {configured}.",
+        )
+    return PINNED_MANIM_VERSION
+
+
+def stamp_scene_spec_manim_version(content: dict[str, Any], engine_version: str) -> None:
+    resources = content.get("resources")
+    if isinstance(resources, dict):
+        resources["manimVersion"] = engine_version
+
+
+def _safe_frame(style: Any) -> tuple[float, float]:
+    style_content = style.get("content", style) if isinstance(style, dict) else {}
+    layout = style_content.get("layout", {}) if isinstance(style_content, dict) else {}
+    margin = float(layout.get("safeMarginPercent", 0)) / 100.0 if isinstance(layout, dict) else 0.0
+    return margin, 1.0 - margin
+
+
+def normalize_scene_spec_area_bounds(content: dict[str, Any], style: Any) -> list[str]:
+    """Clamp only recoverable edge overflow; never invent or collapse an area."""
+    safe_min, safe_max = _safe_frame(style)
+    normalized: list[str] = []
+    for area in content.get("areas", []):
+        bounds = area.get("bounds", {}) if isinstance(area, dict) else {}
+        area_id = str(area.get("id") or "unnamed") if isinstance(area, dict) else "unnamed"
+        try:
+            x_min, x_max = float(bounds["xMin"]), float(bounds["xMax"])
+            y_min, y_max = float(bounds["yMin"]), float(bounds["yMax"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SolFailure("AREA_BOUNDS_INVALID", f"Area {area_id} has invalid normalized bounds.") from exc
+        if x_min >= x_max or y_min >= y_max:
+            raise SolFailure("AREA_BOUNDS_INVALID", f"Area {area_id} has inverted or empty bounds.")
+        repaired = {
+            "xMin": max(safe_min, x_min),
+            "xMax": min(safe_max, x_max),
+            "yMin": max(safe_min, y_min),
+            "yMax": min(safe_max, y_max),
+        }
+        if repaired["xMin"] >= repaired["xMax"] or repaired["yMin"] >= repaired["yMax"]:
+            raise SolFailure(
+                "AREA_BOUNDS_INVALID",
+                f"Area {area_id} is wholly outside the project safe frame and cannot be repaired safely.",
+            )
+        if repaired != {"xMin": x_min, "xMax": x_max, "yMin": y_min, "yMax": y_max}:
+            bounds.update(repaired)
+            normalized.append(area_id)
+    return normalized
+
+
+def validate_phased_scene_spec(content: dict[str, Any], duration: float, style: Any, engine_version: str, *, required: bool = False) -> None:
+    phases = content.get("phases")
+    if not isinstance(phases, list):
+        if required:
+            raise SolFailure("PHASE_PLAN_REQUIRED", "New scene specifications must include a phased production plan.")
+        return  # Legacy v1/v2 scene specifications remain readable.
+    numbers = [item.get("phaseNumber") for item in phases if isinstance(item, dict)]
+    if numbers != list(range(1, len(phases) + 1)):
+        raise SolFailure("PHASE_PLAN_INVALID", "Scene phases must be contiguous and start at 1.")
+    if abs(sum(float(item["durationSeconds"]) for item in phases) - duration) > 0.1:
+        raise SolFailure("DURATION_MISMATCH", "Scene phase durations must match the selected duration.")
+    objects = {item.get("id") for item in content.get("objects", []) if isinstance(item, dict)}
+    phase_totals = {number: 0.0 for number in numbers}
+    for step in content.get("timeline", []):
+        phase_number = step.get("phaseNumber")
+        if phase_number not in phase_totals:
+            raise SolFailure("PHASE_PLAN_INVALID", "Every timeline step must reference an existing phase.")
+        unknown = set(step.get("targetIds", [])) - objects
+        if unknown:
+            raise SolFailure("SCENE_REFERENCE_INVALID", f"Timeline references unknown objects: {sorted(unknown)}")
+        phase_totals[phase_number] += float(step["seconds"])
+    for phase in phases:
+        if abs(phase_totals[phase["phaseNumber"]] - float(phase["durationSeconds"])) > 0.1:
+            raise SolFailure("DURATION_MISMATCH", f"Timeline duration does not match phase {phase['phaseNumber']}.")
+    safe_margin, safe_max = _safe_frame(style)
+    style_content = style.get("content", style) if isinstance(style, dict) else {}
+    for area in content.get("areas", []):
+        bounds = area.get("bounds", {})
+        if not (safe_margin <= float(bounds.get("xMin", -1)) < float(bounds.get("xMax", 2)) <= safe_max
+                and safe_margin <= float(bounds.get("yMin", -1)) < float(bounds.get("yMax", 2)) <= safe_max):
+            raise SolFailure("AREA_BOUNDS_INVALID", f"Area {area.get('id')} is outside the project safe frame.")
+        unknown = set(area.get("objectIds", [])) - objects
+        if unknown:
+            raise SolFailure("SCENE_REFERENCE_INVALID", f"Area references unknown objects: {sorted(unknown)}")
+    resources = content.get("resources", {})
+    if resources.get("manimVersion") != engine_version:
+        received = resources.get("manimVersion", "missing")
+        raise SolFailure(
+            "MANIM_VERSION_MISMATCH",
+            f"Scene resources requested Manim {received}; the project requires {engine_version}.",
+        )
+    for asset in resources.get("assets", []):
+        path = str(asset.get("projectRelativePath", "")).replace("\\", "/")
+        if not path.startswith("assets/") or ".." in path.split("/") or "://" in path:
+            raise SolFailure("ASSET_PATH_INVALID", "Scene assets must be project-relative paths under assets/.")
+    tokens = {
+        item.get("id") for item in style_content.get("palette", {}).get("tokens", [])
+        if isinstance(item, dict)
+    }
+    unknown_tokens = {
+        item.get("themeToken") for item in resources.get("colorAliases", [])
+        if isinstance(item, dict) and item.get("themeToken") not in tokens
+    }
+    if unknown_tokens:
+        raise SolFailure("THEME_TOKEN_INVALID", f"Scene color aliases reference unknown theme tokens: {sorted(unknown_tokens)}")
 
 
 def _decode_proposed_artifacts(value: Any) -> list[dict[str, Any]]:
@@ -660,6 +843,7 @@ def _artifact_envelope(
     source_refs: list[dict[str, Any]],
     scene_id: str | None = None,
 ) -> dict[str, Any]:
+    model, reasoning_effort = resolve_generation_config(params)
     existing = next((item for item in params.get("currentArtifacts", []) if item.get("artifactType") == kind and item.get("sceneId") == scene_id), None)
     task_id = str(params.get("taskId") or params["runId"])
     artifact_id = existing.get("artifactId") if existing else (f"artifact_{task_id}_scene_spec_{scene_id}" if scene_id else f"artifact_{task_id}_{kind.replace('-', '_')}")
@@ -670,18 +854,24 @@ def _artifact_envelope(
         if ALL_TYPES.index(item["artifactType"]) < ALL_TYPES.index(kind)
     ]
     artifact: dict[str, Any] = {
-        "schemaVersion": 2 if params.get("taskId") else 1,
+        "schemaVersion": 3 if params.get("taskId") else 1,
+        **({"scope": "project" if kind == "style-charter" else "task"} if params.get("taskId") else {}),
         "artifactId": artifact_id,
         "artifactType": kind,
         "projectId": params["projectId"],
         **({"taskId": task_id} if params.get("taskId") else {}),
         "revision": revision,
         "status": "needs_review",
-        "producer": {"kind": "ai", "adapter": ADAPTER, "model": MODEL, "promptTemplateVersion": PLANNING_PROMPT_VERSION},
+        "producer": {
+            "kind": "ai", "adapter": ADAPTER, "model": model,
+            "reasoningEffort": reasoning_effort,
+            "promptTemplateVersion": PLANNING_PROMPT_VERSION,
+        },
         "createdAt": utc_now(),
         "contentHash": canonical_hash(content),
         "upstreamArtifacts": upstream,
         "sourceReferences": source_refs if ALL_TYPES.index(kind) >= ALL_TYPES.index("knowledge-map") else [],
+        "retrievalEvidenceRefs": params.get("retrievalEvidenceRefs", []),
         "content": content,
     }
     if scene_id:
@@ -715,6 +905,10 @@ class PlanningJobManager:
         checkpoint = params["checkpoint"]
         if checkpoint not in {"educational", "production", "code"}:
             raise ValueError("Planning checkpoint must be educational, production, or code.")
+        try:
+            resolve_generation_config(params)
+        except SolFailure as exc:
+            raise ValueError(str(exc)) from exc
         if checkpoint == "code":
             for key in ("taskId", "targetSceneId", "currentSource", "baseCodeHash", "operation", "durationSeconds"):
                 if key not in params:
@@ -751,6 +945,7 @@ class PlanningJobManager:
     def _run(self, job: PlanningJob) -> None:
         params = job.params
         checkpoint = params["checkpoint"]
+        model, reasoning_effort = resolve_generation_config(params)
         project = Path(str(params["projectPath"])).resolve()
         run_root = project / ".cache" / "planning-runs" / str(params["runId"])
         job_dir = run_root / "jobs" / job.job_id
@@ -766,36 +961,58 @@ class PlanningJobManager:
             execution = {
                 "schemaVersion": 1, "executionId": f"execution_{uuid4().hex}", "jobId": job.job_id,
                 "runId": params["runId"], "projectId": params["projectId"], "checkpoint": checkpoint,
-                "adapter": ADAPTER, "model": MODEL, "cliVersion": str(doctor.get("version") or "unknown"),
+                "adapter": ADAPTER, "model": model, "reasoningEffort": reasoning_effort,
+                "cliVersion": str(doctor.get("version") or "unknown"),
                 "sessionId": params.get("sessionId"), "status": "running", "startedAt": started,
                 "inputHash": input_hash, "resumeMode": "same-session" if params.get("sessionId") else "new-session",
+                "retrievalEvidenceRefs": params.get("retrievalEvidenceRefs", []),
             }
             write_execution(execution_path, execution)
             self._emit(event(job.request_id, "started", {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint}))
             self._emit(event(job.request_id, "stage", {
                 "jobId": job.job_id, "kind": "planning", "runId": params["runId"],
-                "checkpoint": checkpoint, "stage": params.get("stageId") or checkpoint,
+                "checkpoint": checkpoint, "stage": "context",
             }))
             prompt = build_scene_code_prompt(params) if checkpoint == "code" else build_checkpoint_prompt(params, checkpoint)
+            self._emit(event(job.request_id, "stage", {
+                "jobId": job.job_id, "kind": "planning", "runId": params["runId"],
+                "checkpoint": checkpoint, "stage": f"{checkpoint}-reasoning",
+            }))
 
             def hook(process: subprocess.Popen[str] | None) -> None:
                 job.process = process
 
             output_schema = "scene-code-output.schema.json" if checkpoint == "code" else "planning-checkpoint-proposal.schema.json"
             try:
-                codex_run = run_codex_json(prompt, job_dir, SCHEMA_ROOT / output_schema, job.cancelled, params.get("sessionId"), process_hook=hook)
+                codex_run = run_codex_json(
+                    prompt, job_dir, SCHEMA_ROOT / output_schema, job.cancelled,
+                    params.get("sessionId"), model=model, reasoning_effort=reasoning_effort,
+                    process_hook=hook,
+                )
             except SolFailure as first:
                 if checkpoint != "production" or not params.get("sessionId") or first.code != "CODEX_SESSION_UNAVAILABLE":
                     raise
                 fallback_dir = job_dir / "fresh-context"
-                codex_run = run_codex_json(prompt, fallback_dir, SCHEMA_ROOT / output_schema, job.cancelled, process_hook=hook)
+                codex_run = run_codex_json(
+                    prompt, fallback_dir, SCHEMA_ROOT / output_schema, job.cancelled,
+                    model=model, reasoning_effort=reasoning_effort, process_hook=hook,
+                )
                 codex_run.resume_mode = "fresh-context"
+            self._emit(event(job.request_id, "stage", {
+                "jobId": job.job_id, "kind": "planning", "runId": params["runId"],
+                "checkpoint": checkpoint, "stage": f"{checkpoint}-validating",
+            }))
             if checkpoint == "code":
                 proposal = materialize_scene_code(params, codex_run.result)
                 (job_dir / "proposal.json").write_text(json.dumps(proposal, indent=2, ensure_ascii=False), encoding="utf-8")
             else:
                 staged = materialize_checkpoint(params, codex_run, checkpoint)
                 staged_path.write_text(json.dumps(staged, indent=2, ensure_ascii=False), encoding="utf-8")
+                if any(str(item).startswith("SAFE_FRAME_NORMALIZED:") for item in staged.get("limitations", [])):
+                    self._emit(event(job.request_id, "stage", {
+                        "jobId": job.job_id, "kind": "planning", "runId": params["runId"],
+                        "checkpoint": checkpoint, "stage": "safe-frame-adjusted",
+                    }))
             execution.update({"sessionId": codex_run.session_id, "cliVersion": codex_run.cli_version, "usage": codex_run.usage, "resumeMode": codex_run.resume_mode, "status": "waitingApproval", "completedAt": utc_now()})
             write_execution(execution_path, execution)
             write_execution(run_root / "latest-execution.json", execution)
@@ -828,13 +1045,16 @@ class PlanningJobManager:
         if not path.parent.exists():
             return
         status = "cancelled" if exc.code == "CANCELLED" else "failed"
+        model, reasoning_effort = resolve_generation_config(params)
         payload = {
             "schemaVersion": 1, "executionId": f"execution_{uuid4().hex}", "jobId": job.job_id,
             "runId": params["runId"], "projectId": params["projectId"], "checkpoint": checkpoint,
-            "adapter": ADAPTER, "model": MODEL, "cliVersion": str(check_codex().get("version") or "unknown"),
+            "adapter": ADAPTER, "model": model, "reasoningEffort": reasoning_effort,
+            "cliVersion": str(check_codex().get("version") or "unknown"),
             "sessionId": params.get("sessionId"), "status": status, "startedAt": started, "completedAt": utc_now(),
             "inputHash": canonical_hash({key: value for key, value in params.items() if key != "jobId"}),
             "resumeMode": "same-session" if params.get("sessionId") else "new-session",
+            "retrievalEvidenceRefs": params.get("retrievalEvidenceRefs", []),
             "error": {"code": exc.code, "message": str(exc)},
         }
         write_execution(path, payload)

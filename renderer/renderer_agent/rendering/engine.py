@@ -68,12 +68,18 @@ class RenderController:
             code = source.read_text(encoding="utf-8")
             shutil.copy2(source, scene_copy)
         except (OSError, UnicodeError) as exc:
+            details = str(exc)
             return _failure(
                 request,
                 started_at,
                 stdout_path,
                 stderr_path,
-                RenderError("MISSING_ASSET", "The scene source could not be read.", str(exc)),
+                RenderError(
+                    "MISSING_ASSET",
+                    "The scene source could not be read.",
+                    details,
+                    build_render_evidence("MISSING_ASSET", details, phase="source-load"),
+                ),
             )
 
         issues = validate_scene_code(code, request.class_name)
@@ -91,7 +97,18 @@ class RenderController:
                 started_at,
                 stdout_path,
                 stderr_path,
-                RenderError(first.category, first.message, details),
+                RenderError(
+                    first.category,
+                    first.message,
+                    details,
+                    build_render_evidence(
+                        first.category,
+                        details,
+                        phase="static-validation",
+                        code=code,
+                        source_line=first.line,
+                    ),
+                ),
             )
 
         command = build_manim_command(request, scene_copy, media_dir)
@@ -108,12 +125,18 @@ class RenderController:
                     self._process = process
                 status = self._wait_for_process(process, request.effective_timeout_seconds)
         except OSError as exc:
+            details = str(exc)
             return _failure(
                 request,
                 started_at,
                 stdout_path,
                 stderr_path,
-                RenderError("MISSING_DEPENDENCY", "Manim could not be started.", str(exc)),
+                RenderError(
+                    "MISSING_DEPENDENCY",
+                    "Manim could not be started.",
+                    details,
+                    build_render_evidence("MISSING_DEPENDENCY", details, phase="startup"),
+                ),
             )
         finally:
             with self._process_lock:
@@ -139,6 +162,12 @@ class RenderController:
                 RenderError(
                     "TIMEOUT",
                     f"Rendering exceeded the {request.effective_timeout_seconds:g}-second timeout.",
+                    evidence=build_render_evidence(
+                        "TIMEOUT",
+                        "",
+                        phase="render",
+                        timeout_seconds=request.effective_timeout_seconds,
+                    ),
                 ),
             )
         if process.returncode != 0:
@@ -150,7 +179,12 @@ class RenderController:
                 started_at,
                 stdout_path,
                 stderr_path,
-                RenderError(category, "Manim could not render the scene.", details or None),
+                RenderError(
+                    category,
+                    "Manim could not render the scene.",
+                    details or None,
+                    build_render_evidence(category, details, code=code),
+                ),
             )
 
         generated_video = _find_generated_video(media_dir)
@@ -160,7 +194,15 @@ class RenderController:
                 started_at,
                 stdout_path,
                 stderr_path,
-                RenderError("MANIM_RUNTIME_ERROR", "Manim completed without producing an MP4 file."),
+                RenderError(
+                    "MANIM_RUNTIME_ERROR",
+                    "Manim completed without producing an MP4 file.",
+                    evidence=build_render_evidence(
+                        "MANIM_RUNTIME_ERROR",
+                        "Manim completed without producing an MP4 file.",
+                        phase="output-validation",
+                    ),
+                ),
             )
 
         shutil.copy2(generated_video, output_path)
@@ -250,11 +292,70 @@ def classify_render_error(stderr: str) -> str:
         return "MISSING_DEPENDENCY"
     if "syntaxerror" in lowered:
         return "SYNTAX_ERROR"
+    if "filenotfounderror" in lowered or "no such file or directory" in lowered:
+        return "MISSING_ASSET"
     if "ffmpeg" in lowered:
         return "FFMPEG_ERROR"
     if "traceback" in lowered:
         return "PYTHON_RUNTIME_ERROR"
     return "MANIM_RUNTIME_ERROR"
+
+
+def build_render_evidence(
+    category: str,
+    details: str,
+    *,
+    phase: str | None = None,
+    code: str | None = None,
+    source_line: int | None = None,
+    timeout_seconds: float | None = None,
+) -> dict[str, object]:
+    """Extract bounded, stable evidence for reviewed repair prompts."""
+    traceback_matches = list(re.finditer(r'File "([^"]+)", line (\d+)', details))
+    if source_line is None and traceback_matches:
+        preferred = [match for match in traceback_matches if Path(match.group(1)).name == "scene.py"]
+        match = (preferred or traceback_matches)[-1]
+        source_line = int(match.group(2))
+    exception_type = None
+    exception_message = None
+    for line in reversed(details.splitlines()):
+        match = re.match(r"\s*([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception)):\s*(.*)", line)
+        if match:
+            exception_type = match.group(1).rsplit(".", 1)[-1]
+            exception_message = match.group(2).strip()[:500]
+            break
+    resolved_phase = phase or {
+        "LATEX_ERROR": "latex",
+        "FFMPEG_ERROR": "encoding",
+        "SYNTAX_ERROR": "import",
+        "MISSING_ASSET": "asset-load",
+        "MISSING_DEPENDENCY": "startup",
+        "TIMEOUT": "render",
+    }.get(category, "scene-execution")
+    normalized = re.sub(r'File "[^"]+"', 'File "<path>"', details)
+    normalized = re.sub(r"line \d+", "line <n>", normalized)
+    normalized = re.sub(r"0x[0-9a-fA-F]+", "<addr>", normalized)
+    fingerprint_input = "|".join(
+        [category, exception_type or "", exception_message or "", normalized[-2000:]]
+    )
+    evidence: dict[str, object] = {
+        "schemaVersion": 1,
+        "phase": resolved_phase,
+        "fingerprint": hashlib.sha256(fingerprint_input.encode("utf-8")).hexdigest(),
+    }
+    if exception_type:
+        evidence["exceptionType"] = exception_type
+    if exception_message:
+        evidence["exceptionMessage"] = exception_message
+    if source_line is not None:
+        evidence["sourceLine"] = source_line
+        if code:
+            lines = code.splitlines()
+            if 1 <= source_line <= len(lines):
+                evidence["sourceExcerpt"] = lines[source_line - 1].strip()[:500]
+    if timeout_seconds is not None:
+        evidence["timeoutSeconds"] = timeout_seconds
+    return evidence
 
 
 def _create_job_directory(request: RenderRequest) -> Path:

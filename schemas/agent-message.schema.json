@@ -93,7 +93,8 @@
         "file": { "type": ["string", "null"] },
         "line": { "type": ["integer", "null"] },
         "stdout": { "type": ["string", "null"] },
-        "stderr": { "type": ["string", "null"] }
+        "stderr": { "type": ["string", "null"] },
+        "evidence": { "type": ["object", "null"] }
       },
       "additionalProperties": false
     }

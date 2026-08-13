@@ -53,6 +53,7 @@ class RenderError:
     category: str
     message: str
     details: str | None = None
+    evidence: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

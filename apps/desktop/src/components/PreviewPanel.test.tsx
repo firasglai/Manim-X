@@ -1,9 +1,34 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { useState, type VideoHTMLAttributes } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PreviewPanel } from "./PreviewPanel";
 import type { PendingSeek } from "../state/playbackStore";
 import type { SceneSummary } from "../state/studioStore";
+
+vi.mock("@mux/mux-player-react", async () => {
+  const { forwardRef } = await import("react");
+  interface MockMuxProps extends VideoHTMLAttributes<HTMLVideoElement> {
+    disableTracking?: boolean;
+    disableCookies?: boolean;
+    proudlyDisplayMuxBadge?: boolean;
+  }
+  return {
+    default: forwardRef<HTMLVideoElement, MockMuxProps>((props, ref) => {
+      const { disableTracking, disableCookies, proudlyDisplayMuxBadge: _badge, ...videoProps } = props;
+      const setRef = (node: HTMLVideoElement | null) => {
+        if (node) {
+          Object.defineProperties(node, {
+            pause: { configurable: true, value: () => {} },
+            play: { configurable: true, value: () => Promise.resolve() },
+          });
+        }
+        if (typeof ref === "function") ref(node);
+        else if (ref) ref.current = node;
+      };
+      return <video ref={setRef} data-mux-player="true" data-disable-tracking={String(Boolean(disableTracking))} data-disable-cookies={String(Boolean(disableCookies))} data-mux-badge={String(Boolean(_badge))} {...videoProps} />;
+    }),
+  };
+});
 
 const scene: SceneSummary = {
   id: "scene-one",
@@ -16,7 +41,7 @@ const scene: SceneSummary = {
   code: "",
 };
 
-function Harness({ previewUrl = "asset://preview.mp4" }: { previewUrl?: string | null }) {
+function Harness({ previewUrl = "asset://preview.mp4", onDownload = vi.fn().mockResolvedValue(undefined) }: { previewUrl?: string | null; onDownload?: () => Promise<void> }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [localTime, setLocalTime] = useState(0);
   const [duration, setDuration] = useState(4);
@@ -38,6 +63,7 @@ function Harness({ previewUrl = "asset://preview.mp4" }: { previewUrl?: string |
     renderStatus="completed"
     elapsedMs={1000}
     outdated={false}
+    onDownload={onDownload}
     onCancel={() => {}}
     onPlaybackError={() => {}}
   />;
@@ -46,36 +72,47 @@ function Harness({ previewUrl = "asset://preview.mp4" }: { previewUrl?: string |
 describe("PreviewPanel playback", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("drives the one video element from custom play, pause, seek, and replay controls", async () => {
-    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
-    const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  it("renders the local MP4 through Mux Player with contain sizing", () => {
     render(<Harness />);
-    const video = document.querySelector("video")!;
-    Object.defineProperty(video, "duration", { configurable: true, value: 4 });
+    const player = document.querySelector("video[data-mux-player]");
 
-    fireEvent.click(screen.getByRole("button", { name: "Play preview" }));
-    await waitFor(() => expect(play).toHaveBeenCalled());
-
-    video.currentTime = 1.5;
-    fireEvent.timeUpdate(video);
-    expect(screen.getByText("1.5s / 4.0s")).toBeInTheDocument();
-
-    fireEvent.change(screen.getByRole("slider", { name: "Preview playhead" }), { target: { value: "2.25" } });
-    fireEvent.loadedMetadata(video);
-    await waitFor(() => expect(video.currentTime).toBe(2.25));
-
-    fireEvent.click(screen.getByRole("button", { name: "Pause preview" }));
-    await waitFor(() => expect(pause).toHaveBeenCalled());
-
-    fireEvent.click(screen.getByRole("button", { name: "Replay preview" }));
-    fireEvent.loadedMetadata(video);
-    await waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+    expect(player).not.toBeNull();
+    expect(player).toHaveAttribute("src", "asset://preview.mp4");
+    expect(player).toHaveStyle({ width: "100%", height: "100%" });
+    expect(player?.getAttribute("style")).toContain("--media-object-fit: contain");
+    expect(player).toHaveAttribute("data-disable-tracking", "true");
+    expect(player).toHaveAttribute("data-disable-cookies", "true");
   });
 
   it("disables playback and scrubbing until a preview exists", () => {
     render(<Harness previewUrl={null} />);
-    expect(screen.getByRole("button", { name: "Play preview" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Replay preview" })).toBeDisabled();
-    expect(screen.getByRole("slider", { name: "Preview playhead" })).toBeDisabled();
+    expect(document.querySelector("video[data-mux-player]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Download preview" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Fullscreen preview" })).toBeDisabled();
+  });
+
+  it("enters and exits fullscreen on the complete Preview panel", async () => {
+    const requestFullscreen = vi.fn().mockResolvedValue(undefined);
+    const exitFullscreen = vi.fn().mockResolvedValue(undefined);
+    render(<Harness />);
+    const panel = screen.getByRole("region", { name: "Scene preview" });
+    Object.defineProperty(panel, "requestFullscreen", { configurable: true, value: requestFullscreen });
+    Object.defineProperty(document, "exitFullscreen", { configurable: true, value: exitFullscreen });
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, value: null });
+
+    fireEvent.click(screen.getByRole("button", { name: "Fullscreen preview" }));
+    await waitFor(() => expect(requestFullscreen).toHaveBeenCalled());
+
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, value: panel });
+    fireEvent(document, new Event("fullscreenchange"));
+    fireEvent.click(screen.getByRole("button", { name: "Exit fullscreen preview" }));
+    await waitFor(() => expect(exitFullscreen).toHaveBeenCalled());
+  });
+
+  it("delegates preview downloads to the native file-copy flow", async () => {
+    const onDownload = vi.fn().mockResolvedValue(undefined);
+    render(<Harness onDownload={onDownload} />);
+    fireEvent.click(screen.getByRole("button", { name: "Download preview" }));
+    await waitFor(() => expect(onDownload).toHaveBeenCalledOnce());
   });
 });

@@ -26,7 +26,7 @@ def approved_artifacts() -> list[dict[str, object]]:
 
 
 def params(*, repair_attempt: int = 0) -> dict[str, object]:
-    return {
+    value: dict[str, object] = {
         "taskId": "task_composer",
         "projectId": "project_1",
         "operation": "modify",
@@ -46,6 +46,20 @@ def params(*, repair_attempt: int = 0) -> dict[str, object]:
         "repairAttempt": repair_attempt,
         "rootProposalId": None,
     }
+    if repair_attempt > 0:
+        value["renderError"] = {
+            "category": "LATEX_ERROR",
+            "message": "Formula failed",
+            "evidence": {"schemaVersion": 1, "phase": "latex", "fingerprint": "f" * 64},
+        }
+        value["repairHistory"] = [{
+            "attempt": repair_attempt - 1,
+            "proposalId": "proposal_original",
+            "proposedCodeHash": "c" * 64,
+            "errorFingerprint": "f" * 64,
+        }]
+        value["previousProposalHashes"] = ["c" * 64]
+    return value
 
 
 def output() -> dict[str, object]:
@@ -57,13 +71,17 @@ def output() -> dict[str, object]:
 
 
 def test_composer_prompt_requires_exact_approved_context_and_keeps_verified_template() -> None:
-    payload = json.loads(build_scene_code_prompt(params()))
-    assert payload["promptTemplateVersion"] == "phase7-v1"
+    request = params()
+    request.update({"videoCategory": "Math", "referenceTemplate": {"descriptor": {"id": "permutations-combinations"}, "source": "class PermutationsCombinations: pass"}})
+    payload = json.loads(build_scene_code_prompt(request))
+    assert payload["promptTemplateVersion"] == "phase7-v4-repair-evidence"
     assert payload["sceneId"] == "scene_1"
     assert payload["durationSeconds"] == 30
     assert payload["templateOrigin"]["templateHash"] == "b" * 64
     assert payload["templateOrigin"]["source"].startswith("from manim")
-    assert PLANNING_PROMPT_VERSION == "phase5-v3-single-scene"
+    assert payload["videoCategory"] == "Math"
+    assert payload["referenceTemplate"]["descriptor"]["id"] == "permutations-combinations"
+    assert PLANNING_PROMPT_VERSION == "phase5-v7-latex-rag"
 
     incomplete = params()
     incomplete["currentArtifacts"] = approved_artifacts()[:7]
@@ -79,7 +97,9 @@ def test_composer_prompt_requires_exact_approved_context_and_keeps_verified_temp
 
 
 def test_composer_materializes_one_scene_with_hashes_and_exact_artifact_refs() -> None:
-    proposal = materialize_scene_code(params(), output())
+    request = params()
+    request.update({"model": "gpt-5.6-terra", "reasoningEffort": "high"})
+    proposal = materialize_scene_code(request, output())
     source = str(output()["sourceCode"])
     assert proposal["sceneId"] == "scene_1"
     assert proposal["className"] == "Generated"
@@ -88,6 +108,8 @@ def test_composer_materializes_one_scene_with_hashes_and_exact_artifact_refs() -
     assert len(proposal["approvedArtifactRevisions"]) == 8
     assert proposal["rootProposalId"] == proposal["proposalId"]
     assert proposal["attempt"] == 0
+    assert proposal["producer"]["model"] == "gpt-5.6-terra"
+    assert proposal["producer"]["reasoningEffort"] == "high"
 
 
 def test_composer_repairs_are_bounded_and_keep_the_root_proposal() -> None:
@@ -99,3 +121,15 @@ def test_composer_repairs_are_bounded_and_keep_the_root_proposal() -> None:
 
     with pytest.raises(ComposerFailure, match="limited to two"):
         materialize_scene_code(params(repair_attempt=3), output())
+
+
+def test_composer_rejects_missing_repair_evidence_and_duplicate_source() -> None:
+    missing = params()
+    missing["repairAttempt"] = 1
+    with pytest.raises(ComposerFailure, match="stored structured render failure"):
+        materialize_scene_code(missing, output())
+
+    duplicate = params(repair_attempt=1)
+    duplicate["previousProposalHashes"] = [hashlib.sha256(str(output()["sourceCode"]).encode()).hexdigest()]
+    with pytest.raises(ComposerFailure, match="repeats source"):
+        materialize_scene_code(duplicate, output())

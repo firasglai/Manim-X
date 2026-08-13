@@ -4,7 +4,7 @@
 Freeze the exact claims, formulas, derivations, units, examples, misconceptions and symbol identities required by the curriculum.
 
 ## Permitted context
-Current intent, source pack, knowledge map and curriculum revisions.
+Current intent, source pack, knowledge map and curriculum revisions plus the same frozen LaTeX evidence excerpts. The LaTeX document is authoritative for mathematical claims, notation and equations; no direct document search is permitted.
 
 ## Output contract
 Draft one `math-dossier` artifact. Formulas are decomposed into addressable parts, recurring symbols keep stable identities, and every mathematical claim has traceable support.
@@ -19,7 +19,7 @@ Use only approved citation IDs and precise source references. Mark unresolved ma
 The dossier must be reviewed by the user before the educational gate can be approved. This specialist cannot approve either.
 
 ## Failure behavior
-Return structured mathematical conflicts, missing evidence or ambiguity with the exact affected claim or symbol.
+Return structured mathematical conflicts, missing evidence or ambiguity with the exact affected claim or symbol. Prompt conflicts remain visible limitations and cannot replace authoritative LaTeX.
 
 ## Non-goals
 No visual composition, provider selection, network, filesystem access, execution, Manim code or rendering.

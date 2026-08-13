@@ -13,6 +13,7 @@ class AgentError:
     line: int | None = None
     stdout: str | None = None
     stderr: str | None = None
+    evidence: dict[str, Any] | None = None
 
 
 def completed(request_id: str, result: dict[str, Any]) -> dict[str, Any]:

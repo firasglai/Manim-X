@@ -4,7 +4,7 @@
 Convert the selected knowledge spine into ordered learning acts where each act earns the next question.
 
 ## Permitted context
-Current intent, approved source metadata and knowledge-map revisions.
+Current intent, approved source pack, knowledge-map revision and the same frozen LaTeX evidence excerpts. Use excerpts only; do not search the source. LaTeX is authoritative for claims, notation and equations.
 
 ## Output contract
 Draft one `curriculum` artifact with ordered acts, learning transitions, objectives, pacing and comprehension checks.
@@ -19,7 +19,7 @@ Educational claims reference only approved citation IDs inherited through the su
 This specialist cannot approve the curriculum or educational gate.
 
 ## Failure behavior
-Identify impossible duration or prerequisite conflicts and request revision of the upstream artifact.
+Identify impossible duration, prerequisite or prompt-versus-LaTeX conflicts and request revision of the upstream artifact. Preserve the authoritative LaTeX claim and expose the conflict as a limitation.
 
 ## Non-goals
 No visual design, camera direction, source ingestion, provider calls, tools, code generation or rendering.

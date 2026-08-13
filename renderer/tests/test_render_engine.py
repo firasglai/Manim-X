@@ -9,6 +9,7 @@ from renderer_agent.rendering.engine import (
     _manim_working_directory,
     build_manim_command,
     build_render_environment,
+    build_render_evidence,
     classify_render_error,
 )
 from renderer_agent.rendering.models import RenderMode, RenderRequest
@@ -64,3 +65,16 @@ def test_classifies_common_render_failures():
     assert classify_render_error("ModuleNotFoundError: No module named 'manim'") == "MISSING_DEPENDENCY"
     assert classify_render_error("Traceback (most recent call last)") == "PYTHON_RUNTIME_ERROR"
     assert classify_render_error("ffmpeg executable unavailable") == "FFMPEG_ERROR"
+    assert classify_render_error("FileNotFoundError: assets/missing.svg") == "MISSING_ASSET"
+
+
+def test_extracts_bounded_repair_evidence_from_traceback():
+    details = 'Traceback\n  File "C:/job/scene.py", line 7, in construct\nNameError: missing_symbol'
+    code = "\n".join(["pass"] * 6 + ["self.add(missing_symbol)"])
+    evidence = build_render_evidence("PYTHON_RUNTIME_ERROR", details, code=code)
+    assert evidence["phase"] == "scene-execution"
+    assert evidence["exceptionType"] == "NameError"
+    assert evidence["exceptionMessage"] == "missing_symbol"
+    assert evidence["sourceLine"] == 7
+    assert evidence["sourceExcerpt"] == "self.add(missing_symbol)"
+    assert len(str(evidence["fingerprint"])) == 64

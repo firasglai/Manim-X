@@ -14,6 +14,7 @@ from uuid import uuid4
 import yaml
 
 from renderer_agent.planning.sol import (
+    DEFAULT_REASONING_EFFORT,
     MODEL,
     SCHEMA_ROOT,
     build_checkpoint_prompt,
@@ -97,6 +98,7 @@ def run_live_case(case: dict[str, Any], suite: dict[str, Any], output_dir: Path,
         params = {
             "projectPath": str(project), "projectId": f"project_{task_id}", "runId": task_id,
             "taskId": task_id, "operation": "create", "targetSceneId": target_scene_id,
+            "model": MODEL, "reasoningEffort": DEFAULT_REASONING_EFFORT,
             "durationSeconds": 45 if case["id"] == "vertical_short" else 30,
             "checkpoint": "educational", "prompt": case["prompt"], "notes": [],
             "renderSettings": {"aspectRatio": "9:16" if case["id"] == "vertical_short" else "16:9",
@@ -144,6 +146,7 @@ def run_live_case(case: dict[str, Any], suite: dict[str, Any], output_dir: Path,
         record = {
             "schemaVersion": 1, "suiteVersion": suite["suiteVersion"],
             "generatorPromptVersion": suite["generatorPromptVersion"], "caseId": case["id"], "model": MODEL,
+            "reasoningEffort": DEFAULT_REASONING_EFFORT,
             "runId": task_id, "artifactIds": list(dict.fromkeys(a["artifactId"] for a in educational["artifacts"] + production["artifacts"])),
             "binary": grades["binary"], "subjective": {**grades["subjective"], "judgePromptVersion": suite["judgePromptVersion"]},
             "manualAudit": audit_result,

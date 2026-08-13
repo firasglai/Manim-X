@@ -1,64 +1,52 @@
-# Design QA — studio workflow layout
+# Design QA - Academia Studio minimal shell
 
-**Source visual truth**
+## Source visual truth
 
-- `design-qa/reference-edit.png` — 1657 x 903 px.
-- `design-qa/reference-code-list.png` — 1908 x 906 px.
-- `design-qa/reference-settings.png` — 1912 x 912 px.
-- `design-qa/reference-code-detail.png` — 1916 x 910 px.
+- `C:/Users/Firas/AppData/Local/Temp/codex-clipboard-93e77333-2200-4743-96b1-291a42801efa.png` - 1892 x 897 px.
+- Requested product additions: expandable project folders and scene chats, synchronized scene Preview and Manim code, LaTeX attachment, brain-icon model control, energy-icon effort control, and a Parameters modal in place of sign-in.
 
-**Implementation evidence**
+## Implementation evidence
 
-- `design-qa/implementation-edit-v2.png`
-- `design-qa/implementation-code-list.png`
-- `design-qa/implementation-settings.png`
-- `design-qa/implementation-code-detail.png`
-- Combined comparisons: `design-qa/comparison-edit-v2.png`, `design-qa/comparison-all.png`, and `design-qa/comparison-code-detail.png`.
+- `design-qa/implementation-academia-v2.png` - final browser capture.
+- `design-qa/comparison-academia-v2.png` - equal-size source/implementation comparison.
+- `design-qa/implementation-parameters.png` - Parameters modal and retained project controls.
 
-**Viewport and normalization**
+## Viewport and state
 
-- Browser-rendered implementation viewport: 1600 x 900 CSS px, device scale factor 1.
-- Implementation screenshots: 1600 x 900 px.
-- Source screenshots were normalized with `object-fit: contain` into equal 1:1 comparison slots; no cropping was used.
-- State: dark desktop workspace; Edit empty state, Code list, Code detail for Energy equation, and Settings defaults.
+- Source viewport: 1892 x 897 px.
+- Browser viewport: 1892 x 898 CSS px at device scale factor 1; the comparison crops the extra bottom pixel for a 1:1 frame.
+- State: sample project expanded, Energy equation selected, AI Chat empty state visible, Preview open, and Manim code visible.
+- Measured implementation geometry: 280 px sidebar; center panel starts at x=287 and is about 806 px wide; output panel starts at x=1100 and is about 792 px wide; composer is about 780 x 145 px at x=300, y=741.
 
-**Full-view comparison evidence**
+## Fidelity review
 
-- `comparison-all.png` confirms the shared project sidebar, three-part tab bar, split workbench/preview composition, three-scene timeline, and bottom project actions across the reference and implementation.
-- `comparison-edit-v2.png` provides a clean equal-slot comparison of the Edit composition after the preview-ratio fix.
+- Layout: the three-panel composition, borders, dark surfaces, header heights, large empty chat canvas, centered prompt suggestions, right-side Preview/code split, and bottom composer track the reference closely.
+- Navigation: project folders retain open/closed states, scene rows remain compact, and the selected scene is highlighted.
+- Chat controls: LaTeX attachment, model, effort, and send controls stay inside the composer without recreating the removed workspace gadget.
+- Preview and code: scene selection uses the existing bounded selection path and updates Preview, global playhead state, and Monaco code together; a short loading veil prevents stale content during switching.
+- Parameters: the bottom-left control opens a modal containing the retained settings, save, export, and final-video actions. No sign-in control is present.
+- Quality: no actionable P0, P1, or P2 visual mismatch remains. The browser fallback title substitutes for a rendered MP4 outside Tauri, and the project tree intentionally shows multiple scenes rather than the reference's single video item.
 
-**Focused region comparison evidence**
+## Comparison history
 
-- `comparison-code-detail.png` compares the dense Monaco editor, toolbar, rendered-class row, preview, timeline, and project bar at readable scale.
-- The Settings and scene-list regions are readable in `comparison-all.png`; no additional crop was required.
+1. Pass 1: the center/right width ratio, suggestions, composer height, and wordmark did not yet align closely enough. Evidence: `design-qa/implementation-academia-v1.png` and `design-qa/comparison-academia-v1.png`.
+2. Fix: matched the source panel proportions, raised the suggestion stack, set the composer to the reference height, refined the wordmark, and tightened output-panel chrome.
+3. Pass 2: passed. Evidence: `design-qa/implementation-academia-v2.png` and `design-qa/comparison-academia-v2.png`.
 
-**Required fidelity surfaces**
+## Primary interactions tested
 
-- Fonts and typography: system UI typography matches the reference's compact desktop character; Monaco preserves Python-specific monospaced syntax styling. Weights and truncation remain readable at 1600 x 900.
-- Spacing and layout rhythm: the 236 px sidebar, three-column tab control, split workspace, 132 px timeline, and centered project bar preserve the reference hierarchy without viewport overflow.
-- Colors and visual tokens: near-black surfaces, neutral gray cards, teal active/focus treatment, yellow edit state, red destructive state, and white primary content track the reference palette.
-- Image quality and asset fidelity: the design contains no photographic or illustrative assets. Existing Lucide icons remain sharp vector library assets; the preview contains editable equation content, not a raster placeholder.
-- Copy and content: all requested controls are present. Labels explicitly mark token usage and AI/provider behavior as illustrative or local so the UI does not claim unavailable capabilities.
-
-**Comparison history**
-
-1. Pass 1 — blocked: the preview canvas collapsed to a 14 px strip because the preview and settings ratio classes shared a height rule. Evidence: `design-qa/implementation-edit-v1.png`.
-2. Fix: added explicit preview width/height resets for 16:9, 9:16, and 1:1 canvases.
-3. Pass 2 — passed: the preview now renders at the intended aspect ratio and no actionable P0, P1, or P2 mismatch remains. Evidence: `design-qa/implementation-edit-v2.png` and `design-qa/comparison-edit-v2.png`.
-
-**Primary interactions tested**
-
-- Edit, Code, and Settings tab navigation.
-- Local prompt submission and honest unconnected-AI response state.
-- Scene-list selection into the Monaco code detail.
-- 9:16 aspect-ratio selection, duration change to 90 seconds, fast model selection, and local rules save.
+- Project folder collapse and expansion.
+- Scene selection updating the Preview title and Monaco source.
+- Sol/Terra model toggle and low/medium/high effort toggle.
+- Parameters modal open/close.
+- Preview hide/show.
 - Console checked after interaction: no warnings or errors.
+- Follow-up Preview action QA: the fullscreen control now targets the complete Preview region and swaps to an accessible `Exit fullscreen preview` action while active; the Download action is disabled without media and delegates to the native MP4 save flow when a recorded preview exists. The refreshed browser shell retained the passed layout with no console warnings or errors.
 
-**Intentional constraints / follow-up polish**
+## Intentional deviation
 
-- Public sharing, support chat, token purchase, real generation, unrestricted imports, scene deletion, local persistence, rendering, and MP4 export are omitted or disabled because they are outside this increment or PRD non-goals.
-- The implementation keeps the project sidebar visible in Edit because the other reference states establish it as persistent workspace navigation.
+- The visible Timeline and bottom ProjectBar are not rendered, as requested. Their underlying state and actions remain available through scene playback and Parameters. This is recorded in `docs/decisions/0014-minimal-shell-hides-timeline-and-project-bar.md` because FR-095 currently says the whole-project timeline remains present.
 
-**Final result**
+## Final result
 
 final result: passed

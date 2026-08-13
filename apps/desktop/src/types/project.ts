@@ -1,3 +1,12 @@
+export type VideoCategory = "General" | "Math" | "Physics" | "Chemistry";
+export interface ReferenceTemplateDescriptor { id:string; version:string; title:string; description:string; category:VideoCategory; tags:string[]; sceneClass:string; manimVersion:string; sourceHash:string; }
+export interface ReferenceTemplateContent { descriptor:ReferenceTemplateDescriptor; source:string; }
+export interface ReferenceTemplateRef { templateId:string; templateVersion:string; templateHash:string; title:string; category:VideoCategory; }
+export interface ArtifactRef { artifactId:string; revision:number; contentHash:string; }
+export interface ThemeToken { id:string; label:string; color:string; }
+export interface ProjectStyleContent { typography:{fontFamily:string;headlineSize:number;bodySize:number;mathSize:number;mathRenderer:"latex"};palette:{background:string;text:string;accents:string[];tokens:ThemeToken[]};layout:{safeMarginPercent:number;rules:string[]};camera:string[];pacing:string[];captions:string[];accessibility:string[]; }
+export interface ProjectStyleState { active:({content:ProjectStyleContent}&Record<string,unknown>)|null; activeRef:ArtifactRef|null; mismatchedSceneIds:string[]; }
+export interface StyleExportAcknowledgement { activeStyleHash:string; sceneIds:string[]; }
 export interface RenderSettings { aspectRatio: string; width: number; height: number; fps: number; backgroundColor: string; }
 export interface ProjectTemplateLibrary { manifestPath: "templates/manifest.json"; packId: string; packVersion: string; manifestHash: string; }
 export interface TemplateOrigin { templateId: string; templateVersion: string; templateHash: string; }
@@ -6,8 +15,8 @@ export interface TemplateListItem { descriptor: TemplateDescriptor; compatible: 
 export interface TemplateLibraryError { code: string; message: string; }
 export interface TemplateLibrarySnapshot { initialized: boolean; library: ProjectTemplateLibrary | null; templates: TemplateListItem[]; errors: TemplateLibraryError[]; }
 export interface TemplateContent { descriptor: TemplateDescriptor; source: string; }
-export interface SceneRecord { id: string; title: string; className: string; codePath: string; order: number; durationSeconds: number | null; previewPath: string | null; finalPath: string | null; thumbnailPath: string | null; templateOrigin?: TemplateOrigin | null; currentCodeHash: string; lastRenderHash: string | null; finalRenderHash?: string | null; status: "empty" | "modified" | "queued" | "rendering" | "ready" | "failed" | "cancelled"; createdAt: string; updatedAt: string; }
-export interface ProjectDocument { schemaVersion: 1; id: string; title: string; createdAt: string; updatedAt: string; engine: { name: "manim-ce"; version: string }; renderSettings: RenderSettings; templateLibrary?: ProjectTemplateLibrary | null; sceneOrder: string[]; scenes: SceneRecord[]; }
+export interface SceneRecord { id: string; title: string; className: string; codePath: string; order: number; durationSeconds: number | null; previewPath: string | null; finalPath: string | null; thumbnailPath: string | null; templateOrigin?: TemplateOrigin | null; styleCharterRef?: ArtifactRef | null; currentCodeHash: string; lastRenderHash: string | null; finalRenderHash?: string | null; status: "empty" | "modified" | "queued" | "rendering" | "ready" | "failed" | "cancelled"; createdAt: string; updatedAt: string; }
+export interface ProjectDocument { schemaVersion: 1; id: string; title: string; createdAt: string; updatedAt: string; engine: { name: "manim-ce"; version: string }; renderSettings: RenderSettings; templateLibrary?: ProjectTemplateLibrary | null; activeStyleCharter?: ArtifactRef | null; sceneOrder: string[]; scenes: SceneRecord[]; }
 export interface ProjectSnapshot { rootPath: string; project: ProjectDocument; }
 export interface SceneUpdate { title?: string; className?: string; }
 export interface ArtifactRevisionRequest { artifactType: string; sceneId?: string; artifact: Record<string, unknown>; }

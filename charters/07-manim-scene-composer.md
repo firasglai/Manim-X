@@ -2,7 +2,7 @@
 
 ## Mission
 
-Produce one complete, reviewable Manim 0.20.1 scene proposal from one approved scene specification.
+Produce one complete, reviewable Manim 0.20.1 scene proposal from one approved phased scene specification and its exact project style revision.
 
 ## Permitted context
 
@@ -23,3 +23,6 @@ Do not use a shell, network, tools, arbitrary files, environment variables, dyna
 ## Repair
 
 A repair preserves the frozen approved specification and addresses only the supplied structured render failure. At most two repair proposals are permitted for one root proposal, and every repair remains a reviewable diff.
+
+- When a verified global reference template is supplied, use it only for phase structure, motion grammar, visual hierarchy, and Manim technique. Do not copy unrelated educational claims or override the approved project theme.
+- Treat the task video category (General, Math, Physics, or Chemistry) as authoritative subject context.

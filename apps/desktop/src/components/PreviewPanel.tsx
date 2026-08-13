@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef } from "react";
-import { LoaderCircle, Maximize2, Pause, Play, RotateCcw, Volume2 } from "lucide-react";
+import MuxPlayer, { type MuxPlayerCSSProperties, type MuxPlayerRefAttributes } from "@mux/mux-player-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Download, LoaderCircle, Maximize2, Minimize2, MonitorPlay, X } from "lucide-react";
 import type { AspectRatio, SceneSummary } from "../state/studioStore";
 import type { RenderStatus } from "../state/renderStore";
 import type { PendingSeek } from "../state/playbackStore";
@@ -21,12 +22,25 @@ interface Props {
   renderStatus: RenderStatus;
   elapsedMs: number;
   outdated: boolean;
+  switching?: boolean;
+  onClose?: () => void;
+  onDownload: () => Promise<void>;
   onCancel: () => void;
   onPlaybackError: (message: string) => void;
 }
 
-export function PreviewPanel({ scene, aspectRatio, isPlaying, onPlayingChange, localTimeSeconds, durationSeconds, pendingSeek, onSeekRequest, onMediaTimeChange, onDurationChange, onSeekApplied, onEnded, previewUrl, renderStatus, elapsedMs, outdated, onCancel, onPlaybackError }: Props) {
-  const videoRef = useRef<HTMLVideoElement>(null);
+const playerStyle: MuxPlayerCSSProperties = {
+  width: "100%",
+  height: "100%",
+  "--media-object-fit": "contain",
+  "--media-object-position": "center",
+};
+
+export function PreviewPanel({ scene, aspectRatio, isPlaying, onPlayingChange, durationSeconds, pendingSeek, onMediaTimeChange, onDurationChange, onSeekApplied, onEnded, previewUrl, renderStatus, elapsedMs, outdated, switching = false, onClose, onDownload, onCancel, onPlaybackError }: Props) {
+  const panelRef = useRef<HTMLElement>(null);
+  const videoRef = useRef<MuxPlayerRefAttributes>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const active = renderStatus === "queued" || renderStatus === "rendering";
 
   const applyPendingSeek = useCallback(() => {
@@ -60,37 +74,56 @@ export function PreviewPanel({ scene, aspectRatio, isPlaying, onPlayingChange, l
     }
   }, [isPlaying, previewUrl, onPlayingChange]);
 
-  const replay = () => {
-    onSeekRequest(0);
-    onPlayingChange(true);
-  };
+  useEffect(() => {
+    const syncFullscreen = () => setIsFullscreen(document.fullscreenElement === panelRef.current);
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, []);
+
   const reportDuration = () => {
     const duration = videoRef.current?.duration;
     if (typeof duration === "number" && Number.isFinite(duration) && duration > 0) onDurationChange(duration);
     applyPendingSeek();
   };
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (panelRef.current?.requestFullscreen) await panelRef.current.requestFullscreen();
+      else onPlaybackError("Fullscreen is not available in this window.");
+    } catch {
+      onPlaybackError("The Preview could not enter fullscreen mode.");
+    }
+  };
+  const download = async () => {
+    if (!previewUrl || downloading) return;
+    setDownloading(true);
+    try {
+      await onDownload();
+    } catch {
+      onPlaybackError("The rendered preview could not be downloaded.");
+    } finally {
+      setDownloading(false);
+    }
+  };
 
-  return <section className="preview-panel" aria-label="Scene preview">
-    <div className="preview-topline">
-      <div><span>Preview</span><strong>{scene.title}</strong></div>
-      {active
-        ? <div className="render-state"><LoaderCircle size={13} />{renderStatus} {(elapsedMs / 1000).toFixed(1)}s<button onClick={onCancel}>Cancel</button></div>
-        : <><span className="preview-quality">480p · 15 fps</span>{outdated && <span className="preview-stale">Outdated</span>}</>}
-    </div>
+  return <section ref={panelRef} className="preview-panel" aria-label="Scene preview">
+    <header className="panel-heading preview-heading">
+      <div><MonitorPlay size={15}/><strong>Preview</strong><span>{scene.title}</span></div>
+      <div className="panel-heading-actions">
+        <button type="button" aria-label="Download preview" disabled={!previewUrl || downloading} onClick={() => void download()}>{downloading ? <LoaderCircle className="is-spinning" size={14}/> : <Download size={14}/>}</button>
+        <button type="button" aria-label={isFullscreen ? "Exit fullscreen preview" : "Fullscreen preview"} disabled={!previewUrl} onClick={() => void toggleFullscreen()}>{isFullscreen ? <Minimize2 size={14}/> : <Maximize2 size={14}/>}</button>
+        {onClose && <button type="button" aria-label="Hide Preview" onClick={onClose}><X size={14}/></button>}
+      </div>
+    </header>
+
     <div className="preview-stage">
       <div className={`preview-canvas ratio-${aspectRatio.replace(":", "-")}`}>
         {previewUrl
-          ? <video ref={videoRef} className="preview-video" src={previewUrl} controls onLoadedMetadata={reportDuration} onDurationChange={reportDuration} onTimeUpdate={() => onMediaTimeChange(videoRef.current?.currentTime ?? 0)} onSeeking={() => onMediaTimeChange(videoRef.current?.currentTime ?? 0)} onPlay={() => onPlayingChange(true)} onPause={() => onPlayingChange(false)} onEnded={() => { onMediaTimeChange(videoRef.current?.duration ?? durationSeconds); onPlayingChange(false); onEnded(); }} onError={() => onPlaybackError("The rendered preview could not be loaded. Reopen the project and render again.")} />
-          : <div className="preview-empty"><Play size={24} /><span>{active ? "Rendering preview…" : "Render the saved scene to create a preview"}</span></div>}
+          ? <MuxPlayer ref={videoRef} className="preview-video mux-preview-player" style={playerStyle} src={previewUrl} title={scene.title} preload="metadata" playsInline disableTracking disableCookies proudlyDisplayMuxBadge={false} onLoadedMetadata={reportDuration} onDurationChange={reportDuration} onTimeUpdate={() => onMediaTimeChange(videoRef.current?.currentTime ?? 0)} onSeeking={() => onMediaTimeChange(videoRef.current?.currentTime ?? 0)} onPlay={() => onPlayingChange(true)} onPause={() => onPlayingChange(false)} onEnded={() => { onMediaTimeChange(videoRef.current?.duration ?? durationSeconds); onPlayingChange(false); onEnded(); }} onError={() => onPlaybackError("The rendered preview could not be loaded. Reopen the project and render again.")} />
+          : <div className="preview-empty"><MonitorPlay size={27}/><strong>{scene.title}</strong><span>{active ? "Rendering preview…" : "Render this scene to display its video"}</span></div>}
+        {(switching || active) && <div className="panel-switch-loader" role="status"><LoaderCircle className="is-spinning" size={18}/>{switching ? "Loading scene…" : `${renderStatus} ${(elapsedMs / 1000).toFixed(1)}s`}{active && <button type="button" onClick={onCancel}>Cancel</button>}</div>}
       </div>
     </div>
-    <div className="preview-controls">
-      <button aria-label={isPlaying ? "Pause preview" : "Play preview"} disabled={!previewUrl} onClick={() => onPlayingChange(!isPlaying)}>{isPlaying ? <Pause size={15} /> : <Play size={15} />}</button>
-      <span>{`${localTimeSeconds.toFixed(1)}s / ${durationSeconds.toFixed(1)}s`}</span>
-      <input className="preview-progress" type="range" min="0" max={Math.max(durationSeconds, 0.01)} step="0.01" value={Math.min(localTimeSeconds, Math.max(durationSeconds, 0.01))} aria-label="Preview playhead" disabled={!previewUrl} onChange={(event) => onSeekRequest(Number(event.target.value))} />
-      <button aria-label="Replay preview" disabled={!previewUrl} onClick={replay}><RotateCcw size={15} /></button>
-      <button aria-label="Preview volume"><Volume2 size={15} /></button>
-      <button aria-label="Fullscreen preview"><Maximize2 size={15} /></button>
-    </div>
+    {outdated && <span className="preview-stale preview-stale-overlay">Outdated preview</span>}
   </section>;
 }

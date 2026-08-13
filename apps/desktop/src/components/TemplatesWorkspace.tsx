@@ -1,52 +1,53 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, Code2, LayoutTemplate, Plus, RefreshCw, Search } from "lucide-react";
-import type { TemplateContent, TemplateLibrarySnapshot } from "../types/project";
+import { Check, Clipboard, Code2, LayoutTemplate, RefreshCw, Search, X } from "lucide-react";
+import type { ReferenceTemplateContent, ReferenceTemplateDescriptor } from "../types/project";
 
 interface Props {
-  projectOpen: boolean;
-  snapshot: TemplateLibrarySnapshot | null;
-  source: TemplateContent | null;
+  templates: ReferenceTemplateDescriptor[];
+  preview: ReferenceTemplateContent | null;
   loading: boolean;
-  thumbnailUrl: (relativePath: string, hash: string) => string | null;
-  onInitialize: () => void;
   onRefresh: () => void;
   onPreview: (templateId: string) => void;
-  onCreate: (templateId: string, suggestedTitle: string) => void;
+  onClosePreview: () => void;
+  onCopyReference: (templateId: string) => Promise<void> | void;
+  onClose: () => void;
 }
 
-export function TemplatesWorkspace({
-  projectOpen, snapshot, source, loading, thumbnailUrl,
-  onInitialize, onRefresh, onPreview, onCreate,
-}: Props) {
+const referenceCode = (templateId: string) => `@reference:${templateId}`;
+
+export function TemplatesWorkspace({ templates, preview, loading, onRefresh, onPreview, onClosePreview, onCopyReference, onClose }: Props) {
   const [query, setQuery] = useState("");
-  const [tag, setTag] = useState("all");
-  const tags = useMemo(() => Array.from(new Set(snapshot?.templates.flatMap((item) => item.descriptor.tags) ?? [])).sort(), [snapshot]);
-  const templates = useMemo(() => {
+  const [category, setCategory] = useState("All");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const categories = useMemo(() => ["All", ...Array.from(new Set(templates.map((item) => item.category)))], [templates]);
+  const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return (snapshot?.templates ?? []).filter(({ descriptor }) => {
-      const matchesTag = tag === "all" || descriptor.tags.includes(tag);
-      const matchesQuery = !needle || [descriptor.title, descriptor.description, ...descriptor.tags].some((value) => value.toLowerCase().includes(needle));
-      return matchesTag && matchesQuery;
-    });
-  }, [snapshot, query, tag]);
+    return templates.filter((item) => (category === "All" || item.category === category)
+      && (!needle || [item.title, item.description, ...item.tags].some((value) => value.toLowerCase().includes(needle))));
+  }, [templates, query, category]);
 
-  if (!projectOpen) return <section className="template-empty"><LayoutTemplate size={30}/><h2>Open a project to view templates</h2><p>Template libraries live inside each portable project folder.</p></section>;
-  if (loading && !snapshot) return <section className="template-empty"><RefreshCw className="is-spinning" size={26}/><p>Reading the project template library…</p></section>;
-  if (!snapshot?.initialized) return <section className="template-empty"><LayoutTemplate size={30}/><h2>Initialize Template Library</h2><p>Copy the bundled EVS starter scenes into this project. Existing template folders are never overwritten.</p><button onClick={onInitialize} disabled={loading}><Plus size={15}/>Initialize Template Library</button></section>;
+  const copyReference = async (templateId: string) => {
+    await onCopyReference(templateId);
+    setCopiedId(templateId);
+  };
 
-  return <section className="templates-workspace">
-    <header className="templates-heading"><div><span>Project template pack</span><h2>{snapshot.library?.packId ?? "Unavailable"} <small>v{snapshot.library?.packVersion ?? "?"}</small></h2></div><button aria-label="Refresh templates" onClick={onRefresh} disabled={loading}><RefreshCw size={15}/></button></header>
-    {snapshot.errors.length > 0 && <div className="template-errors" role="alert">{snapshot.errors.map((error) => <p key={`${error.code}-${error.message}`}><AlertTriangle size={14}/><span><strong>{error.code}</strong>{error.message}</span></p>)}</div>}
-    <div className="template-controls"><label><Search size={14}/><span className="visually-hidden">Search templates</span><input aria-label="Search templates" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search templates"/></label><select aria-label="Filter templates by tag" value={tag} onChange={(event) => setTag(event.target.value)}><option value="all">All tags</option>{tags.map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
-    <div className="template-browser"><div className="template-grid">{templates.map(({ descriptor, compatible, compatibilityErrors }) => {
-      const image = thumbnailUrl(descriptor.thumbnailPath, descriptor.codeHash);
-      return <article className="template-card" key={descriptor.id}>
-        <div className="template-thumbnail">{image ? <img src={image} alt={`${descriptor.title} template thumbnail`}/> : <LayoutTemplate size={28}/>}</div>
-        <div className="template-card-copy"><h3>{descriptor.title}</h3><p>{descriptor.description}</p><div className="template-tags">{descriptor.tags.map((value) => <span key={value}>{value}</span>)}</div><small>Manim {descriptor.manimVersion} · {descriptor.supportedAspectRatios.join(" · ")}</small>{!compatible && <ul>{compatibilityErrors.map((error) => <li key={error}>{error}</li>)}</ul>}</div>
-        <div className="template-card-actions"><button onClick={() => onPreview(descriptor.id)}><Code2 size={13}/>Preview source</button><button className="template-create" disabled={!compatible} onClick={() => onCreate(descriptor.id, descriptor.title)}><Plus size={13}/>Create scene</button></div>
-      </article>;
-    })}{templates.length === 0 && snapshot.errors.length === 0 && <p className="template-no-results">No templates match this filter.</p>}</div>
-      <aside className="template-source"><div><span>Source preview</span>{source && <strong>{source.descriptor.sceneClass}</strong>}</div>{source ? <pre><code>{source.source}</code></pre> : <p>Select “Preview source” to inspect a template without executing it.</p>}</aside>
-    </div>
+  return <section className="templates-workspace global-reference-workspace" aria-label="Templates page">
+    <header className="templates-heading">
+      <div><span>Bundled global catalog</span><h2>Templates <small>{templates.length} examples</small></h2><p>Preview a template, then copy its reference code into any new-scene or scene chat.</p></div>
+      <div className="templates-heading-actions"><button aria-label="Refresh templates" onClick={onRefresh} disabled={loading}><RefreshCw className={loading ? "is-spinning" : undefined} size={15}/></button><button aria-label="Close Templates" onClick={onClose}><X size={16}/></button></div>
+    </header>
+    <div className="template-controls"><label><Search size={14}/><span className="visually-hidden">Search templates</span><input aria-label="Search templates" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search templates"/></label><select aria-label="Filter templates by category" value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((value) => <option key={value}>{value}</option>)}</select></div>
+    <div className="template-grid">{visible.map((descriptor) => <article className="template-card reference-template-card" key={descriptor.id}>
+      <div className="template-thumbnail reference-thumbnail"><LayoutTemplate size={30}/><span>{descriptor.category}</span></div>
+      <div className="template-card-copy"><h3>{descriptor.title}</h3><p>{descriptor.description}</p><div className="template-tags">{descriptor.tags.map((value) => <span key={value}>{value}</span>)}</div><code className="template-reference-code">{referenceCode(descriptor.id)}</code><small>Manim {descriptor.manimVersion} · {descriptor.sceneClass}</small></div>
+      <div className="template-card-actions"><button onClick={() => onPreview(descriptor.id)}><Code2 size={13}/>Preview</button><button className="template-create" aria-label={`Copy reference for ${descriptor.title}`} onClick={() => void copyReference(descriptor.id)}>{copiedId === descriptor.id ? <Check size={13}/> : <Clipboard size={13}/>} {copiedId === descriptor.id ? "Copied" : "Copy reference"}</button></div>
+    </article>)}{visible.length === 0 && !loading && <p className="template-no-results">No templates match this filter.</p>}</div>
+
+    {preview && <div className="template-preview-backdrop" role="presentation" onMouseDown={onClosePreview}>
+      <section className="template-preview-modal" role="dialog" aria-modal="true" aria-label={`Template preview: ${preview.descriptor.title}`} onMouseDown={(event) => event.stopPropagation()}>
+        <header><div><LayoutTemplate size={17}/><span><strong>{preview.descriptor.title}</strong><small>{preview.descriptor.category} · Manim {preview.descriptor.manimVersion}</small></span></div><button aria-label="Close template preview" onClick={onClosePreview}><X size={16}/></button></header>
+        <div className="template-preview-body"><p>{preview.descriptor.description}</p><div className="template-preview-reference"><code>{referenceCode(preview.descriptor.id)}</code><button aria-label={`Copy reference for ${preview.descriptor.title}`} onClick={() => void copyReference(preview.descriptor.id)}><Clipboard size={13}/>Copy reference</button></div><pre><code>{preview.source}</code></pre></div>
+      </section>
+    </div>}
   </section>;
 }

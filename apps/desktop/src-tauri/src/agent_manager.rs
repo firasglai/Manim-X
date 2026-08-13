@@ -1,7 +1,7 @@
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     env,
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
@@ -27,12 +27,14 @@ pub struct AgentStatus {
 }
 
 type PendingRequests = Arc<Mutex<HashMap<String, mpsc::Sender<Value>>>>;
+type ActiveRenderJobs = Arc<Mutex<HashSet<String>>>;
 
 #[derive(Default)]
 pub struct AgentManager {
     child: Option<Child>,
     stdin: Option<ChildStdin>,
     pending: PendingRequests,
+    active_render_jobs: ActiveRenderJobs,
     next_request_id: u64,
 }
 
@@ -66,7 +68,12 @@ impl AgentManager {
                         .stdout
                         .take()
                         .ok_or("Python agent stdout was not available.")?;
-                    spawn_reader(stdout, self.pending.clone(), app);
+                    spawn_reader(
+                        stdout,
+                        self.pending.clone(),
+                        self.active_render_jobs.clone(),
+                        app,
+                    );
                     self.stdin = Some(stdin);
                     self.child = Some(child);
                     return Ok(self.status("Renderer agent started."));
@@ -83,6 +90,13 @@ impl AgentManager {
     pub fn check_dependencies(&mut self) -> Result<Value, String> {
         let response = self.request("checkDependencies", json!({}), Duration::from_secs(30))?;
         completed_result(response)
+    }
+
+    pub fn active_render_job_ids(&self) -> Vec<String> {
+        self.active_render_jobs
+            .lock()
+            .map(|jobs| jobs.iter().cloned().collect())
+            .unwrap_or_default()
     }
 
     pub fn detect_scene_classes(&mut self, code: String) -> Result<Value, String> {
@@ -130,6 +144,10 @@ impl AgentManager {
 
     pub fn check_codex(&mut self) -> Result<Value, String> {
         completed_result(self.request("checkCodex", json!({}), Duration::from_secs(30))?)
+    }
+
+    pub fn prepare_latex_retrieval(&mut self, params: Value) -> Result<Value, String> {
+        self.request("prepareLatexRetrieval", params, Duration::from_secs(60))
     }
 
     pub fn start_planning(&mut self, method: &str, params: Value) -> Result<Value, String> {
@@ -285,7 +303,12 @@ impl Drop for AgentManager {
     }
 }
 
-fn spawn_reader(stdout: std::process::ChildStdout, pending: PendingRequests, app: AppHandle) {
+fn spawn_reader(
+    stdout: std::process::ChildStdout,
+    pending: PendingRequests,
+    active_render_jobs: ActiveRenderJobs,
+    app: AppHandle,
+) {
     thread::spawn(move || {
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
@@ -305,6 +328,23 @@ fn spawn_reader(stdout: std::process::ChildStdout, pending: PendingRequests, app
                     Some("planning") => PLANNING_EVENT,
                     _ => RENDER_EVENT,
                 };
+                if channel == RENDER_EVENT {
+                    if let Some(job_id) = message.pointer("/result/jobId").and_then(Value::as_str) {
+                        if let Ok(mut jobs) = active_render_jobs.lock() {
+                            if matches!(
+                                message.get("event").and_then(Value::as_str),
+                                Some("queued" | "started" | "progress")
+                            ) {
+                                jobs.insert(job_id.to_owned());
+                            } else if matches!(
+                                message.get("event").and_then(Value::as_str),
+                                Some("completed" | "failed")
+                            ) {
+                                jobs.remove(job_id);
+                            }
+                        }
+                    }
+                }
                 if channel == PLANNING_EVENT
                     && message.get("event").and_then(Value::as_str) == Some("completed")
                 {
@@ -334,6 +374,23 @@ fn spawn_reader(stdout: std::process::ChildStdout, pending: PendingRequests, app
                             }
                         });
                     if let Err(error) = commit {
+                        if let Some(task_id) = message
+                            .pointer("/result/runId")
+                            .and_then(Value::as_str)
+                            .filter(|value| value.starts_with("task_"))
+                        {
+                            if let Ok(mut project) = app.state::<Mutex<ProjectManager>>().lock() {
+                                let persisted_error = json!({
+                                    "category": "CHECKPOINT_COMMIT_FAILED",
+                                    "message": error.clone(),
+                                });
+                                let _ = project.record_scene_task_job_outcome(
+                                    task_id,
+                                    "failed",
+                                    Some(&persisted_error),
+                                );
+                            }
+                        }
                         let failure = json!({
                             "id": id, "event": "failed",
                             "result": message.get("result").cloned().unwrap_or(Value::Null),
@@ -374,6 +431,15 @@ fn spawn_reader(stdout: std::process::ChildStdout, pending: PendingRequests, app
                 }
                 let _ = app.emit(channel, message);
             }
+        }
+        if let Ok(mut jobs) = active_render_jobs.lock() {
+            jobs.clear();
+        }
+        if let Ok(mut project) = app.state::<Mutex<ProjectManager>>().lock() {
+            let _ = project.reconcile_orphaned_scene_tasks(
+                &[],
+                "The renderer process exited before this preview job reached a terminal state.",
+            );
         }
         let _ = app.emit(
             "render://agent-exited",

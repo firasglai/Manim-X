@@ -1,38 +1,99 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { EditWorkspace } from "./EditWorkspace";
-import { ProjectChatSidebar } from "./ProjectChatSidebar";
+import { ProjectSidebar } from "./ProjectSidebar";
 import { SettingsWorkspace } from "./SettingsWorkspace";
 import type { SceneTask } from "../types/agent";
+import { open } from "@tauri-apps/plugin-dialog";
+import { approveLatexAttachment, inspectLatexAttachment, readTaskRetrievalEvidence } from "../services/tauriCommands";
 
 vi.mock("@monaco-editor/react", () => ({
   default: ({value,options}: {value:string;options?:{ariaLabel?:string}}) => <textarea aria-label={options?.ariaLabel ?? "Planning JSON"} value={value} readOnly/>,
   DiffEditor: ({modified}: {modified:string}) => <textarea aria-label="Code diff" value={modified} readOnly/>,
 }));
+vi.mock("@tauri-apps/plugin-dialog",()=>({open:vi.fn()}));
 vi.mock("../services/tauriCommands", () => ({
   listSceneTaskArtifactRevisions: vi.fn(async () => []),
+  inspectLatexAttachment:vi.fn(),
+  approveLatexAttachment:vi.fn(),
+  readTaskRetrievalEvidence:vi.fn(),
 }));
 
 const scene = {id:"scene_1",title:"Existing",className:"ExistingScene",codePath:"scenes/scene_1.py",status:"ready" as const,durationLabel:"12 sec",durationSeconds:12,code:"class ExistingScene(Scene): pass"};
 const task: SceneTask = {schemaVersion:1,taskId:"task_1",runId:"task_1",projectId:"project_1",operation:"create",prompt:"Explain derivatives",durationSeconds:30,targetSceneId:"scene_new",status:"waitingEducationalApproval",createdAt:"2026-08-05T00:00:00Z",updatedAt:"2026-08-05T00:00:00Z",approvalGates:{educational:"pending",production:"pending"},artifacts:{"intent-brief":{artifactId:"artifact_1",artifactType:"intent-brief",revision:1,status:"needs_review",contentHash:"a".repeat(64),content:{audience:"Beginners",language:"en",durationSeconds:30,learningObjectives:["Understand slope"],scopeIn:["Basic algebra"]}}},repairAttempts:0,diagnostics:[]};
-const callbacks = {onStart:vi.fn(async()=>{}),onApproveEducational:vi.fn(async()=>{}),onApproveProduction:vi.fn(async()=>{}),onAccept:vi.fn(async()=>{}),onReject:vi.fn(async()=>{}),onRepair:vi.fn(async()=>{}),onRegenerate:vi.fn(async()=>{}),onCancelPlanning:vi.fn(async()=>{}),onCancelRender:vi.fn(async()=>{}),onCopyLegacyPrompt:vi.fn()};
+const callbacks = {onStart:vi.fn(async()=>{}),onApproveEducational:vi.fn(async()=>{}),onApproveProduction:vi.fn(async()=>{}),onAccept:vi.fn(async()=>{}),onReject:vi.fn(async()=>{}),onRepair:vi.fn(async()=>{}),onRetryRender:vi.fn(async()=>{}),onRegenerate:vi.fn(async()=>{}),onCancelPlanning:vi.fn(async()=>{}),onCancelRender:vi.fn(async()=>{}),onCopyLegacyPrompt:vi.fn()};
 const baseProps = {projectOpen:true,scenes:[scene],activeTask:null,legacyOpen:false,legacyPlanning:null,seedPrompt:"",runningTaskId:null,status:"Idle",renderActive:false,renderPercentage:null,renderElapsedMs:0,...callbacks};
 
 describe("project AI chat", () => {
-  it("shows the single Create/Modify composer only for New chat", () => {
+  it("shows only category and timer in the new-scene planning options", () => {
     render(<EditWorkspace {...baseProps}/>);
+    fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
     expect(screen.getByRole("button",{name:"30s"})).toHaveClass("is-active");
+    expect(screen.getByText("Timer")).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Create"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Modify"})).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Reference template")).not.toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Start scene task"})).toBeDisabled();
     expect(screen.queryByLabelText(/notes/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Model: GPT-5.6 Sol"})).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Reasoning effort: Medium"})).toBeInTheDocument();
   });
 
-  it("requires one attached scene in Modify and keeps educational approval in chat", () => {
-    const view = render(<EditWorkspace {...baseProps}/>);
-    fireEvent.click(screen.getByRole("button",{name:"Modify"}));
-    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Make it clearer"}});
+  it("resolves a copied template reference code into the bounded task request", async () => {
+    const onStart=vi.fn(async()=>{});
+    const reference={id:"permutations-combinations",version:"1.0.0",title:"Permutations vs combinations",description:"Phased tree",category:"Math" as const,tags:["phases"],sceneClass:"PermutationsCombinations",manimVersion:"0.20.1",sourceHash:"a".repeat(64)};
+    render(<EditWorkspace {...baseProps} onStart={onStart} referenceTemplates={[reference]}/>);
+    fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
+    fireEvent.change(screen.getByLabelText("Video category"),{target:{value:"Math"}});
+    fireEvent.click(screen.getByRole("button",{name:"Model: GPT-5.6 Sol"}));
+    fireEvent.click(screen.getByRole("button",{name:"Reasoning effort: Medium"}));
+    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:`@reference:${reference.id}\nExplain combinations`}});
+    expect(screen.getByText(reference.title)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
+    expect(onStart).toHaveBeenCalledWith({operation:"create",prompt:"Explain combinations",durationSeconds:30,videoCategory:"Math",referenceTemplateId:reference.id,model:"gpt-5.6-terra",reasoningEffort:"high"});
+  });
+  it("inspects, explicitly confirms, replaces, and submits an approved LaTeX attachment", async()=>{
+    const onStart=vi.fn(async()=>{});
+    const approved={schemaVersion:1 as const,sourceId:"source_latex_abc",citationId:"SRC_LATEX_ABC",title:"lesson.tex",checksum:"a".repeat(64),byteSize:240,lineCount:12,storedRelativePath:`planning/approved-sources/${"a".repeat(64)}.tex`};
+    vi.mocked(open).mockResolvedValueOnce("C:\\Docs\\bad.tex").mockResolvedValueOnce("C:\\Docs\\lesson.tex");
+    vi.mocked(inspectLatexAttachment).mockResolvedValueOnce({valid:false,title:"bad.tex",checksum:null,byteSize:10,lineCount:1,preview:"",diagnostics:[{code:"LATEX_UNSAFE_COMMAND",message:"unsafe",line:1}]})
+      .mockResolvedValueOnce({valid:true,title:"lesson.tex",checksum:"a".repeat(64),byteSize:240,lineCount:12,preview:"\\section{A}",diagnostics:[]});
+    vi.mocked(approveLatexAttachment).mockResolvedValueOnce(approved);
+    render(<EditWorkspace {...baseProps} onStart={onStart}/>);
+    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Explain the theorem"}});
+    fireEvent.click(screen.getByRole("button",{name:"Attach LaTeX source"}));
+    expect(await screen.findByText(/LATEX_UNSAFE_COMMAND/)).toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Start scene task"})).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Attach scene"),{target:{value:"scene_1"}});
+    fireEvent.click(screen.getByRole("button",{name:"Remove LaTeX attachment"}));
+    fireEvent.click(screen.getByRole("button",{name:"Attach LaTeX source"}));
+    fireEvent.click(await screen.findByRole("button",{name:"Confirm immutable LaTeX attachment"}));
+    await waitFor(()=>expect(screen.getByText("lesson.tex / 12 lines")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({latexSourceRef:approved,prompt:"Explain the theorem"}));
+  });
+
+  it("reconstructs the persisted attachment and ranked evidence before educational approval", async()=>{
+    const withEvidence:SceneTask={...task,sourceRefs:[{schemaVersion:1,sourceId:"source_latex_abc",citationId:"SRC_LATEX_ABC",title:"lesson.tex",checksum:"a".repeat(64),byteSize:240,lineCount:12,storedRelativePath:`planning/approved-sources/${"a".repeat(64)}.tex`}],retrievalEvidenceRefs:[{bundleId:`evidence_${"b".repeat(24)}`,contentHash:"b".repeat(64)}]};
+    vi.mocked(readTaskRetrievalEvidence).mockResolvedValueOnce({schemaVersion:1,bundleId:`evidence_${"b".repeat(24)}`,contentHash:"b".repeat(64),sourcePackRef:{artifactId:"source",revision:1,contentHash:"c".repeat(64)},query:"derivative",queryHash:"d".repeat(64),toolVersions:{extractor:"v1"},settings:{method:"lucene"},orderedChunks:[{rank:1,chunkId:"chunk_0001",sourceId:"source_latex_abc",citationId:"SRC_LATEX_ABC",sourceTitle:"lesson.tex",score:1.25,locator:{sectionPath:["Derivative"],startLine:8,endLine:12},excerpt:"The derivative is a local rate.",contentHash:"e".repeat(64)}]});
+    render(<EditWorkspace {...baseProps} activeTask={withEvidence}/>);
+    expect(screen.getByText("lesson.tex / 12 lines")).toBeInTheDocument();
+    expect(await screen.findByText("Source evidence / 1 excerpts")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Source evidence / 1 excerpts"));
+    expect(screen.getByText(/lines 8-12/)).toBeInTheDocument();
+    expect(screen.getByText(/BM25 1.250000/)).toBeInTheDocument();
+  });
+  it("infers Modify from a scene session and keeps its timer fixed", () => {
+    const onStart=vi.fn(async()=>{});
+    const completedTask:SceneTask={...task,operation:"modify",targetSceneId:"scene_1",status:"completed"};
+    const view = render(<EditWorkspace {...baseProps} activeTask={completedTask} sceneSessionId="scene_1" onStart={onStart}/>);
+    fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
+    expect(screen.getByText("12s")).toBeInTheDocument();
+    expect(screen.getByText("kept from this scene")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Attach scene")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Make it clearer"}});
     expect(screen.getByRole("button",{name:"Start scene task"})).toBeEnabled();
+    fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({operation:"modify",prompt:"Make it clearer",targetSceneId:"scene_1"}));
     view.rerender(<EditWorkspace {...baseProps} activeTask={task} status="Educational review"/>);
     expect(screen.getByRole("button",{name:"Approve & continue"})).toBeEnabled();
     fireEvent.click(screen.getByText("View educational plan details"));
@@ -41,11 +102,21 @@ describe("project AI chat", () => {
 
   it("shows real indeterminate AI activity without a fabricated percentage", () => {
     const planningTask = {...task,status:"planningEducational" as const,latestJobId:"planning_1"};
-    render(<EditWorkspace {...baseProps} activeTask={planningTask} runningTaskId="task_1" status="Building educational plan"/>);
+    render(<EditWorkspace {...baseProps} activeTask={planningTask} runningTaskId="task_1" status="Checking educational artifacts" reasoningTrace={["Starting the bounded AI task","Organizing the learning goal","Checking educational artifacts"]}/>);
     expect(screen.getByText("Building the educational plan")).toBeInTheDocument();
-    expect(screen.getAllByText("Building educational plan")).toHaveLength(2);
+    expect(screen.getAllByText("Checking educational artifacts")).toHaveLength(2);
+    expect(screen.getByText("Live reasoning summary")).toBeInTheDocument();
+    expect(screen.getByText(/private chain-of-thought is not captured/i)).toBeInTheDocument();
     expect(screen.getByRole("button",{name:/Stop generation/})).toBeEnabled();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
+  it("offers a visual-planning retry when validation fails before Manim runs", () => {
+    const failedTask:SceneTask={...task,status:"failed",approvalGates:{educational:"approved",production:"pending"},diagnostics:[{code:"AREA_BOUNDS_INVALID",message:"Area header_area is outside the project safe frame.",createdAt:"2026-08-13T00:00:00Z"}]};
+    render(<EditWorkspace {...baseProps} activeTask={failedTask}/>);
+    expect(screen.getByText("Planning output was rejected before Manim ran.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:/Retry visual planning/}));
+    expect(callbacks.onRegenerate).toHaveBeenCalledWith("task_1","style-charter");
   });
 
   it("shows render percentage only when the render event supplies it", () => {
@@ -69,24 +140,37 @@ describe("project AI chat", () => {
     render(<EditWorkspace {...baseProps} activeTask={failedTask} status="Failed"/>);
     fireEvent.click(screen.getByRole("button",{name:/Repair \(1 left\)/}));
     expect(callbacks.onRepair).toHaveBeenCalledWith("task_1");
+    fireEvent.click(screen.getByRole("button",{name:"Retry preview render"}));
+    expect(callbacks.onRetryRender).toHaveBeenCalledWith("task_1");
   });
 
-  it("lists project tasks newest-first, highlights active work, and exposes New chat", () => {
-    const onNewChat = vi.fn(); const onSelectTask = vi.fn();
-    const newer = {...task,taskId:"task_2",runId:"task_2",prompt:"Animate vectors",createdAt:"2026-08-06T00:00:00Z",updatedAt:"2026-08-06T00:00:00Z",status:"planningEducational" as const};
-    const {rerender} = render(<ProjectChatSidebar projectName="Physics" tasks={[newer,task]} activeTaskId="task_1" activeWorkTaskIds={["task_2"]} legacyAvailable legacyOpen={false} onNewChat={onNewChat} onSelectTask={onSelectTask} onSelectLegacy={vi.fn()}/>);
-    expect(screen.getByText("Animate vectors")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("New chat").closest("button")!);
-    expect(onNewChat).toHaveBeenCalled();
-    fireEvent.click(screen.getByText("Explain derivatives"));
-    expect(onSelectTask).toHaveBeenCalledWith("task_1");
-    expect(screen.getByText("Legacy planning")).toBeInTheDocument();
+  it("expands project folders and selects scene chats from the main sidebar", () => {
+    const onOpenRecent=vi.fn();
+    const onNewChat=vi.fn();
+    const onSelectScene=vi.fn();
+    const onDeleteScene=vi.fn();
+    const sceneTask:SceneTask={...task,operation:"modify",targetSceneId:"scene_1",status:"completed"};
+    const olderTask:SceneTask={...sceneTask,taskId:"task_older",runId:"task_older",createdAt:"2026-08-04T00:00:00Z",updatedAt:"2026-08-04T00:00:00Z"};
+    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen templatesActive={false} recentPaths={["C:\\Projects\\Physics","C:\\Projects\\Biology"]} scenes={[scene]} tasks={[sceneTask,olderTask]} activeWorkTaskIds={[]} legacyAvailable legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenTemplates={vi.fn()} onOpenRecent={onOpenRecent} onNewChat={onNewChat} onSelectScene={onSelectScene} onDeleteScene={onDeleteScene} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
 
-    const projectBTask = {...task,taskId:"task_b",runId:"task_b",prompt:"Animate cell division"};
-    rerender(<ProjectChatSidebar projectName="Biology" tasks={[projectBTask]} activeTaskId="task_b" activeWorkTaskIds={[]} legacyAvailable={false} legacyOpen={false} onNewChat={onNewChat} onSelectTask={onSelectTask} onSelectLegacy={vi.fn()}/>);
-    expect(screen.getByText("Animate cell division")).toBeInTheDocument();
-    expect(screen.queryByText("Animate vectors")).not.toBeInTheDocument();
-    expect(screen.queryByText("Explain derivatives")).not.toBeInTheDocument();
+    const physics=screen.getByRole("button",{name:"Physics"});
+    expect(physics).toHaveAttribute("aria-expanded","true");
+    expect(view.container.querySelector(".project-folder-row .lucide-folder-open")).toBeInTheDocument();
+    expect(screen.getByText("Existing")).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Open Existing"})).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Existing").closest("button")!);
+    expect(onSelectScene).toHaveBeenCalledWith("scene_1","task_1");
+    fireEvent.click(screen.getByRole("button",{name:"Delete Existing"}));
+    expect(onDeleteScene).toHaveBeenCalledWith("scene_1");
+    expect(onSelectScene).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText("New scene chat").closest("button")!);
+    expect(onNewChat).toHaveBeenCalled();
+
+    fireEvent.click(physics);
+    expect(physics).toHaveAttribute("aria-expanded","false");
+    expect(view.container.querySelector(".project-folder-row .lucide-folder")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Biology"}));
+    expect(onOpenRecent).toHaveBeenCalledWith("C:\\Projects\\Biology");
   });
 
   it("keeps legacy project planning read-only and seeds a new chat", () => {
@@ -100,5 +184,31 @@ describe("project AI chat", () => {
     render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={{available:true,ready:false,binary:"codex",version:"0.146.0",versionSupported:true,authenticated:false,authMethod:null,missingFeatures:[],model:"gpt-5.6-sol",message:"Login required",manualCommands:["codex login","codex login --device-auth"]}} execution={null} onCheckCodex={vi.fn()} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
     expect(screen.getByText(/Login: missing/)).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:/^Login$/})).not.toBeInTheDocument();
+  });
+
+  it("renders phased scene, area, and resource review tables", () => {
+    const productionTask: SceneTask = {...task,status:"waitingProductionApproval",artifacts:{...task.artifacts,
+      storyboard:{artifactId:"story",artifactType:"storyboard",revision:1,status:"needs_review",contentHash:"b".repeat(64),content:{scenes:[{sceneId:"scene_new",title:"Combinations"}]}},
+      "scene-spec":{artifactId:"spec",artifactType:"scene-spec",revision:1,status:"needs_review",contentHash:"c".repeat(64),content:{
+        phases:[{phaseNumber:1,name:"Introduction",durationSeconds:4,description:"Pose the question"}],
+        areas:[{id:"center",name:"Center",content:"Tree diagram",notes:"Nodes and edges"}],
+        resources:{manimVersion:"0.20.1",requiresLatex:true,typographyRoles:["headline","math"],assets:[]}
+      }}
+    }};
+    render(<EditWorkspace {...baseProps} activeTask={productionTask}/>);
+    expect(screen.getByText("Introduction")).toBeInTheDocument();
+    expect(screen.getByText("Tree diagram")).toBeInTheDocument();
+    expect(screen.getByText(/Manim 0.20.1/)).toBeInTheDocument();
+  });
+
+  it("edits and activates a shared project theme and exposes mismatched scenes", async () => {
+    const onActivateProjectStyle = vi.fn(async()=>{});
+    render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={null} execution={null}
+      projectStyle={{active:{content:{typography:{fontFamily:"Arial",headlineSize:48,bodySize:32,mathSize:38,mathRenderer:"latex"},palette:{background:"#1A1A2E",text:"#FFFFFF",accents:["#3366FF"],tokens:[{id:"primary",label:"Primary",color:"#3366FF"}]},layout:{safeMarginPercent:5,rules:["Safe"]},camera:["Stable"],pacing:["Measured"],captions:["Short"],accessibility:["Contrast"]}},activeRef:{artifactId:"style",revision:2,contentHash:"a".repeat(64)},mismatchedSceneIds:["scene_1"]}}
+      onActivateProjectStyle={onActivateProjectStyle} onCheckCodex={vi.fn()} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
+    expect(screen.getByText("Revision 2")).toBeInTheDocument();
+    expect(screen.getByText(/1 AI scene use an older theme/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Activate immutable revision"}));
+    expect(onActivateProjectStyle).toHaveBeenCalled();
   });
 });

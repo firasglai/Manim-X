@@ -2,7 +2,30 @@
 
 This register records reviewed upstream commits, license boundaries, extracted concepts and explicit exclusions. Upstream repositories are research sources, not runtime dependencies.
 
-Last reviewed: 2026-08-04. The reviewed main revisions still matched the pinned commits below, so the immutable pins remain unchanged.
+Last reviewed: 2026-08-12. The reviewed main revisions still matched the pinned commits below, so the immutable pins remain unchanged.
+
+## BM25S
+
+- Repository: <https://github.com/xhluca/bm25s>
+- Package: <https://pypi.org/project/bm25s/>
+- Reviewed version and tag: `0.3.10`
+- Reviewed commit: `d2ed652bc853b3f787f0ea15d2aa20ed6b533098`
+- License: Apache License 2.0
+- Decision: [`0013-application-owned-latex-source-pack-and-lexical-retrieval.md`](decisions/0013-application-owned-latex-source-pack-and-lexical-retrieval.md)
+
+Adopted concepts:
+
+- sparse local BM25 indexing and deterministic per-document scoring;
+- the explicit Lucene BM25 method;
+- string-token indexing without a stemmer;
+- persisted, reloadable index arrays under a disposable local cache.
+
+Excluded concepts and extras:
+
+- the high-level file loader, CLI, MCP server and hosted/Hugging Face integrations;
+- bundled multilingual stop-word lists and optional stemming;
+- network index sharing or remote corpus loading;
+- BM25S metadata as application authority: EVS source packs and evidence bundles remain authoritative product-owned contracts.
 
 ## Generative Manim
 

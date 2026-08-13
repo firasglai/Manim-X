@@ -203,6 +203,7 @@ class RenderJobManager:
                         error.details if error else None,
                         stdout=result.stdout_path,
                         stderr=result.stderr_path,
+                        evidence=error.evidence if error else None,
                     ))
                     message["result"] = {"jobId": job.job_id, "sceneId": job.scene_id}
                     self._emit(message)

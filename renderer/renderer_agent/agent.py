@@ -12,6 +12,7 @@ from renderer_agent.scene_analysis import detect_scene_classes
 from renderer_agent.template_validation import validate_template_scene
 from renderer_agent.planning.validation import validate_artifact, validate_artifact_chain, validate_run
 from renderer_agent.planning.sol import PlanningJobManager, check_codex
+from renderer_agent.planning.latex_retrieval import LatexRetrievalFailure, prepare_latex_retrieval
 
 
 class JsonlWriter:
@@ -71,6 +72,8 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                     writer.emit(completed(request_id, validate_run(params.get("run") if isinstance(params, dict) else None)))
                 elif method == "checkCodex":
                     writer.emit(completed(request_id, check_codex()))
+                elif method == "prepareLatexRetrieval":
+                    writer.emit(completed(request_id, prepare_latex_retrieval(params)))
                 elif method in {"startPlanningRun", "resumePlanningRun", "regeneratePlanningStage", "generateSceneCode", "repairSceneCode"}:
                     planning.submit(request_id, params)
                 elif method == "cancelPlanningJob":
@@ -92,6 +95,10 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                     break
                 else:
                     writer.emit(failed(request_id, AgentError("METHOD_NOT_FOUND", f"Unsupported method: {method!r}")))
+            except LatexRetrievalFailure as exc:
+                request_id = message.get("id", "unknown") if isinstance(message, dict) else "unknown"
+                details = json.dumps(exc.details, ensure_ascii=False) if exc.details is not None else None
+                writer.emit(failed(str(request_id), AgentError(exc.code, str(exc), details)))
             except ValueError as exc:
                 request_id = message.get("id", "unknown") if isinstance(message, dict) else "unknown"
                 writer.emit(failed(str(request_id), AgentError("INVALID_REQUEST", str(exc))))

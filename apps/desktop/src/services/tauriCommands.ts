@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { AgentStatus, CodexDoctor, DependencyReport, ExportEvent, PlanningEvent, PlanningExecution, RenderEvent, RenderRequest, SceneTask, SceneTaskJobResult, StartSceneTaskRequest } from "../types/agent";
-import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, RenderRecordRequest, RenderSettings, SceneUpdate, TemplateContent, TemplateLibrarySnapshot } from "../types/project";
+import type { AgentStatus, ApprovedLatexSourceRef, CodexDoctor, DependencyReport, ExportEvent, LatexAttachmentInspection, PlanningEvent, PlanningExecution, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, StartSceneTaskRequest } from "../types/agent";
+import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, ProjectStyleContent, ProjectStyleState, RenderRecordRequest, RenderSettings, SceneUpdate, StyleExportAcknowledgement, TemplateContent, TemplateLibrarySnapshot, ReferenceTemplateContent, ReferenceTemplateDescriptor } from "../types/project";
 
 export function isDesktopRuntime(): boolean { return "__TAURI_INTERNALS__" in window; }
 export async function startRenderAgent(): Promise<AgentStatus> { return invoke("start_render_agent"); }
@@ -10,7 +10,7 @@ export async function stopRenderAgent(): Promise<void> { await invoke("stop_rend
 export async function renderScene(request: RenderRequest): Promise<{ jobId: string; sceneId: string }> { return invoke("render_scene", { request }); }
 export async function cancelRender(jobId: string): Promise<{ jobId: string; accepted: boolean; previousState: string }> { return invoke("cancel_render", { jobId }); }
 export async function listenToRenderEvents(handler: (event: RenderEvent) => void): Promise<UnlistenFn> { return listen<RenderEvent>("render://job-event", ({ payload }) => handler(payload)); }
-export async function exportProject(): Promise<{jobId:string;kind:"export";projectId:string}> { return invoke("export_project"); }
+export async function exportProject(styleAcknowledgement?:StyleExportAcknowledgement): Promise<{jobId:string;kind:"export";projectId:string}> { return invoke("export_project", {styleAcknowledgement}); }
 export async function cancelExport(jobId:string): Promise<{jobId:string;accepted:boolean;previousState:string}> { return invoke("cancel_export", {jobId}); }
 export async function listenToExportEvents(handler:(event:ExportEvent)=>void):Promise<UnlistenFn> { return listen<ExportEvent>("export://job-event", ({payload})=>handler(payload)); }
 export async function checkCodex():Promise<CodexDoctor> { return invoke("check_codex"); }
@@ -20,6 +20,9 @@ export async function getPlanningExecution():Promise<PlanningExecution|null> { r
 export async function getPlanningRun():Promise<Record<string,unknown>> { return invoke("get_planning_run"); }
 export async function isScenePlanApplied():Promise<boolean> { return invoke("is_scene_plan_applied"); }
 export async function startSceneTask(request: StartSceneTaskRequest): Promise<SceneTaskJobResult> { return invoke("start_scene_task", {request}); }
+export async function inspectLatexAttachment(sourcePath:string):Promise<LatexAttachmentInspection> { return invoke("inspect_latex_attachment", {sourcePath}); }
+export async function approveLatexAttachment(sourcePath:string,expectedChecksum:string):Promise<ApprovedLatexSourceRef> { return invoke("approve_latex_attachment", {sourcePath,expectedChecksum}); }
+export async function readTaskRetrievalEvidence(taskId:string,bundleId:string):Promise<RetrievalEvidence> { return invoke("read_task_retrieval_evidence", {taskId,bundleId}); }
 export async function listSceneTasks(): Promise<SceneTask[]> { return invoke("list_scene_tasks"); }
 export async function getSceneTask(taskId: string): Promise<SceneTask> { return invoke("get_scene_task", {taskId}); }
 export async function listSceneTaskArtifactRevisions(taskId: string, artifactType: string): Promise<Record<string, unknown>[]> { return invoke("list_scene_task_artifact_revisions", {taskId, artifactType}); }
@@ -30,7 +33,9 @@ export async function regenerateSceneTask(taskId: string, fromArtifactType: stri
 export async function acceptSceneCodeProposal(taskId: string): Promise<{snapshot: ProjectSnapshot; task: SceneTask; renderJob: {jobId: string; sceneId: string}}> { return invoke("accept_scene_code_proposal", {taskId}); }
 export async function rejectSceneCodeProposal(taskId: string): Promise<SceneTask> { return invoke("reject_scene_code_proposal", {taskId}); }
 export async function repairSceneCode(taskId: string): Promise<SceneTaskJobResult> { return invoke("repair_scene_code", {taskId}); }
+export async function retrySceneTaskRender(taskId: string): Promise<{task: SceneTask; renderJob: {jobId: string; sceneId?: string}}> { return invoke("retry_scene_task_render", {taskId}); }
 export async function revealExport(exportId:string):Promise<void> { await invoke("reveal_export", {exportId}); }
+export async function downloadScenePreview(sceneId:string,destinationPath:string):Promise<void> { await invoke("download_scene_preview", {sceneId,destinationPath}); }
 export function normalizeLocalMediaPath(path: string): string {
   if (path.startsWith("\\\\?\\UNC\\")) return `\\\\${path.slice(8)}`;
   if (path.startsWith("\\\\?\\")) return path.slice(4);
@@ -44,11 +49,15 @@ export function localMediaUrl(path: string, version: string | null = null): stri
   return versionLocalMediaUrl(convertFileSrc(normalizeLocalMediaPath(path)), version);
 }
 
+export async function getProjectStyle():Promise<ProjectStyleState> { return invoke("get_project_style"); }
+export async function activateProjectStyle(content:ProjectStyleContent,baseRevision:number|null):Promise<ProjectSnapshot> { return invoke("activate_project_style",{content,baseRevision}); }
 export async function createProject(parentPath: string, title: string): Promise<ProjectSnapshot> { return invoke("create_project", { parentPath, title }); }
 export async function openProject(projectPath: string): Promise<ProjectSnapshot> { return invoke("open_project", { projectPath }); }
 export async function saveProject(): Promise<ProjectSnapshot> { return invoke("save_project"); }
 export async function updateRenderSettings(settings: RenderSettings): Promise<ProjectSnapshot> { return invoke("update_render_settings", { settings }); }
 export async function createScene(title: string): Promise<ProjectSnapshot> { return invoke("create_scene", { title }); }
+export async function listReferenceTemplates(): Promise<ReferenceTemplateDescriptor[]> { return invoke("list_reference_templates"); }
+export async function readReferenceTemplate(templateId:string): Promise<ReferenceTemplateContent> { return invoke("read_reference_template", {templateId}); }
 export async function initializeProjectTemplates(): Promise<ProjectSnapshot> { return invoke("initialize_project_templates"); }
 export async function listProjectTemplates(): Promise<TemplateLibrarySnapshot> { return invoke("list_project_templates"); }
 export async function readProjectTemplate(templateId: string): Promise<TemplateContent> { return invoke("read_project_template", { templateId }); }

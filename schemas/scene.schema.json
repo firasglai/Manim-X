@@ -114,6 +114,36 @@
                                                                                       "pattern":  "^[a-f0-9]{64}$"
                                                                                   }
                                                              }
-                                          }
+                                          },
+                       "styleCharterRef":  {
+                                               "oneOf":  [
+                                                             {
+                                                                 "type":  "null"
+                                                             },
+                                                             {
+                                                                 "type":  "object",
+                                                                 "required":  [
+                                                                                  "artifactId",
+                                                                                  "revision",
+                                                                                  "contentHash"
+                                                                              ],
+                                                                 "properties":  {
+                                                                                    "artifactId":  {
+                                                                                                       "type":  "string",
+                                                                                                       "pattern":  "^[A-Za-z0-9_-]+$"
+                                                                                                   },
+                                                                                    "revision":  {
+                                                                                                     "type":  "integer",
+                                                                                                     "minimum":  1
+                                                                                                 },
+                                                                                    "contentHash":  {
+                                                                                                        "type":  "string",
+                                                                                                        "pattern":  "^[a-f0-9]{64}$"
+                                                                                                    }
+                                                                                },
+                                                                 "additionalProperties":  false
+                                                             }
+                                                         ]
+                                           }
                    }
 }

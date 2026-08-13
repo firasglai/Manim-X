@@ -2,6 +2,85 @@
 
 This ledger tracks implementation against the canonical [`prd.md`](prd.md). Product requirements belong in the PRD; implementation status belongs here.
 
+## Current validated blueprint — 2026-08-12
+
+### Status language
+
+- **Implemented locally** means the code and application-owned contracts exist in this checkout.
+- **Automatically verified** means the current checkout passes the relevant unit, schema, lint, type, build or compile checks.
+- **Native acceptance pending** means automated checks pass but the current desktop executable has not completed the listed interactive scenario.
+- **Historical live evidence** remains valid for the exact binary, prompt or project recorded at that time; it is not silently treated as evidence for a newer prompt or binary.
+- **Deferred** means the PRD intentionally specifies the boundary but the capability is not implemented or reachable.
+
+### Overall state
+
+The reliable manual production path through Phase 6 is implemented, and a real ordered three-scene 1080p export was previously verified. The task-scoped AI path through Phase 7.7 and Phase 5A.1 local LaTeX lexical retrieval are implemented locally and pass the current automated suites. The product is **not release-acceptance complete**: the latest prompt/binary still needs current live and native acceptance, and two product-contract gaps remain open.
+
+| Product area | PRD coverage | Current state | Current evidence | Remaining before acceptance |
+| --- | --- | --- | --- | --- |
+| Projects, scenes and code | FR-001-025 | Implemented locally; automatically verified | Rust covers portable create/open, schema rejection, CRUD, reorder/move/reopen and AST class selection; frontend lint/type/build pass | Run the consolidated current-head native project CRUD/reopen scenario |
+| Project-local templates | TPL-01-09 | Implemented locally; automatically verified; historical real render evidence | ID/hash/path/AST checks, portability tests and two-template Manim matrix are retained | Reconfirm template discovery/creation in the rebuilt current desktop binary |
+| Rendering and synchronized playback | FR-030-039; RE-01-11 | Implemented locally; automatically verified; historical real renders | Isolated process, cancellation, timeout, cache, structured errors, orphan reconciliation, same-source retry and shared Preview/timeline clock are covered | Complete current-head interactive playback with at least three rendered scene previews |
+| Final export | FR-040-045; EX-01-06 | Implemented and previously live-verified | Real three-scene 1920 x 1080, 30 FPS, H.264/`yuv420p`, 84.1-second export plus automated export/history/reveal tests | Re-run a bounded current-head export smoke after rebuilding the executable |
+| Dependencies | FR-050-052 | Implemented locally; automatically verified | Python/Manim/FFmpeg/LaTeX status and rendering readiness contracts are tested | Reconfirm the dependency screen in the rebuilt current desktop binary |
+| Typed planning and charters | FR-060-069; CH-01-06 | Implemented except FR-061 direct task-artifact editing | 28 schemas, immutable revisions, gates, staleness, six charters and current Python/Rust suites pass | Decide and implement task-artifact editing before approval, or explicitly amend FR-061 in a future approved product decision |
+| Single-scene planning/code/repair | FR-070-079 | Implemented locally; automatically verified; latest live acceptance pending | Task schema v3, `phase5-v7-latex-rag`, task-safe failed-planning retry, `phase7-v4-repair-evidence`, transactional proposal quota, failure fingerprints/history, duplicate rejection, diff review and atomic acceptance are tested | Refresh the live evaluation suite/baseline from v3 to v7; run the native Create/Modify/review/render/repair plus process-interruption scenarios |
+| Project AI Chat, navigation and Preview visibility | FR-080-082, FR-092-095 | Implemented locally; automatically verified; FR-095 visual timeline deviation recorded | The frontend suite covers collapsible folder rows, active-project scene chats, sanitized live reasoning summaries, scene-session-inferred Modify, category/timer-only plan options, compact confirmed scene deletion, synchronized scene/Preview/code selection, model/effort controls, Ctrl+B/button sidebar toggling and both Preview toggle paths. The screenshot-matched shell and Parameters modal passed browser QA. | Run current-head project-switch, folder-state, sidebar deletion/fallback, scene-history follow-up, two-gate, cancellation and independent sidebar/Preview toggle scenarios natively; resolve or retain Decision 0014 before release acceptance. |
+| Project theme and phased scenes | FR-083-088 | Implemented locally; automatically verified | Schema v3, bootstrap/reuse, Settings revisions, lineage, phased resources, export acknowledgement and Manim pin tests pass | Run native bootstrap, reuse, revise, one-scene update and acknowledged-export scenarios |
+| Global references and category context | FR-089-092; GRT-01-06 | Implemented locally; automatically verified | Two immutable ManimCE 0.20.1 references, bounded Rust resolution, dedicated Templates page, preview modal and copy-code-to-chat tests pass | Run reference-guided planning for both copied reference codes/categories in the rebuilt desktop and latest live prompt |
+| Task model and reasoning controls | FR-069-070, FR-075-080, FR-093; NFR-06/09-11 | Implemented locally; automatically verified; live acceptance pending | Rust and Python share Sol/Terra plus low/medium/high allowlists; new tasks default to Sol/medium and freeze values through planning, composition, repair and provenance | Verify one live Sol/medium task, then explicitly validate any Terra configuration before treating it as release evidence |
+| Phase 5A.1 local LaTeX retrieval | LTX-01-15; RAG-01-10 | Implemented locally; automatically verified; live/native acceptance pending | Safe single-file `.tex` import, application-owned source packs, deterministic structural extraction, BM25S Lucene retrieval, immutable evidence, cache invalidation, charter propagation and persisted UI reconstruction pass Python/Rust/frontend tests | Run one opt-in current-prompt live case and the native attach → evidence → two approvals → reviewed proposal → isolated preview scenario |
+| Cross-cutting quality | NFR-01-11 | Implemented in code/contracts; release verification incomplete | Isolation, responsiveness, recovery, portability, maintainability, observability, privacy, preservation, traceability, reproducibility and provider-neutral schemas have automated coverage | Close the native, current-prompt and hosted-CI gaps listed below |
+| Packaging and hosted verification | Sections 17.3-17.4; MVP acceptance | Incomplete | Windows development builds have succeeded historically | Rebuild the current executable, complete the native matrix, then add/observe hosted Windows and macOS CI; dependency bundling remains a separate milestone |
+
+### Open contract and recovery gaps
+
+1. **FR-061 — partial:** current task artifacts and immutable revisions are inspectable, but `PlanningArtifactDetails` and the retained planning viewer are read-only. Settings can create a new project-style revision, but general task artifacts cannot be directly edited before approval.
+2. **Latest prompt evaluation — pending:** retained opt-in live generator results and baselines target `phase5-v3-single-scene`; the current generator prompt is `phase5-v7-latex-rag`. The v3 results remain historical evidence only.
+3. **Current native binary — not rebuilt:** on 2026-08-09 the Tauri build completed the frontend build and compiled the Rust library, then failed to replace `target/debug/educational-video-studio.exe` because that executable was running and locked. Its timestamp predates the v7 LaTeX retrieval increment.
+4. **Consolidated native acceptance — pending:** the latest combined 7.2/7.3/7.3.1/7.4/7.5/7.6 checkout has not passed one end-to-end desktop matrix covering project switching, folder expansion, Ctrl+B, scene-history/timeline synchronization, three-scene playback, model/effort selection, both approvals, Create/Modify, diff acceptance/rejection, eligible repair, theme revision/export acknowledgement and both global references.
+
+### Recommended next work, in order
+
+1. Close the running debug application, rebuild the current Tauri executable and confirm it contains `phase5-v7-latex-rag`.
+2. Refresh the evaluation suite and baseline for v7, then run the opt-in live LaTeX educational/production smoke with retained prompt, model, reasoning-effort and evidence identifiers.
+3. Execute the consolidated native acceptance matrix, including attach → evidence → approvals → proposal → preview, and record each scenario independently; do not collapse automated passes into native acceptance.
+4. Resolve FR-061 by implementing immutable task-artifact editing/revalidation or by making an explicit product decision to replace editing with targeted regeneration.
+5. Add and observe hosted Windows/macOS CI. Treat bundled Manim/FFmpeg/Cairo/fonts/LaTeX distribution as a later packaging milestone.
+
+### Current automated verification
+
+Evidence collected from the current checkout on 2026-08-12:
+
+- `pnpm lint`: passed.
+- `pnpm typecheck`: passed.
+- `pnpm test`: 46 passed in 14 files. The permitted run passed, including LaTeX inspection/confirmation/replacement, attachment persistence, evidence reconstruction, project/chat/playback/model/effort contracts, full-panel fullscreen entry/exit, and native preview-download delegation.
+- `pnpm build`: passed after transforming 2,477 modules; Vite reported only the existing large-chunk advisory.
+- `.venv\Scripts\python.exe -m pytest renderer\tests`: 101 passed, 2 existing opt-in tests skipped; LaTeX safety, Unicode and unknown macros, line locators, deterministic chunking, atomic equations, BM25 ordering, top-12/context limits, cache rebuild/tamper handling and identical offline evidence hashes are covered alongside the existing planning/rendering suites.
+- `.venv\Scripts\python.exe -m renderer_agent.planning.charters evaluate`: all 12 frozen cases passed with `modelCalls: 0`.
+- `.venv\Scripts\python.exe -m renderer_agent.planning.evals --tier validate`: suite version 2 is valid with six cases and zero live model calls; its generator prompt version remains historical v3.
+- `cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check`: passed.
+- `cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets --all-features -- -D warnings`: passed.
+- `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`: 33 passed, including extension/size/symlink/path guards, checksum-bound import, source-pack freezing, evidence validation, ID-bounded reads, bounded preview MP4 copying, and legacy task compatibility.
+- `pnpm --dir apps/desktop tauri build --debug --no-bundle`: frontend and Rust library compilation completed; final executable replacement was blocked by the running executable (`os error 5: Access denied`).
+
+Focused sidebar-deletion verification collected on 2026-08-12:
+
+- `pnpm --filter @educational-video-studio/desktop exec vitest run src/components/Phase5Planning.test.tsx`: 12 passed, including the compact delete callback and selection-isolation assertion.
+- `pnpm lint`: passed.
+- `pnpm typecheck`: passed.
+- `pnpm build`: passed after transforming 2,481 modules; Vite reported only the existing large-chunk advisory.
+
+Focused Academia Studio layout verification collected on 2026-08-12:
+
+- The 1892 x 897 source screenshot and a 1892 x 898 browser implementation capture passed the image-to-code fidelity gate after a one-pixel comparison crop. Evidence: `design-qa/implementation-academia-v2.png`, `design-qa/comparison-academia-v2.png`, and `design-qa.md`.
+- Browser interactions passed for project-folder collapse/expand, scene selection synchronizing Preview and Manim code, model and effort toggles, Parameters modal open/close, and Preview hide/show. The browser console contained no warnings or errors.
+- The Timeline panel and bottom ProjectBar are intentionally not rendered in this minimal shell under [Decision 0014](decisions/0014-minimal-shell-hides-timeline-and-project-bar.md). Shared scene selection, playhead, preview, save, export, and final-video state remain wired through the retained application contracts.
+- `pnpm test`: 46 passed in 14 files. `pnpm lint`, `pnpm typecheck`, and `pnpm build` passed; the build transformed 2,477 modules and emitted only the existing large-chunk advisory.
+- Preview fullscreen and download follow-up: fullscreen now covers the complete Preview panel, exposes an in-panel exit control, and remains escapable through the platform fullscreen behavior. Download opens a native save dialog and copies only the active scene's recorded MP4 through the bounded `download_scene_preview` command.
+
+## Historical increment ledger
+
 | Increment | PRD references | Status | Evidence | Notes |
 | --- | --- | --- | --- | --- |
 | 0. Foundation scaffold | Sections 5, 9, 10, 14, 17-19, 28; FR-050-052; NFR-02, NFR-05, NFR-07 | Implemented locally | Frontend tests/build, Python tests, Rust tests, and Tauri build passed on Windows | Studio shell and dependency bridge; hosted macOS CI still pending |
@@ -14,12 +93,19 @@ This ledger tracks implementation against the canonical [`prd.md`](prd.md). Prod
 | 4.1. Synchronized scene timeline and preview playback | Phase 4.1; Sections 8.3, 8.4, 8.6, 9.5; FR-015, FR-030, FR-035, FR-037-039; NFR-02, NFR-05, NFR-08 | Implemented locally | Lint/type-check/build passed; 18 frontend tests and 43 Python tests passed with 1 opt-in render skipped | One Preview video is authoritative; scene selection, global/local seeking and both Play controls share playback state. Three-rendered-scene interactive desktop QA remains pending. |
 | 4.2. Portable project template library | Phase 4.2; TPL-01-09; FR-001-005, FR-010, FR-015, FR-020-025; RE-07-08, RE-11; NFR-04-05, NFR-07-11 | Implemented locally | 18 Rust tests, 21 frontend tests, 53 Python tests with 2 opt-in tests skipped, plus the 2-template Manim release matrix passed | Original EVS pack is copied per project; listing/preview do not execute source; no Codex, network, provider or AI generation path |
 | 4C. Offline specialist charter rehearsal | Phase 4C; CH-01-06; FR-060-069; NFR-05, NFR-09-11 | Implemented locally | Six hashed charters, 12 frozen JSONL cases, deterministic passing report with `modelCalls: 0`, and focused Python tests | Contract/evaluation rehearsal only; semantic quality and live Codex/Sol remain deferred |
-| 5. AI educational planning | Phase 5; Section 22; FR-060-069; CH-01-06; NFR-02, NFR-05-11 | Implemented locally; live smoke passed | Schema-bound Sol adapter, explicit-session checkpoints, immutable persistence, non-destructive scene apply, YAML eval suite and focused Python/Rust/frontend verification | Both gpt-5.6-sol smoke cases passed on authenticated Codex 0.146.0; real in-app production acceptance remains pending |
-| 5A. Optional local RAG | Section 22.5; Optional Phase 5A; RAG-01-10; NFR-04, NFR-07, NFR-09-10 | Documented; implementation deferred | PRD defines the approved-source pipeline, frozen retrieval evidence, invalidation rules and local architecture boundary | No ingestion, OCR, index, embeddings, model adapter, provider credential, network call or runtime command added |
+| 5. AI educational planning | Phase 5; Section 22; FR-060-069; CH-01-06; NFR-02, NFR-05-11 | Implemented locally; historical live smoke passed | Schema-bound Sol adapter, explicit-session checkpoints, immutable persistence, non-destructive scene apply, YAML eval suite and focused Python/Rust/frontend verification | Historical v2/v3 gpt-5.6-sol smoke cases passed; the current `phase5-v7-latex-rag` prompt still needs refreshed live evidence and in-app acceptance |
+| 5A.1. Local LaTeX lexical retrieval | Section 22.5; LTX-01-15; RAG-01-10; NFR-03/05/07-11 | Implemented locally; automatically verified; live/native acceptance pending | Approved `.tex` source, authoritative source pack, structural extractor/chunker, BM25S Lucene index, immutable evidence, cache, schema/provenance/charter integration and UI are covered by the current suites | Single-file text LaTeX only; PDFs, OCR, multi-file projects, URLs, embeddings, vector storage, source browser and post-submit replacement remain excluded |
 | 6. Final multi-scene export | Phase 6; EX-01-06; FR-040-045; RE-08, RE-11; NFR-01-11 | Implemented locally | Python/Rust/frontend suites and strict checks passed; real three-scene `first-project` export verified with FFprobe at 1920 x 1080, 30 FPS, H.264, `yuv420p`, 84.1 seconds | Preview remains 480p/15; successful timestamped exports are retained, playable in the enlarged right-hand Preview area, and reveal is bounded by export ID |
-| 5.1/7.1. Unified single-scene task workflow | Phase 5, Phase 7; Section 22; FR-060-079; CH-01-06; NFR-02-03, NFR-05, NFR-07, NFR-09-11 | Implemented locally; live desktop acceptance pending | Task manifest/revision APIs, v3 planner, separate Phase 7 composer, diff review, automatic preview and bounded reviewed repair; frontend, Python and Rust suites pass; both v3 live planning smokes pass | Native Windows relink and six in-app scenarios remain blocked by zero free disk space and are not claimed complete |
+| 5.1/7.1. Unified single-scene task workflow | Phase 5, Phase 7; Section 22; FR-060-079; CH-01-06; NFR-02-03, NFR-05, NFR-07, NFR-09-11 | Implemented locally; live desktop acceptance pending | Task manifest/revision APIs, v3 planner, separate Phase 7 composer, diff review, automatic preview and bounded reviewed repair; frontend, Python and Rust suites pass; historical v3 live planning smokes pass | The current executable relink is blocked by the running debug process; six current-head in-app scenarios remain open |
 | 7. AI code generation and repair | Phase 7; Section 22; FR-070-079 | Implemented locally; acceptance incomplete | See Increment 5.1/7.1 | Phase 7 is marked acceptance-complete only after all six live desktop scenarios pass |
 | 7.2. Project-scoped AI Chat and Preview visibility | Sections 9.3-9.5, 22; FR-030-039, FR-045, FR-060-082; NFR-02-03, NFR-06, NFR-08 | Implemented locally; native acceptance pending | Frontend lint, type-check and production build passed; 37 Vitest tests passed | AI Chat owns task histories, progress and both approvals; Preview is session-toggleable. Native scenario verification remains blocked by zero free disk space. |
+| 7.3. Project theme and phased scene generation | FR-063-066, FR-070-088; EX-01/05/06; RE-06/08/10/11; NFR-04/05/08-11 | Implemented locally; native acceptance pending | Schema v3, project style persistence, phased validation, Settings preview, lineage and export acknowledgment; full verification recorded below | Manual scenes remain exportable; no autonomous multi-scene rewrite, package installation, cloud or RAG |
+| 7.4. Global references, category context and modern chat | FR-089-092; GRT-01-06; FR-075-081, FR-085-086; RE-06/08/10/11; NFR-04/05/08-11 | Implemented locally; native acceptance pending | Two bundled user-supplied Manim references, ID/hash-bounded Rust context, category-aware Phase 5/7 prompts, dedicated Templates page, preview modal, copied reference codes and category/timer-only chat options | Project-local Phase 4.2 templates remain compatible and distinct; no package install, remote asset, theme mutation or multi-scene generation |
+| 7.5. Task model/effort controls and scene-grouped navigation | FR-069-070, FR-075-080, FR-092-094; NFR-03/05/06/09-11 | Implemented locally; live/native acceptance pending | Decision 0010; application-owned Sol/Terra and low/medium/high allowlists; Sol/medium default; task/execution/proposal provenance; project selector and scene-grouped history tests | Prompt text cannot select arbitrary models/configuration; historical tasks default compatibly; live Sol/medium and native layout acceptance remain open |
+| 7.6. Codex-style project tree and main-sidebar toggle | FR-080-082, FR-092, FR-094-095; NFR-02/03/05/08 | Implemented locally; native acceptance pending | Decisions 0011-0012; HTML selector and separate history rail removed; folder-state, active-project scene rows, compact deletion, shared scene/timeline selection and Ctrl+B/button tests pass | Ctrl+T remains Preview-only; project switching and deletion reuse bounded commands; rebuilt-native keyboard/layout/delete-fallback acceptance remains open |
+| 7.6.1. Academia Studio minimal shell | FR-080-082, FR-092-095; NFR-02/03/05/08 | Implemented locally; automatically verified; native acceptance pending | Decision 0014; screenshot-matched three-panel shell, project/scene folder tree, synchronized Preview and Manim code, LaTeX attachment, model/effort controls and Parameters modal passed 44 frontend tests plus browser QA | The visible Timeline and bottom ProjectBar are intentionally hidden for this shell; FR-095 release acceptance remains pending until Decision 0014 is resolved or incorporated into the PRD |
+| 7.7. Bounded repair reliability and interrupted-render recovery | FR-030-038, FR-074, FR-078, FR-081; NFR-01/03/05/06/08/10 | Implemented locally; automatically verified; live/native acceptance pending | `phase7-v4-repair-evidence`, committed-proposal quota, failure fingerprints/history, duplicate-source rejection, live-job tracking, orphan reconciliation and same-source retry pass Python/Rust/frontend regression | Validate one real code failure repaired on proposal one, one second-attempt history case and one killed-render/reopen/retry scenario in the rebuilt desktop |
+| 7.3.1. Application-owned Manim pin | FR-086; RE-06; NFR-05/09 | Implemented locally | `phase5-v6-manim-pin` prompts expose the exact engine version and scene-spec materialization stamps ManimCE 0.20.1 before validation and hashing; focused and full Python suites pass | Removes model choice from the engine-version field without changing planning scope, rendering, or provider isolation |
 
 ## Increment 0 acceptance
 
@@ -32,7 +118,7 @@ This ledger tracks implementation against the canonical [`prd.md`](prd.md). Prod
 - [x] Python editable package installed and tests passing.
 - [x] Rust toolchain installed and Tauri checks passing.
 - [x] Windows Tauri application build completed.
-- [ ] Interactive Windows desktop smoke test completed.
+- [x] Original foundation/Phase 4C bounded Windows desktop smoke test completed; current-head native acceptance is tracked separately below.
 - [ ] Windows/macOS CI observed on a hosted repository.
 
 ## Increment 1.1 acceptance
@@ -123,6 +209,21 @@ Latest local evidence (2026-07-30):
 - [x] Render wall-clock duration remains separate from probed MP4 media duration.
 - [x] A non-selected scene render completion cannot replace the selected Preview.
 - [ ] Interactive desktop QA completed with at least three rendered scene previews.
+
+## Increment 4.1.1 Mux player acceptance
+
+- [x] Scene previews and completed final exports use the open-source Mux React player while retaining local Tauri asset URLs.
+- [x] The player media surface explicitly uses centered `contain` sizing for widescreen, portrait and square renders, so the frame is never cover-cropped.
+- [x] Scene playback events, delayed seeks and the project timeline continue to share the existing playback store and one mounted media authority.
+- [x] Mux tracking, cookies and branding are disabled; the increment adds no upload, account, cloud-video or analytics behavior.
+- [ ] Native desktop acceptance confirms a rendered 16:9, 9:16 and 1:1 preview plus a completed final export in the rebuilt executable.
+
+Verification evidence (2026-08-13; FR-037-039, FR-045, NFR-02/03/08):
+
+- `pnpm --filter @educational-video-studio/desktop lint` and `typecheck` passed.
+- Full frontend Vitest passed 48 tests in 14 files; focused Preview coverage verifies local Mux source wiring, contain sizing, disabled tracking/cookies, missing-media actions, fullscreen and native download delegation.
+- The production Vite build completed after transforming 2,577 modules and emitted only the existing large-chunk advisory.
+- Native Tauri playback across all three project aspect ratios remains outstanding and is not claimed complete.
 
 ## Increment 4.2 acceptance
 
@@ -248,7 +349,7 @@ Final-video Preview toggle follow-up (2026-08-03; FR-037-045, EX-05, NFR-02-03, 
 ## Increment 5 acceptance
 
 - [x] React exposes only bounded check/start/resume/regenerate/cancel/commit/apply commands; no frontend shell, project path or credential input was added.
-- [x] Codex command construction uses argument arrays, stdin prompts, ignored user configuration/rules, read-only sandboxing, JSONL, output schemas, fixed gpt-5.6-sol and explicit session UUID resume; last-session selection and sandbox bypass are prohibited.
+- [x] The historical Phase 5 command construction used argument arrays, stdin prompts, ignored user configuration/rules, read-only sandboxing, JSONL, output schemas, fixed gpt-5.6-sol and explicit session UUID resume; Decision 0010 later added bounded task-owned model/effort selection without permitting arbitrary configuration.
 - [x] The child environment keeps CODEX_HOME for cached ChatGPT authentication and strips API keys, access tokens, application secrets and render-provider variables.
 - [x] Checkpoint one stages exactly five educational artifacts; checkpoint two receives exact approved revisions and either resumes the captured session or records fresh-context fallback.
 - [x] Targeted regeneration creates one new staged stage revision and existing persistence revokes affected gates and marks downstream artifacts stale.
@@ -256,7 +357,7 @@ Final-video Preview toggle follow-up (2026-08-03; FR-037-045, EX-05, NFR-02-03, 
 - [x] Edit, Planning and Settings expose real planning state, disabled Phase 5A evidence controls, review/history, usage, fixed model and manual login/upgrade guidance.
 - [x] The twelve-case no-model charter suite remains independent. The runner-neutral YAML suite contains two smoke and six release cases, two mandatory human audits, fixed thresholds and separate judge records.
 - [x] Both disposable-project live smoke cases complete both checkpoints and the independent judge.
-- [ ] The real in-app two-checkpoint product acceptance and confirmed scene-plan application are complete.
+- [ ] Complete the real in-app two-checkpoint product acceptance and confirmed scene-plan application.
 
 Latest local evidence (2026-08-04; FR-060-069, CH-01-06, NFR-02, NFR-05-11):
 
@@ -268,19 +369,39 @@ Latest local evidence (2026-08-04; FR-060-069, CH-01-06, NFR-02, NFR-05-11):
 - `python -m renderer_agent.planning.evals --tier smoke --output evals\results`: both generator prompt `phase5-v2` cases passed. Beginner derivatives scored 0.98 concept coverage, 1.00 prerequisite ordering, 0.91 visual feasibility and 0.99 narrative alignment. Geometric proof scored 1.00, 1.00, 0.98 and 1.00. Every binary gate was 1, both had zero critical failures and no Manim code, and records were persisted under `evals/results`.
 - Live compatibility corrections distinguish initial `--sandbox read-only` from resume `sandbox_mode=read-only`, disable inherited plugins/apps/MCP servers, use a strict `contentJson` output transport followed by authoritative content validation, retain redacted JSONL errors and separate numeric judge scores from critical-failure text.
 
+## Increment 5A.1 acceptance
+
+- [x] LTX-01-03: native inspection and approval accept one UTF-8 `.tex` file only, reject unsafe/multifile constructs, revalidate the checksum and atomically import exact bytes behind an ID-bounded reference.
+- [x] LTX-04-07: deterministic structural extraction preserves searchable plain text and raw LaTeX, retains Unicode and unknown macros, records section/line locators, keeps equations atomic and splits oversized prose at 1,600 characters with 160-character overlap.
+- [x] LTX-08-10: BM25S 0.3.10 uses its Lucene method without stemming, stable chunk-ID tie ordering, a top-12 limit, a 24,000-character model-context bound and disposable cache invalidation keyed by source and tool versions.
+- [x] LTX-11-13: the application creates the authoritative immutable source pack before extraction; task schema v3 remains backward compatible; immutable evidence references flow through artifacts, checkpoints, execution provenance and all six hashed charters without adding an educational artifact, model agent or approval gate.
+- [x] LTX-14-15: AI Chat requires explicit inspection confirmation, permits remove/replace only before submission, shows the submitted attachment and expandable ranked evidence, reconstructs both from persisted IDs and persists structured preparation failures with an optional planning job.
+- [x] Decision 0013 records application-owned source packs, immutable submitted sources, lexical-first retrieval and no post-submission replacement. The open-source reference record pins BM25S 0.3.10, reviewed license/tag/commit, adopted concepts and exclusions.
+- [x] The offline `.tex` fixture completes source-pack → extraction → BM25 → frozen evidence twice with identical ordered results, no network access and zero model calls.
+- [ ] Run the opt-in current-prompt live LaTeX planning case.
+- [ ] Run native attach → evidence → educational approval → production approval → reviewed proposal → isolated preview acceptance.
+
+Latest local evidence (2026-08-12; LTX-01-15, RAG-01-10, FR-060-069, FR-075-091, RE-02/06/08, NFR-03/05/07-11):
+
+- `.venv\Scripts\python.exe -m pytest renderer\tests`: 101 passed and 2 opt-in tests skipped.
+- `.venv\Scripts\python.exe -m renderer_agent.planning.charters evaluate`: 12/12 cases passed with `modelCalls: 0`.
+- `cargo fmt --check`, strict `cargo clippy --all-targets -- -D warnings` and `cargo test`: passed; 32 Rust tests ran.
+- `pnpm lint`, `pnpm typecheck`, `pnpm build` and `pnpm test`: passed; 43 frontend tests ran and Vite emitted only the existing large-chunk advisory.
+- Live-model and native acceptance were not run and are not claimed.
+
 ## Increment 5.1/7.1 acceptance
 
 - [x] Every Create/Modify submission owns one task manifest, one target scene ID, one duration and one storyboard/scene-spec chain.
 - [x] Create presets and Modify `@scene` selection enforce request exclusivity; Modify freezes the existing duration or the visible 30-second fallback.
-- [x] Schema-v2 task artifacts carry `taskId`; immutable task revisions, approvals, proposals, reviews, diagnostics and source backups are isolated below the task.
+- [x] At this increment, schema-v2 task artifacts carried `taskId`; immutable task revisions, approvals, proposals, reviews, diagnostics and source backups were isolated below the task. Schema v3 supersedes this content contract in Increment 7.3.
 - [x] Artifact batches precompute revision bindings, validate the complete resulting chain, write immutable files with exact-content retry semantics and publish through one atomic manifest replacement.
 - [x] Educational approval starts production planning; production approval appends/reuses one scene and starts the separate Phase 7 composer.
 - [x] Proposal acceptance verifies base/proposal hashes and AST safety, backs up source and starts the existing isolated 480p render. Rejection preserves source.
 - [x] Repair accepts no frontend diagnostic, permits only stored code-related render failures, is limited to two proposals and always returns to diff review.
 - [x] Legacy planning/history is read-only; every legacy mutation command returns a migration error and legacy prompt copy seeds a 30-second Create task.
 - [x] Planning exposes task, artifact and immutable revision inspection; Edit exposes reloadable reviews, diff controls, render state, diagnostics and stale-chain recovery.
-- [x] The six pre-code charter manifest is unchanged; the Phase 7 composer has a separate frozen manifest and `phase7-v1` contract.
-- [x] The evaluation suite and empty baseline are versioned for `phase5-v3-single-scene`; historical `phase5-v2` result records remain untouched.
+- [x] The six pre-code charter manifest is unchanged; the Phase 7 composer has a separate frozen manifest. `phase7-v1` was the contract at this increment and remains historical after `phase7-v3`.
+- [x] The evaluation suite and empty baseline were versioned for `phase5-v3-single-scene`; historical `phase5-v2` result records remain untouched. The current prompt is v6 and requires a refreshed suite/baseline before release.
 - [x] Focused Rust tests link and execute on Windows.
 - [x] Formatting, strict Clippy and the production frontend build complete after this increment.
 - [ ] The native Tauri executable relinks after this increment.
@@ -294,7 +415,7 @@ Latest local evidence (2026-08-05; FR-060-079, CH-01-06, NFR-02-03, NFR-05, NFR-
 - `python -m renderer_agent.planning.evals --tier validate` passed suite version 2 with six cases and zero model calls. Both opt-in `phase5-v3-single-scene` live smoke cases then passed in isolated task-scoped projects with every binary gate equal to one, no critical failures and preserved records under `evals/results-v3`.
 - Beginner derivatives scored 0.98 concept coverage, 0.99 prerequisite ordering, 0.97 visual feasibility and 0.99 narrative alignment. Geometric proof scored 1.00, 1.00, 0.99 and 1.00.
 - `pnpm tauri build --debug --no-bundle` completed its frontend production build, then the native Rust archive failed with Windows error 112 because both C: and D: reported zero free space. The existing Rust target directory measured 18,233,637,402 bytes; no cache or user file was deleted because destructive cleanup was outside this increment.
-- The native relink and six in-app scenarios are recorded as blocked rather than passed. Codex compatibility itself is current and ready: CLI 0.146.0, authenticated through ChatGPT, all required features present and fixed `gpt-5.6-sol`.
+- The native relink and six in-app scenarios are recorded as blocked rather than passed. At that historical checkpoint Codex compatibility was ready with CLI 0.146.0, ChatGPT authentication, all required features and fixed `gpt-5.6-sol`; the current allowlisted task configuration is tracked in Increment 7.5.
 - Decision 0007 documents the task-scoped boundary and the rule that Phase 7 is not acceptance-complete until live desktop acceptance succeeds.
 
 ## Increment 7.2 acceptance
@@ -318,3 +439,110 @@ Latest local evidence (2026-08-06; FR-030-039, FR-045, FR-060-082, NFR-02-03, NF
 - `pnpm build` completed the production Vite build after transforming 2,482 modules. Vite reported only its existing large-chunk advisory.
 - C: and D: both still report 0 GB free. Native relinking and interactive desktop acceptance were therefore not rerun; this limitation is recorded rather than claimed complete, and no caches or user files were deleted.
 - The increment adds no Tauri command, Python endpoint, planning schema, provider contract, cloud service, authentication or unrestricted frontend capability.
+
+## Increment 7.3 acceptance
+
+- [x] Artifact schema v3 distinguishes project and task scope while v1/v2 remain readable.
+- [x] A project stores an optional active style reference and AI-managed scenes store accepted style lineage.
+- [x] First-scene tasks bootstrap a style; later tasks resolve the active approved revision and omit style generation.
+- [x] Scene-spec v3 supports phases, normalized areas, phase-linked timeline actions and bounded resources.
+- [x] Python rejects invalid phase numbering/duration, references, safe bounds, asset paths, theme tokens and Manim versions.
+- [x] Settings exposes structured theme editing and preview; activation creates an immutable human revision.
+- [x] Production review renders Phase, Area and Assets & Dependencies tables while preserving raw JSON history.
+- [x] Theme revisions expose older AI-scene lineage and prepare one-scene Modify tasks without rewriting source.
+- [x] Rust recomputes theme mismatch IDs and the active hash before accepting export acknowledgment.
+- [ ] Native bootstrap, reuse, revise, single-scene update and acknowledged-export scenarios pass in the rebuilt desktop executable.
+
+Verification evidence:
+
+- `.venv\Scripts\python.exe -m pytest renderer\tests -q`: 84 passed, 2 opt-in tests skipped; includes bootstrap/reuse prompts, required phased plans, arithmetic, references, safe areas, resources, lineage inputs and legacy compatibility.
+- `pnpm test`: 39 tests passed in 14 files; `pnpm lint`, `pnpm typecheck` and `pnpm build` passed. Vite emitted only its existing large-chunk advisory.
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test --lib`: passed; 26 Rust tests cover immutable theme revision state, bootstrap/reuse lineage, mismatch recomputation and exact export acknowledgment.
+- `git diff --check`: passed with only Git's configured LF-to-CRLF notices.
+- Native desktop acceptance remains outstanding and is not claimed complete.
+## Increment 7.4 acceptance
+
+- [x] The supplied Permutations vs combinations and Logarithms sources are bundled as immutable global reference templates pinned to ManimCE 0.20.1.
+- [x] References can be browsed without an open project from a Templates action beside Parameters; each card opens a simple immutable-source preview modal and exposes a copyable `@reference:<templateId>` code.
+- [x] Rust list/read commands accept IDs only, validate the bundled source hash and never accept frontend paths.
+- [x] New scene tasks record General, Math, Physics or Chemistry plus an optional exact reference ID, version and hash without copying source into the project.
+- [x] Educational planning and Manim composition receive the revalidated reference, with project theme and approved artifacts remaining authoritative.
+- [x] AI Chat resolves one copied application-owned reference code into bounded task metadata, removes the control token from the educational prompt, infers Modify from a materialized scene session and limits planning options to category and timer context.
+- [x] AI Chat originally shipped with a collapsible history rail; Decision 0011/Increment 7.6 later moved history navigation into the main project tree.
+- [ ] Native acceptance confirms both supplied copied-reference flows, all four categories, automatic scene-session Modify, the category/timer options toggle and a complete reference-guided phased scene in the desktop executable.
+Verification evidence:
+
+- Both bundled reference sources compile through Python AST/bytecode parsing; Rust re-hashes their compile-time bytes and rejects unknown IDs.
+- `.venv\Scripts\python.exe -m pytest renderer\tests -q`: 84 passed, 2 opt-in tests skipped.
+- Frontend verification refreshed on 2026-08-13: `pnpm --filter @educational-video-studio/desktop exec vitest run` passed 48 tests in 14 files, including the Templates sibling action, dedicated catalog, simple preview modal, copied reference-code parsing, category/timer-only options and scene-session-inferred Modify request.
+- `pnpm lint`, `pnpm typecheck` and `pnpm build` passed on 2026-08-13; Vite emitted only its existing large-chunk advisory. The build also replaced one unsupported ES2022 `Array.at` call in the existing planning-trace UI with equivalent ES2021 index access.
+- `cargo fmt --check`, strict Clippy and `cargo test --lib` passed; 27 Rust tests cover immutable global references, bounded IDs, category validation, task metadata and re-resolved planning context.
+- Native desktop acceptance remains outstanding and is not claimed complete.
+
+## Increment 7.6 acceptance
+
+- [x] The HTML project selector and separate AI Chat history rail are removed from the rendered layout.
+- [x] Active and bounded recent projects render as collapsible rows with closed/open folder icons.
+- [x] The expanded active project lists New scene chat, scene histories, newest task status/count, draft tasks and read-only legacy planning when available.
+- [x] Scene-history selection uses the shared scene-selection path before opening the newest task, preserving the whole-project timeline and moving its global playhead.
+- [x] One persistent toolbar control and `Ctrl+B` hide or restore the complete main sidebar.
+- [x] Preview remains independently controlled by its toolbar action and `Ctrl+T`.
+- [ ] Native acceptance confirms keyboard focus, folder icon changes, bounded project replacement and scene/Preview/timeline synchronization in the rebuilt desktop executable.
+
+Verification evidence (2026-08-10; FR-080/082/092/094-095, NFR-02/03/05/08):
+
+- `pnpm typecheck`: passed.
+- Focused `Phase5Planning.test.tsx` and `App.test.tsx`: 16 passed, covering folder expansion/collapse, recent-project opening, scene-chat selection, Ctrl+B/button behavior and the retained Ctrl+T Preview behavior.
+- Full frontend lint, test and build results are recorded in Current automated verification above.
+- Decision 0011 records the intentional replacement of the Decision 0010 selector/history-rail layout; the React to approved Tauri commands to local Python agent to isolated Manim subprocess boundary is unchanged.
+
+## Increment 7.7 acceptance
+
+- [x] `repairAttempts` counts only schema-valid repair proposals committed by Rust. A cancelled, failed, invalid or duplicate generation clears `pendingRepairAttempt` without spending either proposal.
+- [x] Every failed render stores a bounded repair-history record with proposal identity/hash, render-job identity, category, stable fingerprint and structured phase/exception/source-line/source-excerpt/timeout evidence when available.
+- [x] `phase7-v4-repair-evidence` receives the ordered root-proposal failure history, requires stored structured evidence and rejects any source hash already reviewed in that task.
+- [x] Rust tracks live render job IDs. Agent exit and project reopen mark only unmatched persisted `rendering` tasks as diagnostic-only `AGENT_INFRASTRUCTURE` failures.
+- [x] A failed accepted source can be retried through the approved renderer command without another model call or AI-repair quota; repairable code failures still retain the optional reviewed repair action.
+- [x] Historical task records without the new optional fields and proposals through `phase7-v3` remain readable.
+- [ ] Native acceptance kills a real preview subprocess, reopens the project, confirms the orphan diagnostic and retries the same accepted source successfully.
+- [ ] Live model acceptance measures first-repair success and verifies that a second proposal uses prior failure history rather than repeating source.
+
+Verification evidence (2026-08-10; FR-030-038, FR-074/078/081, NFR-01/03/05/06/08/10):
+
+- `.venv\Scripts\python.exe -m pytest renderer\tests -q -o addopts=`: 90 passed, 2 existing opt-in real-render tests skipped. Focused coverage extracts traceback evidence, distinguishes missing assets, requires repair history and rejects duplicate source hashes.
+- `cargo test --lib`: 29 passed. New regressions prove failed provider requests do not consume quota and orphan reconciliation preserves a matching live render while failing only the unmatched job.
+- `pnpm test`: 41 passed in 14 files. AI Chat exposes reviewed repair and same-source render retry as distinct actions.
+- `pnpm lint`, `pnpm typecheck`, `pnpm build`, `cargo fmt --check`, and strict `cargo clippy --all-targets --all-features -- -D warnings`: passed. The first sandboxed Vite build hit the known Windows `spawn EPERM`; the permitted rerun passed with only the existing large-chunk advisory.
+- `git diff --check`: passed with only configured LF-to-CRLF notices.
+- No unrestricted frontend filesystem/shell access, automatic source installation, cloud database, LangGraph dependency or execution inside the persistent Python agent was added.
+
+## Increment 7.7.1 safe planning recovery and reasoning summary acceptance
+
+- [x] The production prompt states the exact normalized safe-frame formula and requires a bootstrap style/area cross-check.
+- [x] Recoverable area edge overflow is clamped deterministically before validation, hashing and persistence; inverted, empty and wholly off-frame areas still fail closed.
+- [x] A safe-frame normalization is retained as `SAFE_FRAME_NORMALIZED` task diagnostic evidence instead of being a silent mutation.
+- [x] Failed educational/production planning exposes a bounded retry from the correct checkpoint; it does not invoke Manim repair or spend a code-repair proposal.
+- [x] Active AI Chat shows only application-owned lifecycle and validation summaries and explicitly states that private chain-of-thought is not captured.
+- [ ] Native acceptance retries the reported `AREA_BOUNDS_INVALID` task, confirms the sanitized stage trail, reviews the normalized area and completes isolated preview generation.
+
+Verification evidence (2026-08-13; FR-079/081/085-086, NFR-03/05/06/08/10):
+
+- `.venv\Scripts\python.exe -m pytest renderer\tests -q -o addopts=`: 103 passed, 2 existing opt-in real-render tests skipped. Safe-frame coverage proves edge clamping and fail-closed wholly off-frame handling; the focused planner file passed 23 tests.
+- Full frontend Vitest: 48 passed in 14 files. AI Chat coverage verifies the sanitized live summary, absence of a fabricated percentage and the task-safe visual-planning retry.
+- `cargo test --lib`: 33 passed. `pnpm lint`, `pnpm typecheck`, `pnpm build`, `cargo fmt --check` and strict Clippy passed; Vite retained only the existing large-chunk advisory.
+- The React to approved Tauri commands to local Python agent to isolated Manim subprocess boundary is unchanged; this failure and its bounded normalization occur before any Manim code generation or rendering.
+
+## Increment 7.3.1 acceptance
+
+- [x] The versioned `phase5-v6-manim-pin` production checkpoint prompt exposes `engineVersion` as the application-owned ManimCE 0.20.1 pin.
+- [x] Scene-spec materialization replaces any model-selected `resources.manimVersion` with the authoritative pin before validation and content hashing.
+- [x] Projects declaring a different engine version fail with a specific unsupported-project diagnostic instead of allowing planning and rendering contracts to drift.
+- [x] Defensive mismatch diagnostics report both the received and required versions.
+- [x] Existing legacy scene specifications without phased resource metadata remain readable.
+
+Verification evidence (2026-08-09; FR-086, RE-06, NFR-05/09):
+
+- `.venv\Scripts\python.exe -m pytest renderer\tests\test_sol_planning.py -q -o addopts=`: 19 passed, including a production response that proposes Manim 0.19.1 and is materialized with 0.20.1.
+- `.venv\Scripts\python.exe -m pytest renderer\tests -q -o addopts=`: 87 passed, 2 existing opt-in tests skipped.
+- `git diff --check` passed for the planner, regression tests, canonical PRD and implementation ledger; only the repository's configured LF-to-CRLF notices were emitted.
+- No Codex/model call, Manim subprocess, render, network access, package installation, or new frontend capability was introduced by this correction.

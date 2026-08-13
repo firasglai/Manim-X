@@ -13,6 +13,7 @@
         "kind": { "enum": ["human", "system", "ai"] },
         "adapter": { "type": "string", "minLength": 1 },
         "model": { "type": "string", "minLength": 1 },
+        "reasoningEffort": { "enum": ["low", "medium", "high"] },
         "promptTemplateVersion": { "type": "string", "minLength": 1 }
       },
       "additionalProperties": false
@@ -36,6 +37,15 @@
       },
       "additionalProperties": false
     },
+    "retrievalEvidenceReference": {
+      "type": "object",
+      "required": ["bundleId", "contentHash"],
+      "properties": {
+        "bundleId": { "type": "string", "pattern": "^evidence_[a-f0-9]{24}$" },
+        "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      },
+      "additionalProperties": false
+    },
     "baseArtifact": {
       "type": "object",
       "required": [
@@ -53,7 +63,8 @@
         "content"
       ],
       "properties": {
-        "schemaVersion": { "enum": [1, 2] },
+        "schemaVersion": { "enum": [1, 2, 3] },
+        "scope": { "enum": ["project", "task"] },
         "artifactId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
         "artifactType": {
           "enum": [
@@ -85,11 +96,24 @@
           "items": { "$ref": "#/$defs/sourceReference" },
           "uniqueItems": true
         },
+        "retrievalEvidenceRefs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/retrievalEvidenceReference" },
+          "uniqueItems": true
+        },
         "content": { "type": "object" }
       },
       "allOf": [
         {
           "if": { "properties": { "schemaVersion": { "const": 2 } }, "required": ["schemaVersion"] },
+          "then": { "required": ["taskId"] }
+        },
+        {
+          "if": { "properties": { "schemaVersion": { "const": 3 } }, "required": ["schemaVersion"] },
+          "then": { "required": ["scope"] }
+        },
+        {
+          "if": { "properties": { "schemaVersion": { "const": 3 }, "scope": { "const": "task" } }, "required": ["schemaVersion", "scope"] },
           "then": { "required": ["taskId"] }
         }
       ],

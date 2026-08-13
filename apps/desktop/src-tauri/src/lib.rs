@@ -1,11 +1,13 @@
 mod agent_manager;
+mod latex_source;
 mod project_manager;
+mod reference_template_library;
 mod template_library;
 
 use agent_manager::{AgentManager, AgentStatus};
 use project_manager::{
     ArtifactRevisionRequest, ExportRecordRequest, ProjectManager, ProjectSnapshot,
-    RenderRecordRequest, SceneUpdate, StartSceneTaskRequest,
+    RenderRecordRequest, SceneUpdate, StartSceneTaskRequest, StyleExportAcknowledgement,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -146,12 +148,110 @@ fn start_scene_task(
         .as_str()
         .ok_or("Scene task ID is unavailable.")?
         .to_owned();
-    let job = start_scene_task_job(app, &agent, &project, &task_id, "startPlanningRun", params)?;
+    let preparing_sources = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .read_scene_task(&task_id)?["status"]
+        == "preparingSources";
+    let planning_params = if preparing_sources {
+        let response = match ensure_agent(app.clone(), &agent)
+            .and_then(|mut value| value.prepare_latex_retrieval(params))
+        {
+            Ok(response) => response,
+            Err(message) => {
+                let error = json!({"category":"AGENT_INFRASTRUCTURE","message":message});
+                let mut manager = project
+                    .lock()
+                    .map_err(|_| "Project state is unavailable.".to_owned())?;
+                manager.record_scene_task_job_outcome(&task_id, "failed", Some(&error))?;
+                return Ok(json!({"task": manager.read_scene_task(&task_id)?}));
+            }
+        };
+        if response.get("event").and_then(Value::as_str) != Some("completed") {
+            let error = response.get("error").cloned().unwrap_or_else(|| json!({"category":"SOURCE_PREPARATION_FAILED","message":"LaTeX source preparation failed."}));
+            let mut manager = project
+                .lock()
+                .map_err(|_| "Project state is unavailable.".to_owned())?;
+            manager.record_scene_task_job_outcome(&task_id, "failed", Some(&error))?;
+            return Ok(json!({"task": manager.read_scene_task(&task_id)?}));
+        }
+        let result = match response.get("result") {
+            Some(result) => result,
+            None => {
+                let error = json!({
+                    "category":"SOURCE_PREPARATION_INVALID",
+                    "message":"LaTeX preparation response omitted its result."
+                });
+                let mut manager = project
+                    .lock()
+                    .map_err(|_| "Project state is unavailable.".to_owned())?;
+                manager.record_scene_task_job_outcome(&task_id, "failed", Some(&error))?;
+                return Ok(json!({"task": manager.read_scene_task(&task_id)?}));
+            }
+        };
+        let commit_result = project
+            .lock()
+            .map_err(|_| "Project state is unavailable.".to_owned())?
+            .commit_latex_retrieval(&task_id, result);
+        match commit_result {
+            Ok(params) => params,
+            Err(message) => {
+                let error = json!({
+                    "category":"SOURCE_PREPARATION_INVALID",
+                    "message":message
+                });
+                let mut manager = project
+                    .lock()
+                    .map_err(|_| "Project state is unavailable.".to_owned())?;
+                manager.record_scene_task_job_outcome(&task_id, "failed", Some(&error))?;
+                return Ok(json!({"task": manager.read_scene_task(&task_id)?}));
+            }
+        }
+    } else {
+        params
+    };
+    let job = start_scene_task_job(
+        app,
+        &agent,
+        &project,
+        &task_id,
+        "startPlanningRun",
+        planning_params,
+    )?;
     let task = project
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .latest_scene_task()?;
     Ok(json!({"task":task,"job":job}))
+}
+
+#[tauri::command]
+fn inspect_latex_attachment(source_path: String) -> latex_source::LatexAttachmentInspection {
+    latex_source::inspect(&source_path)
+}
+
+#[tauri::command]
+fn approve_latex_attachment(
+    project: State<'_, ProjectState>,
+    source_path: String,
+    expected_checksum: String,
+) -> Result<latex_source::ApprovedLatexSourceRef, String> {
+    project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .approve_latex_source(&source_path, &expected_checksum)
+}
+
+#[tauri::command]
+fn read_task_retrieval_evidence(
+    project: State<'_, ProjectState>,
+    task_id: String,
+    bundle_id: String,
+) -> Result<Value, String> {
+    project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .read_task_retrieval_evidence(&task_id, &bundle_id)
 }
 
 #[tauri::command]
@@ -324,6 +424,42 @@ fn repair_scene_code(
 }
 
 #[tauri::command]
+fn retry_scene_task_render(
+    app: AppHandle,
+    agent: State<'_, AgentState>,
+    project: State<'_, ProjectState>,
+    task_id: String,
+) -> Result<Value, String> {
+    let params = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .retry_scene_task_render_request(&task_id)?;
+    let scene_id = params["sceneId"]
+        .as_str()
+        .ok_or("Task scene ID is unavailable.")?
+        .to_owned();
+    let render_job =
+        match ensure_agent(app, &agent).and_then(|mut value| value.render_scene(params)) {
+            Ok(job) => job,
+            Err(message) => {
+                if let Ok(mut manager) = project.lock() {
+                    let error = json!({"category":"AGENT_INFRASTRUCTURE","message":message});
+                    let _ = manager.record_scene_task_render_failure(&scene_id, None, &error);
+                }
+                return Err(message);
+            }
+        };
+    let job_id = render_job["jobId"]
+        .as_str()
+        .ok_or("Render response omitted its job ID.")?;
+    let task = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .attach_scene_task_render_job(&task_id, job_id)?;
+    Ok(json!({"task":task,"renderJob":render_job}))
+}
+
+#[tauri::command]
 fn start_planning_run(
     app: AppHandle,
     agent: State<'_, AgentState>,
@@ -468,15 +604,35 @@ fn render_scene(
 }
 
 #[tauri::command]
+fn get_project_style(project: State<'_, ProjectState>) -> Result<Value, String> {
+    project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .project_style_state()
+}
+
+#[tauri::command]
+fn activate_project_style(
+    project: State<'_, ProjectState>,
+    content: Value,
+    base_revision: Option<u64>,
+) -> Result<ProjectSnapshot, String> {
+    project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .activate_project_style(content, base_revision)
+}
+#[tauri::command]
 fn export_project(
     app: AppHandle,
     agent: State<'_, AgentState>,
     project: State<'_, ProjectState>,
+    style_acknowledgement: Option<StyleExportAcknowledgement>,
 ) -> Result<Value, String> {
     let request = project
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
-        .export_request(Some(300.0))?;
+        .export_request_with_style_ack(Some(300.0), style_acknowledgement)?;
     let mut agent = agent
         .lock()
         .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
@@ -528,13 +684,22 @@ fn create_project(
 #[tauri::command]
 fn open_project(
     app: AppHandle,
+    agent: State<'_, AgentState>,
     state: State<'_, ProjectState>,
     project_path: String,
 ) -> Result<ProjectSnapshot, String> {
-    let snapshot = state
+    let live_render_jobs = agent
         .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .open(&project_path)?;
+        .map_err(|_| "Renderer agent state is unavailable.".to_owned())?
+        .active_render_job_ids();
+    let mut project = state
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?;
+    project.open(&project_path)?;
+    let snapshot = project.reconcile_orphaned_scene_tasks(
+        &live_render_jobs,
+        "The application reopened this project without a matching live preview job.",
+    )?;
     allow_project_media(&app, &snapshot)?;
     Ok(snapshot)
 }
@@ -579,6 +744,17 @@ fn initialize_project_templates(
     Ok(snapshot)
 }
 
+#[tauri::command]
+fn list_reference_templates() -> Vec<reference_template_library::ReferenceTemplateDescriptor> {
+    reference_template_library::list()
+}
+
+#[tauri::command]
+fn read_reference_template(
+    template_id: String,
+) -> Result<reference_template_library::ReferenceTemplateContent, String> {
+    reference_template_library::read(&template_id)
+}
 #[tauri::command]
 fn list_project_templates(
     state: State<'_, ProjectState>,
@@ -761,6 +937,18 @@ fn reveal_export(state: State<'_, ProjectState>, export_id: String) -> Result<()
     Ok(())
 }
 
+#[tauri::command]
+fn download_scene_preview(
+    state: State<'_, ProjectState>,
+    scene_id: String,
+    destination_path: String,
+) -> Result<(), String> {
+    state
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .download_scene_preview(&scene_id, &destination_path)
+}
+
 fn allow_project_media(app: &AppHandle, snapshot: &ProjectSnapshot) -> Result<(), String> {
     let root = non_verbatim_path(Path::new(&snapshot.root_path));
     let scope = app.asset_protocol_scope();
@@ -871,6 +1059,9 @@ pub fn run() {
             validate_planning_artifact,
             validate_planning_run,
             check_codex,
+            inspect_latex_attachment,
+            approve_latex_attachment,
+            read_task_retrieval_evidence,
             start_scene_task,
             get_latest_scene_task,
             list_scene_tasks,
@@ -882,6 +1073,7 @@ pub fn run() {
             accept_scene_code_proposal,
             reject_scene_code_proposal,
             repair_scene_code,
+            retry_scene_task_render,
             start_planning_run,
             resume_planning_run,
             regenerate_planning_stage,
@@ -892,6 +1084,8 @@ pub fn run() {
             is_scene_plan_applied,
             render_scene,
             export_project,
+            get_project_style,
+            activate_project_style,
             cancel_render,
             cancel_export,
             stop_render_agent,
@@ -903,6 +1097,8 @@ pub fn run() {
             initialize_project_templates,
             list_project_templates,
             read_project_template,
+            list_reference_templates,
+            read_reference_template,
             create_scene_from_template,
             update_scene,
             duplicate_scene,
@@ -914,6 +1110,7 @@ pub fn run() {
             record_export_result,
             list_export_history,
             reveal_export,
+            download_scene_preview,
             import_assets,
             read_planning_artifact,
             list_planning_artifact_revisions,

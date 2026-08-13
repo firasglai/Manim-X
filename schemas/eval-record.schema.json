@@ -10,6 +10,7 @@
     "generatorPromptVersion": { "type": "string", "minLength": 1 },
     "caseId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
     "model": { "type": "string", "minLength": 1 },
+    "reasoningEffort": { "enum": ["low", "medium", "high"] },
     "runId": { "type": ["string", "null"] },
     "artifactIds": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
     "binary": {
