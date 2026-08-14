@@ -624,7 +624,7 @@ Local educational source paths stored in planning artifacts must be relative to 
 ```
 
 Both `templateLibrary` and `templateOrigin` are optional so schema-version-1 projects created before Phase 4.2 continue to reopen. Editing or deleting a created scene never alters its source template.
-Artifact schema version 3 distinguishes `scope: project | task`. Project-scoped immutable style-charter revisions live under `planning/project-style/` and are referenced from optional `activeStyleCharter` project metadata. AI-managed scene records may retain the exact accepted `styleCharterRef`; legacy and manual scenes remain valid without it. Scene-task schema version 3 additionally records one `videoCategory` and an optional immutable global `referenceTemplateRef` containing ID, version and hash rather than copied source.
+Artifact schema version 3 distinguishes `scope: project | task`. Project-scoped immutable style-charter revisions live under `planning/project-style/` and are referenced from optional `activeStyleCharter` project metadata. AI-managed scene records may retain the exact accepted `styleCharterRef`; legacy and manual scenes remain valid without it. Scene-task schema version 3 additionally records one `videoCategory`, an optional bounded `outputLanguage` for backward-compatible task reads, and an optional immutable global `referenceTemplateRef` containing ID, version and hash rather than copied source. Every newly created task persists `outputLanguage`.
 
 ### 13.3 Scene status values
 
@@ -1269,7 +1269,7 @@ Zustand is recommended for the MVP because the state model is local and moderate
 **FR-082** Preview is open by default and can be hidden or restored through one accessible control or `Ctrl+T`. Hiding Preview pauses media and expands the active workspace while preserving selected scene, playhead, retained-preview identity and final-video selection; later render completion does not reopen it automatically.
 **FR-083** Each project may own one active immutable style-charter revision containing typography roles, LaTeX math rendering, named semantic colors, safe margins, reusable layout, camera, pacing, caption and accessibility rules.
 
-**FR-084** The first new scene task without an active project style uses bootstrap mode and may propose the style charter. Production approval atomically activates that exact revision. Later tasks use reuse mode and cannot replace the active style from scene planning.
+**FR-084** The first new scene task without an active project style uses bootstrap mode and may propose the style charter. Production approval atomically activates that exact revision. Later tasks use reuse mode and cannot replace the active style from scene planning. A reuse-mode production checkpoint returns and validates only the task-owned storyboard and scene specification against the authoritative active style; omitting a new style-charter proposal is required and must not be treated as a missing-artifact failure.
 
 **FR-085** Every new scene-specification revision contains contiguous numbered phases, normalized spatial areas, phase-linked timeline actions and bounded assets/dependencies in addition to objects, constraints, citations and acceptance checks.
 
@@ -1285,7 +1285,7 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 **FR-091** A reference template guides phase structure, spatial composition, motion grammar and Manim technique only. It cannot override approved educational content, the active project theme, safety validation or the one-scene boundary.
 
-**FR-092** AI Chat exposes a toggleable planning-options panel containing only video category and timer context. New scene chat implies Create; composing from a materialized scene history implies Modify for that exact scene and preserves its recorded duration, so action and target-scene selectors are not shown. When the scene has completed approved AI planning, the composer labels the submission as a code-only follow-up, preserves the scene category/duration and does not accept a new source attachment or global reference because those require planning. A Templates action beside Parameters opens the global catalog, each template has a simple immutable-source preview modal, and Copy reference provides an application-owned `@reference:<templateId>` code. Pasting exactly one valid code into a planning composer resolves the bounded template ID into task metadata; the control token is removed from the educational prompt before submission. Scene histories remain navigated from the main project tree.
+**FR-092** AI Chat exposes a toggleable planning-options panel containing only video category, output language and timer context. New scene chat implies Create; composing from a materialized scene history implies Modify for that exact scene and preserves its recorded duration, so action and target-scene selectors are not shown. When the scene has completed approved AI planning, the composer labels the submission as a code-only follow-up, preserves the scene category, output language and duration and does not accept a new source attachment or global reference because those require planning. A Templates action beside Parameters opens the global catalog, each template has a simple immutable-source preview modal, and Copy reference provides an application-owned `@reference:<templateId>` code. Pasting exactly one valid code into a planning composer resolves the bounded template ID into task metadata; the control token is removed from the educational prompt before submission. Scene histories remain navigated from the main project tree.
 
 **FR-093** Before a new task starts, AI Chat exposes application-owned Model and Reasoning effort selectors. Model IDs are limited to `gpt-5.6-sol` and `gpt-5.6-terra`; effort is limited to `low`, `medium` or `high`, defaulting to `gpt-5.6-sol` and `medium`. Rust freezes both values in the task, every continuation/repair inherits them, and execution/proposal provenance records them. Natural-language prompt text cannot override these controls.
 
@@ -1298,6 +1298,8 @@ Zustand is recommended for the MVP because the state model is local and moderate
 **FR-097** New phased scene specifications assign each object a visual role and each timeline action a named motion recipe, lifecycle state and educational relationship. Production validation requires those references to resolve against the approved project style, keeps at most one dominant teaching focus unless an approved comparison requires two, and makes enter/persist/transform/dim/remove behavior inspectable before code generation.
 
 **FR-098** Physics tasks may declare the application-owned `manim-physics` runtime capability. The declaration is valid only for category Physics, pins plugin release 0.4.0 without changing application-owned ManimCE 0.20.1, requires a successful local dependency/compatibility probe, and permits only the `manim_physics` import after production approval. General, Math and Chemistry tasks cannot request or import it. Generation never installs packages, chooses versions, fetches assets or broadens the renderer environment.
+
+**FR-099** Every new scene task freezes one application-owned output language from English or French, defaulting to English. The setting is authoritative even when the submitted prompt uses another language. Both planning checkpoints use it for learner-facing artifact text, and Phase 7 uses it for every learner-visible Manim title, label, caption, annotation and narration. Mathematical notation, citations, stable identifiers, Python names and Manim APIs remain unchanged. Code-only follow-ups, repairs and retries inherit the planning source language and cannot silently switch it; older tasks without the field read as English.
 
 ### Global reference templates
 
@@ -1339,7 +1341,7 @@ Planning and rendering logic must remain independent from the React interface an
 
 ### NFR-06: Observability
 
-Every planning and render job must produce identifiable stage or job evidence.
+Every planning and render job must produce identifiable stage or job evidence. An unexpected application exception in the local planning agent must retain a redacted project-local traceback under that job and expose its relative path in the structured failure message; ordinary model output, execution metadata, redacted Codex stderr and sanitized JSONL traces remain separately inspectable.
 
 ### NFR-07: Privacy
 
@@ -1425,7 +1427,7 @@ Code generation begins only from an approved scene specification. The result is 
 
 Accepted code passes existing AST checks and runs only in the isolated Manim subprocess. A failed render may trigger a bounded repair attempt using the frozen approved scene specification, current proposal and structured error evidence. Every repaired proposal requires review before it replaces accepted code.
 
-The Phase 7 composer is registered separately as `07-manim-scene-composer.md`; it does not change the six pre-code charter manifest or CH-01-06. Current task manifests use schema version 3, phased planning uses `phase5-v8-visual-language`, and code proposals use `phase7-v6-code-follow-up`. Legacy schema-v1/v2, `phase5-v2`/`phase5-v3-single-scene`/`phase5-v4-phased-scene`/`phase5-v5-global-reference`/`phase5-v6-manim-pin`/`phase5-v7-latex-rag`, and `phase7-v1`/`phase7-v2`/`phase7-v3`/`phase7-v4-repair-evidence`/`phase7-v5-visual-language` records remain historical and readable.
+The Phase 7 composer is registered separately as `07-manim-scene-composer.md`; it does not change the six pre-code charter manifest or CH-01-06. Current task manifests use schema version 3, phased planning uses `phase5-v10-output-language`, and code proposals use `phase7-v7-output-language`. Legacy schema-v1/v2, `phase5-v2`/`phase5-v3-single-scene`/`phase5-v4-phased-scene`/`phase5-v5-global-reference`/`phase5-v6-manim-pin`/`phase5-v7-latex-rag`/`phase5-v8-visual-language`/`phase5-v9-composition-recovery`, and `phase7-v1`/`phase7-v2`/`phase7-v3`/`phase7-v4-repair-evidence`/`phase7-v5-visual-language`/`phase7-v6-code-follow-up` records remain historical and readable.
 
 Each task batch precomputes new revisions and exact downstream references, validates every artifact plus the complete resulting chain, writes immutable revision files, then atomically replaces `task.json`. A retry may reuse an immutable path only when its complete JSON content matches. Every planning failure, cancellation, rejection, render-start failure, render failure and completion is persisted with a structured code and expandable diagnostics.
 
@@ -1602,7 +1604,7 @@ Deliverables: provider-neutral adapter interface, a schema-bound Codex CLI adapt
 
 Success criterion: for each independent single-scene task, a real prompt produces five reviewed educational artifacts, pauses for exact-revision approval, resumes the recorded session for one storyboard scene and one scene specification, and reaches production approval without silently installing model-generated Manim code.
 
-Current contract: new planning artifacts use schema version 3 and prompt `phase5-v8-visual-language`. Historical live semantic-evaluation results remain evidence for their recorded prompt versions; release evidence for the latest prompt version is tracked separately in the implementation ledger.
+Current contract: new planning artifacts use schema version 3 and prompt `phase5-v10-output-language`. Historical live semantic-evaluation results remain evidence for their recorded prompt versions; release evidence for the latest prompt version is tracked separately in the implementation ledger.
 
 ### Phase 5A.1: local LaTeX lexical retrieval - implemented locally
 
@@ -1650,9 +1652,9 @@ Success criterion: a model-selected Manim version cannot cause a valid productio
 
 ### Phase 7.4: Global references, category context and modern chat - implemented locally; native acceptance pending
 
-Deliverables: a bundled global reference catalog containing the supplied permutations/combinations and logarithms Manim scenes; ID/hash-bounded Rust list/read and task-resolution contracts; General, Math, Physics and Chemistry task categories; reference-aware educational and composer prompts; a Templates page beside Parameters with simple source-preview modals and copyable `@reference:<templateId>` codes; scene-session-inferred Modify behavior; and planning options limited to category and timer context. The existing project-local Phase 4.2 template storage remains readable for compatibility but is distinct from the global AI reference catalog.
+Deliverables: a bundled global reference catalog containing the supplied permutations/combinations and logarithms Manim scenes; ID/hash-bounded Rust list/read and task-resolution contracts; General, Math, Physics and Chemistry task categories; authoritative English/French output-language selection; reference-aware educational and composer prompts; a Templates page beside Parameters with simple source-preview modals and copyable `@reference:<templateId>` codes; scene-session-inferred Modify behavior; and planning options limited to category, language and timer context. The existing project-local Phase 4.2 template storage remains readable for compatibility but is distinct from the global AI reference catalog.
 
-Success criterion: a user can browse and preview both supplied references without a project, copy either bounded reference code into a new-scene or materialized-scene chat, select a video category and timer context, approve a correctly phased one-scene plan, and verify the selected immutable reference and category reach planning and composition without copying the template into the project or overriding its theme.
+Success criterion: a user can browse and preview both supplied references without a project, copy either bounded reference code into a new-scene or materialized-scene chat, select a video category, English or French output, and timer context, approve a correctly phased one-scene plan, and verify the selected immutable reference, category and language reach planning and composition without copying the template into the project or overriding its theme.
 
 ### Phase 7.5: Task model/effort controls and scene-grouped navigation - implemented locally; live/native acceptance pending
 

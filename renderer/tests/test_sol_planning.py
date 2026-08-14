@@ -6,6 +6,7 @@ from pathlib import Path
 import stat
 import subprocess
 import threading
+import copy
 
 import pytest
 
@@ -16,10 +17,12 @@ from renderer_agent.planning.sol import (
     build_codex_environment,
     build_checkpoint_prompt,
     materialize_checkpoint,
+    normalize_scene_spec_dominant_roles,
     normalize_scene_spec_area_bounds,
     project_manim_version,
     resolve_generation_config,
     redact_sensitive_text,
+    resolve_output_language,
     check_codex,
     run_codex_json,
     stamp_scene_spec_manim_version,
@@ -106,12 +109,24 @@ def test_generation_config_rejects_unowned_model_and_effort_values():
 
 
 def test_checkpoint_prompt_supplies_content_contracts_not_artifact_envelopes():
-    payload = json.loads(build_checkpoint_prompt(params(), "educational"))
+    request = params()
+    request["outputLanguage"] = "French"
+    payload = json.loads(build_checkpoint_prompt(request, "educational"))
     contract = payload["contentSchemas"]["intent-brief.schema.json"]
     assert "coreClaim" in contract["properties"]
     assert "allOf" not in contract
     assert "only the artifact's content object" in " ".join(payload["rules"])
     assert "mutually satisfiable" in " ".join(payload["rules"])
+    assert payload["outputLanguage"] == "French"
+    assert "learner-facing" in " ".join(payload["rules"])
+    assert "correct accents" in " ".join(payload["rules"])
+
+
+def test_output_language_is_bounded_and_defaults_to_english():
+    assert resolve_output_language({}) == "English"
+    assert resolve_output_language({"outputLanguage": "French"}) == "French"
+    with pytest.raises(SolFailure, match="English or French"):
+        resolve_output_language({"outputLanguage": "Arabic"})
 
 
 def test_checkpoint_prompt_exposes_the_application_owned_manim_pin():
@@ -400,12 +415,37 @@ def test_scene_area_edges_are_boundedly_normalized_but_invalid_areas_still_fail(
         normalize_scene_spec_area_bounds(outside, style)
 
 
+def test_excess_focal_comparison_objects_are_demoted_without_losing_targets() -> None:
+    from renderer_agent.planning.sol import validate_phased_scene_spec
+
+    style = content("style-charter")
+    style["composition"]["maxDominantObjects"] = 1
+    comparison = phased_content()
+    comparison["objects"].extend([
+        {"id": "taylor_1", "kind": "FunctionGraph", "specification": {}, "styleRole": "focal"},
+        {"id": "taylor_3", "kind": "FunctionGraph", "specification": {}, "styleRole": "focal"},
+    ])
+    comparison["areas"][0]["objectIds"].extend(["taylor_1", "taylor_3"])
+    comparison["timeline"][0]["targetIds"] = ["tree", "taylor_1", "taylor_3"]
+    original_targets = list(comparison["timeline"][0]["targetIds"])
+
+    assert normalize_scene_spec_dominant_roles(comparison, style) == ["taylor_1", "taylor_3"]
+    assert comparison["timeline"][0]["targetIds"] == original_targets
+    assert [item["styleRole"] for item in comparison["objects"]] == ["focal", "supporting", "supporting"]
+    validate_phased_scene_spec(comparison, 10, style, "0.20.1", required=True)
+
+
+def test_production_prompt_explains_focal_roles_for_comparison_targets() -> None:
+    payload = json.loads(build_checkpoint_prompt(params(), "production"))
+    assert any("principal subject focal" in rule and "additional curves" in rule for rule in payload["rules"])
+
+
 def test_production_prompt_explains_the_safe_frame_formula() -> None:
     payload = json.loads(build_checkpoint_prompt(params(), "production"))
     assert any("safeMarginPercent / 100" in rule for rule in payload["rules"])
 
 
-def test_materialized_scene_spec_uses_the_application_owned_manim_pin() -> None:
+def test_materialized_scene_spec_uses_the_manim_pin_and_normalizes_focal_collisions() -> None:
     request = params()
     request.update({
         "taskId": "task_manim_pin",
@@ -426,6 +466,12 @@ def test_materialized_scene_spec_uses_the_application_owned_manim_pin() -> None:
     educational = materialize_checkpoint(request, educational_run, "educational")
 
     production_run = run("production", ["style-charter", "storyboard", "scene-spec"])
+    proposed_style = next(
+        item for item in production_run.result["artifacts"] if item["artifactType"] == "style-charter"
+    )
+    proposed_style_content = json.loads(proposed_style["contentJson"])
+    proposed_style_content["composition"]["maxDominantObjects"] = 1
+    proposed_style["contentJson"] = json.dumps(proposed_style_content)
     storyboard = next(item for item in production_run.result["artifacts"] if item["artifactType"] == "storyboard")
     storyboard_content = json.loads(storyboard["contentJson"])
     storyboard_content["scenes"][0]["shots"][0]["seconds"] = 4
@@ -433,6 +479,11 @@ def test_materialized_scene_spec_uses_the_application_owned_manim_pin() -> None:
     storyboard["contentJson"] = json.dumps(storyboard_content)
     scene_spec = next(item for item in production_run.result["artifacts"] if item["artifactType"] == "scene-spec")
     generated_content = phased_content()
+    generated_content["objects"].append(
+        {"id": "taylor_curve", "kind": "FunctionGraph", "specification": {}, "styleRole": "focal"}
+    )
+    generated_content["areas"][0]["objectIds"].append("taylor_curve")
+    generated_content["timeline"][0]["targetIds"].append("taylor_curve")
     generated_content["resources"]["colorAliases"] = []
     generated_content["resources"]["manimVersion"] = "0.19.1"
     scene_spec["contentJson"] = json.dumps(generated_content)
@@ -441,6 +492,9 @@ def test_materialized_scene_spec_uses_the_application_owned_manim_pin() -> None:
     production = materialize_checkpoint(request, production_run, "production")
     materialized = next(item for item in production["artifacts"] if item["artifactType"] == "scene-spec")
     assert materialized["content"]["resources"]["manimVersion"] == "0.20.1"
+    assert materialized["content"]["timeline"][0]["targetIds"] == ["tree", "taylor_curve"]
+    assert materialized["content"]["objects"][1]["styleRole"] == "supporting"
+    assert any(item.startswith("COMPOSITION_NORMALIZED:") for item in production["limitations"])
 
 
 def test_reuse_prompt_keeps_active_project_style_authoritative() -> None:
@@ -451,3 +505,66 @@ def test_reuse_prompt_keeps_active_project_style_authoritative() -> None:
     assert payload["videoCategory"] == "Math"
     assert payload["referenceTemplate"]["descriptor"]["id"] == "permutations-combinations"
     assert "style-charter.schema.json" not in payload["contentSchemas"]
+
+
+def test_reuse_production_materializes_without_requesting_a_new_style_charter() -> None:
+    request = params()
+    request.update({
+        "taskId": "task_reuse_materialize",
+        "runId": "task_reuse_materialize",
+        "operation": "create",
+        "targetSceneId": "scene_001",
+        "durationSeconds": 10,
+        "styleMode": "bootstrap",
+    })
+    educational_run = run(
+        "educational", ["intent-brief", "source-pack", "knowledge-map", "curriculum", "math-dossier"]
+    )
+    intent = next(item for item in educational_run.result["artifacts"] if item["artifactType"] == "intent-brief")
+    intent_content = json.loads(intent["contentJson"])
+    intent_content["durationSeconds"] = 10
+    intent["contentJson"] = json.dumps(intent_content)
+    educational = materialize_checkpoint(
+        request,
+        educational_run,
+        "educational",
+    )
+    request["currentArtifacts"] = educational["artifacts"]
+
+    def production_run(kinds: list[str]) -> CodexRun:
+        prepared = run("production", kinds)
+        storyboard = next(
+            item for item in prepared.result["artifacts"] if item["artifactType"] == "storyboard"
+        )
+        storyboard_content = json.loads(storyboard["contentJson"])
+        storyboard_content["scenes"][0]["shots"][0]["seconds"] = 4
+        storyboard_content["scenes"][0]["shots"][1]["seconds"] = 6
+        storyboard["contentJson"] = json.dumps(storyboard_content)
+        scene_spec = next(item for item in prepared.result["artifacts"] if item["artifactType"] == "scene-spec")
+        scene_spec["contentJson"] = json.dumps(phased_content())
+        return prepared
+
+    bootstrap = materialize_checkpoint(
+        request,
+        production_run(["style-charter", "storyboard", "scene-spec"]),
+        "production",
+    )
+    active_style = next(item for item in bootstrap["artifacts"] if item["artifactType"] == "style-charter")
+    active_style = copy.deepcopy(active_style)
+    active_style["status"] = "approved"
+    for index, upstream in enumerate(active_style["upstreamArtifacts"]):
+        upstream["artifactId"] = f"artifact_historical_task_{index}"
+
+    request.update({
+        "styleMode": "reuse",
+        "activeStyleCharter": active_style,
+        "currentArtifacts": [*educational["artifacts"], active_style],
+    })
+    reused = materialize_checkpoint(
+        request,
+        production_run(["storyboard", "scene-spec"]),
+        "production",
+    )
+
+    assert [item["artifactType"] for item in reused["artifacts"]] == ["storyboard", "scene-spec"]
+    assert all(item["artifactType"] != "style-charter" for item in reused["artifacts"])

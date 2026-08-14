@@ -32,3 +32,24 @@ def test_chain_rejects_unknown_citations_and_reverse_stage_dependencies():
     knowledge["upstreamArtifacts"] = [{"artifactId": storyboard["artifactId"], "revision": storyboard["revision"], "contentHash": storyboard["contentHash"]}]
     result = validate_artifact_chain(artifacts)
     assert not result["valid"] and "ordering" in result["errors"][0]["message"]
+
+
+def test_chain_accepts_an_approved_project_style_as_an_external_dependency():
+    artifacts = copy.deepcopy(load_valid_artifacts())
+    style = next(item for item in artifacts if item["artifactType"] == "style-charter")
+    style["schemaVersion"] = 3
+    style["scope"] = "project"
+    style["taskId"] = "task_historical"
+    style["status"] = "approved"
+    style["upstreamArtifacts"] = [{
+        "artifactId": "artifact_historical_intent",
+        "revision": 1,
+        "contentHash": "a" * 64,
+    }]
+    external_ids = {style["artifactId"]}
+
+    assert validate_artifact_chain(artifacts, external_artifact_ids=external_ids)["valid"]
+    style["status"] = "needs_review"
+    result = validate_artifact_chain(artifacts, external_artifact_ids=external_ids)
+    assert not result["valid"]
+    assert "approved project style" in result["errors"][0]["message"]

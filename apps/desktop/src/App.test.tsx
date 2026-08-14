@@ -4,6 +4,8 @@ import { usePlaybackStore } from "./state/playbackStore";
 import { useRenderStore } from "./state/renderStore";
 import { useStudioStore } from "./state/studioStore";
 import App from "./App";
+import { resolveSceneConversation } from "./sceneConversation";
+import type { SceneTask } from "./types/agent";
 
 vi.mock("@monaco-editor/react", () => ({
   default: ({value,onChange}: {value:string;onChange?: (value:string)=>void}) => <textarea aria-label="Manim code editor" value={value} readOnly={!onChange} onChange={(event) => onChange?.(event.target.value)}/>,
@@ -17,6 +19,25 @@ beforeEach(() => {
 });
 
 describe("Academia Studio workflow", () => {
+  it("keeps the initial scene task when a follow-up becomes active before a scene session is set", () => {
+    const initialTask = {
+      taskId:"task_initial", targetSceneId:"scene_1", createdAt:"2026-08-13T10:00:00Z",
+    } as SceneTask;
+    const followUpTask = {
+      taskId:"task_follow_up", targetSceneId:"scene_1", createdAt:"2026-08-13T11:00:00Z",
+    } as SceneTask;
+
+    const conversation = resolveSceneConversation(
+      [followUpTask, initialTask],
+      null,
+      followUpTask,
+      ["scene_1"],
+    );
+
+    expect(conversation.sceneId).toBe("scene_1");
+    expect(conversation.tasks.map((task) => task.taskId)).toEqual(["task_initial", "task_follow_up"]);
+  });
+
   it("shows the minimal chat composer with LaTeX, model, effort, and current Manim code", () => {
     render(<App/>);
     fireEvent.click(screen.getByRole("button",{name:"Launch a projectile and split its motion"}));

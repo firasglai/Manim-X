@@ -15,7 +15,7 @@ from renderer_agent.template_validation import validate_template_scene
 MODEL = "gpt-5.6-sol"
 DEFAULT_REASONING_EFFORT = "medium"
 ADAPTER = "codex-cli"
-PROMPT_VERSION = "phase7-v6-code-follow-up"
+PROMPT_VERSION = "phase7-v7-output-language"
 SCHEMA_ROOT = ROOT / "schemas"
 CHARTER = ROOT / "charters" / "07-manim-scene-composer.md"
 
@@ -47,6 +47,9 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
         raise ComposerFailure("PHYSICS_CAPABILITY_CATEGORY_INVALID", "manim-physics requires a Physics-category task.")
     if "manim-physics" in runtime_capabilities and not manim_physics_available():
         raise ComposerFailure("PHYSICS_CAPABILITY_UNAVAILABLE", "The approved scene requires manim-physics 0.4.0, but it is not available in the renderer environment.")
+    output_language = str(params.get("outputLanguage", "English"))
+    if output_language not in {"English", "French"}:
+        raise ComposerFailure("OUTPUT_LANGUAGE_INVALID", "Output language must be English or French.")
     payload = {
         "task": "Produce exactly one complete Manim 0.20.1 source proposal. Return JSON only. Do not execute code or use tools.",
         "promptTemplateVersion": PROMPT_VERSION,
@@ -61,6 +64,7 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
         "renderSettings": params.get("renderSettings", {}),
         "templateOrigin": params.get("templateOrigin"),
         "videoCategory": params.get("videoCategory", "General"),
+        "outputLanguage": output_language,
         "referenceTemplate": params.get("referenceTemplate"),
         "runtimeCapabilities": sorted(runtime_capabilities),
         "renderError": params.get("renderError"),
@@ -74,6 +78,8 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
             "Implement the approved shapeLanguage, composition, and motionGrammar exactly. Keep guides subordinate, focal objects visually dominant, and obsolete layers removed, transformed, or dimmed according to each timeline lifecycle.",
             "Treat each motionRecipe as an educational relationship: use ValueTracker/updaters/always_redraw or traced paths for continuous causality, Transform for state continuity, and explicit reading holds after completed ideas. Do not add decorative motion that is absent from the approved plan.",
             "Use the exact text font family, size, weight, width, and semantic color role from the approved style. Use MathTex for approved mathematics and Text for prose; do not treat LaTeX as a text font family.",
+            "Use outputLanguage for every learner-visible Manim Text string, title, label, caption, annotation, and narration. French means natural French with correct accents; English means natural English. Preserve mathematical notation, identifiers, citations, Python names, and Manim API names.",
+            "For code follow-ups and repairs, preserve outputLanguage and do not reintroduce learner-visible text in another language.",
             "Import manim_physics only when runtimeCapabilities contains manim-physics. In that case use only its public physics mobjects needed by the approved Physics scene; never import another plugin.",
             "Use only Manim, Python standard math, and project-local asset paths explicitly present in approved context.",
             "Do not read arbitrary files, access the network, spawn processes, inspect environment variables, or use eval/exec.",

@@ -11,6 +11,8 @@ Draft one `scene-spec` per selected scene with objects, addressable formula part
 
 The scene specification includes a numbered phase plan, normalized spatial areas, phase-linked timeline actions and bounded resource requirements. Every object receives a background, guide, supporting, focal or annotation role. Every timeline action selects an approved motion recipe, declares enter/persist/transform/dim/remove lifecycle behavior, and states the educational relationship that the motion makes visible. Asset paths stay under assets/, typography and color aliases resolve to the active project theme, and the Manim version matches the project engine.
 
+A timeline target list contains every object affected by the action, not a declaration that every target is dominant. In comparisons, keep the principal subject focal and classify additional curves, equations, labels or variants as supporting unless the approved style explicitly permits a second dominant comparison object.
+
 `runtimeCapabilities` is application-owned. It is empty unless a Physics-category task genuinely needs `manim-physics`; no other category or package is permitted. Declaring the capability does not install it and does not authorize network, files, processes or arbitrary imports.
 
 ## Quality rubric

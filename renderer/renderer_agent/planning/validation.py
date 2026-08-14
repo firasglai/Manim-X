@@ -35,7 +35,11 @@ def validate_run(value: Any) -> dict[str, Any]:
     return validate("planning-run.schema.json", value)
 
 
-def validate_artifact_chain(artifacts: Any) -> dict[str, Any]:
+def validate_artifact_chain(
+    artifacts: Any,
+    *,
+    external_artifact_ids: set[str] | None = None,
+) -> dict[str, Any]:
     if not isinstance(artifacts, list):
         return {"valid": False, "errors": [{"path": "/artifacts", "message": "Artifacts must be an array."}]}
     errors: list[dict[str, str]] = []
@@ -44,6 +48,7 @@ def validate_artifact_chain(artifacts: Any) -> dict[str, Any]:
         errors.extend({"path": f"/artifacts/{index}{item['path']}", "message": item["message"]} for item in result["errors"])
     if errors:
         return {"valid": False, "errors": errors}
+    external_artifact_ids = external_artifact_ids or set()
     by_id = {artifact["artifactId"]: artifact for artifact in artifacts}
     source_pack = next((artifact for artifact in artifacts if artifact["artifactType"] == "source-pack"), None)
     sources = {(item["sourceId"], item["revision"]) for item in source_pack["content"]["entries"]} if source_pack else set()
@@ -51,6 +56,16 @@ def validate_artifact_chain(artifacts: Any) -> dict[str, Any]:
     for index, artifact in enumerate(artifacts):
         if artifact["status"] in {"stale", "rejected", "superseded"}:
             errors.append({"path": f"/artifacts/{index}/status", "message": f"{artifact['artifactType']} is {artifact['status']}."})
+        if artifact["artifactId"] in external_artifact_ids:
+            if artifact.get("scope") != "project" or artifact["artifactType"] != "style-charter" or artifact["status"] != "approved":
+                errors.append({
+                    "path": f"/artifacts/{index}",
+                    "message": "An external planning dependency must be the approved project style charter.",
+                })
+            # The external style keeps its original task lineage. Its immutable
+            # revision is validated by the project manager; downstream artifacts
+            # still resolve their exact style ID/revision/hash through by_id.
+            continue
         for dependency in artifact["upstreamArtifacts"]:
             upstream = by_id.get(dependency["artifactId"])
             if upstream is None or upstream["revision"] != dependency["revision"] or upstream["contentHash"] != dependency["contentHash"]:

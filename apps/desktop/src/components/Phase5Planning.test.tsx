@@ -25,11 +25,14 @@ const callbacks = {onStart:vi.fn(async()=>{}),onApproveEducational:vi.fn(async()
 const baseProps = {projectOpen:true,scenes:[scene],activeTask:null,legacyOpen:false,legacyPlanning:null,seedPrompt:"",runningTaskId:null,status:"Idle",renderActive:false,renderPercentage:null,renderElapsedMs:0,...callbacks};
 
 describe("project AI chat", () => {
-  it("shows only category and timer in the new-scene planning options", () => {
+  it("shows category, language, and timer in the new-scene planning options", () => {
     render(<EditWorkspace {...baseProps}/>);
     fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
     expect(screen.getByRole("button",{name:"30s"})).toHaveClass("is-active");
     expect(screen.getByText("Timer")).toBeInTheDocument();
+    expect(screen.getByText("Language")).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"English"})).toHaveAttribute("aria-pressed","true");
+    expect(screen.getByRole("button",{name:"French"})).toHaveAttribute("aria-pressed","false");
     expect(screen.queryByRole("button",{name:"Create"})).not.toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Modify"})).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Reference template")).not.toBeInTheDocument();
@@ -45,12 +48,13 @@ describe("project AI chat", () => {
     render(<EditWorkspace {...baseProps} onStart={onStart} referenceTemplates={[reference]}/>);
     fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
     fireEvent.change(screen.getByLabelText("Video category"),{target:{value:"Math"}});
+    fireEvent.click(screen.getByRole("button",{name:"French"}));
     fireEvent.click(screen.getByRole("button",{name:"Model: GPT-5.6 Sol"}));
     fireEvent.click(screen.getByRole("button",{name:"Reasoning effort: Medium"}));
     fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:`@reference:${reference.id}\nExplain combinations`}});
     expect(screen.getByText(reference.title)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
-    expect(onStart).toHaveBeenCalledWith({operation:"create",prompt:"Explain combinations",durationSeconds:30,videoCategory:"Math",referenceTemplateId:reference.id,model:"gpt-5.6-terra",reasoningEffort:"high"});
+    expect(onStart).toHaveBeenCalledWith({operation:"create",prompt:"Explain combinations",durationSeconds:30,videoCategory:"Math",outputLanguage:"French",referenceTemplateId:reference.id,model:"gpt-5.6-terra",reasoningEffort:"high"});
   });
   it("inspects, explicitly confirms, replaces, and submits an approved LaTeX attachment", async()=>{
     const onStart=vi.fn(async()=>{});
@@ -90,6 +94,7 @@ describe("project AI chat", () => {
     expect(screen.getByText("12s")).toBeInTheDocument();
     expect(screen.getByText("kept from this scene")).toBeInTheDocument();
     expect(screen.getByText("Code-only follow-up")).toBeInTheDocument();
+    expect(screen.getByText("English (kept)")).toBeInTheDocument();
     expect(screen.queryByLabelText("Video category")).not.toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Attach LaTeX source"})).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Attach scene")).not.toBeInTheDocument();

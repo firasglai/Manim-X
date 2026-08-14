@@ -16,6 +16,7 @@ import { useExportStore } from "./state/exportStore";
 import { usePlaybackStore } from "./state/playbackStore";
 import { useRenderStore } from "./state/renderStore";
 import { useStudioStore } from "./state/studioStore";
+import { resolveSceneConversation } from "./sceneConversation";
 import type { ProjectSnapshot, ProjectStyleContent, ProjectStyleState, ReferenceTemplateContent, ReferenceTemplateDescriptor } from "./types/project";
 import type { CodexDoctor, PlanningExecution, SceneTask, StartSceneTaskRequest } from "./types/agent";
 import {
@@ -596,9 +597,12 @@ export default function App() {
   const renderTaskId = render.activeJobId ? sceneTasks.find((task) => task.renderJobId === render.activeJobId
     || (task.status === "rendering" && task.targetSceneId === render.sceneId))?.taskId ?? null : null;
   const activeWorkTaskIds = [activePlanningTaskId, renderTaskId].filter((value): value is string => Boolean(value));
-  const activeSceneTaskHistory = sceneSessionId
-    ? sceneTasks.filter((task) => task.targetSceneId === sceneSessionId).sort((left,right) => left.createdAt.localeCompare(right.createdAt))
-    : [];
+  const activeSceneConversation = resolveSceneConversation(
+    sceneTasks,
+    sceneSessionId,
+    activeTask,
+    studio.scenes.map((scene) => scene.id),
+  );
 
 
   return <main className={`app-shell ${sidebarOpen ? "" : "sidebar-hidden"}`}>
@@ -645,7 +649,7 @@ export default function App() {
             projectOpen={Boolean(project)}
             scenes={studio.scenes}
             activeTask={activeTask}
-            sceneTaskHistory={activeSceneTaskHistory}
+            sceneTaskHistory={activeSceneConversation.tasks}
             legacyOpen={legacyOpen}
             legacyPlanning={legacyPlanning}
             sidebarOpen={sidebarOpen}
@@ -653,7 +657,7 @@ export default function App() {
             onToggleSidebar={toggleSidebar}
             onTogglePreview={togglePreview}
             seedPrompt={legacyPromptSeed}
-            sceneSessionId={sceneSessionId}
+            sceneSessionId={activeSceneConversation.sceneId}
             referenceTemplates={referenceTemplates}
             runningTaskId={activePlanningTaskId}
             status={planningStatus}

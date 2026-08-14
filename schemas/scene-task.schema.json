@@ -212,6 +212,12 @@
                                                           "Chemistry"
                                                       ]
                                          },
+                       "outputLanguage":  {
+                                              "enum":  [
+                                                           "English",
+                                                           "French"
+                                                       ]
+                                          },
                        "referenceTemplateRef":  {
                                                     "type":  [
                                                                  "object",

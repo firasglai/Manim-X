@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import threading
 import time
+import traceback
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,7 +26,7 @@ ALLOWED_MODELS = ("gpt-5.6-sol", "gpt-5.6-terra")
 DEFAULT_REASONING_EFFORT = "medium"
 ALLOWED_REASONING_EFFORTS = ("low", "medium", "high")
 ADAPTER = "codex-cli"
-PLANNING_PROMPT_VERSION = "phase5-v8-visual-language"
+PLANNING_PROMPT_VERSION = "phase5-v10-output-language"
 PINNED_MANIM_VERSION = "0.20.1"
 MINIMUM_CLI_VERSION = (0, 144, 4)
 ISOLATION_ARGS = [
@@ -465,6 +466,7 @@ def _terminate_process_tree(process: subprocess.Popen[str]) -> None:
 
 
 def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
+    output_language = resolve_output_language(params)
     manifest = load_manifest()
     stage_order = {
         "intent-brief": 1, "source-pack": 1, "knowledge-map": 2, "curriculum": 3,
@@ -498,6 +500,7 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
         "operation": params.get("operation", "create"),
         "styleMode": params.get("styleMode", "bootstrap"),
         "videoCategory": params.get("videoCategory", "General"),
+        "outputLanguage": output_language,
         "referenceTemplate": params.get("referenceTemplate"),
         "activeStyleCharter": params.get("activeStyleCharter"),
         "targetSceneId": params.get("targetSceneId"),
@@ -530,8 +533,11 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
             "A bootstrap style-charter must define all eight typography roles plus shapeLanguage, composition, and motionGrammar. Use named palette tokens for typography and visual roles; preserve a clear stroke/fill hierarchy, bounded visual density, explicit layer order, and phase cleanup.",
             "For schemaVersion 3 scene-specs, provide phases, normalized areas, phase-linked timeline steps, and resources.",
             "For a new phased scene, assign every object a styleRole and every timeline step a motionRecipe, lifecycle, and educational relationship. Choose continuous motion only when it demonstrates causality, projection, change, accumulation, transfer, or reconfiguration; use reading-hold for comprehension time rather than decorative animation.",
+            "A timeline target list names every object affected by that action; it does not make every target focal. Never target more focal objects in one timeline step than composition.maxDominantObjects. For comparisons, keep the principal subject focal and mark additional curves, equations, labels, or variants as supporting unless the approved style explicitly permits a second dominant comparison object.",
             "Area bounds use normalized 0..1 coordinates. Keep every xMin, xMax, yMin, and yMax inside the style charter safe frame: safeMarginPercent / 100 through 1 - safeMarginPercent / 100. Cross-check proposed bootstrap style margins against every proposed area before returning.",
             "Treat videoCategory as authoritative subject context. Use a selected reference template for motion grammar, phase structure, and visual quality only; do not copy its educational claims or silently change the project theme.",
+            "Treat outputLanguage as authoritative even when the user's request is written in another language. Write every learner-facing title, explanation, label, caption, narration, limitation, and artifact text in outputLanguage; set intent-brief language to its matching code (en or fr). Keep JSON keys, stable IDs, citation IDs, mathematical notation, and technical API names unchanged.",
+            "For French output, use natural French with correct accents. For English output, use natural English. Do not translate source quotations or approved mathematical notation, but explain them in outputLanguage.",
             "Phase numbers start at 1, are contiguous, and phase and per-phase timeline durations match durationSeconds within 0.1 seconds.",
             "Resource paths must be project-relative under assets/, color aliases must reference active style tokens, and resources.manimVersion must equal engineVersion exactly. engineVersion is application-owned and authoritative.",
             "resources.runtimeCapabilities is application-owned. It may be empty, or contain only manim-physics when videoCategory is Physics and the approved scene genuinely needs that plugin. Never request it for General, Math, or Chemistry, and never request any other package.",
@@ -543,6 +549,13 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
         ],
     }
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
+
+
+def resolve_output_language(params: dict[str, Any]) -> str:
+    language = str(params.get("outputLanguage", "English"))
+    if language not in {"English", "French"}:
+        raise SolFailure("OUTPUT_LANGUAGE_INVALID", "Output language must be English or French.")
+    return language
 
 
 def _content_contract(document: dict[str, Any], name: str) -> dict[str, Any]:
@@ -590,8 +603,15 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
         raise SolFailure("ARTIFACT_SET_INVALID", "Targeted regeneration returned the wrong artifact set.")
     if not target and checkpoint == "educational" and any(counts[kind] != 1 for kind in expected):
         raise SolFailure("ARTIFACT_SET_INVALID", "Educational checkpoint must contain exactly the five educational artifacts.")
-    if not target and checkpoint == "production" and (counts["style-charter"] != 1 or counts["storyboard"] != 1 or counts["scene-spec"] < 1):
-        raise SolFailure("ARTIFACT_SET_INVALID", "Production checkpoint requires style, storyboard, and at least one scene specification.")
+    if not target and checkpoint == "production":
+        missing_bootstrap_style = "style-charter" in expected and counts.get("style-charter", 0) != 1
+        if missing_bootstrap_style or counts.get("storyboard", 0) != 1 or counts.get("scene-spec", 0) < 1:
+            required = (
+                "style, storyboard, and at least one scene specification"
+                if "style-charter" in expected
+                else "a storyboard and at least one scene specification"
+            )
+            raise SolFailure("ARTIFACT_SET_INVALID", f"Production checkpoint requires {required}.")
     if any(item.get("artifactType") not in expected for item in proposed):
         raise SolFailure("ARTIFACT_SET_INVALID", "Checkpoint contains an artifact from another phase.")
     if _contains_manim_code(proposal):
@@ -657,6 +677,13 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
                     + ", ".join(normalized_areas)
                     + "."
                 )
+            normalized_focal_roles = normalize_scene_spec_dominant_roles(item["content"], style_context)
+            if normalized_focal_roles:
+                application_limitations.append(
+                    "COMPOSITION_NORMALIZED: Preserved all scene objects and animation targets while changing excess focal roles to supporting: "
+                    + ", ".join(normalized_focal_roles)
+                    + "."
+                )
             validate_phased_scene_spec(
                 item["content"],
                 float(params.get("durationSeconds", 30)),
@@ -683,7 +710,26 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
             if abs(shot_total - duration) > 0.1 or abs(timeline_total - duration) > 0.1:
                 raise SolFailure("DURATION_MISMATCH", "Storyboard and scene-spec timing must match the selected scene duration.")
     if not target:
-        chain = validate_artifact_chain(accumulated + [item for item in created if item not in accumulated])
+        external_artifact_ids: set[str] = set()
+        if params.get("styleMode") == "reuse":
+            active_style = params.get("activeStyleCharter")
+            reused_style = next(
+                (item for item in accumulated if item.get("artifactType") == "style-charter"),
+                None,
+            )
+            if not isinstance(active_style, dict) or reused_style != active_style:
+                raise SolFailure(
+                    "ACTIVE_STYLE_MISMATCH",
+                    "The reused style does not match the authoritative active project style.",
+                )
+            artifact_id = reused_style.get("artifactId")
+            if not isinstance(artifact_id, str):
+                raise SolFailure("ACTIVE_STYLE_INVALID", "The active project style has no artifact ID.")
+            external_artifact_ids.add(artifact_id)
+        chain = validate_artifact_chain(
+            accumulated + [item for item in created if item not in accumulated],
+            external_artifact_ids=external_artifact_ids,
+        )
         if not chain["valid"]:
             raise SolFailure("ARTIFACT_CHAIN_INVALID", json.dumps(chain["errors"], ensure_ascii=False))
     result = {
@@ -763,6 +809,37 @@ def normalize_scene_spec_area_bounds(content: dict[str, Any], style: Any) -> lis
             bounds.update(repaired)
             normalized.append(area_id)
     return normalized
+
+
+def normalize_scene_spec_dominant_roles(content: dict[str, Any], style: Any) -> list[str]:
+    """Demote only focal-role collisions; preserve content, targets, and timing."""
+    style_content = style.get("content", style) if isinstance(style, dict) else {}
+    composition = style_content.get("composition", {}) if isinstance(style_content, dict) else {}
+    if not isinstance(composition, dict) or "maxDominantObjects" not in composition:
+        return []
+    try:
+        max_dominant = int(composition["maxDominantObjects"])
+    except (TypeError, ValueError):
+        return []
+    if max_dominant < 1:
+        return []
+
+    object_items = [item for item in content.get("objects", []) if isinstance(item, dict)]
+    by_id = {item.get("id"): item for item in object_items if isinstance(item.get("id"), str)}
+    demoted: list[str] = []
+    for step in content.get("timeline", []):
+        if not isinstance(step, dict):
+            continue
+        focal_targets: list[str] = []
+        for target in step.get("targetIds", []):
+            item = by_id.get(target)
+            if item is not None and item.get("styleRole") == "focal" and target not in focal_targets:
+                focal_targets.append(target)
+        for target in focal_targets[max_dominant:]:
+            by_id[target]["styleRole"] = "supporting"
+            if target not in demoted:
+                demoted.append(target)
+    return demoted
 
 
 _TYPOGRAPHY_ROLE_IDS = {
@@ -1118,7 +1195,16 @@ class PlanningJobManager:
                 message["result"] = result
             self._emit(message)
         except Exception as exc:  # pragma: no cover - defensive agent boundary
-            failure = SolFailure("PLANNING_ERROR", str(exc))
+            trace_path = job_dir / "agent-error.log"
+            trace_path.write_text(
+                redact_sensitive_text("".join(traceback.format_exception(type(exc), exc, exc.__traceback__))),
+                encoding="utf-8",
+            )
+            relative_trace = trace_path.relative_to(project).as_posix()
+            failure = SolFailure(
+                "PLANNING_ERROR",
+                f"{type(exc).__name__}: {exc}. Detailed traceback: {relative_trace}",
+            )
             self._record_failure(execution_path, params, job, checkpoint, started, failure)
             message = failed(job.request_id, AgentError(failure.code, str(failure)))
             message["result"] = {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint}

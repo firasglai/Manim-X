@@ -73,16 +73,23 @@ def output() -> dict[str, object]:
 
 def test_composer_prompt_requires_exact_approved_context_and_keeps_verified_template() -> None:
     request = params()
-    request.update({"videoCategory": "Math", "referenceTemplate": {"descriptor": {"id": "permutations-combinations"}, "source": "class PermutationsCombinations: pass"}})
+    request.update({"videoCategory": "Math", "outputLanguage": "French", "referenceTemplate": {"descriptor": {"id": "permutations-combinations"}, "source": "class PermutationsCombinations: pass"}})
     payload = json.loads(build_scene_code_prompt(request))
-    assert payload["promptTemplateVersion"] == "phase7-v6-code-follow-up"
+    assert payload["promptTemplateVersion"] == "phase7-v7-output-language"
     assert payload["sceneId"] == "scene_1"
     assert payload["durationSeconds"] == 30
     assert payload["templateOrigin"]["templateHash"] == "b" * 64
     assert payload["templateOrigin"]["source"].startswith("from manim")
     assert payload["videoCategory"] == "Math"
+    assert payload["outputLanguage"] == "French"
+    assert any("learner-visible" in rule for rule in payload["rules"])
     assert payload["referenceTemplate"]["descriptor"]["id"] == "permutations-combinations"
-    assert PLANNING_PROMPT_VERSION == "phase5-v8-visual-language"
+    assert PLANNING_PROMPT_VERSION == "phase5-v10-output-language"
+
+    invalid_language = params()
+    invalid_language["outputLanguage"] = "Arabic"
+    with pytest.raises(ComposerFailure, match="English or French"):
+        build_scene_code_prompt(invalid_language)
 
     incomplete = params()
     incomplete["currentArtifacts"] = approved_artifacts()[:7]

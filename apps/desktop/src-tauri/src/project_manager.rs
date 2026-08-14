@@ -127,6 +127,7 @@ pub struct StartSceneTaskRequest {
     pub duration_seconds: Option<u32>,
     pub target_scene_id: Option<String>,
     pub video_category: Option<String>,
+    pub output_language: Option<String>,
     pub reference_template_id: Option<String>,
     pub model: Option<String>,
     pub reasoning_effort: Option<String>,
@@ -551,11 +552,7 @@ impl ProjectManager {
         let path = project_style_revision_path(self.root()?, reference);
         let artifact: Value =
             serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)?;
-        if artifact_ref(&artifact)? != *reference {
-            return Err(
-                "The active project theme revision does not match project metadata.".into(),
-            );
-        }
+        validate_project_style_revision(&artifact, reference)?;
         Ok(artifact)
     }
 
@@ -1143,6 +1140,15 @@ impl ProjectManager {
         ) {
             return Err("Video category must be General, Math, Physics, or Chemistry.".into());
         }
+        let output_language = request
+            .output_language
+            .as_deref()
+            .unwrap_or("English")
+            .trim()
+            .to_owned();
+        if !matches!(output_language.as_str(), "English" | "French") {
+            return Err("Output language must be English or French.".into());
+        }
         let reference_template_ref = request
             .reference_template_id
             .as_deref()
@@ -1221,6 +1227,7 @@ impl ProjectManager {
                     "model": model,
                     "reasoningEffort": reasoning_effort,
                     "videoCategory": planning_source.get("videoCategory").cloned().unwrap_or(Value::String(video_category)),
+                    "outputLanguage": planning_source.get("outputLanguage").cloned().unwrap_or(Value::String(output_language)),
                     "referenceTemplateRef": planning_source.get("referenceTemplateRef").cloned().unwrap_or(Value::Null),
                     "durationSeconds": duration_seconds,
                     "targetSceneId": target_scene_id,
@@ -1330,6 +1337,7 @@ impl ProjectManager {
             "model": model,
             "reasoningEffort": reasoning_effort,
             "videoCategory": video_category,
+            "outputLanguage": output_language,
             "referenceTemplateRef": reference_template_ref,
             "durationSeconds": duration_seconds,
             "targetSceneId": target_scene_id,
@@ -1625,6 +1633,7 @@ impl ProjectManager {
         result: &Value,
     ) -> Result<Value, String> {
         let mut task = self.read_scene_task(task_id)?;
+        validate_reused_task_style(self.root()?, &task)?;
         if task["status"] != "preparingSources" || result["taskId"] != task_id {
             return Err(
                 "The LaTeX preparation result does not belong to this pending task.".into(),
@@ -1763,6 +1772,7 @@ impl ProjectManager {
             return Err("Scene-task checkpoint must be educational or production.".into());
         }
         let task = self.read_scene_task(task_id)?;
+        validate_reused_task_style(self.root()?, &task)?;
         if checkpoint == "production"
             && task
                 .pointer("/approvalGates/educational")
@@ -1830,6 +1840,7 @@ impl ProjectManager {
             "model": task.get("model").cloned().unwrap_or_else(|| Value::String(DEFAULT_AI_MODEL.into())),
             "reasoningEffort": task.get("reasoningEffort").cloned().unwrap_or_else(|| Value::String(DEFAULT_REASONING_EFFORT.into())),
             "videoCategory": task["videoCategory"],
+            "outputLanguage": task.get("outputLanguage").cloned().unwrap_or_else(|| Value::String("English".into())),
             "referenceTemplate": reference_template,
             "notes": [],
             "sessionId": session_id,
@@ -1853,6 +1864,7 @@ impl ProjectManager {
             .as_str()
             .ok_or("Checkpoint name is missing.")?;
         let mut task = self.read_scene_task(task_id)?;
+        validate_reused_task_style(self.root()?, &task)?;
         let staged = checkpoint["artifacts"]
             .as_array()
             .ok_or("Staged scene-task artifacts are missing.")?;
@@ -1872,6 +1884,13 @@ impl ProjectManager {
                         limitation.trim_start_matches("SAFE_FRAME_NORMALIZED: "),
                         None,
                     );
+                } else if limitation.starts_with("COMPOSITION_NORMALIZED:") {
+                    append_task_diagnostic(
+                        &mut task,
+                        "COMPOSITION_NORMALIZED",
+                        limitation.trim_start_matches("COMPOSITION_NORMALIZED: "),
+                        None,
+                    );
                 }
             }
         }
@@ -1889,6 +1908,7 @@ impl ProjectManager {
 
     pub fn approve_educational_task(&mut self, task_id: &str) -> Result<Value, String> {
         let mut task = self.read_scene_task(task_id)?;
+        validate_reused_task_style(self.root()?, &task)?;
         if task["status"] != "waitingEducationalApproval" {
             return Err("The educational planning package is not ready for approval.".into());
         }
@@ -1921,6 +1941,7 @@ impl ProjectManager {
             "production"
         };
         let mut task = self.read_scene_task(task_id)?;
+        validate_reused_task_style(self.root()?, &task)?;
         let mut artifacts = task["artifacts"].as_object().cloned().unwrap_or_default();
         for kind in ARTIFACT_TYPES.iter().skip(from_index) {
             if *kind == "source-pack" {
@@ -1962,6 +1983,7 @@ impl ProjectManager {
         task_id: &str,
     ) -> Result<ProjectSnapshot, String> {
         let mut task = self.read_scene_task(task_id)?;
+        validate_reused_task_style(self.root()?, &task)?;
         if task["status"] != "waitingProductionApproval" {
             return Err("The one-scene production plan is not ready for approval.".into());
         }
@@ -2051,6 +2073,15 @@ impl ProjectManager {
         } else {
             task.clone()
         };
+        validate_reused_task_style(self.root()?, &planning_source)?;
+        if task["workflowMode"] == "code-follow-up"
+            && task.get("styleCharterRef") != planning_source.get("styleCharterRef")
+        {
+            return Err(
+                "The code follow-up project theme lineage does not match its planning source."
+                    .into(),
+            );
+        }
         let artifacts = ordered_task_artifacts(&planning_source);
         if artifacts.len() != ARTIFACT_TYPES.len()
             || artifacts
@@ -2117,6 +2148,7 @@ impl ProjectManager {
             "model": task.get("model").cloned().unwrap_or_else(|| Value::String(DEFAULT_AI_MODEL.into())),
             "reasoningEffort": task.get("reasoningEffort").cloned().unwrap_or_else(|| Value::String(DEFAULT_REASONING_EFFORT.into())),
             "videoCategory": task["videoCategory"],
+            "outputLanguage": planning_source.get("outputLanguage").cloned().unwrap_or_else(|| Value::String("English".into())),
             "referenceTemplate": reference_template,
             "retrievalEvidenceRefs": task["retrievalEvidenceRefs"],
             "currentArtifacts": artifacts,
@@ -3011,6 +3043,55 @@ fn project_style_revision_path(root: &Path, reference: &ArtifactRef) -> PathBuf 
         .join(format!("{:04}.json", reference.revision))
 }
 
+fn validate_project_style_revision(
+    artifact: &Value,
+    reference: &ArtifactRef,
+) -> Result<(), String> {
+    if artifact["schemaVersion"] != 3
+        || artifact["scope"] != "project"
+        || artifact["artifactType"] != "style-charter"
+        || artifact["status"] != "approved"
+        || artifact["content"].as_object().is_none()
+        || artifact["upstreamArtifacts"].as_array().is_none()
+        || artifact["sourceReferences"].as_array().is_none()
+    {
+        return Err("The active project theme revision is invalid.".into());
+    }
+    if artifact_ref(artifact)? != *reference {
+        return Err("The active project theme revision does not match project metadata.".into());
+    }
+    let content = serde_json::to_vec(&artifact["content"]).map_err(io_error)?;
+    if artifact["contentHash"].as_str() != Some(&sha256(&content)) {
+        return Err("The active project theme content hash is invalid.".into());
+    }
+    validate_project_style_content(&artifact["content"])
+}
+
+fn validate_reused_task_style(root: &Path, task: &Value) -> Result<(), String> {
+    if task["styleMode"] != "reuse" {
+        return Ok(());
+    }
+    let reference: ArtifactRef = serde_json::from_value(
+        task.get("styleCharterRef")
+            .cloned()
+            .ok_or("The reused project theme reference is missing.")?,
+    )
+    .map_err(io_error)?;
+    let task_style = task
+        .pointer("/artifacts/style-charter")
+        .ok_or("The reused project theme artifact is missing.")?;
+    let path = project_style_revision_path(root, &reference);
+    let authoritative: Value =
+        serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)?;
+    validate_project_style_revision(&authoritative, &reference)?;
+    if task_style != &authoritative {
+        return Err(
+            "The reused project theme does not match its immutable project revision.".into(),
+        );
+    }
+    Ok(())
+}
+
 fn validate_project_style_content(content: &Value) -> Result<(), String> {
     let object = content
         .as_object()
@@ -3307,7 +3388,10 @@ fn rebind_task_upstream(
     Ok(())
 }
 
-fn validate_task_chain(artifacts: &serde_json::Map<String, Value>) -> Result<(), String> {
+fn validate_task_chain(
+    artifacts: &serde_json::Map<String, Value>,
+    task_id: &str,
+) -> Result<(), String> {
     for kind in ARTIFACT_TYPES {
         let Some(artifact) = artifacts.get(kind) else {
             continue;
@@ -3317,6 +3401,12 @@ fn validate_task_chain(artifacts: &serde_json::Map<String, Value>) -> Result<(),
             Some("stale" | "rejected" | "superseded")
         ) {
             return Err(format!("{kind} is stale and must be regenerated."));
+        }
+        let is_reused_project_style = kind == "style-charter"
+            && artifact["scope"] == "project"
+            && artifact["taskId"].as_str() != Some(task_id);
+        if is_reused_project_style {
+            continue;
         }
         for dependency in artifact["upstreamArtifacts"]
             .as_array()
@@ -3393,7 +3483,7 @@ fn commit_task_artifact_batch(
         ));
         artifacts.insert((*kind).to_owned(), artifact);
     }
-    validate_task_chain(&artifacts)?;
+    validate_task_chain(&artifacts, &task_id)?;
     for (path, artifact) in pending {
         write_immutable_json(&path, &artifact)?;
     }
@@ -3557,7 +3647,7 @@ fn approve_task_artifact_batch(
         ));
         artifacts.insert((*kind).to_owned(), artifact);
     }
-    validate_task_chain(&artifacts)?;
+    validate_task_chain(&artifacts, &task_id)?;
     for (path, artifact) in pending {
         write_immutable_json(&path, &artifact)?;
     }
@@ -3846,6 +3936,7 @@ mod tests {
             duration_seconds,
             target_scene_id,
             video_category: None,
+            output_language: None,
             reference_template_id: None,
             model: None,
             reasoning_effort: None,
@@ -3893,6 +3984,9 @@ mod tests {
         let mut invalid_effort = scene_task_request("create", "x", Some(30), None);
         invalid_effort.reasoning_effort = Some("ultra".into());
         assert!(manager.begin_scene_task(invalid_effort).is_err());
+        let mut invalid_language = scene_task_request("create", "x", Some(30), None);
+        invalid_language.output_language = Some("Arabic".into());
+        assert!(manager.begin_scene_task(invalid_language).is_err());
 
         assert!(manager
             .begin_scene_task(scene_task_request("create", "x", None, None))
@@ -3941,6 +4035,7 @@ mod tests {
                 duration_seconds: Some(30),
                 target_scene_id: None,
                 video_category: Some("Math".into()),
+                output_language: Some("French".into()),
                 reference_template_id: Some("permutations-combinations".into()),
                 model: Some("gpt-5.6-terra".into()),
                 reasoning_effort: Some("high".into()),
@@ -3948,6 +4043,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(referenced_params["videoCategory"], "Math");
+        assert_eq!(referenced_params["outputLanguage"], "French");
         assert_eq!(referenced_params["model"], "gpt-5.6-terra");
         assert_eq!(referenced_params["reasoningEffort"], "high");
         assert_eq!(
@@ -3961,6 +4057,7 @@ mod tests {
             referenced_task["referenceTemplateRef"]["templateId"],
             "permutations-combinations"
         );
+        assert_eq!(referenced_task["outputLanguage"], "French");
         assert!(referenced_task["referenceTemplateRef"]
             .get("source")
             .is_none());
@@ -4010,6 +4107,7 @@ mod tests {
         initial["approvalGates"] = json!({"educational":"approved","production":"approved"});
         initial["status"] = Value::String("completed".into());
         initial["videoCategory"] = Value::String("Physics".into());
+        initial["outputLanguage"] = Value::String("French".into());
         write_scene_task(manager.root().unwrap(), &initial).unwrap();
 
         let follow_up_params = manager
@@ -4027,9 +4125,11 @@ mod tests {
         assert_eq!(follow_up["planningSourceTaskId"], initial_id);
         assert_eq!(follow_up["status"], "generatingCode");
         assert_eq!(follow_up["videoCategory"], "Physics");
+        assert_eq!(follow_up["outputLanguage"], "French");
         assert_eq!(follow_up["artifacts"], json!({}));
         assert_eq!(follow_up_params["checkpoint"], "code");
         assert_eq!(follow_up_params["workflowMode"], "code-follow-up");
+        assert_eq!(follow_up_params["outputLanguage"], "French");
         assert_eq!(
             follow_up_params["changeRequest"],
             "Replace the title with Tangent line"
@@ -4254,6 +4354,98 @@ mod tests {
                 .unwrap()
                 .len(),
             2
+        );
+    }
+
+    #[test]
+    fn reused_project_style_keeps_its_frozen_lineage_across_new_task_checkpoints() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Reused theme lineage")
+            .unwrap();
+        let styled = manager
+            .activate_project_style(theme_content("#1A1A2E"), None)
+            .unwrap();
+        let style_ref = styled.project.active_style_charter.unwrap();
+        let style_path = project_style_revision_path(manager.root().unwrap(), &style_ref);
+        let mut frozen_style: Value =
+            serde_json::from_str(&fs::read_to_string(&style_path).unwrap()).unwrap();
+        frozen_style["taskId"] = Value::String("task_original_theme".into());
+        frozen_style["upstreamArtifacts"] = json!([{
+            "artifactId":"artifact_original_math_dossier",
+            "revision":2,
+            "contentHash":"a".repeat(64)
+        }]);
+        write_json_atomic(&style_path, &frozen_style).unwrap();
+        write_json_atomic(
+            &manager
+                .root()
+                .unwrap()
+                .join("planning/project-style/current.json"),
+            &frozen_style,
+        )
+        .unwrap();
+
+        let params = manager
+            .begin_scene_task(scene_task_request(
+                "create",
+                "Explain a new topic with the existing theme",
+                Some(30),
+                None,
+            ))
+            .unwrap();
+        assert_eq!(params["styleMode"], "reuse");
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        let mut task = manager.read_scene_task(&task_id).unwrap();
+        validate_reused_task_style(manager.root().unwrap(), &task).unwrap();
+
+        let mut educational: Vec<Value> = ARTIFACT_TYPES[..5]
+            .iter()
+            .map(|kind| task_artifact(&snapshot.project.id, kind, json!({"kind":kind})))
+            .collect();
+        educational[1] = task["artifacts"]["source-pack"].clone();
+        commit_task_artifact_batch(
+            manager.root().unwrap(),
+            &mut task,
+            &educational,
+            &ARTIFACT_TYPES[..5],
+        )
+        .unwrap();
+        approve_task_artifact_batch(manager.root().unwrap(), &mut task, &ARTIFACT_TYPES[..5])
+            .unwrap();
+
+        let production: Vec<Value> = ARTIFACT_TYPES[6..]
+            .iter()
+            .map(|kind| task_artifact(&snapshot.project.id, kind, json!({"kind":kind})))
+            .collect();
+        commit_task_artifact_batch(
+            manager.root().unwrap(),
+            &mut task,
+            &production,
+            &ARTIFACT_TYPES[6..],
+        )
+        .unwrap();
+        assert_eq!(
+            task["artifacts"]["style-charter"]["upstreamArtifacts"],
+            frozen_style["upstreamArtifacts"]
+        );
+        assert_eq!(
+            task["artifacts"]["storyboard"]["upstreamArtifacts"]
+                .as_array()
+                .unwrap()
+                .last()
+                .unwrap()["artifactId"],
+            frozen_style["artifactId"]
+        );
+
+        let mut tampered = task;
+        tampered["artifacts"]["style-charter"]["content"]["palette"]["background"] =
+            Value::String("#FFFFFF".into());
+        assert!(
+            validate_reused_task_style(manager.root().unwrap(), &tampered)
+                .unwrap_err()
+                .contains("immutable project revision")
         );
     }
 
