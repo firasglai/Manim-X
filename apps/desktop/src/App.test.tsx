@@ -9,7 +9,6 @@ import type { SceneTask } from "./types/agent";
 
 vi.mock("@monaco-editor/react", () => ({
   default: ({value,onChange}: {value:string;onChange?: (value:string)=>void}) => <textarea aria-label="Manim code editor" value={value} readOnly={!onChange} onChange={(event) => onChange?.(event.target.value)}/>,
-  DiffEditor: ({modified}: {modified:string}) => <textarea aria-label="Code diff" value={modified} readOnly/>,
 }));
 
 beforeEach(() => {
@@ -40,14 +39,27 @@ describe("Academia Studio workflow", () => {
 
   it("shows the minimal chat composer with LaTeX, model, effort, and current Manim code", () => {
     render(<App/>);
-    fireEvent.click(screen.getByRole("button",{name:"Launch a projectile and split its motion"}));
-    expect(screen.getByRole("textbox",{name:"Scene task prompt"})).toHaveValue("Launch a projectile and split its motion");
+    fireEvent.click(screen.getByRole("button",{name:"Lancer un projectile et décomposer son mouvement"}));
+    expect(screen.getByRole("textbox",{name:"Scene task prompt"})).toHaveValue("Lancer un projectile et décomposer son mouvement");
     expect(screen.getByRole("button",{name:"Attach LaTeX source"})).toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Model: GPT-5.6 Sol"})).toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Reasoning effort: Medium"})).toBeInTheDocument();
     expect((screen.getByRole("textbox",{name:"Manim code editor"}) as HTMLTextAreaElement).value).toContain("class GenScene");
     expect(screen.queryByLabelText("Timeline playhead")).not.toBeInTheDocument();
     expect(document.querySelector(".project-bar")).not.toBeInTheDocument();
+  });
+
+  it("pages empty-chat suggestions with the arrow controls", () => {
+    render(<App/>);
+    expect(screen.getByRole("button",{name:"Lancer un projectile et décomposer son mouvement"})).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Visualiser les permutations et les combinaisons"})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Suggestions suivantes"}));
+    expect(screen.getByRole("button",{name:"Visualiser les permutations et les combinaisons"})).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Lancer un projectile et décomposer son mouvement"})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Suggestions suivantes"}));
+    expect(screen.getByRole("button",{name:"Animer un circuit électrique simple"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Suggestions précédentes"}));
+    expect(screen.getByRole("button",{name:"Visualiser les permutations et les combinaisons"})).toBeInTheDocument();
   });
 
   it("toggles Preview with the header control and Ctrl+T", () => {

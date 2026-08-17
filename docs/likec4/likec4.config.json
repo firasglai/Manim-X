@@ -1,0 +1,10 @@
+{
+  "$schema": "https://likec4.dev/schemas/config.json",
+  "name": "educational-video-studio",
+  "title": "Educational Video Studio",
+  "metadata": {
+    "product": "AI-Assisted Manim Educational Video Creator",
+    "prd": "docs/prd.md",
+    "architecture": "docs/architecture.md"
+  }
+}

@@ -1,0 +1,94 @@
+specification {
+  element actor {
+    notation "Person"
+    style {
+      shape person
+      color primary
+      icon bootstrap:person
+    }
+  }
+
+  element system {
+    notation "Software system"
+    style {
+      shape rectangle
+      color indigo
+    }
+  }
+
+  element container {
+    notation "Container"
+    style {
+      shape rectangle
+      color secondary
+    }
+  }
+
+  element component {
+    notation "Component"
+    style {
+      shape component
+      color slate
+    }
+  }
+
+  relationship invoke {
+    technology "Tauri invoke"
+    color primary
+  }
+
+  relationship event {
+    technology "Tauri event"
+    color amber
+    line dotted
+  }
+
+  relationship jsonl {
+    technology "JSONL UTF-8"
+    color indigo
+  }
+
+  relationship spawns {
+    technology "isolated child process"
+    color red
+    line dashed
+  }
+
+  relationship files {
+    technology "project-scoped files"
+    color green
+    line dashed
+  }
+
+  tag isolated
+  tag trusted-boundary
+  tag never-executes-code
+  tag user-owned
+  tag no-cloud
+  tag bundled
+
+  deploymentNode machine {
+    notation "Workstation"
+    style {
+      color gray
+      icon bootstrap:pc-display
+    }
+  }
+
+  deploymentNode process {
+    notation "OS process"
+    style {
+      color slate
+      icon bootstrap:cpu
+    }
+  }
+
+  deploymentNode folder {
+    notation "Local folder"
+    style {
+      color green
+      shape storage
+      icon bootstrap:folder
+    }
+  }
+}

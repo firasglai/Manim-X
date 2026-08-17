@@ -50,7 +50,7 @@ export function ProjectSidebar(props: Props) {
   useEffect(() => { setExpandedPath(activeProjectPath); }, [activeProjectPath]);
 
   const activeWork = new Set(props.activeWorkTaskIds);
-  const taskIsWorking = (task: SceneTask) => activeWork.has(task.taskId) || ["preparingSources", "planningEducational", "planningProduction", "generatingCode", "rendering"].includes(task.status);
+  const taskIsWorking = (task: SceneTask) => activeWork.has(task.taskId) || ["preparingSources", "planningInterview", "planningEducational", "planningProduction", "generatingCode", "rendering"].includes(task.status);
   const knownScenes = new Set(props.scenes.map((scene) => scene.id));
   const draftTasks = Array.from(sortedTasks.reduce((result, task) => {
     if (!knownScenes.has(task.targetSceneId) && !result.has(task.targetSceneId)) result.set(task.targetSceneId, task);

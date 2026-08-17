@@ -1,5 +1,7 @@
 # Local-first architecture through the unified single-scene Phase 5/7 workflow
 
+Interactive LikeC4 diagrams live in [`likec4/`](likec4/). Open any `.c4` file there with the LikeC4 extension to browse context, container, component, deployment and sequence views of this boundary.
+
 ```text
 React + TypeScript + Zustand + Monaco + video preview
   -> bounded Tauri commands and render://job-event
@@ -30,6 +32,8 @@ The original EVS default pack is embedded in the desktop binary and copied atomi
 ## Six-charter rehearsal boundary
 
 Six Markdown charters and one hashed manifest cover the eight artifact types. The offline stage-request assembler freezes charter version/hash and artifact revisions, has every execution capability disabled and records `modelCall: false`. Frozen JSONL mutations produce deterministic reports. This tests contracts and evaluation plumbing, not semantic model quality.
+
+For specialist missions, live prompt versions and where to improve planning or composition, see [`agent-pipeline.md`](agent-pipeline.md).
 
 ## Task-scoped Phase 5/7 boundary
 
@@ -69,4 +73,4 @@ Generative Manim and Math-To-Manim remain commit-pinned methodology references, 
 
 ## Global AI reference templates
 
-Global AI references are compile-time Rust resources, not project files. `list_reference_templates` returns immutable descriptors and `read_reference_template(templateId)` resolves an application-owned ID. A task persists only category and exact ID/version/hash metadata; Rust re-resolves and validates bundled source before assembling Phase 5 or Phase 7 input. This is deliberately separate from the portable Phase 4.2 project template pack: global references guide phased visual production and motion quality, while the approved project theme, educational artifacts, AST checks and isolated Manim subprocess remain authoritative.
+Global AI references are compile-time Rust resources, not project files. `list_reference_templates` returns immutable descriptors and `read_reference_template(templateId)` resolves an application-owned ID. An explicit Play action may materialize that source into an application cache and queue the existing isolated Manim preview; listing still does not execute Python. A task persists only category and exact ID/version/hash metadata; Rust re-resolves and validates bundled source before assembling Phase 5 or Phase 7 input. This is deliberately separate from the portable Phase 4.2 project template pack: global references guide phased visual production and motion quality, while the approved project theme, educational artifacts, AST checks and isolated Manim subprocess remain authoritative.

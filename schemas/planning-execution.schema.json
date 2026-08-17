@@ -10,7 +10,7 @@
     "jobId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
     "runId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
     "projectId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
-    "checkpoint": { "enum": ["educational", "production", "code"] },
+    "checkpoint": { "enum": ["educational", "production", "code", "interview"] },
     "adapter": { "const": "codex-cli" },
     "model": { "enum": ["gpt-5.6-sol", "gpt-5.6-terra"] },
     "reasoningEffort": { "enum": ["low", "medium", "high"] },

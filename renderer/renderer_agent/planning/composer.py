@@ -15,7 +15,7 @@ from renderer_agent.template_validation import validate_template_scene
 MODEL = "gpt-5.6-sol"
 DEFAULT_REASONING_EFFORT = "medium"
 ADAPTER = "codex-cli"
-PROMPT_VERSION = "phase7-v7-output-language"
+PROMPT_VERSION = "phase7-v10-pinned-follow-up"
 SCHEMA_ROOT = ROOT / "schemas"
 CHARTER = ROOT / "charters" / "07-manim-scene-composer.md"
 
@@ -56,6 +56,7 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
         "operation": params["operation"],
         "workflowMode": params.get("workflowMode", "full-planning"),
         "changeRequest": params.get("changeRequest"),
+        "visualFocus": params.get("visualFocus"),
         "sceneId": params["targetSceneId"],
         "durationSeconds": params["durationSeconds"],
         "approvedArtifacts": artifacts,
@@ -68,6 +69,7 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
         "referenceTemplate": params.get("referenceTemplate"),
         "runtimeCapabilities": sorted(runtime_capabilities),
         "renderError": params.get("renderError"),
+        "visualCritique": params.get("visualCritique"),
         "repairAttempt": params.get("repairAttempt", 0),
         "repairHistory": params.get("repairHistory", []),
         "charter": CHARTER.read_text(encoding="utf-8-sig"),
@@ -86,7 +88,9 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
             "Return a complete replacement proposal; never include markdown fences.",
             "For workflowMode code-follow-up, implement only changeRequest against acceptedSource. Preserve every unrelated educational, visual, timing, composition, and motion decision from the approved artifacts and accepted source.",
             "For a code follow-up, do not reinterpret the request as a new lesson or redesign the scene. Make the smallest complete source change that satisfies the instruction and keep the existing scene class unless changing it is technically required.",
+            "When visualFocus lists one or two scene-local Preview timestamps on a code-follow-up, treat those exact moments as the visual locations the changeRequest refers to. Change only the smallest source regions needed at those times. Do not infer unseen fine-grained timing or redesign unrelated parts of the scene.",
             "For a repair, make the smallest complete correction that addresses the supplied failure while preserving approved behavior.",
+            "For a visual QA repair, treat visualCritique as grounded evidence from the accepted preview. When it contains focus, use the exact pinned frame and bounded instruction only through the high-confidence critical/high issue that cites that frame. Correct the smallest relevant source region and preserve unrelated educational, timing, language, style, and motion decisions.",
             "Use repairHistory to avoid repeating earlier failed approaches or returning any previous proposal hash.",
         ],
     }
@@ -113,8 +117,8 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> di
     if attempt < 0 or attempt > 2:
         raise ComposerFailure("REPAIR_LIMIT", "Repair attempts are limited to two.")
     if attempt > 0:
-        if not isinstance(params.get("renderError"), dict):
-            raise ComposerFailure("REPAIR_EVIDENCE_MISSING", "Repair requires a stored structured render failure.")
+        if not isinstance(params.get("renderError"), dict) and not isinstance(params.get("visualCritique"), dict):
+            raise ComposerFailure("REPAIR_EVIDENCE_MISSING", "Repair requires stored render or visual QA evidence.")
         history = params.get("repairHistory")
         if not isinstance(history, list) or not history:
             raise ComposerFailure("REPAIR_EVIDENCE_MISSING", "Repair requires the stored root-proposal failure history.")

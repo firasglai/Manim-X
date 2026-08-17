@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
-import { Bot, Check, Gauge, Palette, ShieldCheck, Terminal, Timer, WandSparkles } from "lucide-react";
-import type { CodexDoctor, PlanningExecution } from "../types/agent";
+import { Activity, Bot, Check, Gauge, Palette, ShieldCheck, Terminal, Timer, WandSparkles } from "lucide-react";
+import type { CodexDoctor, HealthCheckModel, ModelHealthResult, PlanningExecution, VisualCriticStatus } from "../types/agent";
 import type { CompleteProjectStyleContent, ProjectStyleContent, ProjectStyleState, SceneRecord, TypographyRoleId } from "../types/project";
 import type { AspectRatio } from "../state/studioStore";
 
 interface Props {
   aspectRatio: AspectRatio; exportWidth: number; exportHeight: number; exportFps: number;
   doctor: CodexDoctor | null; execution: PlanningExecution | null; projectStyle?: ProjectStyleState | null; scenes?: SceneRecord[];
+  critic?: VisualCriticStatus | null;
   onCheckCodex: () => Promise<void>; onAspectRatioChange: (value: AspectRatio) => void;
   onExportQualityChange: (quality: "720p" | "1080p") => void; onExportFpsChange: (fps: 24 | 30 | 60) => void;
+  onProbeModel?: (model: HealthCheckModel) => Promise<ModelHealthResult>;
   onActivateProjectStyle?: (content: ProjectStyleContent, baseRevision: number | null) => Promise<void>;
   onUpdateSceneTheme?: (sceneId: string) => void;
 }
@@ -46,14 +48,29 @@ const normalizeStyle = (value?: ProjectStyleContent): CompleteProjectStyleConten
   layout:{...defaultStyle.layout,...value?.layout},shapeLanguage:{...defaultStyle.shapeLanguage,...value?.shapeLanguage},
   composition:{...defaultStyle.composition,...value?.composition},motionGrammar:{...defaultStyle.motionGrammar,...value?.motionGrammar},
 });
-export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, exportFps, doctor, execution, projectStyle, scenes = [], onCheckCodex, onAspectRatioChange, onExportQualityChange, onExportFpsChange, onActivateProjectStyle, onUpdateSceneTheme }: Props) {
+const healthModels: Array<{ id: HealthCheckModel; label: string; subtitle: string }> = [
+  { id: "gpt-5.6-sol", label: "GPT-5.6 Sol", subtitle: "Codex planning" },
+  { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", subtitle: "Codex planning" },
+  { id: "google/gemma-4-26b-a4b-it:free", label: "Gemma 4 Visual QA", subtitle: "OpenRouter critic" },
+];
+export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, exportFps, doctor, execution, critic, projectStyle, scenes = [], onCheckCodex, onProbeModel, onAspectRatioChange, onExportQualityChange, onExportFpsChange, onActivateProjectStyle, onUpdateSceneTheme }: Props) {
   const usage = execution?.usage; const activeContent = projectStyle?.active?.content;
   const [style, setStyle] = useState<CompleteProjectStyleContent>(()=>normalizeStyle(activeContent)); const [saving, setSaving] = useState(false);
+  const [healthModel, setHealthModel] = useState<HealthCheckModel>("google/gemma-4-26b-a4b-it:free");
+  const [healthTesting, setHealthTesting] = useState(false);
+  const [healthResult, setHealthResult] = useState<ModelHealthResult | null>(null);
   useEffect(() => { setStyle(normalizeStyle(activeContent)); }, [activeContent]);
   const setPalette = (key:"background"|"text", value:string) => setStyle((current)=>({...current,palette:{...current.palette,[key]:value}}));
   const setRole = (id:TypographyRoleId, update:Partial<CompleteProjectStyleContent["typography"]["roles"][number]>) => setStyle((current)=>({...current,typography:{...current.typography,roles:current.typography.roles.map((role)=>role.id===id?{...role,...update}:role)}}));
   const setTextFont = (fontFamily:string) => setStyle((current)=>({...current,typography:{...current.typography,fontFamily,roles:current.typography.roles.map((role)=>role.id.startsWith("math")?role:{...role,fontFamily})}}));
   const activate = async () => { if (!onActivateProjectStyle) return; setSaving(true); try { await onActivateProjectStyle(style, projectStyle?.activeRef?.revision ?? null); } finally { setSaving(false); } };
+  const testSelectedModel = async () => {
+    if (!onProbeModel) return;
+    setHealthTesting(true);
+    try { setHealthResult(await onProbeModel(healthModel)); }
+    catch (error) { setHealthResult({ok:false, model:healthModel, adapter:healthModel.startsWith("gpt-")?"codex-cli":"openrouter", configured:false, message:error instanceof Error?error.message:String(error)}); }
+    finally { setHealthTesting(false); }
+  };
   return <section className="settings-workspace" aria-label="Studio settings">
     <article className="settings-card project-theme-card">
       <div className="settings-card-heading"><div><Palette size={17}/><span><strong>Project theme</strong><small>One approved visual language shared by generated scenes</small></span></div><b>{projectStyle?.activeRef ? "Revision "+projectStyle.activeRef.revision : "Not activated"}</b></div>
@@ -85,6 +102,12 @@ export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, expo
       <button type="button" className="settings-save" onClick={()=>void onCheckCodex()}><Terminal size={15}/> Check Codex</button>
       <pre className="doctor-commands">{(doctor?.manualCommands ?? ["codex --version","codex login status","codex login","codex login --device-auth"]).join("\n")}</pre>
       <small>The application never starts login or accepts credentials.</small>
+    </article>
+    <article className="settings-card">
+      <div className="settings-card-heading"><div><Activity size={17}/><span><strong>Model health checks</strong><small>Select one allowlisted model and run a manual probe. No frames, source, or credentials leave this form.</small></span></div><b>{healthResult ? (healthResult.ok ? "Passed" : "Failed") : critic?.configured ? "Key present" : "Manual test"}</b></div>
+      <div className="model-health-options">{healthModels.map((item)=><button type="button" key={item.id} className={healthModel===item.id?"is-selected":""} aria-pressed={healthModel===item.id} aria-label={`Select ${item.label}`} onClick={()=>{setHealthModel(item.id);setHealthResult(null);}}><span><strong>{item.label}</strong><small>{item.subtitle}</small></span>{healthModel===item.id&&<Check size={15}/>}</button>)}</div>
+      <button type="button" className="settings-save" disabled={healthTesting || !onProbeModel} onClick={()=>void testSelectedModel()}><Activity size={15}/>{healthTesting?"Testing…":"Test model"}</button>
+      {healthResult ? <p className={`health-result ${healthResult.ok?"is-ok":"is-fail"}`}>{healthResult.message}{typeof healthResult.latencyMs==="number" ? ` · ${healthResult.latencyMs}ms` : ""}{healthResult.replyPreview ? ` · ${healthResult.replyPreview}` : ""}</p> : <small>Codex tests the installed CLI and login. Gemma's Settings ping is one text word only. Visual QA still uploads eight frames on a stricter privacy route and can be rate-limited even after a passing ping.</small>}
     </article>
     <article className="settings-card token-card"><div className="settings-card-heading"><div><Gauge size={17}/><span><strong>Recorded planning usage</strong><small>Latest completed Codex execution</small></span></div><b>{(usage?.inputTokens ?? 0)+(usage?.outputTokens ?? 0)} tokens</b></div><p>{execution?.model ?? "No execution"} / {execution?.reasoningEffort ?? "effort not recorded"} · input {usage?.inputTokens ?? 0} · cached {usage?.cachedInputTokens ?? 0} · output {usage?.outputTokens ?? 0}</p></article>
     <article className="settings-card settings-grid-card">

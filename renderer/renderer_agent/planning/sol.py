@@ -26,8 +26,11 @@ ALLOWED_MODELS = ("gpt-5.6-sol", "gpt-5.6-terra")
 DEFAULT_REASONING_EFFORT = "medium"
 ALLOWED_REASONING_EFFORTS = ("low", "medium", "high")
 ADAPTER = "codex-cli"
-PLANNING_PROMPT_VERSION = "phase5-v10-output-language"
+PLANNING_PROMPT_VERSION = "phase5-v11-plan-mode"
 PINNED_MANIM_VERSION = "0.20.1"
+MAX_INTERVIEW_QUESTIONS = 6
+MAX_INTERVIEW_ROUNDS = 2
+INTERVIEW_TOPICS = ("intent", "phases", "areas", "motion-lifecycle")
 MINIMUM_CLI_VERSION = (0, 144, 4)
 ISOLATION_ARGS = [
     "--disable", "plugins",
@@ -253,6 +256,13 @@ def _doctor_message(version_ok: bool, authenticated: bool, missing: list[str]) -
     return "Codex CLI could not be initialized."
 
 
+def planning_working_directory(path: Path) -> str:
+    text = os.path.normpath(str(path))
+    if text.startswith("\\\\?\\"):
+        text = text[4:]
+    return text
+
+
 def resolve_generation_config(params: dict[str, Any]) -> tuple[str, str]:
     model = str(params.get("model") or MODEL)
     reasoning_effort = str(params.get("reasoningEffort") or DEFAULT_REASONING_EFFORT)
@@ -321,7 +331,7 @@ def run_codex_json(
     creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
     process = subprocess.Popen(
         args,
-        cwd=run_dir,
+        cwd=planning_working_directory(run_dir),
         env=build_codex_environment(),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -546,9 +556,167 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
             "Before returning production artifacts, cross-check every storyboard shot against its scene specification so coordinates, relative placement, continuity, formulas, durations, and acceptance checks are mutually satisfiable.",
             "For geometric constructions, preserve the stated half-plane, orientation, incidence, parallelism, and angle relationships across every shot; prefer relative placement constraints over contradictory fixed coordinates.",
             "List uncertainty in limitations; never invent a source.",
+            "Treat authoritativeInterview as the user's clarified intent. Prefer those answers over invented audience, phase, area, or motion assumptions. Record remaining gaps only in limitations.",
+        ],
+        "authoritativeInterview": params.get("authoritativeInterview") or params.get("currentInterview"),
+    }
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True)
+
+
+def build_interview_prompt(params: dict[str, Any]) -> str:
+    output_language = resolve_output_language(params)
+    current = params.get("currentInterview") if isinstance(params.get("currentInterview"), dict) else {}
+    round_number = int(params.get("interviewRound") or current.get("round") or 1)
+    round_number = min(max(round_number, 1), MAX_INTERVIEW_ROUNDS)
+    payload = {
+        "task": "Ask bounded clarifying questions for one educational Manim scene. Do not generate planning artifacts, Python, or Manim code.",
+        "promptTemplateVersion": PLANNING_PROMPT_VERSION,
+        "checkpoint": "interview",
+        "projectId": params["projectId"],
+        "runId": params["runId"],
+        "taskId": params.get("taskId"),
+        "operation": params.get("operation", "create"),
+        "videoCategory": params.get("videoCategory", "General"),
+        "outputLanguage": output_language,
+        "targetSceneId": params.get("targetSceneId"),
+        "durationSeconds": params.get("durationSeconds", 30),
+        "request": params.get("prompt"),
+        "currentInterview": current or None,
+        "interviewRound": round_number,
+        "maxQuestions": MAX_INTERVIEW_QUESTIONS,
+        "maxRounds": MAX_INTERVIEW_ROUNDS,
+        "topics": list(INTERVIEW_TOPICS),
+        "contentSchema": "planning-interview.schema.json",
+        "rules": [
+            "Return JSON matching planning-interview.schema.json only.",
+            "Ask only what the scene prompt and prior answers did not already specify.",
+            "Cover missing visual topics: phase count/names/durations, spatial area contents, and motion recipe plus object lifecycle.",
+            "Cover missing educational gaps: audience, learning objective, and what not to teach.",
+            f"Return at most {MAX_INTERVIEW_QUESTIONS} questions.",
+            "Question ids must be unique strings matching [A-Za-z0-9_-]+.",
+            "Every question must include a choices array. Use suggested answers when they help; otherwise return an empty array.",
+            "Always include limitations as an array; use [] when there is no uncertainty to record.",
+            "Write every question in outputLanguage.",
+            "Do not emit intent-brief, source-pack, knowledge-map, curriculum, math-dossier, style-charter, storyboard, or scene-spec.",
+            "Set round to the supplied interviewRound.",
+            "If remaining gaps are small or this is the final round, set status to ready_to_generate with an empty questions array.",
+            "Otherwise set status to waiting_user.",
+            "Preserve prior answers from currentInterview.answers without rewriting them.",
+            "List uncertainty in limitations; never invent a source.",
         ],
     }
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
+
+
+def _merge_interview_questions(prior: list[dict[str, Any]], incoming: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    merged: dict[str, dict[str, Any]] = {}
+    order: list[str] = []
+    for item in [*prior, *incoming]:
+        question_id = str(item.get("id") or "").strip()
+        if not question_id:
+            continue
+        if question_id not in merged:
+            order.append(question_id)
+        merged[question_id] = item
+    return [merged[question_id] for question_id in order]
+
+
+def materialize_interview(params: dict[str, Any], run: CodexRun) -> dict[str, Any]:
+    proposal = run.result
+    interview = proposal.get("interview") if isinstance(proposal.get("interview"), dict) else proposal
+    if not isinstance(interview, dict):
+        raise SolFailure("INTERVIEW_INVALID", "Codex did not return a planning interview.")
+    if _contains_manim_code(interview):
+        raise SolFailure("PHASE_7_OUTPUT_REJECTED", "Interview output contains Manim or Python code.")
+    current = params.get("currentInterview") if isinstance(params.get("currentInterview"), dict) else {}
+    prior_answers = list(current.get("answers", [])) if isinstance(current.get("answers"), list) else []
+    prior_questions = list(current.get("questions", [])) if isinstance(current.get("questions"), list) else []
+    round_number = int(params.get("interviewRound") or current.get("round") or 1)
+    round_number = min(max(round_number, 1), MAX_INTERVIEW_ROUNDS)
+    incoming_questions = interview.get("questions") if isinstance(interview.get("questions"), list) else []
+
+    def _clean_questions(items: list[Any], limit: int | None = None) -> list[dict[str, Any]]:
+        clean_questions: list[dict[str, Any]] = []
+        for item in items:
+            if limit is not None and len(clean_questions) >= limit:
+                break
+            if not isinstance(item, dict):
+                continue
+            prompt_text = str(item.get("prompt") or "").strip()
+            if not prompt_text:
+                continue
+            choices = item.get("choices")
+            cleaned_choices = (
+                [str(choice).strip() for choice in choices if str(choice).strip()][:6]
+                if isinstance(choices, list)
+                else []
+            )
+            question: dict[str, Any] = {
+                "id": str(item.get("id") or f"q_{len(clean_questions) + 1}"),
+                "topic": item.get("topic") if item.get("topic") in INTERVIEW_TOPICS else "intent",
+                "prompt": prompt_text,
+                "choices": cleaned_choices,
+            }
+            clean_questions.append(question)
+        return clean_questions
+
+    questions = _merge_interview_questions(_clean_questions(prior_questions), _clean_questions(incoming_questions, MAX_INTERVIEW_QUESTIONS))
+    answers = list(interview.get("answers", [])) if isinstance(interview.get("answers"), list) else []
+
+    def _clean_answers(items: list[Any]) -> list[dict[str, Any]]:
+        cleaned: list[dict[str, Any]] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("text") or "").strip()
+            if not text:
+                continue
+            cleaned.append({
+                "questionId": str(item.get("questionId") or "user_reply"),
+                "text": text,
+                "createdAt": str(item.get("createdAt") or utc_now()),
+            })
+        return cleaned
+
+    merged_answers = _clean_answers(prior_answers + answers)
+    incoming = _clean_questions(incoming_questions, MAX_INTERVIEW_QUESTIONS)
+    status = str(interview.get("status") or "waiting_user")
+    if round_number >= MAX_INTERVIEW_ROUNDS and status == "waiting_user" and not incoming:
+        status = "ready_to_generate"
+    if status not in {"waiting_user", "ready_to_generate", "skipped"}:
+        status = "waiting_user"
+    if status == "waiting_user" and not incoming:
+        status = "ready_to_generate"
+    materialized = {
+        "schemaVersion": 1,
+        "round": round_number,
+        "status": status,
+        "questions": questions,
+        "answers": merged_answers,
+        "limitations": list(interview.get("limitations") or proposal.get("limitations") or []),
+    }
+    validation = validate("planning-interview.schema.json", materialized)
+    if not validation["valid"]:
+        raise SolFailure("INTERVIEW_SCHEMA_INVALID", json.dumps(validation["errors"], ensure_ascii=False))
+    model, reasoning_effort = resolve_generation_config(params)
+    return {
+        "schemaVersion": 1,
+        "kind": "planning-interview-result",
+        "runId": params["runId"],
+        "projectId": params["projectId"],
+        "checkpoint": "interview",
+        "sessionId": run.session_id,
+        "resumeMode": run.resume_mode,
+        "adapter": ADAPTER,
+        "model": model,
+        "reasoningEffort": reasoning_effort,
+        "cliVersion": run.cli_version,
+        "usage": run.usage,
+        "limitations": materialized["limitations"],
+        "interview": materialized,
+        "artifacts": [],
+        "nextAction": "ask-user" if status == "waiting_user" else "generate-from-interview",
+    }
 
 
 def resolve_output_language(params: dict[str, Any]) -> str:
@@ -587,6 +755,51 @@ def _approved_source_entries(params: dict[str, Any]) -> list[dict[str, Any]]:
         if isinstance(entries, list) and entries:
             return entries
     return _source_entries(str(params.get("prompt", "")), params.get("notes", []))
+
+
+def _style_identity(artifact: dict[str, Any]) -> tuple[Any, Any, Any]:
+    return (artifact.get("artifactId"), artifact.get("revision"), artifact.get("contentHash"))
+
+
+def _require_active_project_style(params: dict[str, Any]) -> dict[str, Any]:
+    active_style = params.get("activeStyleCharter")
+    if not isinstance(active_style, dict):
+        raise SolFailure("ACTIVE_STYLE_INVALID", "The active project style is missing.")
+    artifact_id = active_style.get("artifactId")
+    if not isinstance(artifact_id, str) or not artifact_id:
+        raise SolFailure("ACTIVE_STYLE_INVALID", "The active project style has no artifact ID.")
+    if (
+        active_style.get("artifactType") != "style-charter"
+        or active_style.get("scope") != "project"
+        or active_style.get("status") != "approved"
+    ):
+        raise SolFailure(
+            "ACTIVE_STYLE_INVALID",
+            "The active project style is not an approved project style charter.",
+        )
+    return dict(active_style)
+
+
+def _bind_reused_project_style(
+    accumulated: list[dict[str, Any]],
+    active_style: dict[str, Any],
+) -> str | None:
+    existing = next((item for item in accumulated if item.get("artifactType") == "style-charter"), None)
+    limitation = None
+    if existing is None or _style_identity(existing) != _style_identity(active_style) or existing != active_style:
+        limitation = (
+            "ACTIVE_STYLE_BOUND: Bound the scene plan to the authoritative active project style."
+        )
+    accumulated[:] = [item for item in accumulated if item.get("artifactType") != "style-charter"]
+    insert_at = len(accumulated)
+    style_index = ALL_TYPES.index("style-charter")
+    for index, item in enumerate(accumulated):
+        kind = item.get("artifactType")
+        if isinstance(kind, str) and kind in ALL_TYPES and ALL_TYPES.index(kind) > style_index:
+            insert_at = index
+            break
+    accumulated.insert(insert_at, dict(active_style))
+    return limitation
 
 
 def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: str) -> dict[str, Any]:
@@ -629,6 +842,10 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
     source_refs = [{"sourceId": item["sourceId"], "revision": item["revision"]} for item in allowed_sources]
     created: list[dict[str, Any]] = []
     application_limitations: list[str] = []
+    if checkpoint == "production" and params.get("styleMode") == "reuse":
+        bound_limitation = _bind_reused_project_style(accumulated, _require_active_project_style(params))
+        if bound_limitation:
+            application_limitations.append(bound_limitation)
     order = ([target] if target and target != "scene-spec" else
              (EDUCATIONAL_TYPES if checkpoint == "educational" else (["style-charter", "storyboard"] if params.get("styleMode", "bootstrap") == "bootstrap" else ["storyboard"])))
     for kind in order:
@@ -711,18 +928,12 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
                 raise SolFailure("DURATION_MISMATCH", "Storyboard and scene-spec timing must match the selected scene duration.")
     if not target:
         external_artifact_ids: set[str] = set()
-        if params.get("styleMode") == "reuse":
-            active_style = params.get("activeStyleCharter")
+        if checkpoint == "production" and params.get("styleMode") == "reuse":
             reused_style = next(
                 (item for item in accumulated if item.get("artifactType") == "style-charter"),
                 None,
             )
-            if not isinstance(active_style, dict) or reused_style != active_style:
-                raise SolFailure(
-                    "ACTIVE_STYLE_MISMATCH",
-                    "The reused style does not match the authoritative active project style.",
-                )
-            artifact_id = reused_style.get("artifactId")
+            artifact_id = reused_style.get("artifactId") if isinstance(reused_style, dict) else None
             if not isinstance(artifact_id, str):
                 raise SolFailure("ACTIVE_STYLE_INVALID", "The active project style has no artifact ID.")
             external_artifact_ids.add(artifact_id)
@@ -1069,8 +1280,8 @@ class PlanningJobManager:
             if key not in params:
                 raise ValueError(f"Planning parameter {key} is required.")
         checkpoint = params["checkpoint"]
-        if checkpoint not in {"educational", "production", "code"}:
-            raise ValueError("Planning checkpoint must be educational, production, or code.")
+        if checkpoint not in {"educational", "production", "code", "interview"}:
+            raise ValueError("Planning checkpoint must be educational, production, code, or interview.")
         try:
             resolve_generation_config(params)
         except SolFailure as exc:
@@ -1139,7 +1350,12 @@ class PlanningJobManager:
                 "jobId": job.job_id, "kind": "planning", "runId": params["runId"],
                 "checkpoint": checkpoint, "stage": "context",
             }))
-            prompt = build_scene_code_prompt(params) if checkpoint == "code" else build_checkpoint_prompt(params, checkpoint)
+            if checkpoint == "code":
+                prompt = build_scene_code_prompt(params)
+            elif checkpoint == "interview":
+                prompt = build_interview_prompt(params)
+            else:
+                prompt = build_checkpoint_prompt(params, checkpoint)
             self._emit(event(job.request_id, "stage", {
                 "jobId": job.job_id, "kind": "planning", "runId": params["runId"],
                 "checkpoint": checkpoint, "stage": f"{checkpoint}-reasoning",
@@ -1148,7 +1364,11 @@ class PlanningJobManager:
             def hook(process: subprocess.Popen[str] | None) -> None:
                 job.process = process
 
-            output_schema = "scene-code-output.schema.json" if checkpoint == "code" else "planning-checkpoint-proposal.schema.json"
+            output_schema = (
+                "scene-code-output.schema.json" if checkpoint == "code"
+                else "planning-interview.schema.json" if checkpoint == "interview"
+                else "planning-checkpoint-proposal.schema.json"
+            )
             try:
                 codex_run = run_codex_json(
                     prompt, job_dir, SCHEMA_ROOT / output_schema, job.cancelled,
@@ -1171,6 +1391,9 @@ class PlanningJobManager:
             if checkpoint == "code":
                 proposal = materialize_scene_code(params, codex_run.result)
                 (job_dir / "proposal.json").write_text(json.dumps(proposal, indent=2, ensure_ascii=False), encoding="utf-8")
+            elif checkpoint == "interview":
+                staged = materialize_interview(params, codex_run)
+                staged_path.write_text(json.dumps(staged, indent=2, ensure_ascii=False), encoding="utf-8")
             else:
                 staged = materialize_checkpoint(params, codex_run, checkpoint)
                 staged_path.write_text(json.dumps(staged, indent=2, ensure_ascii=False), encoding="utf-8")

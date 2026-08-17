@@ -11,7 +11,8 @@ Produce one complete, reviewable Manim 0.20.1 scene proposal from one approved p
 - The accepted source and hash for the explicitly referenced scene.
 - Project render settings, bounded asset metadata, and verified originating-template provenance.
 - Structured render evidence for a user-triggered repair.
-- For a code-only follow-up, the exact immutable planning-source task, accepted current source and one bounded user change request.
+- A current application-owned visual critique grounded only in eight hashed Preview frames for a user-triggered visual repair. It may identify one exact pinned frame and bounded visual instruction.
+- For a code-only follow-up, the exact immutable planning-source task, accepted current source, one bounded user change request, and at most two application-owned scene-local Preview timestamps when the user pinned those moments.
 
 ## Output contract
 
@@ -23,11 +24,11 @@ Do not use a shell, network, tools, arbitrary files, environment variables, dyna
 
 ## Repair
 
-A repair preserves the frozen approved specification and addresses only the supplied structured render failure. At most two repair proposals are permitted for one root proposal, and every repair remains a reviewable diff.
+A repair preserves the frozen approved specification and addresses only the supplied structured render failure or the high-confidence critical/high findings in a current visual critique. When the critique includes a pinned moment, change only the smallest source region needed to satisfy the grounded instruction at its cited exact frame. Static-frame evidence cannot justify an unseen timing claim or unrelated redesign. At most two repair proposals are permitted for one root proposal, and every repair remains a reviewable diff.
 
 ## Code-only follow-up
 
-When the workflow mode is `code-follow-up`, treat the approved planning package as immutable context and the user instruction as a narrow source-edit request. Preserve unrelated lesson content, composition, motion, timing and scene identity. Return the smallest complete replacement source that satisfies the request; do not restart educational or visual planning.
+When the workflow mode is `code-follow-up`, treat the approved planning package as immutable context and the user instruction as a narrow source-edit request. Preserve unrelated lesson content, composition, motion, timing and scene identity. Return the smallest complete replacement source that satisfies the request; do not restart educational or visual planning. A follow-up may include at most two scene-local Preview timestamps as `visualFocus`; treat those exact moments as the visual locations the change request refers to. They are timestamps only: no frames, full video or Python source are supplied to Sol or Terra.
 
 - When a verified global reference template is supplied, use it only for phase structure, motion grammar, visual hierarchy, and Manim technique. Do not copy unrelated educational claims or override the approved project theme.
 - Treat the task video category (General, Math, Physics, or Chemistry) as authoritative subject context.

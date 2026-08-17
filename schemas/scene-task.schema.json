@@ -24,7 +24,8 @@
                                              "enum":  [
                                                           1,
                                                           2,
-                                                          3
+                                                          3,
+                                                          4
                                                       ]
                                          },
                        "taskId":  {
@@ -97,8 +98,19 @@
                                                             "null"
                                                         ]
                                            },
+                       "planMode":  {
+                                        "type":  "boolean"
+                                    },
+                       "interview":  {
+                                         "type":  [
+                                                      "object",
+                                                      "null"
+                                                  ]
+                                     },
                        "status":  {
                                       "enum":  [
+                                                   "planningInterview",
+                                                   "waitingInterview",
                                                    "planningEducational",
                                                    "preparingSources",
                                                    "waitingEducationalApproval",
@@ -198,6 +210,16 @@
                                                             "type":  "object"
                                                         }
                                           },
+                       "visualQaStatus": {
+                                             "enum": ["idle", "sampling", "critic_running", "passed", "issues_found", "inconclusive", "cancelled", "failed"]
+                                         },
+                       "latestVisualQaRunId": {
+                                                   "type": ["string", "null"],
+                                                   "pattern": "^visualqa_[A-Za-z0-9_]+$"
+                                               },
+                       "latestVisualQa": {
+                                             "type": ["object", "null"]
+                                         },
                        "diagnostics":  {
                                            "type":  "array",
                                            "items":  {
@@ -251,6 +273,16 @@
                    },
     "additionalProperties":  false,
     "allOf":  [
+                  {
+                      "if":  {
+                                 "properties":  {
+                                                    "schemaVersion":  { "const": 4 }
+                                                }
+                             },
+                      "then":  {
+                                   "required": ["videoCategory", "visualQaStatus", "latestVisualQaRunId", "latestVisualQa"]
+                               }
+                  },
                   {
                       "if":  {
                                  "properties":  {

@@ -1,6 +1,8 @@
 export type VideoCategory = "General" | "Math" | "Physics" | "Chemistry";
 export interface ReferenceTemplateDescriptor { id:string; version:string; title:string; description:string; category:VideoCategory; tags:string[]; sceneClass:string; manimVersion:string; sourceHash:string; }
 export interface ReferenceTemplateContent { descriptor:ReferenceTemplateDescriptor; source:string; }
+export interface ReferenceTemplatePreview { templateId:string; sceneId:string; cached:boolean; videoPath:string|null; thumbnailPath:string|null; jobId:string|null; }
+export interface ReferenceTemplateMedia { thumbnailPath:string|null; videoPath:string|null; }
 export interface ReferenceTemplateRef { templateId:string; templateVersion:string; templateHash:string; title:string; category:VideoCategory; }
 export interface ArtifactRef { artifactId:string; revision:number; contentHash:string; }
 export interface ThemeToken { id:string; label:string; color:string; }

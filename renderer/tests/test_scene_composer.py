@@ -75,7 +75,7 @@ def test_composer_prompt_requires_exact_approved_context_and_keeps_verified_temp
     request = params()
     request.update({"videoCategory": "Math", "outputLanguage": "French", "referenceTemplate": {"descriptor": {"id": "permutations-combinations"}, "source": "class PermutationsCombinations: pass"}})
     payload = json.loads(build_scene_code_prompt(request))
-    assert payload["promptTemplateVersion"] == "phase7-v7-output-language"
+    assert payload["promptTemplateVersion"] == "phase7-v10-pinned-follow-up"
     assert payload["sceneId"] == "scene_1"
     assert payload["durationSeconds"] == 30
     assert payload["templateOrigin"]["templateHash"] == "b" * 64
@@ -84,7 +84,7 @@ def test_composer_prompt_requires_exact_approved_context_and_keeps_verified_temp
     assert payload["outputLanguage"] == "French"
     assert any("learner-visible" in rule for rule in payload["rules"])
     assert payload["referenceTemplate"]["descriptor"]["id"] == "permutations-combinations"
-    assert PLANNING_PROMPT_VERSION == "phase5-v10-output-language"
+    assert PLANNING_PROMPT_VERSION == "phase5-v11-plan-mode"
 
     invalid_language = params()
     invalid_language["outputLanguage"] = "Arabic"
@@ -118,6 +118,11 @@ def test_code_follow_up_prompt_preserves_planning_and_carries_only_the_change_re
     assert len(payload["approvedArtifacts"]) == 8
     assert any("smallest complete source change" in rule for rule in payload["rules"])
 
+    request["visualFocus"] = [{"timestampMs": 4250}, {"timestampMs": 8100}]
+    focused = json.loads(build_scene_code_prompt(request))
+    assert focused["visualFocus"] == request["visualFocus"]
+    assert any("one or two scene-local Preview timestamps" in rule for rule in focused["rules"])
+
 
 def test_composer_materializes_one_scene_with_hashes_and_exact_artifact_refs() -> None:
     request = params()
@@ -149,8 +154,20 @@ def test_composer_repairs_are_bounded_and_keep_the_root_proposal() -> None:
 def test_composer_rejects_missing_repair_evidence_and_duplicate_source() -> None:
     missing = params()
     missing["repairAttempt"] = 1
-    with pytest.raises(ComposerFailure, match="stored structured render failure"):
+    with pytest.raises(ComposerFailure, match="render or visual QA evidence"):
         materialize_scene_code(missing, output())
+
+    visual = params(repair_attempt=1)
+    visual.pop("renderError", None)
+    visual["visualCritique"] = {
+        "critiqueId": "critique_one",
+        "focus": {"timestampMs": 4250, "instruction": "Move the label up here.", "frameId": "frame_04"},
+        "critique": {"verdict": "needs_correction", "issues": [{"severity": "high", "confidence": "high"}]},
+    }
+    visual_prompt = json.loads(build_scene_code_prompt(visual))
+    assert visual_prompt["visualCritique"]["focus"]["frameId"] == "frame_04"
+    assert any("exact pinned frame" in rule for rule in visual_prompt["rules"])
+    assert materialize_scene_code(visual, output())["attempt"] == 1
 
     duplicate = params(repair_attempt=1)
     duplicate["previousProposalHashes"] = [hashlib.sha256(str(output()["sourceCode"]).encode()).hexdigest()]

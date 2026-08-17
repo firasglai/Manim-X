@@ -1,0 +1,107 @@
+views {
+  dynamic view preview-render {
+    title "Preview a scene"
+    description "Manual or post-accept isolated 480p preview (PRD 8.4, RE-01–RE-11)."
+    variant sequence
+
+    creator -> evs.desktop.ui.preview "requests preview"
+    evs.desktop.ui.preview -> evs.desktop.ui.ipc "renderScene"
+    evs.desktop.ui.ipc -> evs.desktop.rust.commands "invoke"
+    evs.desktop.rust.commands -> evs.desktop.rust.projects "resolve scene path and cache identity"
+    evs.desktop.rust.commands -> evs.desktop.rust.agent-bridge "enqueue render"
+    evs.desktop.rust.agent-bridge -> evs.python.protocol "JSONL renderScene"
+    evs.python.protocol -> evs.python.render-queue "submit FIFO job"
+    evs.python.render-queue -> evs.python.ast-check "AST and import checks"
+    evs.python.render-queue -> tools.manim "spawn one isolated child"
+    tools.manim -> workspace.media "write MP4, thumbnail and logs"
+    evs.desktop.rust.agent-bridge <- evs.python.protocol "progress / completed"
+    evs.desktop.ui.ipc <- evs.desktop.rust.agent-bridge "render://job-event"
+    evs.desktop.ui.preview <- workspace.media "play allowlisted convertFileSrc URL"
+  }
+
+  dynamic view planning-to-code {
+    title "Create task through both approval gates"
+    description """
+      Task-scoped Phase 5 then Phase 7. Plan-mode answers can revise a waiting
+      draft; they never skip a gate (FR-070–079, Decision 0022).
+    """
+    variant sequence
+
+    creator -> evs.desktop.ui.chat "starts a Create task"
+    evs.desktop.ui.chat -> evs.desktop.ui.ipc "startSceneTask"
+    evs.desktop.ui.ipc -> evs.desktop.rust.commands "invoke IDs, model and effort only"
+    evs.desktop.rust.commands -> evs.desktop.rust.projects "freeze project context and task.json"
+    evs.desktop.rust.commands -> evs.desktop.rust.agent-bridge "startPlanning"
+    evs.desktop.rust.agent-bridge -> evs.python.protocol "JSONL"
+    evs.python.protocol -> evs.python.planning "isolated task-local run"
+    evs.python.planning -> tools.codex "interview then educational checkpoint"
+    evs.python.planning <- tools.codex "five proposals, then pause"
+    evs.desktop.ui.chat <- evs.desktop.rust.agent-bridge "planning://job-event"
+    creator -> evs.desktop.ui.chat "approves educational gate"
+    evs.desktop.ui.chat -> evs.desktop.rust.commands "approveEducationalAndContinue"
+    evs.python.planning -> tools.codex "resume UUID for production checkpoint"
+    evs.python.planning <- tools.codex "style, storyboard, scene specs"
+    creator -> evs.desktop.ui.chat "approves production gate"
+    evs.desktop.ui.chat -> evs.desktop.rust.commands "approveProductionAndGenerate"
+    evs.python.planning -> evs.python.composer "approved eight-artifact chain"
+    evs.python.composer -> tools.codex "schema-bound composition"
+    evs.python.composer <- tools.codex "code proposal only"
+    creator -> evs.desktop.ui.chat "accepts proposal"
+    evs.desktop.rust.commands -> evs.desktop.rust.projects "recheck hashes, AST, install source"
+    evs.desktop.rust.commands -> evs.desktop.rust.agent-bridge "start isolated 480p render"
+  }
+
+  dynamic view latex-retrieval {
+    title "Attach one LaTeX source"
+    description "Phase 5A.1: user-approved, checksum-bound, text-only BM25S (LTX-01–15)."
+    variant sequence
+
+    creator -> evs.desktop.ui.chat "selects one .tex file"
+    evs.desktop.ui.chat -> evs.desktop.rust.latex-guard "inspectLatexAttachment"
+    evs.desktop.rust.latex-guard <- evs.desktop.ui.chat "extension, size, encoding, unsafe-command report"
+    creator -> evs.desktop.ui.chat "approves import"
+    evs.desktop.ui.chat -> evs.desktop.rust.latex-guard "approveLatexAttachment with checksum"
+    evs.desktop.rust.latex-guard -> workspace.planning-store "atomic exact-byte import"
+    evs.desktop.rust.commands -> evs.python.retrieval "prepareLatexRetrieval"
+    evs.python.retrieval -> workspace.rag-cache "rebuildable BM25 arrays"
+    evs.python.retrieval -> evs.desktop.rust.projects "content-addressed evidence"
+    evs.desktop.rust.projects -> workspace.planning-store "immutable task-local evidence"
+    evs.python.planning <- evs.desktop.rust.projects "bounded 24k-character context for both checkpoints"
+  }
+
+  dynamic view visual-qa-flow {
+    title "Opt-in Visual QA after preview"
+    description "Render-aware critic (Decision 0018). Consent-gated; repairs never auto-install."
+    variant sequence
+
+    creator -> evs.desktop.ui.settings "consents to Visual QA"
+    creator -> evs.desktop.ui.chat "runs critic on the last preview"
+    evs.desktop.ui.chat -> evs.desktop.rust.commands "runSceneVisualQa"
+    evs.desktop.rust.commands -> evs.desktop.rust.agent-bridge "JSONL runVisualQa"
+    evs.python.protocol -> evs.python.visual-qa "submit critic job"
+    evs.python.visual-qa -> workspace.media "read rendered frames"
+    evs.python.visual-qa -> tools.codex "schema-bound critique"
+    evs.python.visual-qa <- tools.codex "visual-critique"
+    evs.desktop.ui.chat <- evs.desktop.rust.agent-bridge "visual-qa://job-event"
+    creator -> evs.desktop.ui.chat "requestVisualQaRepair when eligible"
+    evs.python.visual-qa -> evs.python.composer "reviewed repair proposal"
+  }
+
+  dynamic view export-final {
+    title "Export ordered scenes"
+    description "Isolated FFmpeg concatenation (EX-01–EX-06). Style hash recomputed in Rust."
+    variant sequence
+
+    creator -> evs.desktop.ui.shell "export final video"
+    evs.desktop.ui.shell -> evs.desktop.ui.ipc "exportProject with style acknowledgement"
+    evs.desktop.ui.ipc -> evs.desktop.rust.commands "invoke"
+    evs.desktop.rust.commands -> evs.desktop.rust.projects "recompute style hash and scene IDs"
+    evs.desktop.rust.commands -> evs.desktop.rust.agent-bridge "exportProject"
+    evs.desktop.rust.agent-bridge -> evs.python.protocol "JSONL"
+    evs.python.protocol -> evs.python.render-queue "submit_export"
+    evs.python.render-queue -> evs.python.exporter "ordered scene list"
+    evs.python.exporter -> tools.ffmpeg "normalize and concatenate"
+    tools.ffmpeg -> workspace.media "write final MP4"
+    evs.desktop.ui.ipc <- evs.desktop.rust.agent-bridge "export://job-event"
+  }
+}

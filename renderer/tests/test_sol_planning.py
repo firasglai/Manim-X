@@ -12,13 +12,18 @@ import pytest
 
 from renderer_agent.planning.sol import (
     CodexRun,
+    MAX_INTERVIEW_QUESTIONS,
+    MAX_INTERVIEW_ROUNDS,
     SolFailure,
     build_codex_args,
     build_codex_environment,
     build_checkpoint_prompt,
+    build_interview_prompt,
     materialize_checkpoint,
+    materialize_interview,
     normalize_scene_spec_dominant_roles,
     normalize_scene_spec_area_bounds,
+    planning_working_directory,
     project_manim_version,
     resolve_generation_config,
     redact_sensitive_text,
@@ -120,6 +125,117 @@ def test_checkpoint_prompt_supplies_content_contracts_not_artifact_envelopes():
     assert payload["outputLanguage"] == "French"
     assert "learner-facing" in " ".join(payload["rules"])
     assert "correct accents" in " ".join(payload["rules"])
+    assert payload["authoritativeInterview"] is None
+
+
+def test_interview_prompt_asks_only_for_missing_plan_decisions():
+    request = params()
+    request["outputLanguage"] = "French"
+    payload = json.loads(build_interview_prompt(request))
+    assert payload["checkpoint"] == "interview"
+    assert payload["maxQuestions"] == MAX_INTERVIEW_QUESTIONS
+    assert payload["maxRounds"] == MAX_INTERVIEW_ROUNDS
+    assert payload["outputLanguage"] == "French"
+    assert "planning artifacts" in payload["task"]
+    assert "phase count" in " ".join(payload["rules"])
+    assert payload["contentSchema"] == "planning-interview.schema.json"
+    assert "choices array" in " ".join(payload["rules"])
+
+
+def _assert_codex_strict_object(schema: dict, path: str = "") -> None:
+    for keyword in ("allOf", "anyOf", "oneOf", "if", "then", "else", "$ref"):
+        assert keyword not in schema, f"{path or '$'} must not use {keyword}"
+    if "properties" not in schema:
+        return
+    properties = schema["properties"]
+    required = schema.get("required")
+    assert isinstance(required, list), f"{path or '$'} must declare required"
+    assert set(required) == set(properties), f"{path or '$'} required must list every property"
+    for name, child in properties.items():
+        if isinstance(child, dict):
+            _assert_codex_strict_object(child, f"{path}.{name}" if path else name)
+            items = child.get("items")
+            if isinstance(items, dict):
+                _assert_codex_strict_object(items, f"{path}.{name}.items" if path else f"{name}.items")
+
+
+def test_interview_schema_is_codex_strict():
+    schema = json.loads((ROOT / "schemas" / "planning-interview.schema.json").read_text(encoding="utf-8"))
+    _assert_codex_strict_object(schema)
+
+
+def test_checkpoint_proposal_schema_is_codex_strict():
+    schema = json.loads((ROOT / "schemas" / "planning-checkpoint-proposal.schema.json").read_text(encoding="utf-8"))
+    _assert_codex_strict_object(schema)
+
+
+def test_materialize_interview_caps_questions_and_forces_generate_on_empty_wait():
+    request = params()
+    request["interviewRound"] = 2
+    questions = [
+        {"id": f"q_{index}", "topic": "phases", "prompt": f"Question {index}?"}
+        for index in range(8)
+    ]
+    run = CodexRun(
+        {"schemaVersion": 1, "round": 2, "status": "waiting_user", "questions": questions, "answers": []},
+        "019f0000-0000-7000-8000-000000000002", {"inputTokens": 4, "outputTokens": 6},
+        "0.146.0", "new-session",
+    )
+    result = materialize_interview(request, run)
+    assert result["checkpoint"] == "interview"
+    assert len(result["interview"]["questions"]) == MAX_INTERVIEW_QUESTIONS
+    assert result["interview"]["round"] == 2
+    assert result["interview"]["questions"][0]["choices"] == []
+    assert result["interview"]["limitations"] == []
+    empty = CodexRun(
+        {"schemaVersion": 1, "round": 2, "status": "waiting_user", "questions": [], "answers": []},
+        "019f0000-0000-7000-8000-000000000003", {"inputTokens": 1, "outputTokens": 1},
+        "0.146.0", "new-session",
+    )
+    generated = materialize_interview(request, empty)
+    assert generated["interview"]["status"] == "ready_to_generate"
+    assert generated["nextAction"] == "generate-from-interview"
+
+
+def test_materialize_interview_keeps_prior_questions_when_ready_to_generate():
+    request = params()
+    request["currentInterview"] = {
+        "schemaVersion": 1,
+        "round": 1,
+        "status": "waiting_user",
+        "questions": [{"id": "q_phases", "topic": "phases", "prompt": "How many phases?", "choices": ["Three"]}],
+        "answers": [{"questionId": "q_phases", "text": "Three phases.", "createdAt": "2026-08-16T00:00:00Z"}],
+        "limitations": [],
+    }
+    empty = CodexRun(
+        {"schemaVersion": 1, "round": 2, "status": "ready_to_generate", "questions": [], "answers": [], "limitations": []},
+        "019f0000-0000-7000-8000-000000000004", {"inputTokens": 1, "outputTokens": 1},
+        "0.146.0", "new-session",
+    )
+    kept = materialize_interview(request, empty)
+    assert kept["interview"]["questions"][0]["id"] == "q_phases"
+    assert kept["interview"]["answers"][0]["text"] == "Three phases."
+    assert kept["interview"]["status"] == "ready_to_generate"
+
+
+def test_planning_working_directory_strips_windows_extended_prefix(tmp_path):
+    extended = tmp_path / "jobs"
+    extended.mkdir()
+    stripped = planning_working_directory(Path(r"\\?\C:\Users\demo\project"))
+    assert not stripped.startswith("\\\\?\\")
+    assert planning_working_directory(extended) == os.path.normpath(str(extended))
+
+
+def test_checkpoint_prompt_includes_authoritative_interview():
+    request = params()
+    interview = {
+        "schemaVersion": 1, "round": 1, "status": "ready_to_generate",
+        "questions": [], "answers": [{"questionId": "q_phases", "text": "Three phases.", "createdAt": "2026-08-16T00:00:00Z"}],
+    }
+    request["authoritativeInterview"] = interview
+    payload = json.loads(build_checkpoint_prompt(request, "educational"))
+    assert payload["authoritativeInterview"]["answers"][0]["text"] == "Three phases."
+    assert "authoritativeInterview" in " ".join(payload["rules"])
 
 
 def test_output_language_is_bounded_and_defaults_to_english():
@@ -568,3 +684,144 @@ def test_reuse_production_materializes_without_requesting_a_new_style_charter() 
 
     assert [item["artifactType"] for item in reused["artifacts"]] == ["storyboard", "scene-spec"]
     assert all(item["artifactType"] != "style-charter" for item in reused["artifacts"])
+
+
+def _timed_production_run(kinds: list[str]) -> CodexRun:
+    prepared = run("production", kinds)
+    storyboard = next(
+        item for item in prepared.result["artifacts"] if item["artifactType"] == "storyboard"
+    )
+    storyboard_content = json.loads(storyboard["contentJson"])
+    storyboard_content["scenes"][0]["shots"][0]["seconds"] = 4
+    storyboard_content["scenes"][0]["shots"][1]["seconds"] = 6
+    storyboard["contentJson"] = json.dumps(storyboard_content)
+    scene_spec = next(item for item in prepared.result["artifacts"] if item["artifactType"] == "scene-spec")
+    scene_spec["contentJson"] = json.dumps(phased_content())
+    return prepared
+
+
+def _reuse_educational_seed(task_id: str, duration_seconds: int = 10) -> tuple[dict, dict]:
+    request = params()
+    request.update({
+        "taskId": task_id,
+        "runId": task_id,
+        "operation": "create",
+        "targetSceneId": "scene_001",
+        "durationSeconds": duration_seconds,
+        "styleMode": "reuse",
+    })
+    educational_run = run(
+        "educational", ["intent-brief", "source-pack", "knowledge-map", "curriculum", "math-dossier"]
+    )
+    intent = next(item for item in educational_run.result["artifacts"] if item["artifactType"] == "intent-brief")
+    intent_content = json.loads(intent["contentJson"])
+    intent_content["durationSeconds"] = duration_seconds
+    intent["contentJson"] = json.dumps(intent_content)
+    return request, educational_run
+
+
+def test_reuse_educational_materializes_without_active_style_identity_failure() -> None:
+    request, first_run = _reuse_educational_seed("task_reuse_educational")
+    request["activeStyleCharter"] = {
+        "schemaVersion": 3,
+        "scope": "project",
+        "artifactId": "artifact_project_style_test",
+        "artifactType": "style-charter",
+        "projectId": "project_test",
+        "revision": 1,
+        "status": "approved",
+        "producer": {"kind": "human"},
+        "createdAt": "2026-08-16T00:00:00Z",
+        "contentHash": "c" * 64,
+        "upstreamArtifacts": [],
+        "sourceReferences": [],
+        "content": {"palette": {"tokens": []}},
+    }
+    first = materialize_checkpoint(request, first_run, "educational")
+    source_pack = next(item for item in first["artifacts"] if item["artifactType"] == "source-pack")
+    request["currentArtifacts"] = [source_pack]
+    _, educational_run = _reuse_educational_seed("task_reuse_educational")
+    proposed_source = next(
+        item for item in educational_run.result["artifacts"] if item["artifactType"] == "source-pack"
+    )
+    proposed_source["contentJson"] = json.dumps(source_pack["content"])
+    educational = materialize_checkpoint(request, educational_run, "educational")
+    assert [item["artifactType"] for item in educational["artifacts"]] == [
+        "intent-brief", "source-pack", "knowledge-map", "curriculum", "math-dossier"
+    ]
+    assert all(item["artifactType"] != "style-charter" for item in educational["artifacts"])
+    assert not any(str(item).startswith("ACTIVE_STYLE_") for item in educational["limitations"])
+
+
+def test_reuse_production_rejects_a_missing_or_invalid_active_project_style() -> None:
+    request, educational_run = _reuse_educational_seed("task_reuse_invalid_style")
+    educational = materialize_checkpoint(request, educational_run, "educational")
+    request["currentArtifacts"] = educational["artifacts"]
+    prepared = _timed_production_run(["storyboard", "scene-spec"])
+    with pytest.raises(SolFailure) as missing:
+        materialize_checkpoint(request, prepared, "production")
+    assert missing.value.code == "ACTIVE_STYLE_INVALID"
+
+    request["activeStyleCharter"] = {
+        "artifactId": "artifact_project_style_test",
+        "artifactType": "style-charter",
+        "scope": "project",
+        "status": "needs_review",
+        "contentHash": "c" * 64,
+        "revision": 1,
+    }
+    with pytest.raises(SolFailure) as invalid:
+        materialize_checkpoint(request, prepared, "production")
+    assert invalid.value.code == "ACTIVE_STYLE_INVALID"
+
+
+def test_reuse_production_binds_authoritative_style_when_envelope_fields_differ() -> None:
+    request = params()
+    request.update({
+        "taskId": "task_reuse_style_bind",
+        "runId": "task_reuse_style_bind",
+        "operation": "create",
+        "targetSceneId": "scene_001",
+        "durationSeconds": 10,
+        "styleMode": "bootstrap",
+    })
+    educational_run = run(
+        "educational", ["intent-brief", "source-pack", "knowledge-map", "curriculum", "math-dossier"]
+    )
+    intent = next(item for item in educational_run.result["artifacts"] if item["artifactType"] == "intent-brief")
+    intent_content = json.loads(intent["contentJson"])
+    intent_content["durationSeconds"] = 10
+    intent["contentJson"] = json.dumps(intent_content)
+    educational = materialize_checkpoint(request, educational_run, "educational")
+    request["currentArtifacts"] = educational["artifacts"]
+    bootstrap = materialize_checkpoint(
+        request,
+        _timed_production_run(["style-charter", "storyboard", "scene-spec"]),
+        "production",
+    )
+    active_style = next(item for item in bootstrap["artifacts"] if item["artifactType"] == "style-charter")
+    active_style = copy.deepcopy(active_style)
+    active_style["status"] = "approved"
+    for index, upstream in enumerate(active_style["upstreamArtifacts"]):
+        upstream["artifactId"] = f"artifact_historical_task_{index}"
+    noisy_copy = copy.deepcopy(active_style)
+    noisy_copy["createdAt"] = "1999-01-01T00:00:00Z"
+    noisy_copy["producer"] = {"kind": "human", "promptTemplateVersion": "envelope-noise"}
+    request.update({
+        "styleMode": "reuse",
+        "activeStyleCharter": active_style,
+        "currentArtifacts": [*educational["artifacts"], noisy_copy],
+    })
+    reused = materialize_checkpoint(
+        request,
+        _timed_production_run(["storyboard", "scene-spec"]),
+        "production",
+    )
+    assert [item["artifactType"] for item in reused["artifacts"]] == ["storyboard", "scene-spec"]
+    assert any(item.startswith("ACTIVE_STYLE_BOUND:") for item in reused["limitations"])
+    scene_spec = next(item for item in reused["artifacts"] if item["artifactType"] == "scene-spec")
+    assert {
+        "artifactId": active_style["artifactId"],
+        "revision": active_style["revision"],
+        "contentHash": active_style["contentHash"],
+    } in scene_spec["upstreamArtifacts"]

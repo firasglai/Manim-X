@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { AgentStatus, ApprovedLatexSourceRef, CodexDoctor, DependencyReport, ExportEvent, LatexAttachmentInspection, PlanningEvent, PlanningExecution, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, StartSceneTaskRequest } from "../types/agent";
-import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, ProjectStyleContent, ProjectStyleState, RenderRecordRequest, RenderSettings, SceneUpdate, StyleExportAcknowledgement, TemplateContent, TemplateLibrarySnapshot, ReferenceTemplateContent, ReferenceTemplateDescriptor } from "../types/project";
+import type { AgentStatus, ApprovedLatexSourceRef, CodexDoctor, DependencyReport, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, StartSceneTaskRequest, VisualCriticStatus, VisualQaEvent } from "../types/agent";
+import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, ProjectStyleContent, ProjectStyleState, RenderRecordRequest, RenderSettings, SceneUpdate, StyleExportAcknowledgement, TemplateContent, TemplateLibrarySnapshot, ReferenceTemplateContent, ReferenceTemplateDescriptor, ReferenceTemplatePreview } from "../types/project";
 
 export function isDesktopRuntime(): boolean { return "__TAURI_INTERNALS__" in window; }
 export async function startRenderAgent(): Promise<AgentStatus> { return invoke("start_render_agent"); }
@@ -14,12 +14,21 @@ export async function exportProject(styleAcknowledgement?:StyleExportAcknowledge
 export async function cancelExport(jobId:string): Promise<{jobId:string;accepted:boolean;previousState:string}> { return invoke("cancel_export", {jobId}); }
 export async function listenToExportEvents(handler:(event:ExportEvent)=>void):Promise<UnlistenFn> { return listen<ExportEvent>("export://job-event", ({payload})=>handler(payload)); }
 export async function checkCodex():Promise<CodexDoctor> { return invoke("check_codex"); }
+export async function getVisualCriticStatus():Promise<VisualCriticStatus> { return invoke("get_visual_critic_status"); }
+export async function probeModelHealth(model:string):Promise<ModelHealthResult> { return invoke("probe_model_health",{model}); }
+export async function runSceneVisualQa(taskId:string,focus?:{timestampMs:number;instruction:string}):Promise<SceneTaskJobResult> { return invoke("run_scene_visual_qa",{taskId,focusTimestampMs:focus?.timestampMs,focusInstruction:focus?.instruction}); }
+export async function cancelSceneVisualQa(runId:string):Promise<{runId:string;accepted:boolean;previousState:string}> { return invoke("cancel_scene_visual_qa",{runId}); }
+export async function requestVisualQaRepair(taskId:string,critiqueId:string):Promise<SceneTaskJobResult> { return invoke("request_visual_qa_repair",{taskId,critiqueId}); }
+export async function listenToVisualQaEvents(handler:(event:VisualQaEvent)=>void):Promise<UnlistenFn> { return listen<VisualQaEvent>("visual-qa://job-event",({payload})=>handler(payload)); }
 export async function cancelPlanningJob(jobId:string):Promise<{jobId:string;accepted:boolean;previousState:string}> { return invoke("cancel_planning_job", {jobId}); }
 export async function listenToPlanningEvents(handler:(event:PlanningEvent)=>void):Promise<UnlistenFn> { return listen<PlanningEvent>("planning://job-event", ({payload})=>handler(payload)); }
 export async function getPlanningExecution():Promise<PlanningExecution|null> { return invoke("get_planning_execution"); }
 export async function getPlanningRun():Promise<Record<string,unknown>> { return invoke("get_planning_run"); }
 export async function isScenePlanApplied():Promise<boolean> { return invoke("is_scene_plan_applied"); }
 export async function startSceneTask(request: StartSceneTaskRequest): Promise<SceneTaskJobResult> { return invoke("start_scene_task", {request}); }
+export async function answerSceneTaskInterview(taskId: string, text: string, questionId?: string): Promise<SceneTaskJobResult> { return invoke("answer_scene_task_interview", {taskId, text, questionId}); }
+export async function finishSceneTaskInterview(taskId: string, skip: boolean): Promise<SceneTaskJobResult> { return invoke("finish_scene_task_interview", {taskId, skip}); }
+export async function reviseSceneTaskPlan(taskId: string, text: string): Promise<SceneTaskJobResult> { return invoke("revise_scene_task_plan", {taskId, text}); }
 export async function inspectLatexAttachment(sourcePath:string):Promise<LatexAttachmentInspection> { return invoke("inspect_latex_attachment", {sourcePath}); }
 export async function approveLatexAttachment(sourcePath:string,expectedChecksum:string):Promise<ApprovedLatexSourceRef> { return invoke("approve_latex_attachment", {sourcePath,expectedChecksum}); }
 export async function readTaskRetrievalEvidence(taskId:string,bundleId:string):Promise<RetrievalEvidence> { return invoke("read_task_retrieval_evidence", {taskId,bundleId}); }
@@ -59,6 +68,10 @@ export async function updateRenderSettings(settings: RenderSettings): Promise<Pr
 export async function createScene(title: string): Promise<ProjectSnapshot> { return invoke("create_scene", { title }); }
 export async function listReferenceTemplates(): Promise<ReferenceTemplateDescriptor[]> { return invoke("list_reference_templates"); }
 export async function readReferenceTemplate(templateId:string): Promise<ReferenceTemplateContent> { return invoke("read_reference_template", {templateId}); }
+export async function getReferenceTemplatePreview(templateId:string): Promise<ReferenceTemplatePreview> { return invoke("get_reference_template_preview", {templateId}); }
+export async function previewReferenceTemplate(templateId:string): Promise<ReferenceTemplatePreview> { return invoke("preview_reference_template", {templateId}); }
+export function isReferencePreviewSceneId(sceneId: string | null | undefined): boolean { return Boolean(sceneId?.startsWith("refpreview_")); }
+export function referencePreviewTemplateId(sceneId: string): string { return sceneId.slice("refpreview_".length); }
 export async function initializeProjectTemplates(): Promise<ProjectSnapshot> { return invoke("initialize_project_templates"); }
 export async function listProjectTemplates(): Promise<TemplateLibrarySnapshot> { return invoke("list_project_templates"); }
 export async function readProjectTemplate(templateId: string): Promise<TemplateContent> { return invoke("read_project_template", { templateId }); }

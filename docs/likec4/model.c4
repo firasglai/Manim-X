@@ -1,0 +1,558 @@
+model {
+  creator = actor "Educational content creator" {
+    #user-owned
+    summary "Produces Manim explanatory videos on one local workstation."
+    description """
+      Primary user in PRD section 4. Creates projects, edits scene code, reviews
+      planning artifacts, approves educational and production gates, and exports
+      a final MP4. Does not use a terminal, cloud account, or collaboration.
+    """
+  }
+
+  evs = system "Educational Video Studio" {
+    #no-cloud #trusted-boundary
+    title "Educational Video Studio"
+    summary "Local-first Tauri desktop that plans, renders and exports Manim scenes."
+    description """
+      Canonical product in `docs/prd.md`. React talks only to approved Tauri
+      commands. Rust owns the project root and one persistent Python agent.
+      Scene code executes only in an isolated Manim subprocess. Cloud,
+      authentication, billing and collaboration are out of scope.
+    """
+    technology "Tauri v2, React, Python, ManimCE 0.20.1"
+    link ../prd.md "Product requirements"
+    link ../architecture.md "Architecture notes"
+
+    desktop = container "Desktop application" {
+      summary "Single OS process: React webview plus Rust backend."
+      description """
+        `apps/desktop`. The frontend never sees a shell or chooses an output
+        root. Native dialogs are user-mediated; Rust then copies assets and
+        keeps the canonical active project path.
+      """
+      technology "Tauri v2"
+      link ../../apps/desktop/src/App.tsx
+
+      ui = container "React frontend" {
+        summary "Workspaces, Zustand stores and bounded command wrappers."
+        description """
+          Responsible for navigation, code editing, preview, planning review
+          and approved Tauri calls (PRD 10.2). Durable artifacts live in the
+          project folder, not only in memory.
+        """
+        technology "React, TypeScript, Zustand, Monaco"
+        icon tech:react
+        link ../../apps/desktop/src/App.tsx
+
+        shell = component "App shell" {
+          summary "Page routing, sidebar toggle and Preview visibility."
+          description """
+            `App.tsx` coordinates Chat, Code, Templates, Settings, Preview and
+            the project sidebar. Ctrl+B toggles the sidebar independently from
+            Preview.
+          """
+          technology "React"
+          link ../../apps/desktop/src/App.tsx
+        }
+
+        sidebar = component "Project sidebar" {
+          summary "Local projects, scenes and task histories."
+          description """
+            Selects only application-known project roots. AI Chat groups task
+            histories by frozen `targetSceneId` for navigation and never merges
+            independent task manifests.
+          """
+          technology "React"
+          link ../../apps/desktop/src/components/ProjectSidebar.tsx
+        }
+
+        chat = component "AI Chat workspace" {
+          summary "Plan-mode interview, gates, proposal review and repair."
+          description """
+            Starts Create/Modify tasks, answers interview questions, approves
+            educational then production gates, and accept/rejects one code
+            proposal. Chat hides Manim source (Decision 0020); the code panel
+            shows proposed source during review.
+          """
+          technology "React"
+          link ../../apps/desktop/src/components/PlanningWorkspace.tsx
+        }
+
+        editor = component "Manim code panel" {
+          summary "Editable scene source with class selection."
+          description """
+            Monaco editor for the selected scene. Detects or selects the Manim
+            class through the agent. Proposed AI source appears here during
+            review rather than in chat.
+          """
+          technology "Monaco"
+          link ../../apps/desktop/src/components/ManimCodePanel.tsx
+        }
+
+        preview = component "Preview panel" {
+          summary "Local MP4 playback synchronized with the timeline clock."
+          description """
+            Plays project-scoped preview media via `convertFileSrc` after Rust
+            allowlists the path. A later failure never replaces the last
+            successful preview.
+          """
+          technology "HTML video"
+          link ../../apps/desktop/src/components/PreviewPanel.tsx
+        }
+
+        templates-page = component "Templates workspace" {
+          summary "Global AI references with stills and explicit Play preview."
+          description """
+            Lists immutable bundled references. Play materializes source into
+            an application cache leaf and queues the existing isolated Manim
+            preview. Listing never executes Python.
+          """
+          technology "React"
+          link ../../apps/desktop/src/components/TemplatesWorkspace.tsx
+        }
+
+        settings = component "Settings workspace" {
+          summary "Dependencies, model health, theme and Visual QA consent."
+          description """
+            Shows Python/Manim/FFmpeg/LaTeX status, Sol/Terra probes, project
+            style revisions and opt-in visual critic consent. Cannot initiate
+            Codex authentication.
+          """
+          technology "React"
+          link ../../apps/desktop/src/components/SettingsWorkspace.tsx
+        }
+
+        stores = component "Zustand stores" {
+          summary "In-memory project, render, export and playback state."
+          description """
+            PRD section 19. Durable planning artifacts, revisions and approvals
+            belong in the portable project folder.
+          """
+          technology "Zustand"
+          link ../../apps/desktop/src/state/studioStore.ts
+        }
+
+        ipc = component "Tauri command wrappers" {
+          #trusted-boundary
+          summary "The only frontend path into native code."
+          description """
+            `tauriCommands.ts` wraps approved invoke/listen APIs. No
+            unrestricted filesystem or shell access.
+          """
+          technology "Tauri JS API"
+          link ../../apps/desktop/src/services/tauriCommands.ts
+        }
+      }
+
+      rust = container "Tauri backend" {
+        summary "Desktop lifecycle, project root and agent process owner."
+        description """
+          Exposes only approved commands (PRD 18). Owns the canonical active
+          project root, copies selected assets, correlates request IDs and
+          forwards normalized job events.
+        """
+        technology "Rust"
+        icon tech:rust
+        link ../../apps/desktop/src-tauri/src/lib.rs
+
+        commands = component "Approved command surface" {
+          #trusted-boundary
+          summary "Typed Tauri commands in `lib.rs`."
+          description """
+            Project CRUD, render/export, task planning, LaTeX inspect/approve,
+            templates, Visual QA and style commands. Never accepts a frontend
+            project path, template source, render diagnostic or arbitrary Codex
+            configuration.
+          """
+          technology "Tauri commands"
+          link ../../apps/desktop/src-tauri/src/lib.rs
+        }
+
+        projects = component "Project manager" {
+          summary "Portable `project.json`, scenes, tasks and media records."
+          description """
+            `planning/tasks/<taskId>/task.json` is the sole authoritative task
+            manifest. Immutable revisions, approvals and proposals live under
+            that task. `latest.json` is a navigation pointer only.
+          """
+          technology "Rust"
+          link ../../apps/desktop/src-tauri/src/project_manager.rs
+        }
+
+        agent-bridge = component "Agent manager" {
+          #trusted-boundary
+          summary "One persistent Python process over JSONL."
+          description """
+            Starts `-m renderer_agent` with UTF-8 stdio, reads stdout in the
+            background, correlates request IDs independently from render job
+            IDs, and emits `render://`, `planning://`, `export://` and
+            `visual-qa://` events. Bounded shutdown.
+          """
+          technology "Rust child process"
+          link ../../apps/desktop/src-tauri/src/agent_manager.rs
+        }
+
+        project-templates = component "Project template library" {
+          summary "ID-only project-local templates copied into each project."
+          description """
+            Default pack is embedded in the binary and copied atomically.
+            Listing and source preview never execute Python. Scene creation
+            re-verifies hashes and records provenance.
+          """
+          technology "Rust"
+          link ../../apps/desktop/src-tauri/src/template_library.rs
+        }
+
+        global-refs = component "Reference template library" {
+          summary "Compile-time global AI references, not project files."
+          description """
+            `list_reference_templates` returns immutable descriptors.
+            `read_reference_template` resolves an application-owned ID. Play
+            caches a short hash leaf so Windows media paths stay under MAX_PATH.
+          """
+          technology "Rust"
+          link ../../apps/desktop/src-tauri/src/reference_template_library.rs
+        }
+
+        latex-guard = component "LaTeX source inspector" {
+          summary "User-mediated single-file `.tex` import."
+          description """
+            `inspectLatexAttachment` then checksum-bound `approveLatexAttachment`.
+            Rejects invalid extension, size, symlink, encoding and unsafe
+            commands. Task submission uses the application-owned reference only.
+          """
+          technology "Rust"
+          link ../../apps/desktop/src-tauri/src/latex_source.rs
+        }
+      }
+    }
+
+    python = container "Persistent Python agent" {
+      #never-executes-code #trusted-boundary
+      summary "JSONL worker for planning, retrieval, Visual QA, render and export."
+      description """
+        `renderer/renderer_agent`. Continues reading JSONL while one FIFO
+        render subprocess runs. Scene code is AST-checked here and executed
+        only in Manim. Model credentials are stripped from the Manim
+        environment and renderer logs.
+      """
+      technology "Python"
+      icon tech:python
+      link ../../renderer/renderer_agent/agent.py
+
+      protocol = component "JSONL protocol" {
+        #trusted-boundary
+        summary "Strict UTF-8 request loop on stdin/stdout."
+        description """
+          Reconfigures stdio to UTF-8 before reading. Dispatches health,
+          validation, planning, Visual QA, render and export methods. Unicode
+          scene text must reach AST detection unchanged on Windows.
+        """
+        technology "JSON Lines"
+        link ../../renderer/renderer_agent/protocol.py
+      }
+
+      planning = component "Planning job manager" {
+        summary "Phase 5 interview, educational and production checkpoints."
+        description """
+          One planning job independent from rendering. Isolated task-local run
+          directory. Starts Codex with an argument array, read-only sandbox,
+          frozen model/effort, JSONL and output schema. Captures session UUID
+          and sanitized usage; never stores hidden reasoning.
+        """
+        technology "Python, Codex CLI"
+        link ../../renderer/renderer_agent/planning/sol.py
+      }
+
+      composer = component "Phase 7 scene composer" {
+        summary "Consumes the approved eight-artifact chain and proposes code."
+        description """
+          Returns a proposal only. Optional Rust-verified originating-template
+          context. Code-only Modify follow-ups start here with accepted source
+          plus one change request. Repairs never install themselves.
+        """
+        technology "Python, Codex CLI"
+        link ../../renderer/renderer_agent/planning/composer.py
+      }
+
+      retrieval = component "LaTeX lexical retrieval" {
+        summary "Text-only extraction and BM25S Lucene search."
+        description """
+          Phase 5A.1. No LaTeX compile and no model. Complete content-addressed
+          evidence returns to Rust; rebuildable chunks live under `.cache/rag/`.
+          Phase 7 has no retrieval method.
+        """
+        technology "BM25S 0.3.10"
+        link ../../renderer/renderer_agent/planning/latex_retrieval.py
+      }
+
+      visual-qa = component "Visual QA critic" {
+        summary "Render-aware frame critique after an isolated preview."
+        description """
+          Decision 0018. Opt-in, consent-gated. Uses rendered frames plus
+          approved plan context. Can seed a reviewed repair; never auto-installs
+          code.
+        """
+        technology "Python, Codex CLI"
+        link ../../renderer/renderer_agent/visual_qa.py
+      }
+
+      render-queue = component "FIFO render queue" {
+        summary "One isolated Manim job at a time, with cancel and timeout."
+        description """
+          Duration-aware preview timeout (Decision 0021). Cache identity includes
+          saved code, class, mode/preset, Manim version and asset metadata.
+          Exact hits reuse the installed preview.
+        """
+        technology "Python"
+        link ../../renderer/renderer_agent/jobs.py
+      }
+
+      ast-check = component "AST and import validation" {
+        #never-executes-code
+        summary "Scene class, import and safety checks without execution."
+        description """
+          Detects scene classes and validates template/proposal source. Physics
+          scenes may declare `manim_physics` only after planning approval.
+          Execution remains in the Manim child.
+        """
+        technology "Python AST"
+        link ../../renderer/renderer_agent/scene_analysis.py
+      }
+
+      exporter = component "Export assembler" {
+        summary "Ordered scene concatenation into one final MP4."
+        description """
+          Validates scene outputs, normalizes media and calls FFmpeg. Style
+          mismatch acknowledgement carries only the active style hash and
+          computed scene IDs, recomputed in Rust.
+        """
+        technology "Python, FFmpeg"
+        link ../../renderer/renderer_agent/exporting.py
+      }
+
+      deps = component "Dependency checker" {
+        summary "Python, Manim, FFmpeg, optional LaTeX and Physics probe."
+        description """
+          Rendering-ready contract for the Settings screen. Optional
+          `manim-physics` 0.4.0 is diagnosed separately and is not bundled.
+        """
+        technology "Python"
+        link ../../renderer/renderer_agent/dependency_check.py
+      }
+    }
+
+    contracts = container "Application-owned contracts" {
+      #bundled
+      summary "Schemas, charters and bundled template packs shipped with the app."
+      description """
+        Provider-neutral JSON schemas and Markdown charters. Default pack is
+        copied into each project. Global references stay compile-time Rust
+        resources. Generative Manim remains a commit-pinned methodology
+        reference, not a runtime dependency.
+      """
+
+      schemas = component "JSON schemas" {
+        summary "Draft 2020-12 contracts for tasks, artifacts, render and QA."
+        description """
+          Offline validation plus cross-artifact checks for exact upstream
+          revisions, citations, status and stage ordering.
+        """
+        technology "JSON Schema"
+        icon bootstrap:file-earmark-code
+        link ../../schemas/scene-task.schema.json
+      }
+
+      charters = component "Planning charters" {
+        summary "Six educational/production charters plus the scene composer."
+        description """
+          Hashed manifest covers eight artifact types. Offline rehearsal freezes
+          charter version/hash with `modelCall: false`.
+        """
+        technology "Markdown"
+        link ../../charters/README.md
+      }
+
+      default-pack = component "Default template pack" {
+        #bundled
+        summary "Original EVS templates copied into new projects."
+        technology "ManimCE 0.20.1"
+        link ../../templates/default-pack/manifest.json
+      }
+
+      reference-pack = component "Global reference pack" {
+        #bundled
+        summary "Immutable permutations and logarithms references with stills."
+        description """
+          Guide phased visual production. The approved project theme, AST checks
+          and isolated Manim subprocess remain authoritative.
+        """
+        technology "ManimCE 0.20.1"
+        link ../../templates/reference-pack/permutations-combinations/scene.py
+      }
+    }
+  }
+
+  workspace = system "Portable project folder" {
+    #user-owned
+    summary "Ordinary local files the user can move and reopen."
+    description """
+      PRD section 12. `project.json`, scene sources, templates, planning
+      artifacts, assets, render caches, logs and media. Rust confines every
+      resolved path to this root.
+    """
+    technology "Local filesystem"
+    icon bootstrap:folder
+    link ../prd.md "Local project structure"
+
+    manifest = component "project.json" {
+      summary "Portable project metadata, scene order and render settings."
+    }
+
+    scenes = component "Scene Python sources" {
+      summary "One editable Manim file per scene under `scenes/`."
+    }
+
+    planning-store = component "Task-scoped planning store" {
+      summary "Immutable artifacts, approvals, proposals and source packs."
+      description """
+        `planning/tasks/<taskId>/` is authoritative. Project style lives under
+        `planning/project-style/` as an immutable version-3 artifact.
+      """
+    }
+
+    media = component "Renders, thumbnails and exports" {
+      summary "Preview MP4s, final scene videos, thumbnails and concatenated export."
+    }
+
+    templates-dir = component "Project templates/" {
+      summary "Copied default pack with frozen manifest and source hashes."
+    }
+
+    rag-cache = component "Lexical RAG cache" {
+      summary "Rebuildable extractor chunks and BM25 arrays under `.cache/rag/`."
+    }
+  }
+
+  tools = system "Isolated local tools" {
+    #isolated
+    summary "Child processes and user-owned tool caches on the workstation."
+    description """
+      Never invoked through a shell from the frontend. Manim and FFmpeg receive
+      a filtered environment with no API keys. Codex authentication stays in
+      the user-owned CODEX_HOME.
+    """
+
+    manim = component "Isolated Manim subprocess" {
+      #isolated
+      summary "Loads one scene file, runs one class, writes one video."
+      description """
+        Manim Community Edition 0.20.1. Optional `manim-physics` 0.4.0 only when
+        planning approved the capability. Baseline rendering works without it.
+      """
+      technology "ManimCE 0.20.1"
+      icon tech:python
+    }
+
+    ffmpeg = component "FFmpeg" {
+      #isolated
+      summary "Normalizes scene outputs and concatenates the final MP4."
+      technology "FFmpeg"
+      icon tech:ffmpeg
+    }
+
+    codex = component "Schema-bound Codex CLI" {
+      #isolated
+      summary "One child at a time for planning, composition or Visual QA."
+      description """
+        Argument array, stdin prompt, read-only sandbox, frozen Sol/Terra model
+        and effort, JSONL plus output schema. Filtered environment contains no
+        API keys or render-provider variables.
+      """
+      technology "Codex CLI"
+    }
+
+    auth-cache = component "CODEX_HOME" {
+      #user-owned
+      summary "User-owned Codex authentication cache."
+      description """
+        UI can show manual login commands but cannot initiate authentication.
+      """
+      technology "Local cache"
+    }
+  }
+
+  // Creator uses the desktop UI.
+  creator -> evs.desktop.ui.shell "creates projects, reviews plans, edits code and exports"
+  creator -> workspace "owns the portable project folder"
+  creator -> tools.auth-cache "signs in to Codex locally when needed"
+
+  // Frontend composition.
+  evs.desktop.ui.shell -> evs.desktop.ui.sidebar "navigates projects, scenes and chats"
+  evs.desktop.ui.shell -> evs.desktop.ui.chat "opens AI Chat"
+  evs.desktop.ui.shell -> evs.desktop.ui.editor "opens the selected scene"
+  evs.desktop.ui.shell -> evs.desktop.ui.preview "toggles Preview"
+  evs.desktop.ui.shell -> evs.desktop.ui.templates-page "opens Templates"
+  evs.desktop.ui.shell -> evs.desktop.ui.settings "opens Settings"
+  evs.desktop.ui.sidebar -> evs.desktop.ui.stores "selects scene and task"
+  evs.desktop.ui.chat -> evs.desktop.ui.stores "updates planning UI state"
+  evs.desktop.ui.editor -> evs.desktop.ui.stores "tracks dirty scene source"
+  evs.desktop.ui.preview -> evs.desktop.ui.stores "follows render and playback clocks"
+  evs.desktop.ui.stores -> evs.desktop.ui.ipc "issues approved commands"
+
+  // Trusted IPC boundary.
+  evs.desktop.ui.ipc -[invoke]-> evs.desktop.rust.commands "approved Tauri commands"
+  evs.desktop.rust.agent-bridge -[event]-> evs.desktop.ui.ipc "render, planning, export and visual-qa events"
+
+  // Rust internals.
+  evs.desktop.rust.commands -> evs.desktop.rust.projects "reads and writes the active project"
+  evs.desktop.rust.commands -> evs.desktop.rust.agent-bridge "starts, queries and cancels agent jobs"
+  evs.desktop.rust.commands -> evs.desktop.rust.project-templates "resolves project template IDs"
+  evs.desktop.rust.commands -> evs.desktop.rust.global-refs "resolves bundled reference IDs"
+  evs.desktop.rust.commands -> evs.desktop.rust.latex-guard "inspects and approves one .tex file"
+
+  // Persistent agent transport.
+  evs.desktop.rust.agent-bridge -[jsonl]-> evs.python.protocol "one stdin/stdout session"
+
+  // Python dispatch.
+  evs.python.protocol -> evs.python.planning "start, resume, interview, regenerate, repair"
+  evs.python.protocol -> evs.python.retrieval "prepareLatexRetrieval"
+  evs.python.protocol -> evs.python.visual-qa "runVisualQa / cancelVisualQa"
+  evs.python.protocol -> evs.python.render-queue "renderScene / exportProject / cancelJob"
+  evs.python.protocol -> evs.python.ast-check "detectSceneClasses / validateTemplateScene"
+  evs.python.protocol -> evs.python.deps "checkDependencies"
+  evs.python.planning -> evs.python.composer "Phase 7 after production approval"
+  evs.python.render-queue -> evs.python.ast-check "AST-check source before spawn"
+  evs.python.render-queue -> evs.python.exporter "ordered final export"
+
+  // Isolated children.
+  evs.python.planning -[spawns]-> tools.codex "schema-bound planning child"
+  evs.python.composer -[spawns]-> tools.codex "schema-bound composition child"
+  evs.python.visual-qa -[spawns]-> tools.codex "schema-bound critic child"
+  evs.python.render-queue -[spawns]-> tools.manim "one Manim subprocess at a time"
+  evs.python.exporter -[spawns]-> tools.ffmpeg "concatenate final MP4"
+  tools.codex -> tools.auth-cache "uses user-owned credentials"
+
+  // Contracts.
+  evs.python.planning -> evs.contracts.schemas "validates artifacts and checkpoints"
+  evs.python.composer -> evs.contracts.charters "rehearses composer charter"
+  evs.python.retrieval -> evs.contracts.schemas "returns schema-valid evidence"
+  evs.python.visual-qa -> evs.contracts.schemas "emits visual-critique / visual-qa-run"
+  evs.python.ast-check -> evs.contracts.schemas "checks proposal and scene-task contracts"
+  evs.desktop.rust.project-templates -> evs.contracts.default-pack "embeds and copies the default pack"
+  evs.desktop.rust.global-refs -> evs.contracts.reference-pack "serves compile-time references"
+  evs.python.planning -> evs.contracts.reference-pack "Rust-verified reference metadata in Phase 5 input"
+
+  // Project filesystem — Rust owns the root.
+  evs.desktop.rust.projects -[files]-> workspace.manifest "create, open, save, schema-validate"
+  evs.desktop.rust.projects -[files]-> workspace.scenes "CRUD scene files and order"
+  evs.desktop.rust.projects -[files]-> workspace.planning-store "immutable task writes and gate records"
+  evs.desktop.rust.projects -[files]-> workspace.media "record preview, final and export paths"
+  evs.desktop.rust.project-templates -[files]-> workspace.templates-dir "atomic copy into the project"
+  evs.desktop.rust.latex-guard -[files]-> workspace.planning-store "imports exact approved .tex bytes"
+  evs.python.retrieval -[files]-> workspace.rag-cache "rebuildable BM25 arrays"
+  evs.python.retrieval -[files]-> workspace.planning-store "returns evidence for Rust to persist"
+  tools.manim -[files]-> workspace.media "writes preview or final MP4 and logs"
+  tools.ffmpeg -[files]-> workspace.media "writes concatenated export"
+  evs.desktop.ui.preview -[files]-> workspace.media "plays allowlisted preview via convertFileSrc"
+}

@@ -59,6 +59,8 @@ The dependency inspector reports Manim Physics separately. It is optional for or
 
 On macOS or Linux, activate the virtual environment with `source .venv/bin/activate`.
 
+Visual QA reads `OPENROUTER_API_KEY` from a gitignored repository-root `.env`. Copy `.env.example` to `.env`, paste the key, then restart the desktop app. The frontend never sees the file; Manim, FFmpeg and Codex child processes do not inherit it.
+
 The Tauri bridge automatically prefers the repository's `.venv`. To override it:
 
 ```powershell
@@ -115,3 +117,6 @@ Before changing the product:
 
 Generative Manim and Math-To-Manim are commit-pinned research references, not installed runtime dependencies. See [Decision 0001](docs/decisions/0001-generative-manim-reuse.md), [Decision 0002](docs/decisions/0002-typed-ai-planning-pipeline.md), [Decision 0003](docs/decisions/0003-offline-specialist-charters.md), [Decision 0004](docs/decisions/0004-portable-project-template-library.md), [Decision 0005](docs/decisions/0005-staged-codex-cli-and-scene-composer-boundary.md), [Decision 0015](docs/decisions/0015-visual-language-and-physics-capability.md), and [open-source references](docs/open-source-references.md).
 
+
+[] audio synchronisation 
+[] 

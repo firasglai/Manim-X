@@ -1,0 +1,72 @@
+deployment {
+  machine user-pc {
+    #no-cloud #user-owned
+    title "Creator workstation"
+    description """
+      Single-user local-first desktop. Projects, source, assets and videos stay
+      on this machine. No cloud runtime, accounts or collaboration.
+    """
+
+    process desktop-app {
+      title "Tauri desktop process"
+      description "React webview and Rust backend in one OS process."
+      technology "Tauri v2"
+      instanceOf evs.desktop.ui
+      instanceOf evs.desktop.rust
+    }
+
+    process python-agent {
+      #never-executes-code
+      title "Persistent Python agent"
+      description """
+        One long-lived `-m renderer_agent` child. Continues reading JSONL while
+        a single FIFO render job runs.
+      """
+      technology "Python"
+      instanceOf evs.python
+    }
+
+    process manim-job {
+      #isolated
+      title "Isolated Manim child"
+      description "One scene file, one class, one video. Filtered environment."
+      technology "ManimCE 0.20.1"
+      instanceOf tools.manim
+    }
+
+    process ffmpeg-job {
+      #isolated
+      title "FFmpeg child"
+      description "Normalize and concatenate. No shell from the frontend."
+      technology "FFmpeg"
+      instanceOf tools.ffmpeg
+    }
+
+    process codex-job {
+      #isolated
+      title "Schema-bound Codex CLI"
+      description "Read-only sandbox, frozen model/effort, JSONL output schema."
+      technology "Codex CLI"
+      instanceOf tools.codex
+    }
+
+    folder project-root {
+      title "Active project folder"
+      description "Canonical root owned by Rust after a native open/create dialog."
+      instanceOf workspace
+    }
+
+    folder bundled-contracts {
+      #bundled
+      title "Shipped schemas, charters and packs"
+      instanceOf evs.contracts
+    }
+
+    folder codex-home {
+      #user-owned
+      title "CODEX_HOME"
+      description "User-owned authentication cache. Child env has no API keys."
+      instanceOf tools.auth-cache
+    }
+  }
+}

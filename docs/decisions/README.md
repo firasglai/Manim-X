@@ -21,3 +21,8 @@ Create a dated Markdown file here only when implementation intentionally diverge
 - [0015: Structured visual language and bounded Manim Physics capability](0015-visual-language-and-physics-capability.md)
 - [0016: Recoverable draft-chat deletion](0016-recoverable-draft-chat-deletion.md)
 - [0017: Code-only follow-ups for completed generated scenes](0017-code-only-scene-follow-ups.md)
+- [0018: Experimental render-aware visual QA critic](0018-render-aware-visual-qa-critic.md)
+- [0019: Pinned Preview moments on Sol/Terra code follow-ups](0019-sol-terra-pinned-follow-up-frames.md)
+- [0020: Chat hides Manim source](0020-chat-hides-manim-source.md)
+- [0022: Conversational Plan mode before typed artifacts](0022-conversational-plan-mode.md)
+- [0023: User-initiated global reference video preview](0023-reference-template-video-preview.md)

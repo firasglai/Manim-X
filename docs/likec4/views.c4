@@ -1,0 +1,134 @@
+views {
+  view index {
+    title "Educational Video Studio — context"
+    description """
+      Local-first desktop for one educational creator. React never talks to
+      Python, Manim or the filesystem except through approved Tauri commands.
+    """
+    include *
+    autoLayout LeftRight
+    style creator { color primary }
+    style evs { color indigo }
+    style workspace { color green }
+    style tools { color amber }
+  }
+
+  view containers of evs {
+    title "Containers"
+    description """
+      Desktop UI and Rust backend, persistent Python agent, and application-owned
+      contracts. Isolated tools and the portable project folder sit outside the
+      app process.
+    """
+    include *
+    include -> evs ->
+    autoLayout LeftRight
+    style evs.desktop { color indigo }
+    style evs.python { color secondary }
+    style evs.contracts { color slate }
+  }
+
+  view desktop of evs.desktop {
+    title "Desktop application"
+    description "React workspaces invoke only the approved Rust command surface."
+    include *
+    include -> evs.desktop ->
+    autoLayout TopBottom
+  }
+
+  view frontend of evs.desktop.ui {
+    title "React frontend"
+    description """
+      Workspaces and Zustand stores reach native code only through
+      `tauriCommands.ts` (PRD 10.2, NFR-05).
+    """
+    include *
+    include -> evs.desktop.ui ->
+    autoLayout TopBottom
+    style evs.desktop.ui.ipc { color primary }
+  }
+
+  view rust of evs.desktop.rust {
+    title "Tauri backend"
+    description """
+      Rust owns the project root, template ID resolution, LaTeX import and the
+      persistent agent lifecycle. The frontend cannot choose an output root.
+    """
+    include *
+    include -> evs.desktop.rust ->
+    autoLayout TopBottom
+    style evs.desktop.rust.commands { color primary }
+    style evs.desktop.rust.agent-bridge { color indigo }
+  }
+
+  view python-agent of evs.python {
+    title "Persistent Python agent"
+    description """
+      JSONL dispatch to planning, retrieval, Visual QA, render and export.
+      Scene code is never evaluated in this process (RE-01, RE-02).
+    """
+    include *
+    include -> evs.python ->
+    autoLayout TopBottom
+    style evs.python.protocol { color primary }
+    style evs.python.ast-check { color amber }
+  }
+
+  view contracts of evs.contracts {
+    title "Application-owned contracts"
+    description "Provider-neutral schemas, hashed charters and bundled Manim packs."
+    include *
+    include -> evs.contracts ->
+    autoLayout LeftRight
+  }
+
+  view project-folder of workspace {
+    title "Portable project folder"
+    description "Ordinary local files. Rust confines every resolved path to this root."
+    include *
+    include -> workspace ->
+    autoLayout LeftRight
+  }
+
+  view trusted-boundary {
+    title "Trusted command boundary"
+    description """
+      The only path from UI to tools: invoke → Rust commands → JSONL agent →
+      isolated children. No unrestricted shell or filesystem from the frontend.
+    """
+    include creator
+    include evs.desktop.ui.ipc
+    include evs.desktop.rust.commands
+    include evs.desktop.rust.agent-bridge
+    include evs.python.protocol
+    include evs.python.render-queue
+    include evs.python.planning
+    include tools.manim
+    include tools.codex
+    include workspace
+    include -> evs.desktop.ui.ipc ->
+    include -> evs.desktop.rust.commands ->
+    include -> evs.desktop.rust.agent-bridge ->
+    include -> evs.python.protocol ->
+    autoLayout LeftRight
+    style evs.desktop.ui.ipc, evs.desktop.rust.commands, evs.desktop.rust.agent-bridge, evs.python.protocol {
+      color primary
+    }
+    style tools.manim, tools.codex { color red }
+  }
+
+  deployment view local-machine {
+    title "Local workstation"
+    description """
+      Everything runs on the creator's computer. Manim, FFmpeg and Codex are
+      sibling child processes, not in-process libraries of the UI.
+    """
+    include user-pc.**
+    autoLayout TopBottom
+    style user-pc._ { color slate }
+    style user-pc.desktop-app { color indigo }
+    style user-pc.python-agent { color secondary }
+    style user-pc.manim-job, user-pc.ffmpeg-job, user-pc.codex-job { color red }
+    style user-pc.project-root, user-pc.codex-home { color green }
+  }
+}

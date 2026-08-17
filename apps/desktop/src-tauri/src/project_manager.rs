@@ -29,6 +29,19 @@ const ARTIFACT_TYPES: [&str; 8] = [
 ];
 const DEFAULT_AI_MODEL: &str = "gpt-5.6-sol";
 const DEFAULT_REASONING_EFFORT: &str = "medium";
+const PREVIEW_TIMEOUT_FLOOR_SECONDS: f64 = 60.0;
+const PREVIEW_TIMEOUT_CEILING_SECONDS: f64 = 300.0;
+const PREVIEW_TIMEOUT_SECONDS_PER_SCENE_SECOND: f64 = 6.0;
+
+pub fn preview_timeout_seconds(duration_seconds: Option<f64>) -> f64 {
+    let duration = duration_seconds
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(10.0);
+    (duration * PREVIEW_TIMEOUT_SECONDS_PER_SCENE_SECOND).clamp(
+        PREVIEW_TIMEOUT_FLOOR_SECONDS,
+        PREVIEW_TIMEOUT_CEILING_SECONDS,
+    )
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -132,6 +145,10 @@ pub struct StartSceneTaskRequest {
     pub model: Option<String>,
     pub reasoning_effort: Option<String>,
     pub latex_source_ref: Option<ApprovedLatexSourceRef>,
+    #[serde(default)]
+    pub visual_focus_timestamps_ms: Option<Vec<u64>>,
+    #[serde(default)]
+    pub plan_mode: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -149,6 +166,36 @@ pub struct RenderRecordRequest {
 
 fn preview_render_mode() -> String {
     "preview".into()
+}
+
+fn normalize_visual_focus_timestamps(
+    timestamps: Option<&[u64]>,
+    duration_seconds: f64,
+) -> Result<Vec<Value>, String> {
+    let Some(values) = timestamps.filter(|item| !item.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    if values.len() > 2 {
+        return Err("A follow-up can pin at most two Preview frames.".into());
+    }
+    if duration_seconds <= 0.0 {
+        return Err("The Preview duration is unavailable for an exact-moment reference.".into());
+    }
+    let duration_ms = (duration_seconds * 1000.0).round() as u64;
+    let mut focus = Vec::with_capacity(values.len());
+    for timestamp_ms in values {
+        if *timestamp_ms >= duration_ms {
+            return Err("A pinned moment is outside the current scene Preview.".into());
+        }
+        if focus
+            .iter()
+            .any(|item: &Value| item["timestampMs"].as_u64() == Some(*timestamp_ms))
+        {
+            return Err("Pinned Preview frames must be distinct moments.".into());
+        }
+        focus.push(json!({"timestampMs": timestamp_ms}));
+    }
+    Ok(focus)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1143,7 +1190,7 @@ impl ProjectManager {
         let output_language = request
             .output_language
             .as_deref()
-            .unwrap_or("English")
+            .unwrap_or("French")
             .trim()
             .to_owned();
         if !matches!(output_language.as_str(), "English" | "French") {
@@ -1182,6 +1229,15 @@ impl ProjectManager {
                     .unwrap_or(30.0),
             )
         };
+        let visual_focus = normalize_visual_focus_timestamps(
+            request.visual_focus_timestamps_ms.as_deref(),
+            duration_seconds,
+        )?;
+        if !visual_focus.is_empty() && operation == "create" {
+            return Err(
+                "Pinned Preview frames can only attach to a code-only scene follow-up.".into(),
+            );
+        }
         let now = timestamp();
         let follow_up_parent = if operation == "modify" {
             self.list_scene_tasks()?.into_iter().find(|task| {
@@ -1214,8 +1270,8 @@ impl ProjectManager {
                 if latex_source_ref.is_some() || reference_template_ref.is_some() {
                     return Err("Code-only scene follow-ups cannot attach a new source or template reference; start a newly planned scene for that context.".into());
                 }
-                let task = json!({
-                    "schemaVersion": 3,
+                let mut task = json!({
+                    "schemaVersion": 4,
                     "taskId": task_id,
                     "runId": task_id,
                     "projectId": self.document()?.id,
@@ -1235,6 +1291,7 @@ impl ProjectManager {
                     "styleCharterRef": planning_source.get("styleCharterRef").cloned().unwrap_or(Value::Null),
                     "sourceRefs": planning_source.get("sourceRefs").cloned().unwrap_or_else(|| json!([])),
                     "retrievalEvidenceRefs": planning_source.get("retrievalEvidenceRefs").cloned().unwrap_or_else(|| json!([])),
+                    "planMode": false,
                     "status": "generatingCode",
                     "createdAt": now,
                     "updatedAt": now,
@@ -1248,8 +1305,14 @@ impl ProjectManager {
                     "repairAttempts": 0,
                     "pendingRepairAttempt": Value::Null,
                     "repairHistory": [],
+                    "visualQaStatus": "idle",
+                    "latestVisualQaRunId": Value::Null,
+                    "latestVisualQa": Value::Null,
                     "diagnostics": []
                 });
+                if !visual_focus.is_empty() {
+                    task["visualFocus"] = Value::Array(visual_focus);
+                }
                 let root = self.root()?.to_owned();
                 let directory = root.join("planning/tasks").join(&task_id);
                 for child in [
@@ -1260,6 +1323,7 @@ impl ProjectManager {
                     "source-revisions",
                     "sources",
                     "retrieval-evidence",
+                    "visual-qa",
                 ] {
                     fs::create_dir_all(directory.join(child)).map_err(io_error)?;
                 }
@@ -1268,8 +1332,13 @@ impl ProjectManager {
                     &root.join("planning/tasks/latest.json"),
                     &json!({"taskId": task_id}),
                 )?;
-                return self.scene_code_request(task["taskId"].as_str().unwrap(), None);
+                return self.scene_code_request(task["taskId"].as_str().unwrap(), None, None);
             }
+        }
+        if !visual_focus.is_empty() {
+            return Err(
+                "Pinned Preview frames can only attach to a code-only scene follow-up.".into(),
+            );
         }
         let active_style_ref = self.document()?.active_style_charter.clone();
         let active_style = active_style_ref
@@ -1327,8 +1396,16 @@ impl ProjectManager {
             "content": source_content,
         });
         initial_artifacts.insert("source-pack".into(), source_pack.clone());
+        let plan_mode = request.plan_mode.unwrap_or(true);
+        let initial_status = if latex_source_ref.is_some() {
+            "preparingSources"
+        } else if plan_mode {
+            "planningInterview"
+        } else {
+            "planningEducational"
+        };
         let task = json!({
-            "schemaVersion": 3,
+            "schemaVersion": 4,
             "taskId": task_id,
             "runId": task_id,
             "projectId": self.document()?.id,
@@ -1345,7 +1422,8 @@ impl ProjectManager {
             "styleCharterRef": active_style_ref,
             "sourceRefs": latex_source_ref.iter().collect::<Vec<_>>(),
             "retrievalEvidenceRefs": [],
-            "status": if latex_source_ref.is_some() { "preparingSources" } else { "planningEducational" },
+            "planMode": plan_mode,
+            "status": initial_status,
             "createdAt": now,
             "updatedAt": now,
             "sessionId": Value::Null,
@@ -1358,6 +1436,9 @@ impl ProjectManager {
             "repairAttempts": 0,
             "pendingRepairAttempt": Value::Null,
             "repairHistory": [],
+            "visualQaStatus": "idle",
+            "latestVisualQaRunId": Value::Null,
+            "latestVisualQa": Value::Null,
             "diagnostics": []
         });
         let root = self.root()?.to_owned();
@@ -1369,6 +1450,7 @@ impl ProjectManager {
         fs::create_dir_all(directory.join("source-revisions")).map_err(io_error)?;
         fs::create_dir_all(directory.join("sources")).map_err(io_error)?;
         fs::create_dir_all(directory.join("retrieval-evidence")).map_err(io_error)?;
+        fs::create_dir_all(directory.join("visual-qa")).map_err(io_error)?;
         write_immutable_json(
             &task_revision_path(&root, &task_id, &source_pack)?,
             &source_pack,
@@ -1381,6 +1463,8 @@ impl ProjectManager {
         )?;
         if latex_source_ref.is_some() {
             self.latex_retrieval_request(task["taskId"].as_str().unwrap())
+        } else if plan_mode {
+            self.scene_task_planning_request(task["taskId"].as_str().unwrap(), "interview", None)
         } else {
             self.scene_task_planning_request(task["taskId"].as_str().unwrap(), "educational", None)
         }
@@ -1432,10 +1516,14 @@ impl ProjectManager {
         if matches!(
             status,
             "preparingSources"
+                | "planningInterview"
                 | "planningEducational"
                 | "planningProduction"
                 | "generatingCode"
                 | "rendering"
+        ) || matches!(
+            task["visualQaStatus"].as_str().unwrap_or("idle"),
+            "sampling" | "critic_running"
         ) {
             return Err("An active scene chat must finish or be cancelled before deletion.".into());
         }
@@ -1474,7 +1562,7 @@ impl ProjectManager {
 
     pub fn reconcile_orphaned_scene_tasks(
         &mut self,
-        live_render_job_ids: &[String],
+        live_job_ids: &[String],
         reason: &str,
     ) -> Result<ProjectSnapshot, String> {
         for mut task in self.list_scene_tasks()? {
@@ -1482,7 +1570,7 @@ impl ProjectManager {
                 continue;
             }
             let job_id = task["renderJobId"].as_str().unwrap_or("");
-            if !job_id.is_empty() && live_render_job_ids.iter().any(|live| live == job_id) {
+            if !job_id.is_empty() && live_job_ids.iter().any(|live| live == job_id) {
                 continue;
             }
             let fingerprint = sha256(
@@ -1508,6 +1596,26 @@ impl ProjectManager {
             task["updatedAt"] = Value::String(timestamp());
             append_task_diagnostic(&mut task, "AGENT_INFRASTRUCTURE", reason, Some(error));
             write_scene_task(self.root()?, &task)?;
+        }
+        for task in self.list_scene_tasks()? {
+            if !matches!(
+                task["visualQaStatus"].as_str().unwrap_or("idle"),
+                "sampling" | "critic_running"
+            ) {
+                continue;
+            }
+            let run_id = task["latestVisualQaRunId"].as_str().unwrap_or("");
+            if !run_id.is_empty() && live_job_ids.iter().any(|live| live == run_id) {
+                continue;
+            }
+            let task_id = task["taskId"]
+                .as_str()
+                .ok_or("An active Visual QA task omitted its task ID.")?;
+            let error = json!({
+                "category": "VISUAL_CRITIC_INTERRUPTED",
+                "message": "The application reopened this project without a matching live Visual QA run. Retry explicitly when ready."
+            });
+            self.record_visual_qa_event(task_id, run_id, "inconclusive", None, Some(&error))?;
         }
         self.snapshot()
     }
@@ -1719,10 +1827,20 @@ impl ProjectManager {
             context.as_bytes(),
         )?;
         task["retrievalEvidenceRefs"] = json!([{"bundleId":bundle_id,"contentHash":declared_hash}]);
-        task["status"] = Value::String("planningEducational".into());
+        let next_status = if task["planMode"] == true {
+            "planningInterview"
+        } else {
+            "planningEducational"
+        };
+        task["status"] = Value::String(next_status.into());
         task["updatedAt"] = Value::String(timestamp());
         write_scene_task(self.root()?, &task)?;
-        self.scene_task_planning_request(task_id, "educational", None)
+        let checkpoint = if task["planMode"] == true {
+            "interview"
+        } else {
+            "educational"
+        };
+        self.scene_task_planning_request(task_id, checkpoint, None)
     }
 
     pub fn read_task_retrieval_evidence(
@@ -1768,8 +1886,10 @@ impl ProjectManager {
         checkpoint: &str,
         session_id: Option<String>,
     ) -> Result<Value, String> {
-        if !matches!(checkpoint, "educational" | "production") {
-            return Err("Scene-task checkpoint must be educational or production.".into());
+        if !matches!(checkpoint, "educational" | "production" | "interview") {
+            return Err(
+                "Scene-task checkpoint must be educational, production, or interview.".into(),
+            );
         }
         let task = self.read_scene_task(task_id)?;
         validate_reused_task_style(self.root()?, &task)?;
@@ -1827,6 +1947,14 @@ impl ProjectManager {
         } else {
             None
         };
+        let interview_round = if checkpoint == "interview" {
+            task["interview"]["round"]
+                .as_u64()
+                .map(|round| (round + 1).min(2))
+                .unwrap_or(1)
+        } else {
+            task["interview"]["round"].as_u64().unwrap_or(1)
+        };
         Ok(json!({
             "projectPath": self.root()?.to_string_lossy(),
             "projectId": self.document()?.id,
@@ -1836,7 +1964,7 @@ impl ProjectManager {
             "operation": task["operation"],
             "targetSceneId": target,
             "durationSeconds": task["durationSeconds"],
-            "prompt": if checkpoint == "educational" { task["prompt"].clone() } else { Value::String(String::new()) },
+            "prompt": if checkpoint == "production" { Value::String(String::new()) } else { task["prompt"].clone() },
             "model": task.get("model").cloned().unwrap_or_else(|| Value::String(DEFAULT_AI_MODEL.into())),
             "reasoningEffort": task.get("reasoningEffort").cloned().unwrap_or_else(|| Value::String(DEFAULT_REASONING_EFFORT.into())),
             "videoCategory": task["videoCategory"],
@@ -1852,6 +1980,9 @@ impl ProjectManager {
             "frozenRetrievalEvidence": frozen_evidence,
             "currentScenes": current_scenes,
             "currentArtifacts": if checkpoint == "educational" { vec![task["artifacts"]["source-pack"].clone()] } else { artifacts },
+            "currentInterview": task.get("interview").cloned().unwrap_or(Value::Null),
+            "authoritativeInterview": task.get("interview").cloned().unwrap_or(Value::Null),
+            "interviewRound": interview_round,
         }))
     }
 
@@ -1865,6 +1996,19 @@ impl ProjectManager {
             .ok_or("Checkpoint name is missing.")?;
         let mut task = self.read_scene_task(task_id)?;
         validate_reused_task_style(self.root()?, &task)?;
+        if checkpoint_name == "interview" {
+            let interview = checkpoint
+                .get("interview")
+                .cloned()
+                .ok_or("Interview checkpoint omitted its interview payload.")?;
+            task["interview"] = interview;
+            task["sessionId"] = checkpoint["sessionId"].clone();
+            task["latestJobId"] = Value::String(job_id.into());
+            task["status"] = Value::String("waitingInterview".into());
+            task["updatedAt"] = Value::String(timestamp());
+            write_scene_task(self.root()?, &task)?;
+            return Ok(task);
+        }
         let staged = checkpoint["artifacts"]
             .as_array()
             .ok_or("Staged scene-task artifacts are missing.")?;
@@ -1889,6 +2033,13 @@ impl ProjectManager {
                         &mut task,
                         "COMPOSITION_NORMALIZED",
                         limitation.trim_start_matches("COMPOSITION_NORMALIZED: "),
+                        None,
+                    );
+                } else if limitation.starts_with("ACTIVE_STYLE_BOUND:") {
+                    append_task_diagnostic(
+                        &mut task,
+                        "ACTIVE_STYLE_BOUND",
+                        limitation.trim_start_matches("ACTIVE_STYLE_BOUND: "),
                         None,
                     );
                 }
@@ -1978,6 +2129,89 @@ impl ProjectManager {
         self.scene_task_planning_request(task_id, checkpoint, session)
     }
 
+    pub fn answer_scene_task_interview(
+        &mut self,
+        task_id: &str,
+        text: &str,
+        question_id: Option<&str>,
+    ) -> Result<Value, String> {
+        let answer = text.trim();
+        if answer.is_empty() {
+            return Err("Describe how the scene should teach or look.".into());
+        }
+        let mut task = self.read_scene_task(task_id)?;
+        if task["status"] != "waitingInterview" {
+            return Err("This task is not waiting for interview answers.".into());
+        }
+        append_interview_answer(&mut task, answer, question_id)?;
+        let unanswered = first_unanswered_question_id(&task["interview"]);
+        if unanswered.is_none() {
+            let mut interview = task["interview"].clone();
+            interview["status"] = Value::String("ready_to_generate".into());
+            task["interview"] = interview;
+        }
+        task["status"] = Value::String("waitingInterview".into());
+        task["updatedAt"] = Value::String(timestamp());
+        write_scene_task(self.root()?, &task)?;
+        Ok(json!({"deferred": true, "taskId": task_id}))
+    }
+
+    pub fn finish_scene_task_interview(
+        &mut self,
+        task_id: &str,
+        skip: bool,
+    ) -> Result<Value, String> {
+        let mut task = self.read_scene_task(task_id)?;
+        if !matches!(
+            task["status"].as_str().unwrap_or(""),
+            "waitingInterview" | "planningInterview"
+        ) {
+            return Err(
+                "Interview answers can only finish before educational planning starts.".into(),
+            );
+        }
+        let mut interview = task
+            .get("interview")
+            .cloned()
+            .unwrap_or_else(|| json!({"schemaVersion":1,"round":1,"status":"waiting_user","questions":[],"answers":[]}));
+        interview["status"] =
+            Value::String(if skip { "skipped" } else { "ready_to_generate" }.into());
+        if interview.get("round").and_then(Value::as_u64).unwrap_or(0) == 0 {
+            interview["round"] = Value::Number(1.into());
+        }
+        task["interview"] = interview;
+        task["status"] = Value::String("planningEducational".into());
+        task["updatedAt"] = Value::String(timestamp());
+        write_scene_task(self.root()?, &task)?;
+        self.scene_task_planning_request(task_id, "educational", None)
+    }
+
+    pub fn revise_scene_task_plan(&mut self, task_id: &str, text: &str) -> Result<Value, String> {
+        let answer = text.trim();
+        if answer.is_empty() {
+            return Err("Describe the plan change before regenerating.".into());
+        }
+        let mut task = self.read_scene_task(task_id)?;
+        if task["planMode"] != true {
+            return Err("Turn on Plan mode to revise the typed plan from chat.".into());
+        }
+        let status = task["status"].as_str().unwrap_or("");
+        let from = match status {
+            "waitingEducationalApproval" => "intent-brief",
+            "waitingProductionApproval" if task["styleMode"] == "reuse" => "storyboard",
+            "waitingProductionApproval" => "style-charter",
+            _ => {
+                return Err(
+                    "Plan revisions are available only while a review gate is waiting.".into(),
+                )
+            }
+        };
+        append_interview_answer(&mut task, answer, None)?;
+        task["updatedAt"] = Value::String(timestamp());
+        write_scene_task(self.root()?, &task)?;
+        self.regenerate_scene_task(task_id, from)
+    }
+
     pub fn apply_and_approve_scene_task(
         &mut self,
         task_id: &str,
@@ -2056,6 +2290,7 @@ impl ProjectManager {
         &self,
         task_id: &str,
         render_error: Option<Value>,
+        visual_critique: Option<Value>,
     ) -> Result<Value, String> {
         let task = self.read_scene_task(task_id)?;
         if task
@@ -2095,7 +2330,7 @@ impl ProjectManager {
             .ok_or("Scene task target is missing.")?;
         let scene = find_scene(self.document()?, scene_id)?;
         let source = self.read_scene_code(scene_id)?;
-        let attempt = if render_error.is_some() {
+        let attempt = if render_error.is_some() || visual_critique.is_some() {
             task["pendingRepairAttempt"]
                 .as_u64()
                 .unwrap_or_else(|| task["repairAttempts"].as_u64().unwrap_or(0) + 1)
@@ -2142,6 +2377,7 @@ impl ProjectManager {
             "operation": task["operation"],
             "workflowMode": task.get("workflowMode").cloned().unwrap_or_else(|| Value::String("full-planning".into())),
             "changeRequest": task["prompt"],
+            "visualFocus": task.get("visualFocus").cloned().unwrap_or(Value::Null),
             "planningSourceTaskId": task.get("planningSourceTaskId").cloned().unwrap_or(Value::Null),
             "targetSceneId": scene_id,
             "durationSeconds": task["durationSeconds"],
@@ -2158,6 +2394,7 @@ impl ProjectManager {
             "renderSettings": self.document()?.render_settings,
             "templateOrigin": template_context,
             "renderError": render_error,
+            "visualCritique": visual_critique,
             "repairAttempt": attempt,
             "repairHistory": task.get("repairHistory").cloned().unwrap_or_else(|| json!([])),
             "previousProposalHashes": previous_proposal_hashes,
@@ -2190,7 +2427,299 @@ impl ProjectManager {
         task["status"] = Value::String("generatingCode".into());
         task["updatedAt"] = Value::String(timestamp());
         write_scene_task(self.root()?, &task)?;
-        self.scene_code_request(task_id, Some(render_error))
+        self.scene_code_request(task_id, Some(render_error), None)
+    }
+
+    pub fn begin_visual_qa(
+        &mut self,
+        task_id: &str,
+        focus_timestamp_ms: Option<u64>,
+        focus_instruction: Option<&str>,
+    ) -> Result<Value, String> {
+        let mut task = self.read_scene_task(task_id)?;
+        if task["status"] != "completed"
+            || task
+                .pointer("/latestProposal/status")
+                .and_then(Value::as_str)
+                != Some("accepted")
+        {
+            return Err("Visual QA requires a completed task with accepted code.".into());
+        }
+        if matches!(
+            task["visualQaStatus"].as_str().unwrap_or("idle"),
+            "sampling" | "critic_running"
+        ) {
+            return Err("This task already has an active visual QA run.".into());
+        }
+        let scene_id = task["targetSceneId"]
+            .as_str()
+            .ok_or("Visual QA task scene is missing.")?
+            .to_owned();
+        let scene = find_scene(self.document()?, &scene_id)?.clone();
+        let focus = match (focus_timestamp_ms, focus_instruction) {
+            (None, None) => Value::Null,
+            (Some(timestamp_ms), Some(instruction)) => {
+                let instruction = instruction.trim();
+                if instruction.is_empty() || instruction.chars().count() > 1000 {
+                    return Err(
+                        "A focused Visual QA instruction must contain 1 to 1000 characters.".into(),
+                    );
+                }
+                let duration_ms = scene
+                    .duration_seconds
+                    .filter(|value| *value > 0.0)
+                    .map(|value| (value * 1000.0).round() as u64)
+                    .ok_or("The Preview duration is unavailable for an exact-moment reference.")?;
+                if timestamp_ms >= duration_ms {
+                    return Err("The pinned moment is outside the current scene Preview.".into());
+                }
+                json!({"timestampMs":timestamp_ms,"instruction":instruction})
+            }
+            _ => {
+                return Err(
+                    "Focused Visual QA requires both an exact moment and an instruction.".into(),
+                )
+            }
+        };
+        let accepted_code_hash = task
+            .pointer("/latestProposal/proposedCodeHash")
+            .and_then(Value::as_str)
+            .ok_or("The accepted proposal hash is unavailable.")?
+            .to_owned();
+        if scene.current_code_hash != accepted_code_hash {
+            return Err("The scene changed after the accepted proposal; Visual QA requires a current preview.".into());
+        }
+        let preview_render_hash = scene
+            .last_render_hash
+            .as_deref()
+            .ok_or("The scene has no successful preview hash.")?
+            .to_owned();
+        let preview_relative = scene
+            .preview_path
+            .as_deref()
+            .ok_or("The scene has no successful preview.")?;
+        let preview = safe_join(self.root()?, preview_relative)?
+            .canonicalize()
+            .map_err(io_error)?;
+        let preview_root = self
+            .root()?
+            .join("renders/previews")
+            .canonicalize()
+            .map_err(io_error)?;
+        if !preview.starts_with(preview_root) {
+            return Err("The scene preview escaped the approved preview folder.".into());
+        }
+        let planning_source = if task["workflowMode"] == "code-follow-up" {
+            self.read_scene_task(
+                task["planningSourceTaskId"]
+                    .as_str()
+                    .ok_or("The visual QA planning source is missing.")?,
+            )?
+        } else {
+            task.clone()
+        };
+        let artifacts = ordered_task_artifacts(&planning_source);
+        if artifacts.len() != ARTIFACT_TYPES.len()
+            || artifacts
+                .iter()
+                .any(|artifact| artifact["status"] != "approved")
+        {
+            return Err("Visual QA requires the complete approved planning package.".into());
+        }
+        let planning_source_hash = sha256(&serde_json::to_vec(&artifacts).map_err(io_error)?);
+        let approved_style = artifacts
+            .iter()
+            .find(|value| value["artifactType"] == "style-charter")
+            .and_then(|value| value.get("content"))
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        let approved_scene_spec = artifacts
+            .iter()
+            .find(|value| value["artifactType"] == "scene-spec")
+            .and_then(|value| value.get("content"))
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        let run_id = format!("visualqa_{}", Uuid::new_v4().simple());
+        task["schemaVersion"] = Value::Number(4.into());
+        task["visualQaStatus"] = Value::String("sampling".into());
+        task["latestVisualQaRunId"] = Value::String(run_id.clone());
+        task["updatedAt"] = Value::String(timestamp());
+        write_scene_task(self.root()?, &task)?;
+        Ok(json!({
+            "projectPath": self.root()?.to_string_lossy(),
+            "runId": run_id,
+            "taskId": task_id,
+            "sceneId": scene_id,
+            "previewPath": preview.to_string_lossy(),
+            "acceptedCodeHash": accepted_code_hash,
+            "previewRenderHash": preview_render_hash,
+            "planningSourceHash": planning_source_hash,
+            "approvedStyle": approved_style,
+            "approvedSceneSpec": approved_scene_spec,
+            "focus": focus,
+        }))
+    }
+
+    pub fn record_visual_qa_event(
+        &mut self,
+        task_id: &str,
+        run_id: &str,
+        event_name: &str,
+        record: Option<&Value>,
+        error: Option<&Value>,
+    ) -> Result<(), String> {
+        validate_task_id(task_id)?;
+        if !run_id.starts_with("visualqa_")
+            || !run_id
+                .chars()
+                .all(|value| value.is_ascii_alphanumeric() || value == '_')
+        {
+            return Err("Visual QA run ID is invalid.".into());
+        }
+        let mut task = self.read_scene_task(task_id)?;
+        if task["latestVisualQaRunId"].as_str() != Some(run_id) {
+            return Err("The Visual QA event does not match the active task run.".into());
+        }
+        let status = match event_name {
+            "queued" | "sampling" => "sampling",
+            "critic_running" => "critic_running",
+            "passed" => "passed",
+            "issues_found" => "issues_found",
+            "inconclusive" => "inconclusive",
+            "cancelled" => "cancelled",
+            _ => "failed",
+        };
+        task["visualQaStatus"] = Value::String(status.into());
+        task["updatedAt"] = Value::String(timestamp());
+        if matches!(
+            status,
+            "passed" | "issues_found" | "inconclusive" | "cancelled" | "failed"
+        ) {
+            let value = record.cloned().unwrap_or_else(|| {
+                json!({
+                    "schemaVersion": 1,
+                    "runId": run_id,
+                    "taskId": task_id,
+                    "sceneId": task["targetSceneId"],
+                    "status": status,
+                    "error": error.cloned().unwrap_or_else(|| json!({"category":"VISUAL_QA_FAILED","message":"Visual QA failed."})),
+                    "completedAt": timestamp(),
+                })
+            });
+            if value["runId"].as_str() != Some(run_id)
+                || value["taskId"].as_str() != Some(task_id)
+                || value["sceneId"] != task["targetSceneId"]
+            {
+                return Err("The Visual QA record does not match the active task.".into());
+            }
+            let directory = self
+                .root()?
+                .join("planning/tasks")
+                .join(task_id)
+                .join("visual-qa")
+                .join(run_id);
+            fs::create_dir_all(&directory).map_err(io_error)?;
+            write_immutable_json(&directory.join("manifest.json"), &value)?;
+            task["latestVisualQa"] = value.clone();
+            if matches!(status, "inconclusive" | "failed") {
+                append_task_diagnostic(
+                    &mut task,
+                    value
+                        .pointer("/error/category")
+                        .and_then(Value::as_str)
+                        .unwrap_or("VISUAL_QA_FAILED"),
+                    value
+                        .pointer("/error/message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Visual QA failed."),
+                    Some(value.clone()),
+                );
+            }
+        }
+        write_scene_task(self.root()?, &task)
+    }
+
+    pub fn begin_visual_qa_repair(
+        &mut self,
+        task_id: &str,
+        critique_id: &str,
+    ) -> Result<Value, String> {
+        let mut task = self.read_scene_task(task_id)?;
+        let current = task["repairAttempts"].as_u64().unwrap_or(0);
+        if current >= 2 {
+            return Err("This proposal has reached the two-repair limit.".into());
+        }
+        if task["status"] != "completed"
+            || task["visualQaStatus"] != "issues_found"
+            || task
+                .pointer("/latestProposal/status")
+                .and_then(Value::as_str)
+                != Some("accepted")
+        {
+            return Err(
+                "A current completed Visual QA result with actionable issues is required.".into(),
+            );
+        }
+        let critique = task["latestVisualQa"].clone();
+        if critique["critiqueId"].as_str() != Some(critique_id)
+            || critique
+                .pointer("/critique/verdict")
+                .and_then(Value::as_str)
+                != Some("needs_correction")
+        {
+            return Err("The requested visual critique is unavailable or stale.".into());
+        }
+        let actionable = critique
+            .pointer("/critique/issues")
+            .and_then(Value::as_array)
+            .is_some_and(|issues| {
+                issues.iter().any(|issue| {
+                    matches!(issue["severity"].as_str(), Some("critical" | "high"))
+                        && issue["confidence"] == "high"
+                })
+            });
+        if !actionable {
+            return Err(
+                "The visual critique contains no high-confidence critical or high issue.".into(),
+            );
+        }
+        let scene = find_scene(
+            self.document()?,
+            task["targetSceneId"].as_str().unwrap_or(""),
+        )?;
+        if critique["acceptedCodeHash"].as_str() != Some(scene.current_code_hash.as_str())
+            || critique["previewRenderHash"].as_str() != scene.last_render_hash.as_deref()
+        {
+            return Err(
+                "The visual critique is stale because the scene or preview changed.".into(),
+            );
+        }
+        let fingerprint = sha256(&serde_json::to_vec(&critique).map_err(io_error)?);
+        let proposal_id = task
+            .pointer("/latestProposal/proposalId")
+            .cloned()
+            .unwrap_or(Value::Null);
+        let proposed_code_hash = task
+            .pointer("/latestProposal/proposedCodeHash")
+            .cloned()
+            .unwrap_or(Value::Null);
+        let render_job_id = task.get("renderJobId").cloned().unwrap_or(Value::Null);
+        if let Some(history) = task["repairHistory"].as_array_mut() {
+            history.push(json!({
+                "attempt": current,
+                "proposalId": proposal_id,
+                "proposedCodeHash": proposed_code_hash,
+                "renderJobId": render_job_id,
+                "visualCritiqueId": critique_id,
+                "errorFingerprint": fingerprint,
+                "createdAt": timestamp(),
+            }));
+        }
+        task["pendingRepairAttempt"] = Value::Number((current + 1).into());
+        task["status"] = Value::String("generatingCode".into());
+        task["updatedAt"] = Value::String(timestamp());
+        write_scene_task(self.root()?, &task)?;
+        self.scene_code_request(task_id, None, Some(critique))
     }
 
     pub fn retry_scene_task_render_request(&self, task_id: &str) -> Result<Value, String> {
@@ -2224,7 +2753,11 @@ impl ProjectManager {
             "codePath": scene.code_path,
             "className": scene.class_name,
             "mode": "preview",
-            "timeoutSeconds": 60.0,
+            "timeoutSeconds": preview_timeout_seconds(
+                scene
+                    .duration_seconds
+                    .or_else(|| task.get("durationSeconds").and_then(Value::as_f64)),
+            ),
             "renderSettings": self.document()?.render_settings,
         }))
     }
@@ -3332,6 +3865,76 @@ fn write_scene_task(root: &Path, task: &Value) -> Result<(), String> {
     )
 }
 
+fn first_unanswered_question_id(interview: &Value) -> Option<String> {
+    interview["questions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|question| {
+            let question_id = question["id"].as_str()?;
+            let answered = interview["answers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|answer| answer["questionId"].as_str() == Some(question_id));
+            if answered {
+                None
+            } else {
+                Some(question_id.to_owned())
+            }
+        })
+}
+
+fn append_interview_answer(
+    task: &mut Value,
+    text: &str,
+    question_id: Option<&str>,
+) -> Result<(), String> {
+    let now = timestamp();
+    let mut interview = task.get("interview").cloned().unwrap_or_else(|| {
+        json!({
+            "schemaVersion": 1,
+            "round": 1,
+            "status": "waiting_user",
+            "questions": [],
+            "answers": [],
+            "limitations": []
+        })
+    });
+    if interview.get("round").and_then(Value::as_u64).unwrap_or(0) == 0 {
+        interview["round"] = Value::Number(1.into());
+    }
+    if interview.get("limitations").is_none() {
+        interview["limitations"] = json!([]);
+    }
+    let target_id = question_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .or_else(|| first_unanswered_question_id(&interview))
+        .unwrap_or_else(|| "user_reply".into());
+    if !interview["answers"].is_array() {
+        interview["answers"] = json!([]);
+    }
+    if let Some(answers) = interview["answers"].as_array_mut() {
+        if let Some(existing) = answers
+            .iter_mut()
+            .find(|answer| answer["questionId"].as_str() == Some(target_id.as_str()))
+        {
+            existing["text"] = Value::String(text.into());
+            existing["createdAt"] = Value::String(now);
+        } else {
+            answers.push(json!({
+                "questionId": target_id,
+                "text": text,
+                "createdAt": now
+            }));
+        }
+    }
+    task["interview"] = interview;
+    Ok(())
+}
+
 fn ordered_task_artifacts(task: &Value) -> Vec<Value> {
     let Some(artifacts) = task["artifacts"].as_object() else {
         return Vec::new();
@@ -3919,6 +4522,19 @@ mod tests {
     fn hashes_are_sha256() {
         assert_eq!(sha256(b"test").len(), 64);
     }
+
+    #[test]
+    fn preview_timeout_keeps_the_sixty_second_floor_and_scales_with_duration() {
+        assert_eq!(preview_timeout_seconds(None), 60.0);
+        assert_eq!(preview_timeout_seconds(Some(5.0)), 60.0);
+        assert_eq!(preview_timeout_seconds(Some(10.0)), 60.0);
+        assert_eq!(preview_timeout_seconds(Some(15.0)), 90.0);
+        assert_eq!(preview_timeout_seconds(Some(30.0)), 180.0);
+        assert_eq!(preview_timeout_seconds(Some(45.0)), 270.0);
+        assert_eq!(preview_timeout_seconds(Some(60.0)), 300.0);
+        assert_eq!(preview_timeout_seconds(Some(f64::NAN)), 60.0);
+        assert_eq!(preview_timeout_seconds(Some(-8.0)), 60.0);
+    }
     #[test]
     fn slug_is_portable() {
         assert_eq!(slug("Energy & Relativity"), "energy-relativity");
@@ -3941,6 +4557,8 @@ mod tests {
             model: None,
             reasoning_effort: None,
             latex_source_ref: None,
+            visual_focus_timestamps_ms: None,
+            plan_mode: Some(false),
         }
     }
 
@@ -4023,6 +4641,7 @@ mod tests {
             .read_scene_task(create_params["taskId"].as_str().unwrap())
             .unwrap();
         assert_eq!(create_task["durationSeconds"], 30.0);
+        assert_eq!(create_task["outputLanguage"], "French");
         assert!(create_task["targetSceneId"]
             .as_str()
             .unwrap()
@@ -4040,6 +4659,8 @@ mod tests {
                 model: Some("gpt-5.6-terra".into()),
                 reasoning_effort: Some("high".into()),
                 latex_source_ref: None,
+                visual_focus_timestamps_ms: None,
+                plan_mode: Some(false),
             })
             .unwrap();
         assert_eq!(referenced_params["videoCategory"], "Math");
@@ -4076,6 +4697,72 @@ mod tests {
         assert_eq!(modify_task["durationSeconds"], 15.0);
         assert_eq!(modify_params["currentScenes"][0]["title"], "Keep title");
         assert_eq!(manager.list_scene_tasks().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn plan_mode_starts_interview_and_answers_stay_on_the_same_task() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        manager
+            .create(temp.0.to_str().unwrap(), "Plan mode")
+            .unwrap();
+        let mut request = scene_task_request("create", "Explain slope", Some(30), None);
+        request.plan_mode = Some(true);
+        let params = manager.begin_scene_task(request).unwrap();
+        assert_eq!(params["checkpoint"], "interview");
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        let started = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(started["status"], "planningInterview");
+        assert_eq!(started["planMode"], true);
+
+        let mut waiting = started;
+        waiting["status"] = Value::String("waitingInterview".into());
+        waiting["interview"] = json!({
+            "schemaVersion": 1,
+            "round": 1,
+            "status": "waiting_user",
+            "questions": [
+                {"id":"q_phases","topic":"phases","prompt":"How many phases?"},
+                {"id":"q_areas","topic":"areas","prompt":"Where should the graph live?"}
+            ],
+            "answers": [],
+            "limitations": []
+        });
+        write_scene_task(manager.root().unwrap(), &waiting).unwrap();
+        let first = manager
+            .answer_scene_task_interview(&task_id, "Use three phases.", Some("q_phases"))
+            .unwrap();
+        assert_eq!(first["deferred"], true);
+        let answered = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(answered["status"], "waitingInterview");
+        assert_eq!(answered["interview"]["status"], "waiting_user");
+        assert_eq!(
+            answered["interview"]["answers"][0]["text"],
+            "Use three phases."
+        );
+
+        let second = manager
+            .answer_scene_task_interview(&task_id, "Keep the graph on the left.", Some("q_areas"))
+            .unwrap();
+        assert_eq!(second["deferred"], true);
+        let ready = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(ready["status"], "waitingInterview");
+        assert_eq!(ready["interview"]["status"], "ready_to_generate");
+        assert_eq!(ready["interview"]["answers"].as_array().unwrap().len(), 2);
+
+        let generate_params = manager
+            .finish_scene_task_interview(&task_id, false)
+            .unwrap();
+        assert_eq!(generate_params["checkpoint"], "educational");
+        let generating = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(generating["status"], "planningEducational");
+        assert_eq!(
+            generate_params["authoritativeInterview"]["answers"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
     }
 
     #[test]
@@ -4150,7 +4837,7 @@ mod tests {
                 "modify",
                 "Make the title yellow",
                 None,
-                Some(scene_id),
+                Some(scene_id.clone()),
             ))
             .unwrap();
         let next_task = manager
@@ -4158,6 +4845,29 @@ mod tests {
             .unwrap();
         assert_eq!(next_task["parentTaskId"], follow_up_id);
         assert_eq!(next_task["planningSourceTaskId"], initial_id);
+
+        let mut completed_next = next_task;
+        completed_next["status"] = Value::String("completed".into());
+        write_scene_task(manager.root().unwrap(), &completed_next).unwrap();
+        let mut pinned_request = scene_task_request(
+            "modify",
+            "Move the equation, then brighten the later label",
+            None,
+            Some(scene_id),
+        );
+        pinned_request.visual_focus_timestamps_ms = Some(vec![4250, 8100]);
+        let pinned_follow_up = manager.begin_scene_task(pinned_request).unwrap();
+        let pinned_task = manager
+            .read_scene_task(pinned_follow_up["taskId"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(
+            pinned_task["visualFocus"],
+            json!([{"timestampMs":4250},{"timestampMs":8100}])
+        );
+        assert_eq!(
+            pinned_follow_up["visualFocus"],
+            json!([{"timestampMs":4250},{"timestampMs":8100}])
+        );
     }
 
     #[test]
@@ -4553,6 +5263,48 @@ mod tests {
     }
 
     #[test]
+    fn retry_preview_timeout_uses_the_accepted_scene_duration() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Duration timeout")
+            .unwrap();
+        let scene_id = snapshot.project.scene_order[0].clone();
+        let source_hash = manager.document().unwrap().scenes[0]
+            .current_code_hash
+            .clone();
+        {
+            let scene = find_scene_mut(manager.document_mut().unwrap(), &scene_id).unwrap();
+            scene.duration_seconds = Some(30.0);
+        }
+        manager.persist().unwrap();
+        let params = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Retry a timed-out 30s scene",
+                None,
+                Some(scene_id.clone()),
+            ))
+            .unwrap();
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        let mut task = manager.read_scene_task(&task_id).unwrap();
+        task["status"] = Value::String("failed".into());
+        task["latestProposal"] = json!({
+            "proposalId":"proposal_root","rootProposalId":"proposal_root","sceneId":scene_id,
+            "baseCodeHash":source_hash,"proposedCodeHash":source_hash,"status":"accepted","attempt":0
+        });
+        task["lastRenderFailure"] = json!({
+            "category":"TIMEOUT","message":"Rendering exceeded the 60-second timeout."
+        });
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+
+        let request = manager.retry_scene_task_render_request(&task_id).unwrap();
+        assert_eq!(request["timeoutSeconds"], 180.0);
+        assert_eq!(request["mode"], "preview");
+        assert_eq!(request["sceneId"], scene_id);
+    }
+
+    #[test]
     fn render_outcomes_are_correlated_to_the_owning_task_job() {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
@@ -4612,6 +5364,168 @@ mod tests {
             manager.read_scene_task(&first_id).unwrap()["status"],
             "completed"
         );
+    }
+
+    #[test]
+    fn visual_qa_is_hash_bound_persisted_and_routes_to_reviewed_repair() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Visual QA")
+            .unwrap();
+        let scene_id = snapshot.project.scene_order[0].clone();
+        let params = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Inspect the accepted preview",
+                None,
+                Some(scene_id.clone()),
+            ))
+            .unwrap();
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        let source_hash = manager.document().unwrap().scenes[0]
+            .current_code_hash
+            .clone();
+        let mut artifacts = serde_json::Map::new();
+        for (index, kind) in ARTIFACT_TYPES.iter().enumerate() {
+            artifacts.insert(
+                (*kind).into(),
+                json!({
+                    "artifactId":format!("artifact_{index}"),"artifactType":kind,"revision":1,
+                    "contentHash":format!("{:064x}",index+1),"status":"approved","content":{}
+                }),
+            );
+        }
+        let preview_relative = format!("renders/previews/{scene_id}.mp4");
+        let preview_path = manager.root().unwrap().join(&preview_relative);
+        fs::create_dir_all(preview_path.parent().unwrap()).unwrap();
+        fs::write(&preview_path, b"preview").unwrap();
+        {
+            let scene = find_scene_mut(manager.document_mut().unwrap(), &scene_id).unwrap();
+            scene.preview_path = Some(preview_relative);
+            scene.last_render_hash = Some("d".repeat(64));
+            scene.duration_seconds = Some(30.0);
+            scene.status = "ready".into();
+        }
+        manager.persist().unwrap();
+        let mut task = manager.read_scene_task(&task_id).unwrap();
+        task["schemaVersion"] = Value::Number(4.into());
+        task["artifacts"] = Value::Object(artifacts);
+        task["approvalGates"]["production"] = Value::String("approved".into());
+        task["status"] = Value::String("completed".into());
+        task["latestProposal"] = json!({
+            "proposalId":"proposal_root","rootProposalId":"proposal_root","sceneId":scene_id,
+            "baseCodeHash":source_hash,"proposedCodeHash":source_hash,"status":"accepted","attempt":0
+        });
+        task["visualQaStatus"] = Value::String("idle".into());
+        task["latestVisualQaRunId"] = Value::Null;
+        task["latestVisualQa"] = Value::Null;
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+
+        let request = manager
+            .begin_visual_qa(
+                &task_id,
+                Some(3_200),
+                Some("Move the equation above the circle at this exact moment."),
+            )
+            .unwrap();
+        let run_id = request["runId"].as_str().unwrap().to_owned();
+        assert_eq!(request["acceptedCodeHash"], source_hash);
+        assert_eq!(request["focus"]["timestampMs"], 3_200);
+        assert_eq!(
+            request["focus"]["instruction"],
+            "Move the equation above the circle at this exact moment."
+        );
+        let frames: Vec<Value> = (1..=8).map(|index| json!({
+            "frameId":format!("frame_{index:02}"),"timestampMs":if index==4 {3200} else {index*500},
+            "relativePath":format!("planning/tasks/{task_id}/visual-qa/{run_id}/frames/frame_{index:02}.png"),
+            "sha256":"c".repeat(64),"isFocus":index==4
+        })).collect();
+        let record = json!({
+            "schemaVersion":1,"runId":run_id,"critiqueId":"critique_one","taskId":task_id,"sceneId":scene_id,
+            "status":"issues_found","acceptedCodeHash":source_hash,"previewRenderHash":"d".repeat(64),
+            "planningSourceHash":request["planningSourceHash"],"frames":frames,
+            "focus":{"timestampMs":3200,"instruction":"Move the equation above the circle at this exact moment.","frameId":"frame_04"},
+            "critique":{"verdict":"needs_correction","summary":"Overlap","issues":[{
+                "issueId":"issue_overlap","category":"overlap","severity":"high","confidence":"high",
+                "frameIds":["frame_03"],"description":"Equation overlaps circle","suggestion":"Move equation upward"
+            }]},
+            "producer":{"adapter":"openrouter","model":"google/gemma-4-26b-a4b-it:free","promptTemplateVersion":"visual-qa-v1"},
+            "createdAt":timestamp(),"completedAt":timestamp()
+        });
+        manager
+            .record_visual_qa_event(&task_id, &run_id, "issues_found", Some(&record), None)
+            .unwrap();
+        assert!(manager
+            .root()
+            .unwrap()
+            .join("planning/tasks")
+            .join(&task_id)
+            .join("visual-qa")
+            .join(&run_id)
+            .join("manifest.json")
+            .is_file());
+        let repair = manager
+            .begin_visual_qa_repair(&task_id, "critique_one")
+            .unwrap();
+        assert_eq!(repair["repairAttempt"], 1);
+        assert!(repair["renderError"].is_null());
+        assert_eq!(repair["visualCritique"]["critiqueId"], "critique_one");
+        assert_eq!(repair["visualCritique"]["focus"]["frameId"], "frame_04");
+
+        let mut stale = manager.read_scene_task(&task_id).unwrap();
+        stale["status"] = Value::String("completed".into());
+        stale["pendingRepairAttempt"] = Value::Null;
+        stale["latestVisualQa"]["previewRenderHash"] = Value::String("e".repeat(64));
+        write_scene_task(manager.root().unwrap(), &stale).unwrap();
+        assert!(manager
+            .begin_visual_qa_repair(&task_id, "critique_one")
+            .unwrap_err()
+            .contains("stale"));
+    }
+
+    #[test]
+    fn project_reopen_recovers_only_orphaned_visual_qa_runs_as_inconclusive() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        manager
+            .create(temp.0.to_str().unwrap(), "Visual QA recovery")
+            .unwrap();
+        let params = manager
+            .begin_scene_task(scene_task_request("create", "Recovery", Some(30), None))
+            .unwrap();
+        let task_id = params["taskId"].as_str().unwrap();
+        let mut task = manager.read_scene_task(task_id).unwrap();
+        task["visualQaStatus"] = Value::String("sampling".into());
+        task["latestVisualQaRunId"] = Value::String("visualqa_recovery".into());
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+
+        manager
+            .reconcile_orphaned_scene_tasks(&["visualqa_recovery".into()], "reopened")
+            .unwrap();
+        assert_eq!(
+            manager.read_scene_task(task_id).unwrap()["visualQaStatus"],
+            "sampling"
+        );
+
+        manager
+            .reconcile_orphaned_scene_tasks(&[], "reopened")
+            .unwrap();
+        let recovered = manager.read_scene_task(task_id).unwrap();
+        assert_eq!(recovered["visualQaStatus"], "inconclusive");
+        assert_eq!(
+            recovered
+                .pointer("/latestVisualQa/error/category")
+                .and_then(Value::as_str),
+            Some("VISUAL_CRITIC_INTERRUPTED")
+        );
+        assert!(manager
+            .root()
+            .unwrap()
+            .join("planning/tasks")
+            .join(task_id)
+            .join("visual-qa/visualqa_recovery/manifest.json")
+            .is_file());
     }
 
     #[test]

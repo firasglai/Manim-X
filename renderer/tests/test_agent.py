@@ -40,6 +40,24 @@ def test_unknown_method_is_structured_failure(monkeypatch):
     assert messages[0]["error"]["category"] == "METHOD_NOT_FOUND"
 
 
+def test_probe_model_health_request_returns_completed(monkeypatch):
+    monkeypatch.setattr(
+        agent,
+        "probe_model_health",
+        lambda params: {"ok": True, "model": params["model"], "adapter": "openrouter"},
+    )
+    messages = run_messages(
+        monkeypatch,
+        '{"id":"health","method":"probeModelHealth","params":{"model":"google/gemma-4-26b-a4b-it:free"}}\n'
+        '{"id":"bye","method":"shutdown","params":{}}\n',
+    )
+    assert messages[0] == {
+        "id": "health",
+        "event": "completed",
+        "result": {"ok": True, "model": "google/gemma-4-26b-a4b-it:free", "adapter": "openrouter"},
+    }
+
+
 def test_jsonl_loop_recovers_after_malformed_json(monkeypatch):
     messages = run_messages(
         monkeypatch,

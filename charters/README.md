@@ -6,4 +6,6 @@ These six provider-neutral charters are product-owned working drafts for pre-cod
 
 This verifies contracts, ordering, hashing and evaluation plumbing only. It does not measure prompt quality or semantic model quality. Charter wording may be revised later through prompt engineering while the manifest and artifact contracts remain stable. Live Codex/Sol integration belongs to a separate phase.
 
+For a working map of the six specialists, the Phase 7 composer, Plan-mode interview, Visual QA and the current prompt versions, see [`docs/agent-pipeline.md`](../docs/agent-pipeline.md).
+
 `07-manim-scene-composer.md` is not a seventh pre-code stage and is intentionally absent from `manifest.json`. Phase 7 registers it separately in `scene-composer-manifest.json`; it consumes the complete approved eight-artifact chain and returns a reviewable code proposal without execution or file access.

@@ -17,6 +17,7 @@ use crate::project_manager::ProjectManager;
 pub const RENDER_EVENT: &str = "render://job-event";
 pub const EXPORT_EVENT: &str = "export://job-event";
 pub const PLANNING_EVENT: &str = "planning://job-event";
+pub const VISUAL_QA_EVENT: &str = "visual-qa://job-event";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -146,6 +147,38 @@ impl AgentManager {
         completed_result(self.request("checkCodex", json!({}), Duration::from_secs(30))?)
     }
 
+    pub fn visual_critic_status(&mut self) -> Result<Value, String> {
+        completed_result(self.request(
+            "getVisualCriticStatus",
+            json!({}),
+            Duration::from_secs(5),
+        )?)
+    }
+
+    pub fn probe_model_health(&mut self, model: &str) -> Result<Value, String> {
+        completed_result(self.request(
+            "probeModelHealth",
+            json!({"model": model}),
+            Duration::from_secs(35),
+        )?)
+    }
+
+    pub fn start_visual_qa(&mut self, params: Value) -> Result<Value, String> {
+        let response = self.request("runVisualQa", params, Duration::from_secs(10))?;
+        response
+            .get("result")
+            .cloned()
+            .ok_or("Queued visual QA job omitted its result.".into())
+    }
+
+    pub fn cancel_visual_qa(&mut self, run_id: &str) -> Result<Value, String> {
+        completed_result(self.request(
+            "cancelVisualQa",
+            json!({"runId": run_id}),
+            Duration::from_secs(10),
+        )?)
+    }
+
     pub fn prepare_latex_retrieval(&mut self, params: Value) -> Result<Value, String> {
         self.request("prepareLatexRetrieval", params, Duration::from_secs(60))
     }
@@ -158,6 +191,8 @@ impl AgentManager {
                 | "regeneratePlanningStage"
                 | "generateSceneCode"
                 | "repairSceneCode"
+                | "startPlanningInterview"
+                | "continuePlanningInterview"
         ) {
             return Err("Unsupported planning method.".into());
         }
@@ -326,6 +361,7 @@ fn spawn_reader(
                 let channel = match message.pointer("/result/kind").and_then(Value::as_str) {
                     Some("export") => EXPORT_EVENT,
                     Some("planning") => PLANNING_EVENT,
+                    Some("visualQa") => VISUAL_QA_EVENT,
                     _ => RENDER_EVENT,
                 };
                 if channel == RENDER_EVENT {
@@ -342,6 +378,46 @@ fn spawn_reader(
                             ) {
                                 jobs.remove(job_id);
                             }
+                        }
+                    }
+                }
+                if channel == VISUAL_QA_EVENT {
+                    if let Some(run_id) = message.pointer("/result/runId").and_then(Value::as_str) {
+                        if let Ok(mut jobs) = active_render_jobs.lock() {
+                            if matches!(
+                                message.get("event").and_then(Value::as_str),
+                                Some("queued" | "sampling" | "critic_running")
+                            ) {
+                                jobs.insert(run_id.to_owned());
+                            } else if matches!(
+                                message.get("event").and_then(Value::as_str),
+                                Some(
+                                    "passed"
+                                        | "issues_found"
+                                        | "inconclusive"
+                                        | "cancelled"
+                                        | "failed"
+                                )
+                            ) {
+                                jobs.remove(run_id);
+                            }
+                        }
+                    }
+                    if let (Some(task_id), Some(run_id)) = (
+                        message.pointer("/result/taskId").and_then(Value::as_str),
+                        message.pointer("/result/runId").and_then(Value::as_str),
+                    ) {
+                        if let Ok(mut project) = app.state::<Mutex<ProjectManager>>().lock() {
+                            let _ = project.record_visual_qa_event(
+                                task_id,
+                                run_id,
+                                message
+                                    .get("event")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("failed"),
+                                message.pointer("/result/record"),
+                                message.get("error"),
+                            );
                         }
                     }
                 }
@@ -451,7 +527,7 @@ fn spawn_reader(
 fn is_job_event(message: &Value) -> bool {
     if matches!(
         message.pointer("/result/kind").and_then(Value::as_str),
-        Some("planning" | "export")
+        Some("planning" | "export" | "visualQa")
     ) {
         return true;
     }
@@ -585,6 +661,9 @@ mod tests {
         ));
         assert!(is_job_event(
             &json!({"id":"one","event":"completed","result":{"jobId":"job","kind":"planning"}})
+        ));
+        assert!(is_job_event(
+            &json!({"id":"one","event":"issues_found","result":{"jobId":"visualqa_one","kind":"visualQa"}})
         ));
     }
 

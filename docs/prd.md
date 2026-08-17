@@ -120,7 +120,7 @@ AI-assisted scene creation must pass through versioned, inspectable planning art
 
 ### 5.8 Human approval gates
 
-The educational plan and mathematical dossier require approval before visual planning continues. The style charter, storyboard and per-scene specifications require a second approval before code generation is permitted.
+The educational plan and mathematical dossier require approval before visual planning continues. The style charter, storyboard and per-scene specifications require a second approval before code generation is permitted. Plan-mode answers can revise a waiting draft; they never skip either gate.
 
 ### 5.9 Provider independence
 
@@ -468,6 +468,7 @@ educational-video-studio/
     ├── prd.md
     ├── implementation-ledger.md
     ├── architecture.md
+    ├── agent-pipeline.md         # charter and prompt map for later enhancement
     └── decisions/
 ```
 
@@ -1097,9 +1098,11 @@ get_project_style
 activate_project_style(content, baseRevision)
 list_reference_templates
 read_reference_template(templateId)
+get_reference_template_preview(templateId)
+preview_reference_template(templateId)
 ```
 
-Theme activation accepts typed content and revision IDs only. Global reference commands are application-owned and project-independent; they accept a bounded template ID and never a frontend path or shell input. Rust hashes and revalidates the bundled source before it enters planning or composition.
+Theme activation accepts typed content and revision IDs only. Global reference commands are application-owned and project-independent; they accept a bounded template ID and never a frontend path or shell input. Rust hashes and revalidates the bundled source before it enters planning or composition. Play materializes that source into an application cache and queues the existing isolated preview; listing still does not execute Python. See [Decision 0023](decisions/0023-reference-template-video-preview.md).
 
 Task-scoped planning and generation commands:
 
@@ -1115,6 +1118,10 @@ regenerate_scene_task(taskId, fromArtifactType)
 accept_scene_code_proposal(taskId)
 reject_scene_code_proposal(taskId)
 repair_scene_code(taskId)
+get_visual_critic_status
+run_scene_visual_qa(taskId)
+cancel_scene_visual_qa(runId)
+request_visual_qa_repair(taskId, critiqueId)
 ```
 
 Legacy project-level planning artifacts, revisions, execution metadata and history remain readable. Legacy start, resume, regeneration, gate, artifact-write and scene-plan-apply commands return a migration error. A legacy user-prompt source entry, or the intent core claim as fallback, can seed a new 30-second Create task.
@@ -1227,7 +1234,7 @@ Zustand is recommended for the MVP because the state model is local and moderate
 ### Typed planning and approval
 
 **FR-060** The application stores every planning stage as a typed, versioned JSON artifact.
-**FR-061** The user can inspect and edit an artifact before approving it.
+**FR-061** The user can inspect a draft artifact before approving it. Direct JSON editing remains unavailable; Plan-mode interview answers and one waiting-gate revise message update the draft by regenerating the affected suffix.
 **FR-062** Every artifact records exact upstream artifact revisions, hashes and educational source revisions.
 **FR-063** The source pack assigns stable citation IDs to approved user prompts, notes, project-relative files and URLs.
 **FR-064** Educational claims, formulas, storyboard shots and scene specifications can reference only approved citation IDs.
@@ -1265,7 +1272,7 @@ Zustand is recommended for the MVP because the state model is local and moderate
 ### Project-scoped AI workspace
 
 **FR-080** For the active project, the expanded main-sidebar project row lists local scene histories backed by independent scene tasks. Selecting a scene resolves its newest task and reconstructs the complete chronological scene conversation: the initial prompt, stage results, approvals, inspectable planning, follow-up prompts, proposal reviews and render outcomes remain visible. New scene chat clears the task selection without modifying saved histories, and project changes replace rather than merge the list.
-**FR-081** After submission, the active task immediately displays cancellable, stage-based activity appropriate to its workflow. Initial planning displays educational planning, visual production planning, Manim generation and preview rendering; a code-follow-up displays only Manim generation, code review and Preview. While AI planning is active, AI Chat may show a sanitized live reasoning summary derived only from application-owned lifecycle and validation stages; hidden model chain-of-thought is never captured, retained or presented. Waiting approvals, code review and terminal outcomes stop the activity indicator. Required approval gates and expandable artifact/revision inspection remain inside AI Chat, and no artificial AI percentage is displayed.
+**FR-081** After submission, the active task immediately displays cancellable, stage-based activity appropriate to its workflow. Plan mode prepends an interview stage that asks about missing intent, phases, areas, and motion/lifecycle; the composer stays open while those questions wait. Initial planning then displays educational planning, visual production planning, Manim generation and preview rendering; a code-follow-up displays only Manim generation, code review and Preview. While AI planning is active, AI Chat may show a sanitized live reasoning summary derived only from application-owned lifecycle and validation stages; hidden model chain-of-thought is never captured, retained or presented. Waiting interview answers, waiting approvals, code review and terminal outcomes stop the activity indicator. Required approval gates remain inside AI Chat with compact summaries and expandable artifact/revision inspection; no artificial AI percentage is displayed.
 **FR-082** Preview is open by default and can be hidden or restored through one accessible control or `Ctrl+T`. Hiding Preview pauses media and expands the active workspace while preserving selected scene, playhead, retained-preview identity and final-video selection; later render completion does not reopen it automatically.
 **FR-083** Each project may own one active immutable style-charter revision containing typography roles, LaTeX math rendering, named semantic colors, safe margins, reusable layout, camera, pacing, caption and accessibility rules.
 
@@ -1285,7 +1292,7 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 **FR-091** A reference template guides phase structure, spatial composition, motion grammar and Manim technique only. It cannot override approved educational content, the active project theme, safety validation or the one-scene boundary.
 
-**FR-092** AI Chat exposes a toggleable planning-options panel containing only video category, output language and timer context. New scene chat implies Create; composing from a materialized scene history implies Modify for that exact scene and preserves its recorded duration, so action and target-scene selectors are not shown. When the scene has completed approved AI planning, the composer labels the submission as a code-only follow-up, preserves the scene category, output language and duration and does not accept a new source attachment or global reference because those require planning. A Templates action beside Parameters opens the global catalog, each template has a simple immutable-source preview modal, and Copy reference provides an application-owned `@reference:<templateId>` code. Pasting exactly one valid code into a planning composer resolves the bounded template ID into task metadata; the control token is removed from the educational prompt before submission. Scene histories remain navigated from the main project tree.
+**FR-092** AI Chat exposes a toggleable planning-options panel containing only video category, output language and timer context, plus a Plan mode control. Plan mode defaults on for Create and planning-required Modify, asks clarifying questions before artifact generation, and is ignored for code-only follow-ups. New scene chat implies Create; composing from a materialized scene history implies Modify for that exact scene and preserves its recorded duration, so action and target-scene selectors are not shown. When the scene has completed approved AI planning, the composer labels the submission as a code-only follow-up, preserves the scene category, output language and duration and does not accept a new source attachment or global reference because those require planning. A Templates action beside Parameters opens the global catalog, each template has a simple immutable-source preview modal, and Copy reference provides an application-owned `@reference:<templateId>` code. Pasting exactly one valid code into a planning composer resolves the bounded template ID into task metadata; the control token is removed from the educational prompt before submission. Scene histories remain navigated from the main project tree.
 
 **FR-093** Before a new task starts, AI Chat exposes application-owned Model and Reasoning effort selectors. Model IDs are limited to `gpt-5.6-sol` and `gpt-5.6-terra`; effort is limited to `low`, `medium` or `high`, defaulting to `gpt-5.6-sol` and `medium`. Rust freezes both values in the task, every continuation/repair inherits them, and execution/proposal provenance records them. Natural-language prompt text cannot override these controls.
 
@@ -1299,7 +1306,25 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 **FR-098** Physics tasks may declare the application-owned `manim-physics` runtime capability. The declaration is valid only for category Physics, pins plugin release 0.4.0 without changing application-owned ManimCE 0.20.1, requires a successful local dependency/compatibility probe, and permits only the `manim_physics` import after production approval. General, Math and Chemistry tasks cannot request or import it. Generation never installs packages, chooses versions, fetches assets or broadens the renderer environment.
 
-**FR-099** Every new scene task freezes one application-owned output language from English or French, defaulting to English. The setting is authoritative even when the submitted prompt uses another language. Both planning checkpoints use it for learner-facing artifact text, and Phase 7 uses it for every learner-visible Manim title, label, caption, annotation and narration. Mathematical notation, citations, stable identifiers, Python names and Manim APIs remain unchanged. Code-only follow-ups, repairs and retries inherit the planning source language and cannot silently switch it; older tasks without the field read as English.
+**FR-099** Every new scene task freezes one application-owned output language from English or French, defaulting to French. The setting is authoritative even when the submitted prompt uses another language. Both planning checkpoints use it for learner-facing artifact text, and Phase 7 uses it for every learner-visible Manim title, label, caption, annotation and narration. Mathematical notation, citations, stable identifiers, Python names and Manim APIs remain unchanged. Code-only follow-ups, repairs and retries inherit the planning source language and cannot silently switch it; older tasks without the field read as English.
+
+### Render-aware visual QA
+
+**FR-100** A completed task with accepted code and a current successful Preview exposes an explicit Run Visual QA action. Every run discloses that exactly eight rendered frames plus bounded approved scene/style context will be sent through the configured remote critic; no request occurs without that action.
+
+**FR-101** Visual QA samples exactly eight timestamped PNG frames at the midpoints of equal-duration Preview intervals. Every frame is project-relative and content-hashed, and the immutable run binds the task, scene, accepted-code, Preview-render and planning-source hashes.
+
+**FR-102** Visual critique is an application-owned provider-neutral contract. Issues use bounded categories, severities and confidence, cite only supplied frame IDs and distinguish actionable high-confidence critical/high findings from advisory observations. Static-frame inspection does not claim fine-grained video timing certainty.
+
+**FR-103** A current actionable critique may request one GPT-5.6 correction through the existing diff review, isolated render, duplicate rejection and shared two-proposal repair allowance. The critique becomes structured repair evidence; it never installs source or triggers another remote inspection automatically.
+
+**FR-104** The initial experimental adapter is `google/gemma-4-26b-a4b-it:free` through OpenRouter. `OPENROUTER_API_KEY` is configured outside the application in a gitignored repository-root `.env` loaded only into the persistent agent, is never displayed or persisted by the application, and is removed from Codex, Manim, FFmpeg and frontend contexts. Critic authentication, privacy-routing, rate-limit, schema or availability failures are recoverable and never invalidate accepted code or the latest successful Preview.
+
+**FR-105** The chat model control presents GPT-5.6 Sol and Terra as code/planning models and Gemma 4 as a distinct Visual QA mode. Selecting Gemma never sends a planning or code-generation request to Gemma. It is available only for a completed accepted Preview and routes the resulting grounded critique back to GPT-5.6 through the existing reviewed repair flow.
+
+**FR-106** In Gemma Visual QA mode, the user may seek the retained scene Preview and explicitly pin its current scene-local time to the modification message. A focused inspection still sends exactly eight frames: the exact pinned frame replaces its nearest interval midpoint and is marked in immutable evidence alongside the bounded user instruction. The pinned time and Preview hash are revalidated before inspection; no full video, Python source or automatic follow-up request is sent.
+
+**FR-107** After a completed accepted Preview, Sol and Terra code-only follow-up composers expose the same pin-current-frame control. The user may keep one pinned scene-local time and pin a second distinct moment, at most two. Those timestamps remain on the composer until removed or submitted, freeze on the follow-up task as `visualFocus`, and reach Phase 7 as exact-moment locations for the change request. Sol and Terra never receive frames, full video or Python source from this control. Gemma Visual QA remains a single-focus eight-frame inspection.
 
 ### Global reference templates
 
@@ -1373,6 +1398,7 @@ Manual code-to-preview rendering must be reliable before a live model adapter is
 
 ```text
 request
+→ optional plan-mode interview
 → intent brief
 → source pack
 → prerequisite map
@@ -1389,7 +1415,7 @@ request
 → bounded repair
 ```
 
-The intent brief defines the learning outcome, audience, prior knowledge, duration and scope. The source pack contains metadata for approved user prompts, notes, project-relative files and URLs; Phase 2A does not fetch, parse or transmit their contents.
+Plan mode, when enabled, asks bounded questions about missing educational intent, scene phases, spatial areas and motion/lifecycle before the educational checkpoint. The frozen interview is application-owned input, not a ninth charter artifact. The intent brief defines the learning outcome, audience, prior knowledge, duration and scope. The source pack contains metadata for approved user prompts, notes, project-relative files and URLs; Phase 2A does not fetch, parse or transmit their contents.
 
 The knowledge map walks backward from the target concept to prerequisites. The curriculum converts the selected teaching spine into ordered learning acts. The math dossier freezes claims, formulas, derivations, units, misconceptions, symbol identities and citations.
 
@@ -1427,7 +1453,7 @@ Code generation begins only from an approved scene specification. The result is 
 
 Accepted code passes existing AST checks and runs only in the isolated Manim subprocess. A failed render may trigger a bounded repair attempt using the frozen approved scene specification, current proposal and structured error evidence. Every repaired proposal requires review before it replaces accepted code.
 
-The Phase 7 composer is registered separately as `07-manim-scene-composer.md`; it does not change the six pre-code charter manifest or CH-01-06. Current task manifests use schema version 3, phased planning uses `phase5-v10-output-language`, and code proposals use `phase7-v7-output-language`. Legacy schema-v1/v2, `phase5-v2`/`phase5-v3-single-scene`/`phase5-v4-phased-scene`/`phase5-v5-global-reference`/`phase5-v6-manim-pin`/`phase5-v7-latex-rag`/`phase5-v8-visual-language`/`phase5-v9-composition-recovery`, and `phase7-v1`/`phase7-v2`/`phase7-v3`/`phase7-v4-repair-evidence`/`phase7-v5-visual-language`/`phase7-v6-code-follow-up` records remain historical and readable.
+The Phase 7 composer is registered separately as `07-manim-scene-composer.md`; it does not change the six pre-code charter manifest or CH-01-06. Current task manifests use schema version 4, phased planning uses `phase5-v11-plan-mode`, and code proposals use `phase7-v10-pinned-follow-up`. Legacy schema-v1/v2/v3, `phase5-v2`/`phase5-v3-single-scene`/`phase5-v4-phased-scene`/`phase5-v5-global-reference`/`phase5-v6-manim-pin`/`phase5-v7-latex-rag`/`phase5-v8-visual-language`/`phase5-v9-composition-recovery`/`phase5-v10-output-language`, and `phase7-v1`/`phase7-v2`/`phase7-v3`/`phase7-v4-repair-evidence`/`phase7-v5-visual-language`/`phase7-v6-code-follow-up`/`phase7-v7-output-language`/`phase7-v8-visual-qa`/`phase7-v9-exact-moment` records remain historical and readable.
 
 Each task batch precomputes new revisions and exact downstream references, validates every artifact plus the complete resulting chain, writes immutable revision files, then atomically replaces `task.json`. A retry may reuse an immutable path only when its complete JSON content matches. Every planning failure, cancellation, rejection, render-start failure, render failure and completion is persisted with a structured code and expandable diagnostics.
 
@@ -1604,7 +1630,7 @@ Deliverables: provider-neutral adapter interface, a schema-bound Codex CLI adapt
 
 Success criterion: for each independent single-scene task, a real prompt produces five reviewed educational artifacts, pauses for exact-revision approval, resumes the recorded session for one storyboard scene and one scene specification, and reaches production approval without silently installing model-generated Manim code.
 
-Current contract: new planning artifacts use schema version 3 and prompt `phase5-v10-output-language`. Historical live semantic-evaluation results remain evidence for their recorded prompt versions; release evidence for the latest prompt version is tracked separately in the implementation ledger.
+Current contract: new planning artifacts use schema version 3 and prompt `phase5-v11-plan-mode`. Historical live semantic-evaluation results remain evidence for their recorded prompt versions; release evidence for the latest prompt version is tracked separately in the implementation ledger.
 
 ### Phase 5A.1: local LaTeX lexical retrieval - implemented locally
 
@@ -1679,6 +1705,24 @@ Success criterion: a new project style produces visibly hierarchical, branded sc
 Deliverables: immutable parent/planning-source lineage for follow-up tasks, direct Phase 7 composition from the accepted source plus a bounded change request, chronological same-scene chat reconstruction, a three-stage Manim/code-review/Preview UI, and unchanged diff acceptance, isolated rendering and repair/self-healing boundaries.
 
 Success criterion: after one generated scene reaches Preview, a user can submit a narrow follow-up in the same chat without repeating or hiding the initial planning; the proposal modifies the same scene, remains reviewable and either renders successfully or enters the existing bounded diagnostic/repair path.
+
+### Phase 7.10: Render-aware visual QA critic - implemented locally; live/native evaluation pending
+
+Deliverables: explicit per-Preview consent; eight hashed midpoint frames; a provider-neutral structured critique; an experimental OpenRouter/Gemma adapter using an external environment credential; task-local immutable QA evidence; stale-render rejection; visible grounded findings; and GPT-5.6 corrections routed through the existing reviewed two-proposal repair boundary.
+
+Success criterion: the frozen 12-render evaluation detects at least six of eight human-confirmed visual defects, marks no more than one of four clean controls for correction, grounds every finding in supplied frames and improves reviewed correction success by at least 25 percentage points over a generic GPT visual-improvement prompt without introducing a new critical defect. Until live and native evidence passes, Visual QA remains experimental and cannot be required for rendering or export.
+
+### Phase 7.10.1: Chat-selected exact-moment visual modifications
+
+Deliverables: Gemma Visual QA as a role-labelled chat model choice; an explicit pin-current-frame control bound to the selected scene's local Preview playhead; exact-moment evidence replacing the nearest one of the eight deterministic samples; and the unchanged Gemma critique to GPT-5.6 reviewed-correction boundary.
+
+Success criterion: after an accepted Preview, the user can seek to a visible problem, select Gemma Visual QA, pin that exact moment, describe the desired correction and receive grounded evidence referencing the pinned frame. Gemma never generates source, and no correction changes accepted code without the existing diff review and explicit acceptance.
+
+### Phase 7.10.3: Sol/Terra pinned-frame code follow-ups
+
+Deliverables: the same pin-current-frame control in Sol and Terra scene chats after an accepted Preview; retention of the first pinned moment so a second distinct timestamp can be attached; frozen `visualFocus` timestamps on the code-only follow-up task; and Phase 7 instructions that treat those times as the change-request locations without sending frames.
+
+Success criterion: after the initial scene Preview exists, a user can stay on Sol or Terra, pin one Preview moment, pin a second, submit a bounded follow-up and receive a reviewable Manim diff grounded to those times. Gemma still inspects frames; Sol and Terra still write source only through the existing diff review.
 
 ---
 
