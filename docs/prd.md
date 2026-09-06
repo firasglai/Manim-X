@@ -4,7 +4,7 @@
 
 **Document status:** Living canonical MVP specification
 **Implementation tracking:** See [`implementation-ledger.md`](implementation-ledger.md) for verified status, remaining acceptance work and deferred scope.
-**Last reconciled with the repository:** 2026-08-10
+**Last reconciled with the repository:** 2026-08-20
 **Platform:** Desktop application
 **Desktop framework:** Tauri v2
 **Frontend:** React and TypeScript
@@ -18,18 +18,20 @@
 
 The product is a local desktop application that helps an educational content creator produce Manim-based explanatory videos faster.
 
-The user creates a project containing multiple scenes. Each scene contains editable Manim Python code and is rendered independently into a preview video. The user can edit the code manually, regenerate or modify it with AI, reorder scenes and export all scenes as one final video.
+The user creates a project containing multiple scenes. Each scene contains editable Manim Python code and is rendered independently into a preview video. The user can edit the code manually, regenerate or modify it with AI, reorder scenes, optionally attach one project soundtrack, audition the ordered sequence at preview quality and export all scenes as one final video.
 
 The initial version will prioritize the core production workflow:
 
 1. Create a project.
-2. Add scenes.
-3. Write or paste Manim code for each scene.
-4. Render a low-quality preview locally.
-5. Review errors and edit the code.
-6. Reorder scenes.
-7. Render final-quality scene videos.
-8. Combine all scene videos into one exported MP4.
+2. Optionally attach one project soundtrack.
+3. Add scenes.
+4. Write or paste Manim code for each scene.
+5. Render a low-quality preview locally.
+6. Review errors and edit the code.
+7. Reorder scenes.
+8. Audition the concatenated sequence at preview quality, align the soundtrack and choose joins.
+9. Render final-quality scene videos.
+10. Combine all scene videos into one exported MP4, muxing the soundtrack when present.
 
 The initial application will be built for one known client and will run entirely on the client’s computer. It will not include cloud rendering, collaboration, accounts, billing or public project sharing.
 
@@ -148,6 +150,7 @@ The initial version must allow the user to:
 * Store preview and final render outputs.
 * Render scenes at final quality.
 * Combine ordered scenes into one final MP4.
+* Optionally attach one project soundtrack, audition the ordered sequence at 480p and export with that audio muxed.
 * Open the project folder and exported files.
 * Confirm that Python, Manim and FFmpeg are available.
 * Keep rendering failures isolated from the desktop interface.
@@ -169,9 +172,11 @@ The initial version will not include:
 * Multi-user project access.
 * Real-time collaborative editing.
 * Full video-editing features.
-* Multi-track audio editing.
+* Multi-track audio editing, clip splitting, ducking, a music-plus-voice-over mix or per-scene audio files.
 * Voice-over generation.
-* Automatic subtitle generation.
+* Automatic subtitle generation or soundtrack transcription.
+
+Phase 8 carves out a bounded soundtrack and sequence layout: one copied project audio file, one offset, hold-to-slot fitting, and three duration-neutral picture transitions (Cut, Fade, Crossfade) chosen on the sequence timeline. That carve-out is not a general NLE.
 * Marketplace templates.
 * Plugin support.
 * Mobile applications.
@@ -206,7 +211,8 @@ The initial version will not include:
    * Resolution preset.
    * Frame rate.
 3. The application creates the project directory and metadata file.
-4. The application creates an initial empty scene.
+4. The application offers an optional “Attach soundtrack” step. The user may skip it or choose one local audio file. When chosen, the application copies the file into `assets/audio/`, records a content hash and extracts duration with the existing bounded ffprobe path. Transcription is not run.
+5. The application creates an initial empty scene.
 
 ### 8.3 Edit a scene
 
@@ -264,18 +270,31 @@ The initial version will not include:
 2. The application identifies scenes whose final render is missing or outdated.
 3. Those scenes are rendered at final quality.
 4. FFmpeg normalizes and concatenates the scene videos.
-5. The final MP4 is written into the project exports directory.
-6. The user can:
+5. When Phase 8 is implemented and a soundtrack is attached, FFmpeg muxes that file at the stored offset and applies the ordered picture transitions.
+6. The final MP4 is written into the project exports directory.
+7. The user can:
 
    * Play the result.
    * Reveal it in the file explorer.
    * Open the export folder.
 
+Phase 6 remains the silent ordered concat. Soundtrack mux and sequence audition are Phase 8.
+
+### 8.8 Sequence layout
+
+1. The user activates Play on the active project row, or attaches audio later from the sequence page if create-project was skipped.
+2. The sequence page replaces the chat and scene-Preview columns. The main sidebar stays. The concatenated player uses the full remaining width.
+3. Existing 854 × 480, 15 FPS scene previews play in `sceneOrder` under the soundtrack. A missing preview is a gap, not a final-quality render.
+4. Under the player, an audio waveform sits above scene blocks. Dragging the waveform sideways sets one project offset. Visible hold tails show last-frame padding used to fill a slot.
+5. The user clicks a gutter between two scene blocks and selects Cut, Fade or Crossfade. Default is Cut. There is no side inspector for transition type.
+6. Play is instant while every join is Cut. Render preview encodes a 480p/15 stitch with transitions and audio so fades can be judged. Export remains the 720p or 1080p final path.
+7. Selecting a scene chat leaves the sequence page and restores that scene’s Preview, playhead and code.
+
 ---
 
 ## 9. Product interface
 
-The desktop interface contains a project navigator, a project-scoped AI workspace, the code workspace, a toggleable Preview, the project timeline and the project controls.
+The desktop interface contains a project navigator, a project-scoped AI workspace, the code workspace, a toggleable scene Preview, the sequence layout for whole-project audition, and the project controls. The Academia edit shell does not render the historical bottom `TimelinePanel`; whole-project playback lives on the sequence page.
 
 ### 9.1 Application header
 
@@ -292,14 +311,14 @@ The header includes:
 
 The main sidebar includes:
 
-* Collapsible project rows showing the active project and bounded recent local projects.
+* Collapsible project rows showing the active project and bounded recent local projects. Each project row reserves compact Play and Trash actions distinct from scene and draft trash.
 * A closed-folder icon for a collapsed project and an open-folder icon for an expanded project.
 * Project switching that replaces, rather than merges, scene and AI history context.
 * For the expanded active project, one navigation row per project scene plus its latest task state, New scene chat, draft tasks and read-only legacy planning when available. Scene and draft chat rows are ordered by creation time from newest to oldest; long titles truncate with an ellipsis before row actions while their full accessible names remain available. Every saved scene or draft chat row displays a compact trash action; active task deletion remains visible but disabled until work finishes or is cancelled.
-* Scene selection that opens the matching scene chat and synchronizes Preview and the whole-project timeline without replacing that timeline with a scene-only player.
+* Scene selection that opens the matching scene chat and restores that scene’s Preview and playhead. It leaves the sequence page when that page is open. The edit shell does not show a bottom whole-project timeline; Play on the project row opens the sequence layout instead.
 * One visible toolbar toggle and `Ctrl+B` to hide or restore the complete main sidebar.
 
-Scene creation, rename, duplicate and ordered source editing remain in the Code workspace. Scene deletion is available both there and through a compact trash action beside each materialized scene in the main sidebar; both entry points use the same confirmed, recoverable deletion path. Draft chat deletion uses a separate confirmed, ID-bounded task command that moves the complete immutable task directory into project trash. New scene chat is an action rather than saved history and has no delete control.
+Scene creation, rename, duplicate and ordered source editing remain in the Code workspace. Scene deletion is available both there and through a compact trash action beside each materialized scene in the main sidebar; both entry points use the same confirmed path that sends scene-owned files to the operating-system trash. Draft chat deletion uses a separate confirmed, ID-bounded task command that moves the complete immutable task directory into project trash. New scene chat is an action rather than saved history and has no delete control. Project-row Trash never uses the scene Recycle Bin or draft `.trash` paths: it confirms either removal from the Studio recents list or moving the project folder to the operating-system trash.
 
 ### 9.3 AI chat workspace
 
@@ -307,6 +326,7 @@ The AI chat workspace includes:
 
 * Project-scoped scene histories reached from the expanded project tree in the main sidebar; each scene row resolves its newest independent task while preserving all immutable task records.
 * A New chat action that opens the existing Create/Modify composer without mutating prior tasks.
+* When a project soundtrack is attached, the Create composer shows a coverage ring of fitted scene-slot time versus soundtrack duration. The ring is not an AI-job percentage.
 * User prompts, real stage-based planning or generation activity, both approval checkpoints, code-proposal review and render outcomes in one conversation.
 * Circular indeterminate progress for AI work, because the provider does not expose a trustworthy percentage, and percentage only for render events that supply one.
 * Expandable typed planning artifacts and immutable revision history inside the relevant approval messages.
@@ -345,7 +365,7 @@ The preview panel includes:
 * Outdated-preview indicator.
 * A visible Show/Hide Preview control and `Ctrl+T` shortcut.
 
-Preview starts open for each application session. Hiding it pauses media and expands the active AI Chat or Code workspace without changing the selected scene, synchronized playhead, retained preview identity or selected final video. Completing a render does not override the user's hidden state.
+Preview starts open for each application session. Hiding it pauses media and expands the active AI Chat or Code workspace without changing the selected scene, synchronized playhead, retained preview identity or selected final video. Completing a render does not override the user's hidden state. The sequence layout’s concatenated player is not this panel; it is a dedicated full-width page.
 
 ### 9.6 Error and logs panel
 
@@ -358,6 +378,21 @@ The panel includes:
 * Full standard error.
 * Copy error button.
 * Clear logs button.
+
+### 9.7 Sequence layout
+
+The sequence layout is a dedicated project page, the same presentation pattern as Templates, not a panel inside AI Chat and not a restoration of `TimelinePanel` under the edit shell.
+
+It includes:
+
+* A concatenated player that uses the full width remaining beside the main sidebar.
+* Playback of retained 854 × 480, 15 FPS scene previews in `sceneOrder`, with the project soundtrack overlaid at the stored offset when present.
+* An audio waveform track above a video track of scene blocks, hold tails and a shared playhead.
+* Sideways drag of the waveform to set one project offset. An empty audio track is the attach target when no soundtrack exists yet.
+* Clickable gutters between scene blocks. Activating a gutter lets the user choose Cut, Fade or Crossfade for that join. Transition controls do not live in a side column.
+* Play, Render preview and Export actions. Play stitches existing previews. Render preview encodes a 480p/15 sequence with transitions and audio. Export uses the project 720p or 1080p preset, the same joins and the muxed soundtrack.
+
+Selecting any scene chat, Code, or Templates leaves this page.
 
 ---
 
@@ -983,12 +1018,14 @@ FFmpeg must concatenate scenes according to `sceneOrder`.
 
 ### EX-04: Output format
 
-The MVP export format will be:
+The Phase 6 export format is:
 
 * MP4 container.
 * H.264 video.
 * `yuv420p` pixel format.
-* No audio in the Phase 6 MVP.
+* No audio.
+
+Phase 6 silent concat remains valid. Soundtrack mux is Phase 8 and does not invalidate a prior silent export.
 
 ### EX-05: Export result
 
@@ -1006,6 +1043,14 @@ Successful results are appended atomically to `exports/export-history.json`; tim
 ### EX-06: Failure behavior
 
 A failed export must not delete the last successful project export.
+
+### EX-07: Soundtrack mux
+
+When a project soundtrack is attached, Phase 8 export copies no frontend path. Rust resolves the project-owned file under `assets/audio/`, verifies its content hash and muxes that exact file onto the concatenated video at the stored offset. Absence of a soundtrack keeps the Phase 6 silent output. Replacing the soundtrack writes a new hashed copy; the previous file is not overwritten in place until the replacement is accepted.
+
+### EX-08: Duration-neutral picture transitions
+
+Joins between ordered scenes are Cut, Fade or Crossfade. Default is Cut. Fade and Crossfade steal 0.25–0.5 seconds from the end of scene A and the start of scene B so total sequence duration is unchanged. The voice-over file is never crossfaded or split. Transitions that would add time are rejected.
 
 ---
 
@@ -1079,7 +1124,15 @@ check_dependencies
 reveal_export(exportId)
 select_asset_files
 open_project_folder
+attach_project_soundtrack
+clear_project_soundtrack
+set_soundtrack_offset
+set_scene_transition(fromSceneId, type)
+render_sequence_preview
+remove_project_from_recents
 ```
+
+`export_project` in Phase 8 additionally records the soundtrack content hash, stored offset and the ordered Cut/Fade/Crossfade list. Soundtrack commands accept no frontend filesystem path after native selection: Rust copies into `assets/audio/` and subsequent reads use the project-owned identity. `set_scene_transition` accepts a scene ID and an allowlisted type only. `render_sequence_preview` concatenates retained preview MP4s through the isolated FFmpeg path and never executes scene code in the persistent agent. `delete_scene` sends that scene's source, specification, preview, thumbnail and final render to the operating-system trash. `remove_project_from_recents` does not delete draft-task `.trash` entries; moving the project folder uses the operating-system trash after confirmation.
 
 Phase 4.2 project-template commands:
 
@@ -1167,7 +1220,7 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 ### Project management
 
-**FR-001** The user can create a new local project.
+**FR-001** The user can create a new local project, including an optional skippable soundtrack attachment.
 **FR-002** The user can open an existing project folder.
 **FR-003** The application validates the project schema.
 **FR-004** The application records recently opened projects.
@@ -1178,7 +1231,7 @@ Zustand is recommended for the MVP because the state model is local and moderate
 **FR-010** The user can create a scene.
 **FR-011** The user can rename a scene.
 **FR-012** The user can duplicate a scene.
-**FR-013** The user can delete a scene after confirmation.
+**FR-013** The user can delete a scene after confirmation. Confirmed deletion sends that scene's source, scene specification, preview, thumbnail and final render to the operating-system trash so they leave the project folder.
 **FR-014** The user can reorder scenes through drag and drop.
 **FR-015** The user can select the active scene.
 
@@ -1223,7 +1276,7 @@ Zustand is recommended for the MVP because the state model is local and moderate
 **FR-042** Scenes are concatenated in the visible order.
 **FR-043** Export progress is displayed.
 **FR-044** The user can open the exported file location.
-**FR-045** Once a successful export is recorded, a Final video control becomes enabled beside Export MP4 and toggles the latest complete project MP4 into the enlarged right-hand Preview area without mutating synchronized scene playback state. Selecting any scene from Code or the timeline automatically returns the right-hand area to that scene's Preview and restores timeline playback.
+**FR-045** Once a successful export is recorded, a Final video control becomes enabled beside Export MP4 and toggles the latest complete project MP4 into the enlarged right-hand Preview area without mutating synchronized scene playback state. Selecting any scene from Code or a scene chat returns the right-hand area to that scene's Preview. Play on the project row opens the sequence layout instead of this Final video control. The sequence page is the 480p audition surface; Final video remains the latest 720p or 1080p export.
 
 ### Dependencies
 
@@ -1296,9 +1349,9 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 **FR-093** Before a new task starts, AI Chat exposes application-owned Model and Reasoning effort selectors. Model IDs are limited to `gpt-5.6-sol` and `gpt-5.6-terra`; effort is limited to `low`, `medium` or `high`, defaulting to `gpt-5.6-sol` and `medium`. Rust freezes both values in the task, every continuation/repair inherits them, and execution/proposal provenance records them. Natural-language prompt text cannot override these controls.
 
-**FR-094** The persistent left navigation provides collapsible folder rows for the active and recent local projects. A collapsed row uses a closed-folder icon; an expanded row uses an open-folder icon and, for the active project, reveals its scene histories ordered by chat creation time from newest to oldest. Long chat titles truncate with an ellipsis before row actions while preserving the full accessible name. Every saved materialized-scene or draft-task chat row provides a compact, accessible trash action without first selecting the row. Scene deletion uses the same confirmed, recoverable path as Code; draft-task deletion uses a confirmed, ID-bounded command that moves the complete task directory to project trash and refreshes the latest-task pointer. A task actively planning, generating or rendering keeps a visible disabled trash action until it finishes or is cancelled. New scene chat is not saved history and has no trash action. Switching projects replaces all visible histories and never merges task state across project folders. The complete sidebar is toggleable by one accessible toolbar control or `Ctrl+B`.
+**FR-094** The persistent left navigation provides collapsible folder rows for the active and recent local projects. A collapsed row uses a closed-folder icon; an expanded row uses an open-folder icon and, for the active project, reveals its scene histories ordered by chat creation time from newest to oldest. Long chat titles truncate with an ellipsis before row actions while preserving the full accessible name. Every saved materialized-scene or draft-task chat row provides a compact, accessible trash action without first selecting the row. Scene deletion uses the same confirmed operating-system-trash path as Code; draft-task deletion uses a confirmed, ID-bounded command that moves the complete task directory to project trash and refreshes the latest-task pointer. A task actively planning, generating or rendering keeps a visible disabled trash action until it finishes or is cancelled. New scene chat is not saved history and has no trash action. Each project folder row also reserves compact Play and Trash actions that are not scene deletion: Play opens the sequence layout; Trash confirms removal from Studio recents or moving the project folder to the operating-system trash. Switching projects replaces all visible histories and never merges task state across project folders. The complete sidebar is toggleable by one accessible toolbar control or `Ctrl+B`.
 
-**FR-095** Selecting a scene history runs the same bounded scene-selection path used by Code and the timeline: it selects the scene and newest associated task, restores the scene Preview when available and moves the shared global playhead to that scene while retaining the whole-project timeline player.
+**FR-095** Selecting a scene history runs the same bounded scene-selection path used by Code: it selects the scene and newest associated task, restores the scene Preview when available and moves the shared playhead to that scene. If the sequence layout is open, that selection leaves it. The Academia edit shell does not render `TimelinePanel`; the whole-project concatenated player is the sequence page specified by FR-112 through FR-115. Decision 0014 remains in force for the chat shell.
 
 **FR-096** New project style revisions define structured display/headline/body/caption/annotation/math typography roles, semantic shape strokes and fills, reusable composition density/layer/cleanup rules, and an application-owned motion grammar. Motion recipes describe educational relationships such as continuous tracing, parameter morphing, projection mapping, progressive accumulation, field reconfiguration, object transfer and cause-effect transformation; decorative motion never substitutes for an approved learning act.
 
@@ -1340,6 +1393,46 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 **GRT-06** Global references do not install packages, fetch remote assets, mutate the project theme, execute during browsing or autonomously generate multiple scenes.
 
+### Project soundtrack and sequence layout
+
+**FR-108** New-project creation and the sequence page both offer an optional soundtrack. Native selection copies one audio file into `assets/audio/`, records a content hash and extracts duration with the existing bounded ffprobe path. The step is skippable and may be completed later. The frontend never retains the original filesystem path after the copy.
+
+**FR-109** When a soundtrack is attached, the Create composer shows a coverage ring of fitted scene-slot time versus soundtrack duration. A dashed stroke counts planned but unlocked duration; a solid stroke counts rendered clips fitted to a slot. The ring is not an AI-job percentage. Overshoot parks at 100% with a warning and blocks Phase 8 export until the user shortens a slot or accepts a hold or silent tail.
+
+**FR-110** The project owns at most one soundtrack and one offset. Scene slots are absolute times on that file. Dragging the waveform sideways updates only the offset. Concatenating independent clip durations must not shift later narration.
+
+**FR-111** A rendered clip shorter than its slot holds the last frame until the next marker; the hold is visible on the sequence track. A clip longer than its slot blocks export for that scene until the user retargets the scene or moves the marker. Playback-rate stretching of picture or voice-over is forbidden.
+
+**FR-112** Compact Play on the active project row opens the sequence layout. The control does not expand or collapse the folder and does not start a final-quality render.
+
+**FR-113** The sequence concatenated player uses the full width remaining beside the main sidebar. It plays retained 854 × 480, 15 FPS scene previews in `sceneOrder` with the soundtrack overlaid at the stored offset. A scene without a current preview is a gap with an explicit render-this-scene action, never a 720p or 1080p job.
+
+**FR-114** Directly under the player, an audio waveform sits above scene blocks, hold tails and a shared playhead. Clicking a gutter between two blocks selects that join and lets the user choose Cut, Fade or Crossfade. Default is Cut. Transition type is not chosen from a side inspector.
+
+**FR-115** Sequence Play stitches existing previews without Manim. Render preview encodes a bounded 480p/15 FFmpeg stitch with the chosen transitions and muxed soundtrack so Fade and Crossfade can be judged. Export remains the existing 720p or 1080p final path, then applies the same joins and muxes the same soundtrack. The two jobs are separately labelled.
+
+**FR-116** Project-row Trash is not scene or draft deletion. After confirmation the user may remove the project from Studio recents, leaving the folder untouched, or move the project folder to the operating-system trash. Scene-owned files use the operating-system trash as specified by FR-013 and Decision 0025; draft tasks continue to use `.trash/tasks` as specified by FR-094.
+
+**FR-117** Sequence Play and Render preview are disabled while a scene render, export or reference preview already owns the renderer, and when rendering dependencies are not ready.
+
+**FR-118** Phase 8 does not transcribe audio, attach per-scene audio files, add transition duration, elastic-stretch media, restore `TimelinePanel` in the Academia edit shell or expose unrestricted filesystem or shell access to the frontend.
+
+**SEQ-01** After native selection, the soundtrack identity is the project-relative copy plus content hash. Later commands accept that identity only.
+
+**SEQ-02** Offset is a single signed seconds value relative to sequence time zero. The UI snaps to zero and the playhead. First-word snap is deferred with silence detection.
+
+**SEQ-03** Sequence Play never re-renders scenes at 480p solely to open the page; it reuses retained preview MP4s.
+
+**SEQ-04** Render preview writes a disposable 480p/15 stitch under the project cache, not `exports/`. A failed or cancelled stitch must not delete the last successful final export.
+
+**SEQ-05** Export 720p or 1080p uses the Parameters preset, final-mode scene cache identity from Phase 6, the stored offset, soundtrack hash and ordered transition list.
+
+**SEQ-06** Gutters are the only transition control. Allowlisted types are `cut`, `fade` and `crossfade`. Unknown values are rejected.
+
+**SEQ-07** Fade and Crossfade are duration-neutral per EX-08. Cut adds no picture overlap. Voice-over remains one continuous file.
+
+**SEQ-08** Project removal confirmation names the two outcomes in FR-116. The command surface does not provide a generic delete-path API.
+
 ---
 
 ## 21. Non-functional requirements
@@ -1370,7 +1463,7 @@ Every planning and render job must produce identifiable stage or job evidence. A
 
 ### NFR-07: Privacy
 
-No project code, asset or video leaves the computer during manual rendering. Future AI transmission must be an explicit action and limited to the approved planning context.
+No project code, asset, soundtrack or video leaves the computer during manual rendering, sequence preview or export. Future AI transmission must be an explicit action and limited to the approved planning context. Phase 8 does not transcribe or upload the soundtrack.
 
 ### NFR-08: Data preservation
 
@@ -1724,6 +1817,12 @@ Deliverables: the same pin-current-frame control in Sol and Terra scene chats af
 
 Success criterion: after the initial scene Preview exists, a user can stay on Sol or Terra, pin one Preview moment, pin a second, submit a bounded follow-up and receive a reviewable Manim diff grounded to those times. Gemma still inspects frames; Sol and Terra still write source only through the existing diff review.
 
+### Phase 8: Project soundtrack and sequence layout — implemented locally; native acceptance pending
+
+Deliverables: optional soundtrack copy into `assets/audio/` at create or from the sequence page; duration via bounded ffprobe; composer coverage ring; one offset; hold-to-slot fitting; project-row Play and Trash; a dedicated full-width sequence page with waveform, scene blocks and gutter-chosen Cut/Fade/Crossfade; 480p preview stitch; 720p/1080p export mux per EX-07 and EX-08; ID-bounded Tauri commands listed in section 18.
+
+Success criterion: the user can skip or attach one soundtrack, fill fitted scene slots against its duration, open Play, drag the waveform to the first word, set joins on the timeline gutters, audition at 480p and export 720p or 1080p with the original voice-over muxed at that offset. No transcription, multi-track mix or edit-shell timeline restoration is required.
+
 ---
 
 ## 24. MVP acceptance criteria
@@ -1747,6 +1846,8 @@ The MVP is complete when the client can:
 13. Export the ordered scenes as one MP4.
 14. Access the scene source files directly from the project folder.
 15. Continue using the application after a scene render crashes.
+
+Phase 8 soundtrack mux and sequence audition are specified in this PRD and tracked in the implementation ledger. They are not required to close the current native-acceptance matrix for Phase 6 silent export.
 
 ---
 
@@ -1854,6 +1955,9 @@ The Phase 4.2 template pack is original EVS work. Generative Manim, Math-To-Mani
 * Two mandatory approval gates separate educational correctness from production readiness.
 * AI educational planning precedes final export, while AI code generation and repair follow the reliable manual export milestone.
 * Direct upstream code reuse is deferred and must retain its license obligations if introduced later.
+* Phase 6 silent ordered concat remains the implemented export baseline. Phase 8 adds at most one project soundtrack as the clock, one offset and three duration-neutral picture transitions. See [Decision 0024](decisions/0024-project-soundtrack-and-sequence-layout.md).
+* The sequence layout is the whole-project concatenated player: full width beside the sidebar, transitions chosen on timeline gutters, 480p audition versus 720p/1080p export. Decision 0014 still hides `TimelinePanel` in the Academia edit shell.
+* Project-row Trash removes the project from recents or sends the folder to the operating-system trash; it does not reuse draft `.trash/tasks` paths. Confirmed scene deletion also uses the operating-system trash (Decision 0025).
 
 ---
 

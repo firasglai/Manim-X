@@ -11,6 +11,7 @@ from renderer_agent.rendering.engine import (
     build_render_environment,
     build_render_evidence,
     classify_render_error,
+    strip_windows_extended_prefix,
 )
 from renderer_agent.rendering.models import RenderMode, RenderRequest
 
@@ -31,6 +32,10 @@ def test_strips_windows_verbatim_prefix_from_manim_working_directory():
     value = Path(r"\\?\C:\projects\demo\logs\render-jobs\job_one")
     expected = Path(r"C:\projects\demo\logs\render-jobs\job_one") if sys.platform == "win32" else value
     assert _manim_working_directory(value) == expected
+    assert strip_windows_extended_prefix(value) == str(expected)
+    assert strip_windows_extended_prefix(r"\\?\UNC\server\share\clip.mp4") == (
+        r"\\server\share\clip.mp4" if sys.platform == "win32" else r"\\?\UNC\server\share\clip.mp4"
+    )
 
 
 def test_render_environment_drops_secrets():

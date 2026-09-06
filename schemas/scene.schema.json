@@ -43,6 +43,20 @@
                                                         ],
                                                "minimum":  0
                                            },
+                       "slotStartSeconds":  {
+                                                "type":  [
+                                                             "number",
+                                                             "null"
+                                                         ],
+                                                "minimum":  0
+                                            },
+                       "transitionOut":  {
+                                             "enum":  [
+                                                          "cut",
+                                                          "fade",
+                                                          "crossfade"
+                                                      ]
+                                         },
                        "previewPath":  {
                                            "type":  [
                                                         "string",

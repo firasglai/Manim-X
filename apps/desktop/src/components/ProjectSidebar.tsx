@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Folder, FolderOpen, FolderSearch, LayoutTemplate, LoaderCircle, MessageSquareText, PanelLeftClose, Plus, Settings2, Trash2 } from "lucide-react";
+import { Folder, FolderOpen, FolderSearch, LayoutTemplate, LoaderCircle, MessageSquareText, PanelLeftClose, Play, Plus, Settings2, Trash2 } from "lucide-react";
 import type { SceneSummary } from "../state/studioStore";
 import type { SceneTask } from "../types/agent";
 
@@ -20,6 +20,10 @@ interface Props {
   onCreateProject: () => void;
   onOpenProject: () => void;
   onOpenTemplates?: () => void;
+  onOpenSequence?: () => void;
+  onRemoveProject?: (path: string) => void;
+  sequenceActive?: boolean;
+  rendererBusy?: boolean;
   onOpenRecent: (path: string) => void;
   onNewChat: () => void;
   onSelectScene: (sceneId: string, taskId: string | null) => void;
@@ -96,10 +100,16 @@ export function ProjectSidebar(props: Props) {
         const expanded = expandedPath === path;
         const active = path === activeProjectPath;
         return <section className={`project-tree-group ${active ? "is-active" : ""}`} key={path}>
-          <button type="button" className="project-folder-row" aria-expanded={expanded} title={path === SAMPLE_PATH ? props.activeProject : path} onClick={() => toggleProject(path)}>
-            {expanded ? <FolderOpen size={16}/> : <Folder size={16}/>}
-            <span>{active ? props.activeProject : projectName(path)}</span>
-          </button>
+          <div className="project-folder-row">
+            <button type="button" className="project-folder-toggle" aria-expanded={expanded} title={path === SAMPLE_PATH ? props.activeProject : path} onClick={() => toggleProject(path)}>
+              {expanded ? <FolderOpen size={16}/> : <Folder size={16}/>}
+              <span>{active ? props.activeProject : projectName(path)}</span>
+            </button>
+            <span className="project-row-actions">
+              {active && <button type="button" className={props.sequenceActive ? "is-active" : ""} aria-label="Open sequence layout" title="Open sequence layout" aria-pressed={props.sequenceActive} onClick={(event) => { event.stopPropagation(); props.onOpenSequence?.(); }}><Play size={13}/></button>}
+              {path !== SAMPLE_PATH && <button type="button" aria-label={`Remove ${active ? props.activeProject : projectName(path)} from Studio`} title="Remove from Studio" onClick={(event) => { event.stopPropagation(); props.onRemoveProject?.(path); }}><Trash2 size={13}/></button>}
+            </span>
+          </div>
 
           {expanded && <div className="project-scene-chats">
             {!active && <p>Opening project…</p>}

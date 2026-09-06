@@ -25,7 +25,13 @@ from renderer_agent.exporting import (
 )
 from renderer_agent.protocol import AgentError, completed, event, failed
 from renderer_agent.rendering import RenderController, RenderMode, RenderRequest, compute_render_hash
-from renderer_agent.rendering.engine import build_render_environment
+from renderer_agent.rendering.engine import build_render_environment, strip_windows_extended_prefix
+from renderer_agent.sequence import (
+    SequenceClip,
+    SequenceSoundtrack,
+    assemble_sequence,
+    parse_transition,
+)
 
 
 @dataclass
@@ -49,6 +55,10 @@ class ExportScene:
     scene_id: str
     code_path: Path
     class_name: str
+    slot_start: float = 0.0
+    slot_duration: float = 0.0
+    clip_duration: float = 0.0
+    transition_out: str = "cut"
 
 
 @dataclass
@@ -63,6 +73,21 @@ class QueuedExport:
     height: int
     frame_rate: int
     timeout_seconds: float | None
+    soundtrack: SequenceSoundtrack | None = None
+    cancelled: bool = False
+
+
+@dataclass
+class QueuedSequencePreview:
+    request_id: str
+    job_id: str
+    project_path: Path
+    project_id: str
+    clips: list[SequenceClip]
+    width: int
+    height: int
+    frame_rate: int
+    soundtrack: SequenceSoundtrack | None = None
     cancelled: bool = False
 
 
@@ -71,9 +96,9 @@ class RenderJobManager:
 
     def __init__(self, emit: Callable[[dict[str, Any]], None]) -> None:
         self._emit = emit
-        self._queue: queue.Queue[QueuedRender | QueuedExport | None] = queue.Queue()
-        self._jobs: dict[str, QueuedRender | QueuedExport] = {}
-        self._active: QueuedRender | QueuedExport | None = None
+        self._queue: queue.Queue[QueuedRender | QueuedExport | QueuedSequencePreview | None] = queue.Queue()
+        self._jobs: dict[str, QueuedRender | QueuedExport | QueuedSequencePreview] = {}
+        self._active: QueuedRender | QueuedExport | QueuedSequencePreview | None = None
         self._controller: RenderController | None = None
         self._lock = threading.Lock()
         self._closed = False
@@ -108,6 +133,22 @@ class RenderJobManager:
         self._queue.put(job)
         return job.job_id
 
+    def submit_sequence_preview(self, request_id: str, params: Any) -> str:
+        job = parse_sequence_preview_job(request_id, params)
+        with self._lock:
+            if self._closed:
+                raise ValueError("The render queue is shutting down.")
+            if job.job_id in self._jobs:
+                raise ValueError(f"Sequence preview job {job.job_id!r} already exists.")
+            self._jobs[job.job_id] = job
+        self._emit(event(request_id, "queued", {
+            "jobId": job.job_id,
+            "kind": "sequencePreview",
+            "projectId": job.project_id,
+        }))
+        self._queue.put(job)
+        return job.job_id
+
     def cancel(self, job_id: str) -> dict[str, Any]:
         with self._lock:
             job = self._jobs.get(job_id)
@@ -121,9 +162,7 @@ class RenderJobManager:
         if controller:
             controller.cancel()
         elif not active:
-            message = failed(job.request_id, AgentError("CANCELLED", "Rendering was cancelled before it started."))
-            message["result"] = {"jobId": job.job_id, "sceneId": job.scene_id}
-            self._emit(message)
+            self._emit(_cancelled_message(job, "Rendering was cancelled before it started."))
         return {"jobId": job_id, "accepted": True, "previousState": "running" if active else "queued"}
 
     def shutdown(self) -> None:
@@ -139,9 +178,7 @@ class RenderJobManager:
         if controller:
             controller.cancel()
         for job in queued:
-            message = failed(job.request_id, AgentError("CANCELLED", "Agent shutdown cancelled the job."))
-            message["result"] = {"jobId": job.job_id, "sceneId": job.scene_id}
-            self._emit(message)
+            self._emit(_cancelled_message(job, "Agent shutdown cancelled the job."))
         self._queue.put(None)
         self._worker.join(timeout=5)
 
@@ -155,6 +192,9 @@ class RenderJobManager:
                 continue
             if isinstance(job, QueuedExport):
                 self._run_export(job)
+                continue
+            if isinstance(job, QueuedSequencePreview):
+                self._run_sequence_preview(job)
                 continue
             controller = RenderController()
             with self._lock:
@@ -300,22 +340,47 @@ class RenderJobManager:
                 "percentage": 92, "totalScenes": len(final_results),
             }))
             assembled = job_root / "assembled.mp4"
-            concatenate_videos(normalized, assembled, lambda: job.cancelled)
+            clips = []
+            for index, (scene, target) in enumerate(zip(job.scenes, normalized)):
+                clip_duration = job.scenes[index].clip_duration or (probe_media_duration_ms(target) or 0) / 1000.0
+                slot_duration = scene.slot_duration if scene.slot_duration > 0 else clip_duration
+                clips.append(SequenceClip(
+                    scene.scene_id, target, scene.slot_start, slot_duration, clip_duration, scene.transition_out,
+                ))
+            needs_picture_fit = job.soundtrack is not None or any(
+                clip.transition_out != "cut" or abs(clip.slot_duration - clip.clip_duration) > 0.05
+                for clip in clips
+            )
+            if needs_picture_fit:
+                assemble_sequence(
+                    clips, assembled, job.width, job.height, job.frame_rate,
+                    lambda: job.cancelled, job.soundtrack,
+                )
+            else:
+                concatenate_videos(normalized, assembled, lambda: job.cancelled)
             destination = install_export(
                 assembled, job.project_path / "exports", job.project_title, job.job_id
             )
             media = probe_export(destination)
             scene_hashes = [str(result["renderHash"]) for result in final_results]
+            transitions = [scene.transition_out for scene in job.scenes[:-1]]
             export_result = {
                 "exportId": f"export_{uuid4().hex}",
                 "path": str(destination),
                 "sceneIds": [scene.scene_id for scene in job.scenes],
                 "renderHash": compute_export_hash(
-                    scene_hashes, job.width, job.height, job.frame_rate
+                    scene_hashes, job.width, job.height, job.frame_rate,
+                    job.soundtrack.content_hash if job.soundtrack else None,
+                    job.soundtrack.offset_seconds if job.soundtrack else None,
+                    transitions or None,
                 ),
                 "createdAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
                 **media,
             }
+            if job.soundtrack is not None:
+                export_result["soundtrackContentHash"] = job.soundtrack.content_hash
+                export_result["soundtrackOffsetSeconds"] = job.soundtrack.offset_seconds
+                export_result["transitions"] = transitions
             self._emit(completed(job.request_id, {
                 "jobId": job.job_id, "kind": "export", "projectId": job.project_id,
                 "durationMs": round((time.monotonic() - started) * 1000),
@@ -334,7 +399,61 @@ class RenderJobManager:
             shutil.rmtree(job_root, ignore_errors=True)
             self._finish(job)
 
-    def _finish(self, job: QueuedRender | QueuedExport) -> None:
+    def _run_sequence_preview(self, job: QueuedSequencePreview) -> None:
+        started = time.monotonic()
+        job_root = job.project_path / ".cache" / "sequence-previews" / job.job_id
+        try:
+            job_root.mkdir(parents=True, exist_ok=True)
+            total = len(job.clips)
+            self._emit(event(job.request_id, "started", {
+                "jobId": job.job_id, "kind": "sequencePreview", "stage": "normalizingScene",
+                "sceneIndex": 1 if total else 0, "totalScenes": total, "percentage": 0,
+                "sceneId": job.clips[0].scene_id if job.clips else None,
+            }))
+
+            def on_progress(scene_id: str, scene_index: int, total_scenes: int, percentage: int, stage: str) -> None:
+                self._emit(event(job.request_id, "progress", {
+                    "jobId": job.job_id, "kind": "sequencePreview", "stage": stage,
+                    "sceneId": scene_id, "sceneIndex": scene_index, "totalScenes": total_scenes,
+                    "percentage": percentage,
+                    "durationMs": round((time.monotonic() - started) * 1000),
+                }))
+
+            destination = job.project_path / ".cache" / "sequence-previews" / "sequence-preview.mp4"
+            assemble_sequence(
+                job.clips, job_root / "assembled.mp4", job.width, job.height, job.frame_rate,
+                lambda: job.cancelled, job.soundtrack, on_progress,
+            )
+            if job.cancelled:
+                raise ExportCancelled("Sequence preview was cancelled.")
+            temporary = destination.with_suffix(".mp4.tmp")
+            shutil.copy2(job_root / "assembled.mp4", temporary)
+            os.replace(temporary, destination)
+            media = probe_export(destination)
+            self._emit(completed(job.request_id, {
+                "jobId": job.job_id, "kind": "sequencePreview", "projectId": job.project_id,
+                "durationMs": round((time.monotonic() - started) * 1000),
+                "videoPath": str(destination.resolve()),
+                "durationSeconds": media["durationSeconds"],
+                "width": media["width"], "height": media["height"], "fps": media["fps"],
+            }))
+        except ExportCancelled:
+            message = failed(job.request_id, AgentError("CANCELLED", "Sequence preview was cancelled."))
+            message["result"] = {"jobId": job.job_id, "kind": "sequencePreview"}
+            self._emit(message)
+        except ExportFailure as exc:
+            message = failed(job.request_id, AgentError(exc.category, exc.message, exc.details))
+            message["result"] = {"jobId": job.job_id, "kind": "sequencePreview"}
+            self._emit(message)
+        except Exception as exc:
+            message = failed(job.request_id, AgentError("EXPORT_ERROR", "Sequence preview failed.", str(exc)))
+            message["result"] = {"jobId": job.job_id, "kind": "sequencePreview"}
+            self._emit(message)
+        finally:
+            shutil.rmtree(job_root, ignore_errors=True)
+            self._finish(job)
+
+    def _finish(self, job: QueuedRender | QueuedExport | QueuedSequencePreview) -> None:
         with self._lock:
             self._jobs.pop(job.job_id, None)
             if self._active is job:
@@ -412,7 +531,13 @@ def parse_export_job(request_id: str, params: Any) -> QueuedExport:
         source = (project / code_path).resolve(strict=True)
         if not source.is_file() or not is_within(source, project):
             raise ValueError("Export scene source escaped the project.")
-        scenes.append(ExportScene(scene_id, source, class_name))
+        scenes.append(ExportScene(
+            scene_id, source, class_name,
+            _optional_float(value.get("slotStartSeconds"), 0.0),
+            _optional_float(value.get("slotDurationSeconds"), 0.0),
+            _optional_float(value.get("clipDurationSeconds"), 0.0),
+            parse_transition(value.get("transitionOut")),
+        ))
     settings = params.get("renderSettings")
     if not isinstance(settings, dict):
         raise ValueError("Export renderSettings must be an object.")
@@ -432,7 +557,99 @@ def parse_export_job(request_id: str, params: Any) -> QueuedExport:
     return QueuedExport(
         request_id, job_id, project, project_id, project_title, scenes,
         width, height, fps, float(timeout) if timeout is not None else None,
+        parse_soundtrack(project, params.get("soundtrack")),
     )
+
+
+def parse_sequence_preview_job(request_id: str, params: Any) -> QueuedSequencePreview:
+    if not isinstance(params, dict):
+        raise ValueError("renderSequencePreview params must be an object.")
+    project_path = params.get("projectPath")
+    project_id = params.get("projectId")
+    scenes_value = params.get("scenes")
+    if not isinstance(project_path, str) or not isinstance(project_id, str) or not project_path.strip():
+        raise ValueError("Sequence preview identity is incomplete.")
+    if not isinstance(scenes_value, list) or not scenes_value:
+        raise ValueError("Sequence preview requires at least one scene.")
+    project = Path(project_path).resolve(strict=True)
+    preview_root = (project / "renders" / "previews").resolve()
+    clips: list[SequenceClip] = []
+    for value in scenes_value:
+        if not isinstance(value, dict):
+            raise ValueError("Sequence preview scenes must be objects.")
+        scene_id = value.get("sceneId")
+        if not isinstance(scene_id, str) or not scene_id.strip():
+            raise ValueError("Sequence preview scene IDs are required.")
+        slot_start = _optional_float(value.get("slotStartSeconds"), 0.0)
+        slot_duration = _optional_float(value.get("slotDurationSeconds"), 0.0)
+        clip_duration = _optional_float(value.get("clipDurationSeconds"), 0.0)
+        preview_path = value.get("previewPath")
+        source = None
+        if isinstance(preview_path, str) and preview_path.strip():
+            source = (project / preview_path).resolve(strict=True)
+            if not source.is_file() or not is_within(source, preview_root):
+                raise ValueError("Sequence preview clips must be retained preview MP4s.")
+        clips.append(SequenceClip(
+            scene_id, source, slot_start, slot_duration or clip_duration, clip_duration,
+            parse_transition(value.get("transitionOut")),
+        ))
+    width, height, fps = params.get("width"), params.get("height"), params.get("fps")
+    if not all(isinstance(value, int) for value in (width, height, fps)):
+        raise ValueError("Sequence preview settings must be integers.")
+    if width < 2 or height < 2 or fps != 15 or max(width, height) > 854 or min(width, height) > 480:
+        raise ValueError("Sequence preview must stay at bounded 480p / 15 FPS.")
+    job_id = params.get("jobId") or f"seqprev_{uuid4().hex}"
+    if not isinstance(job_id, str):
+        raise ValueError("jobId must be a string.")
+    return QueuedSequencePreview(
+        request_id, job_id, project, project_id, clips, width, height, fps,
+        parse_soundtrack(project, params.get("soundtrack")),
+    )
+
+
+def parse_soundtrack(project: Path, value: Any) -> SequenceSoundtrack | None:
+    if value in (None, {}):
+        return None
+    if not isinstance(value, dict):
+        raise ValueError("Soundtrack identity must be an object.")
+    relative = value.get("relativePath")
+    content_hash = value.get("contentHash")
+    duration = value.get("durationSeconds")
+    offset = value.get("offsetSeconds", 0)
+    if not isinstance(relative, str) or not relative.startswith("assets/audio/"):
+        raise ValueError("Soundtrack path must be project-owned under assets/audio/.")
+    if ".." in relative or not isinstance(content_hash, str) or len(content_hash) != 64:
+        raise ValueError("Soundtrack identity is invalid.")
+    if not isinstance(duration, (int, float)) or duration <= 0:
+        raise ValueError("Soundtrack duration is invalid.")
+    if not isinstance(offset, (int, float)) or not math.isfinite(offset):
+        raise ValueError("Soundtrack offset is invalid.")
+    path = (project / relative).resolve(strict=True)
+    audio_root = (project / "assets" / "audio").resolve()
+    if not path.is_file() or not is_within(path, audio_root):
+        raise ValueError("Soundtrack escaped the project audio folder.")
+    return SequenceSoundtrack(path, content_hash, float(duration), float(offset), str(value.get("coveragePolicy") or "block"))
+
+
+def _optional_float(value: Any, default: float) -> float:
+    if value is None:
+        return default
+    if isinstance(value, (int, float)) and math.isfinite(value):
+        return float(value)
+    raise ValueError("Numeric sequence fields must be finite numbers.")
+
+
+def _cancelled_message(job: QueuedRender | QueuedExport | QueuedSequencePreview, text: str) -> dict[str, Any]:
+    payload = failed(job.request_id, AgentError("CANCELLED", text))
+    result: dict[str, Any] = {"jobId": job.job_id}
+    if isinstance(job, QueuedRender):
+        result["sceneId"] = job.scene_id
+    elif isinstance(job, QueuedExport):
+        result["kind"] = "export"
+    else:
+        result["kind"] = "sequencePreview"
+    payload["result"] = result
+    return payload
 
 
 def is_within(path: Path, parent: Path) -> bool:
@@ -468,8 +685,15 @@ def install_successful_render(job: QueuedRender, source: Path) -> dict[str, Any]
     if job.mode is RenderMode.PREVIEW:
         thumbnail = thumbnail_dir / f"{job.scene_id}.png"
         thumbnail_tmp = thumbnail.with_name(f".{job.scene_id}.tmp.png")
-        command = ["ffmpeg", "-y", "-i", str(destination), "-frames:v", "1", str(thumbnail_tmp)]
-        process = subprocess.run(command, capture_output=True, text=True, shell=False, timeout=30, check=False)
+        command = [
+            "ffmpeg", "-y", "-i", strip_windows_extended_prefix(destination),
+            "-frames:v", "1", strip_windows_extended_prefix(thumbnail_tmp),
+        ]
+        process = subprocess.run(
+            command, cwd=strip_windows_extended_prefix(destination.parent),
+            capture_output=True, text=True, shell=False, timeout=30, check=False,
+            env=build_render_environment(),
+        )
         if process.returncode == 0 and thumbnail_tmp.is_file():
             os.replace(thumbnail_tmp, thumbnail)
             thumbnail_path = str(thumbnail.resolve())
@@ -485,11 +709,12 @@ def install_successful_render(job: QueuedRender, source: Path) -> dict[str, Any]
 def probe_media_duration_ms(path: Path) -> int | None:
     command = [
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1", str(path),
+        "-of", "default=noprint_wrappers=1:nokey=1", strip_windows_extended_prefix(path),
     ]
     try:
         process = subprocess.run(
             command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            cwd=strip_windows_extended_prefix(path.parent),
             env=build_render_environment(), shell=False, timeout=10, check=False,
         )
         seconds = float(process.stdout.strip()) if process.returncode == 0 else math.nan

@@ -158,6 +158,51 @@
                                                                     "additionalProperties":  false
                                                                 }
                                                             ]
-                                              }
+                                              },
+                       "soundtrack":  {
+                                          "oneOf":  [
+                                                        {
+                                                            "type":  "null"
+                                                        },
+                                                        {
+                                                            "type":  "object",
+                                                            "additionalProperties":  false,
+                                                            "required":  [
+                                                                             "relativePath",
+                                                                             "contentHash",
+                                                                             "durationSeconds",
+                                                                             "offsetSeconds"
+                                                                         ],
+                                                            "properties":  {
+                                                                               "relativePath":  {
+                                                                                                    "type":  "string",
+                                                                                                    "pattern":  "^assets/audio/[A-Za-z0-9._-]+$"
+                                                                                                },
+                                                                               "contentHash":  {
+                                                                                                   "type":  "string",
+                                                                                                   "pattern":  "^[a-f0-9]{64}$"
+                                                                                               },
+                                                                               "durationSeconds":  {
+                                                                                                       "type":  "number",
+                                                                                                       "exclusiveMinimum":  0
+                                                                                                   },
+                                                                               "offsetSeconds":  {
+                                                                                                     "type":  "number"
+                                                                                                 },
+                                                                               "originalFilename":  {
+                                                                                                         "type":  "string",
+                                                                                                         "minLength":  1
+                                                                                                     },
+                                                                               "coveragePolicy":  {
+                                                                                                      "enum":  [
+                                                                                                                   "block",
+                                                                                                                   "hold",
+                                                                                                                   "silentTail"
+                                                                                                               ]
+                                                                                                  }
+                                                                           }
+                                                        }
+                                                    ]
+                                      }
                    }
 }

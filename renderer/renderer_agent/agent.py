@@ -98,6 +98,17 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                     writer.emit(completed(request_id, visual_qa.cancel(params["runId"])))
                 elif method == "exportProject":
                     jobs.submit_export(request_id, params)
+                elif method == "renderSequencePreview":
+                    jobs.submit_sequence_preview(request_id, params)
+                elif method == "probeMediaDuration":
+                    if not isinstance(params, dict) or not isinstance(params.get("path"), str):
+                        raise ValueError("probeMediaDuration requires a path string.")
+                    from pathlib import Path
+                    from renderer_agent.jobs import probe_media_duration_ms
+                    milliseconds = probe_media_duration_ms(Path(params["path"]))
+                    if milliseconds is None:
+                        raise ValueError("The media duration could not be measured.")
+                    writer.emit(completed(request_id, {"durationSeconds": milliseconds / 1000.0}))
                 elif method == "cancelJob":
                     if not isinstance(params, dict) or not isinstance(params.get("jobId"), str):
                         raise ValueError("cancelJob requires a jobId string.")

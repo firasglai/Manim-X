@@ -63,6 +63,10 @@ The active project style is an immutable version-3 planning artifact stored unde
 
 Export mismatch acknowledgment carries only the active style hash and computed scene IDs. Rust recomputes both before submitting the existing isolated export request.
 
+## Project soundtrack and sequence layout
+
+React may attach one soundtrack only through a native dialog plus `attach_project_soundtrack(sourcePath)`. Rust copies the file into `assets/audio/`, hashes it, and later commands accept that project-owned identity only. Duration uses the existing bounded ffprobe path. Sequence Play is a dedicated full-width page beside the main sidebar; it reuses retained 480p/15 previews. `render_sequence_preview` and `export_project` concatenate through the persistent Python agent into isolated FFmpeg, writing the audition stitch under `.cache/sequence-previews/` rather than `exports/`. Scene code still never runs in the persistent agent. Compact project-row Play opens that page; Trash confirms recents-only removal or the operating-system trash and does not reuse draft `.trash` paths. Confirmed scene deletion sends scene-owned files to the operating-system trash.
+
 ## Deferred boundary
 
 PDF/OCR ingestion, multi-file LaTeX, URL fetching, embeddings, vector databases, unrestricted source browsing, cloud services, authentication changes, collaboration and multi-scene generation remain unreachable. Phase 5A.1 remains local, user-approved, task-scoped and single-scene.

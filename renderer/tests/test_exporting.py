@@ -63,3 +63,77 @@ def test_export_hash_changes_with_order_quality_or_fps():
     assert first != exporting.compute_export_hash(["b", "a"], 1280, 720, 30)
     assert first != exporting.compute_export_hash(["a", "b"], 1920, 1080, 30)
     assert first != exporting.compute_export_hash(["a", "b"], 1280, 720, 60)
+
+
+def test_export_hash_changes_with_soundtrack_identity_and_keeps_silent_default():
+    silent = exporting.compute_export_hash(["a", "b"], 1920, 1080, 30)
+    muxed = exporting.compute_export_hash(["a", "b"], 1920, 1080, 30, "c" * 64, 1.25, ["cut"])
+    shifted = exporting.compute_export_hash(["a", "b"], 1920, 1080, 30, "c" * 64, 0.0, ["cut"])
+    faded = exporting.compute_export_hash(["a", "b"], 1920, 1080, 30, "c" * 64, 1.25, ["crossfade"])
+    assert silent != muxed
+    assert muxed != shifted
+    assert muxed != faded
+    assert exporting.compute_export_hash(["a", "b"], 1920, 1080, 30) == silent
+
+
+def test_concat_list_uses_relative_names_inside_the_job_and_file_uris_outside(tmp_path, monkeypatch):
+    work = tmp_path / "job"
+    work.mkdir()
+    inside = work / "normalized-0001.mp4"
+    inside.write_bytes(b"a")
+    outside = tmp_path / "other" / "clip.mp4"
+    outside.parent.mkdir()
+    outside.write_bytes(b"b")
+    captured: dict[str, str] = {}
+
+    def fake_run(command, cwd, cancelled, stage):
+        captured["list"] = (work / "concat.txt").read_text(encoding="utf-8")
+        captured["stage"] = stage
+        (work / "out.mp4").write_bytes(b"out")
+
+    monkeypatch.setattr(exporting, "_run_ffmpeg", fake_run)
+    exporting.concatenate_videos([inside, outside], work / "out.mp4", lambda: False)
+    assert captured["stage"] == "concatenation"
+    assert "file 'normalized-0001.mp4'\n" in captured["list"]
+    assert f"file 'file:{outside.resolve().as_posix()}'\n" in captured["list"] or "file 'file:" in captured["list"]
+    assert "file 'C:" not in captured["list"]
+    assert "file 'c:" not in captured["list"]
+    assert "\\\\?\\" not in captured["list"]
+
+
+def test_run_ffmpeg_strips_windows_extended_prefix(tmp_path, monkeypatch):
+    import sys
+
+    if sys.platform != "win32":
+        pytest.skip("Windows extended-path shim regression")
+    work = tmp_path / "job"
+    work.mkdir()
+    source = work / "source.mp4"
+    destination = work / "normalized.mp4"
+    source.write_bytes(b"src")
+    extended_cwd = Path("\\\\?\\" + str(work.resolve()).removeprefix("\\\\?\\"))
+    extended_source = Path("\\\\?\\" + str(source.resolve()).removeprefix("\\\\?\\"))
+    captured: dict[str, object] = {}
+
+    class FakeProcess:
+        returncode = 0
+
+        def poll(self):
+            return 0
+
+    def fake_popen(command, cwd=None, **kwargs):
+        captured["command"] = list(command)
+        captured["cwd"] = Path(cwd) if cwd is not None else None
+        destination.write_bytes(b"ok")
+        return FakeProcess()
+
+    monkeypatch.setattr(exporting.subprocess, "Popen", fake_popen)
+    exporting._run_ffmpeg(
+        ["ffmpeg", "-y", "-i", str(extended_source), str(destination)],
+        extended_cwd,
+        lambda: False,
+        "normalization",
+    )
+    assert "\\\\?\\" not in str(captured["cwd"])
+    assert all("\\\\?\\" not in part for part in captured["command"])
+    assert Path(captured["command"][3]) == source.resolve() or Path(captured["command"][3]) == source

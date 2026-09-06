@@ -6,7 +6,7 @@ Date: 2026-08-12
 
 The approved screenshot-driven Academia Studio layout replaces the existing dense workspace with a minimal three-panel shell: project and scene navigation on the left, AI Chat in the center, and Preview plus Manim code on the right. The requested composition explicitly removes the visible Timeline and bottom workspace gadget.
 
-FR-095 currently states that the whole-project timeline remains present while scene-history selection restores scene-local Preview and playhead state. Hiding the Timeline is therefore an intentional presentation-level deviation until the PRD is amended or the panel is restored.
+FR-095 currently states that the whole-project timeline remains present while scene-history selection restores scene-local Preview and playhead state. Hiding the Timeline is therefore an intentional presentation-level deviation until the PRD is amended or the panel is restored. [Decision 0024](0024-project-soundtrack-and-sequence-layout.md) is that amendment: the whole-project player is the sequence page, not a restored edit-shell `TimelinePanel`.
 
 ## Decision
 
@@ -20,7 +20,7 @@ FR-095 currently states that the whole-project timeline remains present while sc
 
 - The requested minimal shell matches the supplied visual reference and avoids duplicate workspace controls.
 - Timeline scrubbing, visible whole-project sequencing, and bottom-bar actions are unavailable from the primary shell while this decision is active.
-- Automated scene/playback state remains covered, but FR-095 cannot be considered release-acceptance complete until this deviation is incorporated into the PRD or the visible Timeline is restored and accepted natively.
+- Automated scene/playback state remains covered. FR-095 is amended by Decision 0024: the sequence page is the specified whole-project player; this decision still hides `TimelinePanel` in the Academia edit shell.
 
 ## Affected requirements
 

@@ -11,7 +11,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Callable
 
-from renderer_agent.rendering.engine import build_render_environment, _terminate_process_tree
+from renderer_agent.rendering.engine import (
+    build_render_environment,
+    strip_windows_extended_prefix,
+    _terminate_process_tree,
+)
 
 
 class ExportCancelled(RuntimeError):
@@ -40,9 +44,9 @@ def normalize_video(
         f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps={fps}"
     )
     command = [
-        "ffmpeg", "-y", "-i", str(source), "-an", "-vf", filter_graph,
+        "ffmpeg", "-y", "-i", strip_windows_extended_prefix(source), "-an", "-vf", filter_graph,
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(fps),
-        "-movflags", "+faststart", str(destination),
+        "-movflags", "+faststart", strip_windows_extended_prefix(destination),
     ]
     _run_ffmpeg(command, destination.parent, cancelled, "normalization")
 
@@ -54,12 +58,14 @@ def concatenate_videos(
         raise ExportFailure("EXPORT_VALIDATION_ERROR", "The project has no scene videos to export.")
     destination.parent.mkdir(parents=True, exist_ok=True)
     concat_file = destination.parent / "concat.txt"
+    concat_root = Path(strip_windows_extended_prefix(destination.parent.resolve()))
     concat_file.write_text(
-        "".join(f"file '{_concat_escape(path.resolve())}'\n" for path in sources), encoding="utf-8"
+        "".join(f"file '{_concat_escape(_concat_list_entry(path, concat_root))}'\n" for path in sources),
+        encoding="utf-8",
     )
     command = [
-        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file),
-        "-c", "copy", "-movflags", "+faststart", str(destination),
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", strip_windows_extended_prefix(concat_file),
+        "-c", "copy", "-movflags", "+faststart", strip_windows_extended_prefix(destination),
     ]
     _run_ffmpeg(command, destination.parent, cancelled, "concatenation")
 
@@ -78,11 +84,12 @@ def probe_export(path: Path) -> dict[str, object]:
     command = [
         "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
         "stream=codec_name,pix_fmt,width,height,avg_frame_rate:format=duration,size",
-        "-of", "json", str(path),
+        "-of", "json", strip_windows_extended_prefix(path),
     ]
     try:
         process = subprocess.run(
             command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            cwd=strip_windows_extended_prefix(path.parent),
             env=build_render_environment(), shell=False, timeout=20, check=False,
         )
         payload = json.loads(process.stdout) if process.returncode == 0 else {}
@@ -109,16 +116,32 @@ def probe_export(path: Path) -> dict[str, object]:
     }
 
 
-def compute_export_hash(scene_hashes: list[str], width: int, height: int, fps: int) -> str:
-    payload = {"sceneHashes": scene_hashes, "width": width, "height": height, "fps": fps, "audio": False}
+def compute_export_hash(
+    scene_hashes: list[str],
+    width: int,
+    height: int,
+    fps: int,
+    soundtrack_hash: str | None = None,
+    offset_seconds: float | None = None,
+    transitions: list[str] | None = None,
+) -> str:
+    payload: dict[str, object] = {
+        "sceneHashes": scene_hashes, "width": width, "height": height, "fps": fps, "audio": False,
+    }
+    if soundtrack_hash:
+        payload["audio"] = {"contentHash": soundtrack_hash, "offsetSeconds": offset_seconds or 0.0}
+    if transitions:
+        payload["transitions"] = transitions
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 def _run_ffmpeg(
     command: list[str], cwd: Path, cancelled: Callable[[], bool], stage: str
 ) -> None:
-    stdout_path = cwd / f"ffmpeg-{stage}.stdout.log"
-    stderr_path = cwd / f"ffmpeg-{stage}.stderr.log"
+    safe_cwd = Path(strip_windows_extended_prefix(cwd))
+    safe_command = [strip_windows_extended_prefix(part) for part in command]
+    stdout_path = safe_cwd / f"ffmpeg-{stage}.stdout.log"
+    stderr_path = safe_cwd / f"ffmpeg-{stage}.stderr.log"
     kwargs: dict[str, object] = {}
     if os.name == "nt":
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
@@ -127,7 +150,7 @@ def _run_ffmpeg(
     try:
         with stdout_path.open("w", encoding="utf-8") as stdout, stderr_path.open("w", encoding="utf-8") as stderr:
             process = subprocess.Popen(
-                command, cwd=cwd, env=build_render_environment(), stdin=subprocess.DEVNULL,
+                safe_command, cwd=safe_cwd, env=build_render_environment(), stdin=subprocess.DEVNULL,
                 stdout=stdout, stderr=stderr, text=True, shell=False, **kwargs,
             )
             while process.poll() is None:
@@ -140,12 +163,21 @@ def _run_ffmpeg(
     if process.returncode != 0:
         details = stderr_path.read_text(encoding="utf-8", errors="replace")[-16_000:]
         raise ExportFailure("FFMPEG_ERROR", f"FFmpeg {stage} failed.", details.strip() or None)
-    if not Path(command[-1]).is_file():
+    if not Path(safe_command[-1]).is_file():
         raise ExportFailure("FFMPEG_ERROR", f"FFmpeg {stage} completed without producing an MP4.")
 
 
-def _concat_escape(path: Path) -> str:
-    return path.as_posix().replace("'", "'\\''")
+def _concat_list_entry(source: Path, concat_root: Path) -> str:
+    resolved = Path(strip_windows_extended_prefix(source.resolve()))
+    root = Path(strip_windows_extended_prefix(concat_root))
+    try:
+        return resolved.relative_to(root).as_posix()
+    except ValueError:
+        return f"file:{resolved.as_posix()}"
+
+
+def _concat_escape(value: str) -> str:
+    return value.replace("'", r"'\''")
 
 
 def _rate(value: object) -> float:

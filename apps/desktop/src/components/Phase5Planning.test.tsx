@@ -143,7 +143,8 @@ describe("project AI chat", () => {
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({operation:"modify",prompt:"Make it clearer",targetSceneId:"scene_1"}));
     view.rerender(<EditWorkspace {...baseProps} activeTask={task} status="Educational review"/>);
     expect(screen.getByRole("button",{name:"Approve & continue"})).toBeEnabled();
-    fireEvent.click(screen.getByText("View educational plan details"));
+    fireEvent.click(screen.getByText("Inspect educational plan"));
+    expect(screen.getByRole("heading", { name: "Intent" })).toBeInTheDocument();
     expect(screen.getByLabelText("educational plan artifact")).toHaveValue("intent-brief");
   });
 
@@ -266,6 +267,21 @@ describe("project AI chat", () => {
     expect(onOpenRecent).toHaveBeenCalledWith("C:\\Projects\\Biology");
   });
 
+  it("opens Sequence from Play without collapsing the folder and names Trash as recents removal", () => {
+    const onOpenSequence=vi.fn();
+    const onRemoveProject=vi.fn();
+    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen templatesActive={false} recentPaths={["C:\\Projects\\Physics"]} scenes={[scene]} tasks={[]} activeWorkTaskIds={[]} legacyAvailable={false} legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenTemplates={vi.fn()} onOpenSequence={onOpenSequence} onRemoveProject={onRemoveProject} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
+    const physics=screen.getByRole("button",{name:"Physics"});
+    expect(physics).toHaveAttribute("aria-expanded","true");
+    fireEvent.click(screen.getByRole("button",{name:"Open sequence layout"}));
+    expect(onOpenSequence).toHaveBeenCalled();
+    expect(physics).toHaveAttribute("aria-expanded","true");
+    expect(view.container.querySelector(".project-folder-row .lucide-folder-open")).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Remove Physics from Studio"})).toHaveAttribute("title","Remove from Studio");
+    fireEvent.click(screen.getByRole("button",{name:"Remove Physics from Studio"}));
+    expect(onRemoveProject).toHaveBeenCalledWith("C:\\Projects\\Physics");
+  });
+
   it("orders project chats newest-created-first and truncates long titles before actions", () => {
     const longTitle="A very long explanation of gravitational potential energy and reference frames";
     const newerScene={...scene,id:"scene_2",title:longTitle,createdAt:"2026-08-01T00:00:00Z"};
@@ -316,11 +332,60 @@ describe("project AI chat", () => {
     }};
     render(<EditWorkspace {...baseProps} activeTask={productionTask}/>);
     expect(screen.getByText("Introduction")).toBeInTheDocument();
-    expect(screen.getByText("Tree diagram")).toBeInTheDocument();
+    expect(screen.getAllByText("Tree diagram").length).toBeGreaterThan(0);
     expect(screen.getAllByText("field-reconfiguration").length).toBeGreaterThan(0);
     expect(screen.getByText(/Runtime: manim-physics/)).toBeInTheDocument();
-    expect(screen.getByText(/Manim 0.20.1/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Manim 0.20.1/).length).toBeGreaterThan(0);
     expect(screen.getByText("Inspect phases, areas, and motion")).toBeInTheDocument();
+  });
+
+  it("inspects educational artifacts as readable sections instead of a JSON editor", () => {
+    const educational: SceneTask = {...task, artifacts:{
+      "intent-brief":{...task.artifacts["intent-brief"], content:{coreClaim:"A derivative is instantaneous slope.",audience:"Beginners",language:"en",durationSeconds:30,learningObjectives:["Understand slope"],priorKnowledge:["Coordinates"],scopeIn:["Secant to tangent"],scopeOut:["Epsilon-delta"]}},
+      "source-pack":{artifactId:"sources",artifactType:"source-pack",revision:1,status:"needs_review",contentHash:"b".repeat(64),content:{entries:[{sourceId:"source_prompt",kind:"user-prompt",title:"Lesson request",citationId:"SRC_PROMPT",approvedForUse:true,text:"Explain derivatives visually."}]}},
+      "knowledge-map":{artifactId:"map",artifactType:"knowledge-map",revision:1,status:"needs_review",contentHash:"c".repeat(64),content:{target:"Interpret the derivative as instantaneous slope.",nodes:[{id:"average_slope",name:"Average slope",whyNeeded:"A secant is the measurable start.",depth:1,assumed:false,visualSeed:"Two points joined by a secant."},{id:"instant_slope",name:"Instantaneous slope",whyNeeded:"This is the target interpretation.",depth:0,assumed:false,visualSeed:"The secant becomes tangent."}],edges:[["average_slope","instant_slope"]],spine:["average_slope","instant_slope"]}},
+      curriculum:{artifactId:"curriculum",artifactType:"curriculum",revision:1,status:"needs_review",contentHash:"d".repeat(64),content:{throughLine:"Start from an average, then shrink the interval.",acts:[{actNumber:1,title:"Measure change",openingQuestion:"How steep is the curve between two points?",teachesNodeId:"average_slope",objective:"Recognize a secant.",headline:"Two points reveal average change.",estimatedSeconds:12},{actNumber:2,title:"Shrink the interval",openingQuestion:"What happens when the points meet?",teachesNodeId:"instant_slope",objective:"Connect the limit to the tangent.",headline:"Instantaneous change appears.",estimatedSeconds:18}]}},
+      "math-dossier":{artifactId:"math",artifactType:"math-dossier",revision:1,status:"needs_review",contentHash:"e".repeat(64),content:{claims:[{id:"claim_derivative",statement:"The derivative is the limit of average rates.",citationIds:["SRC_PROMPT"]}],formulas:[{id:"formula_difference_quotient",latexParts:["f'(x)","=","\\\\lim_{h\\\\to 0}"],plainMeaning:"Smaller intervals approach the tangent slope.",derivation:"Start from the secant slope.",citationIds:["SRC_PROMPT"]}],symbols:[{symbol:"h",meaning:"The shrinking interval",color:"#D97757",units:"input units"}],commonMisconceptions:["The interval becomes zero inside the quotient."]}}
+    }};
+    render(<EditWorkspace {...baseProps} activeTask={educational}/>);
+    fireEvent.click(screen.getByText("Inspect educational plan"));
+    expect(screen.getByText("A derivative is instantaneous slope.")).toBeInTheDocument();
+    expect(screen.getByText("Lesson request")).toBeInTheDocument();
+    expect(screen.getAllByText("SRC_PROMPT").length).toBeGreaterThan(0);
+    expect(screen.getByRole("heading", { name: "Knowledge path" })).toBeInTheDocument();
+    expect(screen.getByText("Average slope")).toBeInTheDocument();
+    expect(screen.getByText("Start from an average, then shrink the interval.")).toBeInTheDocument();
+    expect(screen.getByText("How steep is the curve between two points?")).toBeInTheDocument();
+    expect(screen.getByText("The derivative is the limit of average rates.")).toBeInTheDocument();
+    expect(screen.getByText("The shrinking interval")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "educational plan planning JSON" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Technical JSON"));
+    expect(screen.getByLabelText("educational plan planning JSON")).toHaveTextContent("intent-brief");
+  });
+
+  it("inspects production theme, storyboard, and canvas without replacing the motion tables", () => {
+    const productionTask: SceneTask = {...task,status:"waitingProductionApproval",artifacts:{...task.artifacts,
+      "style-charter":{artifactId:"style",artifactType:"style-charter",revision:1,status:"needs_review",contentHash:"s".repeat(64),content:{typography:{fontFamily:"Inter",headlineSize:48,bodySize:28,mathSize:40},palette:{background:"#0C0C0B",text:"#FAF9F5",accents:["#D97757"],tokens:[{id:"primary",label:"Primary",color:"#D97757"}]},composition:{density:"balanced",maxDominantObjects:1},motionGrammar:{recipes:["parameter-morph","reading-hold"],holdSeconds:1.8},accessibility:["Do not rely on color alone."]}},
+      storyboard:{artifactId:"story",artifactType:"storyboard",revision:1,status:"needs_review",contentHash:"b".repeat(64),content:{scenes:[{sceneId:"scene_new",title:"Combinations",actNumbers:[1,2],shots:[{shotId:"shot_001",verb:"transform",description:"Move the second point toward the first.",seconds:12,formulaId:"formula_difference_quotient",citationIds:["SRC_NOTES"]}]}]}},
+      "scene-spec":{artifactId:"spec",artifactType:"scene-spec",revision:1,status:"needs_review",contentHash:"c".repeat(64),content:{
+        sceneClass:"MovingCameraScene",
+        phases:[{phaseNumber:1,name:"Introduction",durationSeconds:4,description:"Pose the question"}],
+        areas:[{id:"center",name:"Center",content:"Tree diagram",notes:"Nodes and edges",bounds:{xMin:0.2,xMax:0.8,yMin:0.15,yMax:0.85},objectIds:["tree"]}],
+        objects:[{id:"tree",kind:"VGroup",styleRole:"focal",specification:{}}],
+        timeline:[{step:1,motionRecipe:"field-reconfiguration",lifecycle:"transform",relationship:"Field follows charge position"}],
+        acceptanceChecks:["The final line is tangent at the fixed point."],
+        resources:{manimVersion:"0.20.1",requiresLatex:true,typographyRoles:["headline","mathPrimary"],assets:[],runtimeCapabilities:["manim-physics"]}
+      }}
+    }};
+    render(<EditWorkspace {...baseProps} activeTask={productionTask}/>);
+    expect(screen.getByText("Inspect phases, areas, and motion")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Inspect production plan"));
+    expect(screen.getByRole("heading", { name: "Theme" })).toBeInTheDocument();
+    expect(screen.getByText("parameter-morph")).toBeInTheDocument();
+    expect(screen.getByText("Move the second point toward the first.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Canvas areas")).toBeInTheDocument();
+    expect(screen.getByText("The final line is tangent at the fixed point.")).toBeInTheDocument();
+    expect(screen.getAllByText("Introduction").length).toBe(1);
   });
 
   it("asks plan-mode questions on the same task before generating artifacts", async () => {
