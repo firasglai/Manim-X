@@ -1,0 +1,6 @@
+# Frozen-hash assets. These files are sha256'd byte-for-byte at rest
+# (charters/manifest.json documentHash, templates/default-pack descriptorHash/codeHash),
+# so Git must never rewrite their line endings on checkout: any conversion changes the
+# digest and charter/template validation fails on that platform.
+charters/** -text
+templates/default-pack/** -text
