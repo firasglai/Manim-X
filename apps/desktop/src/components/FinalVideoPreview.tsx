@@ -1,5 +1,5 @@
 import MuxPlayer, { type MuxPlayerCSSProperties, type MuxPlayerRefAttributes } from "@mux/mux-player-react";
-import { Film, Maximize2 } from "lucide-react";
+import { Film, FolderOpen, Maximize2 } from "lucide-react";
 import { useRef } from "react";
 import type { ExportResult } from "../types/project";
 
@@ -7,9 +7,10 @@ interface FinalVideoPreviewProps {
   result: ExportResult;
   videoUrl: string;
   onPlaybackError: (message: string) => void;
+  onReveal?: () => void;
 }
 
-export function FinalVideoPreview({ result, videoUrl, onPlaybackError }: FinalVideoPreviewProps) {
+export function FinalVideoPreview({ result, videoUrl, onPlaybackError, onReveal }: FinalVideoPreviewProps) {
   const videoRef = useRef<MuxPlayerRefAttributes>(null);
   const openFullscreen = () => {
     const video = videoRef.current;
@@ -45,7 +46,10 @@ export function FinalVideoPreview({ result, videoUrl, onPlaybackError }: FinalVi
     </div>
     <div className="final-video-footer">
       <span><Film size={14} /> H.264 · {result.pixelFormat} · {result.durationSeconds.toFixed(1)} sec</span>
-      <button type="button" onClick={openFullscreen}><Maximize2 size={14} /> Fullscreen</button>
+      <div className="final-video-footer-actions">
+        {onReveal && <button type="button" onClick={onReveal}><FolderOpen size={14} /> Show in folder</button>}
+        <button type="button" onClick={openFullscreen}><Maximize2 size={14} /> Fullscreen</button>
+      </div>
     </div>
   </section>;
 }

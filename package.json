@@ -1,12 +1,13 @@
 {
   "name": "educational-video-studio",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "packageManager": "pnpm@10.12.1",
   "scripts": {
     "dev": "pnpm --filter @educational-video-studio/desktop dev",
     "desktop": "pnpm --filter @educational-video-studio/desktop tauri dev",
     "build": "pnpm --filter @educational-video-studio/desktop build",
+    "tauri:build": "pnpm --filter @educational-video-studio/desktop tauri build",
     "typecheck": "pnpm --filter @educational-video-studio/desktop typecheck",
     "lint": "pnpm --filter @educational-video-studio/desktop lint",
     "test": "pnpm --filter @educational-video-studio/desktop test",

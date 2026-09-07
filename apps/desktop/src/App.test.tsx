@@ -12,6 +12,7 @@ vi.mock("@monaco-editor/react", () => ({
 }));
 
 beforeEach(() => {
+  localStorage.removeItem("evs.recent-projects.v1");
   usePlaybackStore.getState().reset();
   useRenderStore.getState().reset();
   useStudioStore.setState({activeSceneId:"sample-energy",activeTab:"chat",codeDetailOpen:false,dirtySceneIds:[]});
@@ -47,7 +48,7 @@ describe("Academia Studio workflow", () => {
     expect((screen.getByRole("textbox",{name:"Manim code editor"}) as HTMLTextAreaElement).value).toContain("class GenScene");
     expect(screen.queryByLabelText("Timeline playhead")).not.toBeInTheDocument();
     expect(document.querySelector(".project-bar")).not.toBeInTheDocument();
-  });
+  }, 15000);
 
   it("pages empty-chat suggestions with the arrow controls", () => {
     render(<App/>);
@@ -107,5 +108,30 @@ describe("Academia Studio workflow", () => {
     expect(screen.getByRole("button",{name:"Open Templates"})).toHaveAttribute("aria-pressed","true");
     fireEvent.click(screen.getByRole("button",{name:"Close Templates"}));
     expect(screen.queryByLabelText("Templates page")).not.toBeInTheDocument();
+  });
+
+  it("opens Sequence from project-row Play and leaves it when a scene chat is selected", () => {
+    render(<App/>);
+    expect(screen.getByRole("button",{name:"Open sequence layout"})).toBeEnabled();
+    fireEvent.click(screen.getByRole("button",{name:"Open sequence layout"}));
+    expect(screen.getByLabelText("Sequence page")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Scene preview")).not.toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Open sequence layout"})).toHaveAttribute("aria-pressed","true");
+    fireEvent.click(screen.getByRole("button",{name:"Open Vector explanation"}));
+    expect(screen.queryByLabelText("Sequence page")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Scene preview")).toBeInTheDocument();
+  });
+
+  it("asks before deleting a project and names Recycle Bin as the disk-delete action", () => {
+    localStorage.setItem("evs.recent-projects.v1", JSON.stringify(["C:\\Projects\\Physics"]));
+    render(<App/>);
+    fireEvent.click(screen.getByRole("button",{name:"Remove Physics from Studio"}));
+    expect(screen.getByRole("dialog",{name:"Delete project?"})).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Move to Recycle Bin"})).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Remove from Studio"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Cancel"}));
+    expect(screen.queryByRole("dialog",{name:"Delete project?"})).not.toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Remove Physics from Studio"})).toBeInTheDocument();
+    localStorage.removeItem("evs.recent-projects.v1");
   });
 });

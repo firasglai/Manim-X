@@ -10,6 +10,7 @@ use std::{
 use uuid::Uuid;
 
 use crate::latex_source::{self, ApprovedLatexSourceRef};
+use crate::recent_projects;
 use crate::reference_template_library;
 
 use crate::template_library::{
@@ -32,6 +33,10 @@ const DEFAULT_REASONING_EFFORT: &str = "medium";
 const PREVIEW_TIMEOUT_FLOOR_SECONDS: f64 = 60.0;
 const PREVIEW_TIMEOUT_CEILING_SECONDS: f64 = 300.0;
 const PREVIEW_TIMEOUT_SECONDS_PER_SCENE_SECOND: f64 = 6.0;
+const ALLOWED_TRANSITIONS: [&str; 3] = ["cut", "fade", "crossfade"];
+const ALLOWED_COVERAGE_POLICIES: [&str; 3] = ["block", "hold", "silentTail"];
+const ALLOWED_AUDIO_EXTENSIONS: [&str; 8] =
+    ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "wma"];
 
 pub fn preview_timeout_seconds(duration_seconds: Option<f64>) -> f64 {
     let duration = duration_seconds
@@ -76,6 +81,10 @@ pub struct SceneRecord {
     pub code_path: String,
     pub order: usize,
     pub duration_seconds: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot_start_seconds: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition_out: Option<String>,
     pub preview_path: Option<String>,
     pub final_path: Option<String>,
     pub thumbnail_path: Option<String>,
@@ -106,8 +115,23 @@ pub struct ProjectDocument {
     pub template_library: Option<ProjectTemplateLibrary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_style_charter: Option<ArtifactRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soundtrack: Option<ProjectSoundtrack>,
     pub scene_order: Vec<String>,
     pub scenes: Vec<SceneRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectSoundtrack {
+    pub relative_path: String,
+    pub content_hash: String,
+    pub duration_seconds: f64,
+    pub offset_seconds: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_filename: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coverage_policy: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -210,6 +234,21 @@ pub struct ExportSceneRequest {
     pub scene_id: String,
     pub code_path: String,
     pub class_name: String,
+    pub slot_start_seconds: f64,
+    pub slot_duration_seconds: f64,
+    pub clip_duration_seconds: Option<f64>,
+    pub transition_out: String,
+    pub preview_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportSoundtrackRequest {
+    pub relative_path: String,
+    pub content_hash: String,
+    pub duration_seconds: f64,
+    pub offset_seconds: f64,
+    pub coverage_policy: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -221,6 +260,21 @@ pub struct ExportProjectRequest {
     pub scenes: Vec<ExportSceneRequest>,
     pub render_settings: RenderSettings,
     pub timeout_seconds: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub soundtrack: Option<ExportSoundtrackRequest>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SequencePreviewRequest {
+    pub project_path: String,
+    pub project_id: String,
+    pub scenes: Vec<ExportSceneRequest>,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub soundtrack: Option<ExportSoundtrackRequest>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -247,6 +301,12 @@ pub struct ExportResult {
     pub file_size_bytes: u64,
     pub render_hash: String,
     pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soundtrack_content_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soundtrack_offset_seconds: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transitions: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -337,6 +397,7 @@ impl ProjectManager {
             },
             template_library: Some(template_library),
             active_style_charter: None,
+            soundtrack: None,
             scene_order: vec![scene.id.clone()],
             scenes: vec![scene],
         };
@@ -465,27 +526,9 @@ impl ProjectManager {
         }
         let root = self.root()?.to_owned();
         let scene = find_scene(self.document()?, scene_id)?.clone();
-        let trash = root.join(".trash");
-        fs::create_dir_all(&trash).map_err(io_error)?;
-        let source = root.join(&scene.code_path);
-        if source.exists() {
-            fs::rename(
-                source,
-                trash.join(format!("{}-{}.py", timestamp_compact(), scene.id)),
-            )
-            .map_err(io_error)?;
-        }
-        let scene_spec = artifact_path(&root, "scene-spec", Some(&scene.id))?;
-        if scene_spec.exists() {
-            fs::rename(
-                scene_spec,
-                trash.join(format!(
-                    "{}-{}-scene-spec.json",
-                    timestamp_compact(),
-                    scene.id
-                )),
-            )
-            .map_err(io_error)?;
+        for path in scene_owned_paths(&root, &scene)? {
+            recent_projects::send_to_os_trash(&path)
+                .map_err(|error| format!("The scene could not be deleted from disk: {error}"))?;
         }
         let doc = self.document_mut()?;
         doc.scenes.retain(|s| s.id != scene_id);
@@ -647,6 +690,15 @@ impl ProjectManager {
             return Err("Export FPS must be 24, 30, or 60.".into());
         }
         let mut scenes = Vec::with_capacity(doc.scene_order.len());
+        let slots = scene_slots(doc)?;
+        if let Some(ref soundtrack) = doc.soundtrack {
+            verify_soundtrack(root, soundtrack)?;
+            let policy = soundtrack.coverage_policy.as_deref().unwrap_or("block");
+            let covered: f64 = slots.iter().map(|slot| slot.2).sum();
+            if policy == "block" && covered > soundtrack.duration_seconds + 0.05 {
+                return Err("Sequence coverage overshoots the soundtrack. Shorten a slot or accept a hold or silent tail.".into());
+            }
+        }
         for scene_id in &doc.scene_order {
             let scene = find_scene(doc, scene_id)?;
             let source = safe_join(root, &scene.code_path)?;
@@ -654,10 +706,31 @@ impl ProjectManager {
             if sha256(code.as_bytes()) != scene.current_code_hash {
                 return Err(format!("Scene {} has unsaved source changes.", scene.title));
             }
+            let (start, duration) = slots
+                .iter()
+                .find(|slot| slot.0 == scene.id)
+                .map(|slot| (slot.1, slot.2))
+                .ok_or_else(|| format!("Scene {} is missing a sequence slot.", scene.title))?;
+            let clip = scene.duration_seconds;
+            if clip.unwrap_or(0.0) > duration + 0.001 {
+                return Err(format!(
+                    "Scene {} is longer than its sequence slot. Shorten the scene or move the marker.",
+                    scene.title
+                ));
+            }
+            let transition = scene_transition(scene);
+            if !ALLOWED_TRANSITIONS.contains(&transition) {
+                return Err("Unknown sequence transition type.".into());
+            }
             scenes.push(ExportSceneRequest {
                 scene_id: scene.id.clone(),
                 code_path: scene.code_path.clone(),
                 class_name: scene.class_name.clone(),
+                slot_start_seconds: start,
+                slot_duration_seconds: duration,
+                clip_duration_seconds: clip,
+                transition_out: transition.to_owned(),
+                preview_path: scene.preview_path.clone(),
             });
         }
         Ok(ExportProjectRequest {
@@ -667,6 +740,7 @@ impl ProjectManager {
             scenes,
             render_settings: doc.render_settings.clone(),
             timeout_seconds,
+            soundtrack: export_soundtrack(root, doc)?,
         })
     }
 
@@ -731,6 +805,45 @@ impl ProjectManager {
         }
         fs::copy(source, destination).map_err(io_error)?;
         Ok(())
+    }
+
+    pub fn resolve_project_path(&self, path: &str) -> Result<PathBuf, String> {
+        let root = self.root()?.canonicalize().map_err(io_error)?;
+        let resolved = PathBuf::from(path).canonicalize().map_err(io_error)?;
+        if !resolved.starts_with(&root) || !resolved.is_file() {
+            return Err("The requested path is outside the active project.".into());
+        }
+        Ok(resolved)
+    }
+
+    pub fn export_scene_preview_to_project(&self, scene_id: &str) -> Result<String, String> {
+        let root = self.root()?.to_owned();
+        let scene = find_scene(self.document()?, scene_id)?;
+        let relative_preview = scene
+            .preview_path
+            .as_deref()
+            .ok_or("This scene does not have a rendered preview to export.")?;
+        let source = safe_join(&root, relative_preview)?
+            .canonicalize()
+            .map_err(io_error)?;
+        let preview_root = root
+            .join("renders/previews")
+            .canonicalize()
+            .map_err(io_error)?;
+        if !source.starts_with(preview_root) || !source.is_file() {
+            return Err(
+                "The selected preview is outside the approved project preview folder.".into(),
+            );
+        }
+
+        let scenes_dir = root.join("exports").join("scenes");
+        fs::create_dir_all(&scenes_dir).map_err(io_error)?;
+        let destination = scenes_dir.join(format!("{scene_id}.mp4"));
+        fs::copy(source, &destination).map_err(io_error)?;
+        destination
+            .to_str()
+            .map(str::to_owned)
+            .ok_or("The exported path is not valid UTF-8.".into())
     }
 
     pub fn write_scene_code(
@@ -941,6 +1054,235 @@ impl ProjectManager {
         }
         Ok(imported)
     }
+
+    pub fn close_if_path(&mut self, project_path: &str) -> Result<bool, String> {
+        let Some(root) = self.active_root.clone() else {
+            return Ok(false);
+        };
+        let requested = PathBuf::from(project_path);
+        let same = match (root.canonicalize(), requested.canonicalize()) {
+            (Ok(active), Ok(target)) => active == target,
+            _ => {
+                root.to_string_lossy().replace('\\', "/")
+                    == requested.to_string_lossy().replace('\\', "/")
+            }
+        };
+        if same {
+            self.active_root = None;
+            self.project = None;
+        }
+        Ok(same)
+    }
+
+    pub fn attach_soundtrack(
+        &mut self,
+        source_path: &str,
+        duration_seconds: f64,
+    ) -> Result<ProjectSnapshot, String> {
+        if !duration_seconds.is_finite() || duration_seconds <= 0.0 {
+            return Err("The soundtrack duration could not be measured.".into());
+        }
+        let root = self.root()?.to_owned();
+        let source = PathBuf::from(source_path)
+            .canonicalize()
+            .map_err(io_error)?;
+        if !source.is_file() {
+            return Err("Select one local audio file.".into());
+        }
+        let extension = source
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !ALLOWED_AUDIO_EXTENSIONS.contains(&extension.as_str()) {
+            return Err("Choose an mp3, wav, m4a, aac, flac, ogg, opus or wma soundtrack.".into());
+        }
+        let bytes = fs::read(&source).map_err(io_error)?;
+        let content_hash = sha256(&bytes);
+        let original_filename = source
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or("soundtrack")
+            .to_owned();
+        let relative = format!(
+            "assets/audio/soundtrack-{}.{}",
+            &content_hash[..16],
+            extension
+        );
+        let destination = safe_join(&root, &relative)?;
+        fs::create_dir_all(destination.parent().ok_or("Invalid soundtrack path.")?)
+            .map_err(io_error)?;
+        if destination.exists()
+            && sha256(&fs::read(&destination).map_err(io_error)?) != content_hash
+        {
+            return Err("A different soundtrack already uses that project audio identity.".into());
+        }
+        if !destination.exists() {
+            fs::write(&destination, &bytes).map_err(io_error)?;
+        }
+        let previous = self.document()?.soundtrack.clone();
+        let offset = previous
+            .as_ref()
+            .map(|value| value.offset_seconds)
+            .unwrap_or(0.0);
+        let coverage_policy = previous
+            .as_ref()
+            .and_then(|value| value.coverage_policy.clone());
+        {
+            let doc = self.document_mut()?;
+            initialize_missing_slots(doc);
+            doc.soundtrack = Some(ProjectSoundtrack {
+                relative_path: relative,
+                content_hash,
+                duration_seconds,
+                offset_seconds: offset,
+                original_filename: Some(original_filename),
+                coverage_policy,
+            });
+        }
+        self.persist()?;
+        if let Some(previous) = previous {
+            if previous.relative_path != self.document()?.soundtrack.as_ref().unwrap().relative_path
+            {
+                let old = safe_join(&root, &previous.relative_path);
+                if let Ok(path) = old {
+                    let _ = fs::remove_file(path);
+                }
+            }
+        }
+        self.snapshot()
+    }
+
+    pub fn clear_soundtrack(&mut self) -> Result<ProjectSnapshot, String> {
+        let previous = self.document_mut()?.soundtrack.take();
+        self.persist()?;
+        if let Some(previous) = previous {
+            if let Ok(path) = safe_join(self.root()?, &previous.relative_path) {
+                let _ = fs::remove_file(path);
+            }
+        }
+        self.snapshot()
+    }
+
+    pub fn set_soundtrack_offset(
+        &mut self,
+        offset_seconds: f64,
+    ) -> Result<ProjectSnapshot, String> {
+        if !offset_seconds.is_finite() {
+            return Err("Soundtrack offset must be a finite number of seconds.".into());
+        }
+        let soundtrack = self
+            .document_mut()?
+            .soundtrack
+            .as_mut()
+            .ok_or("Attach a soundtrack before setting its offset.")?;
+        soundtrack.offset_seconds = offset_seconds;
+        self.persist()?;
+        self.snapshot()
+    }
+
+    pub fn set_coverage_policy(&mut self, policy: &str) -> Result<ProjectSnapshot, String> {
+        if !ALLOWED_COVERAGE_POLICIES.contains(&policy) {
+            return Err("Unknown soundtrack coverage policy.".into());
+        }
+        let soundtrack = self
+            .document_mut()?
+            .soundtrack
+            .as_mut()
+            .ok_or("Attach a soundtrack before changing coverage policy.")?;
+        soundtrack.coverage_policy = Some(policy.to_owned());
+        self.persist()?;
+        self.snapshot()
+    }
+
+    pub fn set_scene_transition(
+        &mut self,
+        from_scene_id: &str,
+        transition: &str,
+    ) -> Result<ProjectSnapshot, String> {
+        if !ALLOWED_TRANSITIONS.contains(&transition) {
+            return Err("Unknown sequence transition type.".into());
+        }
+        let order = self.document()?.scene_order.clone();
+        if order.last().is_some_and(|id| id == from_scene_id) {
+            return Err("The last scene has no outgoing join.".into());
+        }
+        if !order.contains(&from_scene_id.to_owned()) {
+            return Err("Scene was not found.".into());
+        }
+        find_scene_mut(self.document_mut()?, from_scene_id)?.transition_out =
+            Some(transition.to_owned());
+        self.persist()?;
+        self.snapshot()
+    }
+
+    pub fn set_scene_slot_start(
+        &mut self,
+        scene_id: &str,
+        start_seconds: f64,
+    ) -> Result<ProjectSnapshot, String> {
+        if !start_seconds.is_finite() || start_seconds < 0.0 {
+            return Err("Slot start must be a non-negative sequence time.".into());
+        }
+        find_scene_mut(self.document_mut()?, scene_id)?.slot_start_seconds = Some(start_seconds);
+        self.persist()?;
+        self.snapshot()
+    }
+
+    pub fn sequence_preview_request(&self) -> Result<SequencePreviewRequest, String> {
+        let root = self.root()?;
+        let doc = self.document()?;
+        let settings = &doc.render_settings;
+        let scale = (854.0 / settings.width as f64).min(480.0 / settings.height as f64);
+        let width = even_preview_dimension(settings.width as f64 * scale);
+        let height = even_preview_dimension(settings.height as f64 * scale);
+        let slots = scene_slots(doc)?;
+        let mut scenes = Vec::new();
+        for scene_id in &doc.scene_order {
+            let scene = find_scene(doc, scene_id)?;
+            let (start, duration) = slots
+                .iter()
+                .find(|slot| slot.0 == scene.id)
+                .map(|slot| (slot.1, slot.2))
+                .ok_or("Sequence slot is missing.")?;
+            if let Some(relative) = scene.preview_path.as_deref() {
+                let path = safe_join(root, relative)?;
+                if !path.is_file() {
+                    return Err(format!("Preview for {} is missing.", scene.title));
+                }
+            }
+            scenes.push(ExportSceneRequest {
+                scene_id: scene.id.clone(),
+                code_path: scene.code_path.clone(),
+                class_name: scene.class_name.clone(),
+                slot_start_seconds: start,
+                slot_duration_seconds: duration,
+                clip_duration_seconds: scene.duration_seconds,
+                transition_out: scene_transition(scene).to_owned(),
+                preview_path: scene.preview_path.clone(),
+            });
+        }
+        Ok(SequencePreviewRequest {
+            project_path: root.to_string_lossy().into_owned(),
+            project_id: doc.id.clone(),
+            scenes,
+            width: width.max(2),
+            height: height.max(2),
+            fps: 15,
+            soundtrack: export_soundtrack(root, doc)?,
+        })
+    }
+
+    pub fn sequence_preview_path(&self, video_path: &str) -> Result<PathBuf, String> {
+        let root = self.root()?.canonicalize().map_err(io_error)?;
+        let path = PathBuf::from(video_path).canonicalize().map_err(io_error)?;
+        let cache = root.join(".cache").join("sequence-previews");
+        if !path.starts_with(&cache) || !path.is_file() {
+            return Err("Sequence preview escaped the project cache.".into());
+        }
+        Ok(path)
+    }
+
     pub fn initialize_template_library(&mut self) -> Result<ProjectSnapshot, String> {
         if self.document()?.template_library.is_some() {
             return Err("This project already has an initialized template library.".into());
@@ -3800,6 +4142,8 @@ fn new_scene_from_code(
         code_path,
         order,
         duration_seconds: None,
+        slot_start_seconds: None,
+        transition_out: None,
         preview_path: None,
         final_path: None,
         thumbnail_path: None,
@@ -4266,6 +4610,49 @@ fn initialize_scene_spec(root: &Path, project_id: &str, scene_id: &str) -> Resul
     let artifact = json!({"schemaVersion":1,"artifactId":format!("artifact_scene_spec_{scene_id}"),"artifactType":"scene-spec","projectId":project_id,"sceneId":scene_id,"revision":1,"status":"draft","producer":{"kind":"human"},"createdAt":timestamp(),"contentHash":sha256(b"{}"),"upstreamArtifacts":[],"sourceReferences":[],"content":{}});
     write_json_atomic(&path, &artifact)
 }
+fn scene_owned_paths(root: &Path, scene: &SceneRecord) -> Result<Vec<PathBuf>, String> {
+    let mut relatives = vec![
+        scene.code_path.clone(),
+        format!("renders/previews/{}.mp4", scene.id),
+        format!("renders/final/{}.mp4", scene.id),
+        format!("thumbnails/{}.png", scene.id),
+    ];
+    for optional in [
+        scene.preview_path.as_deref(),
+        scene.final_path.as_deref(),
+        scene.thumbnail_path.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        relatives.push(optional.to_owned());
+    }
+    let mut paths = Vec::new();
+    let mut seen = Vec::new();
+    for relative in relatives {
+        let Ok(path) = safe_join(root, &relative) else {
+            continue;
+        };
+        if !path.exists() {
+            continue;
+        }
+        let key = path.canonicalize().unwrap_or_else(|_| path.clone());
+        if seen.iter().any(|existing| existing == &key) {
+            continue;
+        }
+        seen.push(key);
+        paths.push(path);
+    }
+    let spec = artifact_path(root, "scene-spec", Some(&scene.id))?;
+    if spec.exists() {
+        let key = spec.canonicalize().unwrap_or_else(|_| spec.clone());
+        if !seen.iter().any(|existing| existing == &key) {
+            paths.push(spec);
+        }
+    }
+    Ok(paths)
+}
+
 fn artifact_path(root: &Path, kind: &str, scene_id: Option<&str>) -> Result<PathBuf, String> {
     if !ARTIFACT_TYPES.contains(&kind) {
         return Err("Unknown planning artifact type.".into());
@@ -4351,8 +4738,127 @@ fn validate_project(root: &Path, doc: &ProjectDocument) -> Result<(), String> {
         if !path.is_file() {
             return Err(format!("Scene source is missing: {}", scene.code_path));
         }
+        if let Some(transition) = scene.transition_out.as_deref() {
+            if !ALLOWED_TRANSITIONS.contains(&transition) {
+                return Err("Unknown sequence transition type.".into());
+            }
+        }
+    }
+    if let Some(soundtrack) = &doc.soundtrack {
+        verify_soundtrack(root, soundtrack)?;
     }
     Ok(())
+}
+
+fn scene_transition(scene: &SceneRecord) -> &str {
+    scene.transition_out.as_deref().unwrap_or("cut")
+}
+
+fn initialize_missing_slots(doc: &mut ProjectDocument) {
+    let mut cursor = 0.0;
+    let order = doc.scene_order.clone();
+    for scene_id in order {
+        if let Ok(scene) = find_scene_mut(doc, &scene_id) {
+            if scene.slot_start_seconds.is_none() {
+                scene.slot_start_seconds = Some(cursor);
+            }
+            cursor = scene.slot_start_seconds.unwrap_or(cursor)
+                + scene
+                    .duration_seconds
+                    .filter(|value| *value > 0.0)
+                    .unwrap_or(0.0);
+        }
+    }
+}
+
+fn scene_slots(doc: &ProjectDocument) -> Result<Vec<(String, f64, f64)>, String> {
+    let mut slots = Vec::new();
+    let audio_end = doc
+        .soundtrack
+        .as_ref()
+        .map(|soundtrack| soundtrack.offset_seconds + soundtrack.duration_seconds);
+    let policy = doc
+        .soundtrack
+        .as_ref()
+        .and_then(|value| value.coverage_policy.as_deref())
+        .unwrap_or("block");
+    for (index, scene_id) in doc.scene_order.iter().enumerate() {
+        let scene = find_scene(doc, scene_id)?;
+        let start = scene.slot_start_seconds.unwrap_or_else(|| {
+            slots
+                .last()
+                .map(|slot: &(String, f64, f64)| slot.1 + slot.2)
+                .unwrap_or(0.0)
+        });
+        let clip = scene
+            .duration_seconds
+            .filter(|value| *value > 0.0)
+            .unwrap_or(0.0);
+        let next_start = doc
+            .scene_order
+            .get(index + 1)
+            .and_then(|id| find_scene(doc, id).ok())
+            .and_then(|next| next.slot_start_seconds);
+        let end = if let Some(next) = next_start {
+            next.max(start)
+        } else if index + 1 == doc.scene_order.len()
+            && audio_end.is_some()
+            && policy != "silentTail"
+        {
+            start
+                .max(start + clip)
+                .max(audio_end.unwrap_or(start + clip))
+        } else {
+            start + clip
+        };
+        slots.push((scene.id.clone(), start, (end - start).max(0.0)));
+    }
+    Ok(slots)
+}
+
+fn export_soundtrack(
+    root: &Path,
+    doc: &ProjectDocument,
+) -> Result<Option<ExportSoundtrackRequest>, String> {
+    let Some(soundtrack) = &doc.soundtrack else {
+        return Ok(None);
+    };
+    verify_soundtrack(root, soundtrack)?;
+    Ok(Some(ExportSoundtrackRequest {
+        relative_path: soundtrack.relative_path.clone(),
+        content_hash: soundtrack.content_hash.clone(),
+        duration_seconds: soundtrack.duration_seconds,
+        offset_seconds: soundtrack.offset_seconds,
+        coverage_policy: soundtrack
+            .coverage_policy
+            .clone()
+            .unwrap_or_else(|| "block".into()),
+    }))
+}
+
+fn verify_soundtrack(root: &Path, soundtrack: &ProjectSoundtrack) -> Result<PathBuf, String> {
+    if !soundtrack.relative_path.starts_with("assets/audio/")
+        || soundtrack.relative_path.contains("..")
+    {
+        return Err("Soundtrack path escaped the project audio folder.".into());
+    }
+    let path = safe_join(root, &soundtrack.relative_path)?;
+    if !path.is_file() {
+        return Err("The project soundtrack file is missing.".into());
+    }
+    let digest = sha256(&fs::read(&path).map_err(io_error)?);
+    if digest != soundtrack.content_hash {
+        return Err("The project soundtrack hash does not match the stored file.".into());
+    }
+    if soundtrack.duration_seconds <= 0.0 || !soundtrack.duration_seconds.is_finite() {
+        return Err("The project soundtrack duration is invalid.".into());
+    }
+    if let Some(policy) = soundtrack.coverage_policy.as_deref() {
+        if !ALLOWED_COVERAGE_POLICIES.contains(&policy) {
+            return Err("Unknown soundtrack coverage policy.".into());
+        }
+    }
+    Ok(path)
 }
 
 fn normalize_order(doc: &mut ProjectDocument) {
@@ -4434,6 +4940,14 @@ fn replace_file(temp: &Path, target: &Path) -> Result<(), String> {
 }
 fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
+}
+fn even_preview_dimension(value: f64) -> u32 {
+    let rounded = value.round().max(2.0) as u32;
+    if rounded.is_multiple_of(2) {
+        rounded
+    } else {
+        rounded + 1
+    }
 }
 fn slug(value: &str) -> String {
     let slug: String = value
@@ -5738,6 +6252,43 @@ mod tests {
     }
 
     #[test]
+    fn delete_scene_removes_owned_files_from_the_project_folder() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let created = manager
+            .create(temp.0.to_str().unwrap(), "Delete Files")
+            .unwrap();
+        let first_id = created.project.scenes[0].id.clone();
+        let second_id = manager.create_scene("Second").unwrap().project.scenes[1]
+            .id
+            .clone();
+        let root = PathBuf::from(&created.root_path);
+        let source = root.join(format!("scenes/{second_id}.py"));
+        let spec = root
+            .join("planning/artifacts/scene-specs")
+            .join(format!("{second_id}.json"));
+        let preview = root
+            .join("renders/previews")
+            .join(format!("{second_id}.mp4"));
+        let thumbnail = root.join("thumbnails").join(format!("{second_id}.png"));
+        let final_video = root.join("renders/final").join(format!("{second_id}.mp4"));
+        fs::write(&preview, b"preview").unwrap();
+        fs::write(&thumbnail, b"thumb").unwrap();
+        fs::write(&final_video, b"final").unwrap();
+
+        manager.delete_scene(&second_id).unwrap();
+
+        assert!(!source.exists());
+        assert!(!spec.exists());
+        assert!(!preview.exists());
+        assert!(!thumbnail.exists());
+        assert!(!final_video.exists());
+        assert!(root.join(format!("scenes/{first_id}.py")).is_file());
+        assert!(!root.join(".trash").exists());
+        assert_eq!(manager.snapshot().unwrap().project.scenes.len(), 1);
+    }
+
+    #[test]
     fn project_survives_scene_crud_reorder_move_and_reopen() {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
@@ -5979,6 +6530,9 @@ mod tests {
                     file_size_bytes: 14,
                     render_hash: "b".repeat(64),
                     created_at: "2026-08-03T00:00:00Z".into(),
+                    soundtrack_content_hash: None,
+                    soundtrack_offset_seconds: None,
+                    transitions: None,
                 },
             })
             .unwrap();
@@ -6103,5 +6657,57 @@ mod tests {
             )
             .unwrap();
         assert_eq!(request.project_id, revised.project.id);
+    }
+
+    #[test]
+    fn soundtrack_copy_is_project_owned_and_hashed() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        manager
+            .create(temp.0.to_str().unwrap(), "Voice Lesson")
+            .unwrap();
+        let source = temp.0.join("narration.mp3");
+        fs::write(&source, b"fake-mp3-bytes").unwrap();
+        let snapshot = manager
+            .attach_soundtrack(source.to_str().unwrap(), 12.5)
+            .unwrap();
+        let soundtrack = snapshot.project.soundtrack.expect("soundtrack");
+        assert!(soundtrack
+            .relative_path
+            .starts_with("assets/audio/soundtrack-"));
+        assert_eq!(soundtrack.duration_seconds, 12.5);
+        assert_eq!(soundtrack.offset_seconds, 0.0);
+        assert_eq!(
+            soundtrack.original_filename.as_deref(),
+            Some("narration.mp3")
+        );
+        let stored = PathBuf::from(&snapshot.root_path).join(&soundtrack.relative_path);
+        assert_eq!(fs::read(&stored).unwrap(), b"fake-mp3-bytes");
+        assert_eq!(soundtrack.content_hash, sha256(b"fake-mp3-bytes"));
+
+        manager.set_soundtrack_offset(-1.25).unwrap();
+        manager
+            .set_scene_transition(&snapshot.project.scene_order[0], "fade")
+            .unwrap_err();
+        manager.create_scene("Second").unwrap();
+        let after = manager
+            .set_scene_transition(&snapshot.project.scene_order[0], "crossfade")
+            .unwrap();
+        assert_eq!(
+            after.project.scenes[0].transition_out.as_deref(),
+            Some("crossfade")
+        );
+        assert!(manager
+            .set_scene_transition(&snapshot.project.scene_order[0], "wipe")
+            .is_err());
+        let request = manager.export_request(Some(300.0)).unwrap();
+        assert_eq!(
+            request.soundtrack.as_ref().unwrap().content_hash,
+            soundtrack.content_hash
+        );
+        assert_eq!(request.scenes[0].transition_out, "crossfade");
+        manager.clear_soundtrack().unwrap();
+        assert!(manager.snapshot().unwrap().project.soundtrack.is_none());
+        assert!(!stored.exists());
     }
 }

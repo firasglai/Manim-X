@@ -1,6 +1,7 @@
 mod agent_manager;
 mod latex_source;
 mod project_manager;
+mod recent_projects;
 mod reference_template_library;
 mod template_library;
 
@@ -31,6 +32,13 @@ struct RenderSceneRequest {
     mode: String,
     timeout_seconds: Option<f64>,
     job_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoveProjectFromRecentsRequest {
+    project_path: String,
+    move_to_os_trash: bool,
 }
 
 #[tauri::command]
@@ -864,6 +872,7 @@ fn create_project(
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .create(&parent_path, &title)?;
     allow_project_media(&app, &snapshot)?;
+    remember_recent(&app, &snapshot)?;
     Ok(snapshot)
 }
 
@@ -887,6 +896,7 @@ fn open_project(
         "The application reopened this project without a matching live preview job.",
     )?;
     allow_project_media(&app, &snapshot)?;
+    remember_recent(&app, &snapshot)?;
     Ok(snapshot)
 }
 
@@ -1141,18 +1151,13 @@ fn list_export_history(
         .export_history()
 }
 
-#[tauri::command]
-fn reveal_export(state: State<'_, ProjectState>, export_id: String) -> Result<(), String> {
-    let path = state
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .export_path(&export_id)?;
+fn reveal_in_explorer(path: &std::path::Path) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     let status = Command::new("explorer")
         .arg(format!("/select,{}", path.to_string_lossy()))
         .status();
     #[cfg(target_os = "macos")]
-    let status = Command::new("open").arg("-R").arg(&path).status();
+    let status = Command::new("open").arg("-R").arg(path).status();
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     let status = Command::new("xdg-open")
         .arg(path.parent().ok_or("Export folder is unavailable.")?)
@@ -1165,6 +1170,24 @@ fn reveal_export(state: State<'_, ProjectState>, export_id: String) -> Result<()
 }
 
 #[tauri::command]
+fn reveal_export(state: State<'_, ProjectState>, export_id: String) -> Result<(), String> {
+    let path = state
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .export_path(&export_id)?;
+    reveal_in_explorer(&path)
+}
+
+#[tauri::command]
+fn reveal_project_path(state: State<'_, ProjectState>, path: String) -> Result<(), String> {
+    let resolved = state
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .resolve_project_path(&path)?;
+    reveal_in_explorer(&resolved)
+}
+
+#[tauri::command]
 fn download_scene_preview(
     state: State<'_, ProjectState>,
     scene_id: String,
@@ -1174,6 +1197,17 @@ fn download_scene_preview(
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .download_scene_preview(&scene_id, &destination_path)
+}
+
+#[tauri::command]
+fn export_scene_preview_to_project(
+    state: State<'_, ProjectState>,
+    scene_id: String,
+) -> Result<String, String> {
+    state
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .export_scene_preview_to_project(&scene_id)
 }
 
 fn reference_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -1231,6 +1265,38 @@ fn allow_project_media(app: &AppHandle, snapshot: &ProjectSnapshot) -> Result<()
             .allow_directory(templates, true)
             .map_err(|error| error.to_string())?;
     }
+    scope
+        .allow_directory(root.join("assets").join("audio"), true)
+        .map_err(|error| error.to_string())?;
+    let sequence_cache = root.join(".cache").join("sequence-previews");
+    let _ = std::fs::create_dir_all(&sequence_cache);
+    scope
+        .allow_directory(sequence_cache, true)
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+fn recents_path(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|dir| recent_projects::recents_file(&dir))
+        .map_err(|error| error.to_string())
+}
+
+fn remember_recent(app: &AppHandle, snapshot: &ProjectSnapshot) -> Result<(), String> {
+    recent_projects::remember(
+        &recents_path(app)?,
+        &snapshot.root_path,
+        &snapshot.project.title,
+        &snapshot.project.id,
+    )
+    .map(|_| ())
+}
+
+fn start_agent_if_needed(app: &AppHandle, agent: &mut AgentManager) -> Result<(), String> {
+    if !agent.is_running() {
+        agent.start(app.clone())?;
+    }
     Ok(())
 }
 
@@ -1243,6 +1309,130 @@ fn non_verbatim_path(path: &Path) -> PathBuf {
         return PathBuf::from(rest);
     }
     path.to_owned()
+}
+
+#[tauri::command]
+fn attach_project_soundtrack(
+    app: AppHandle,
+    agent: State<'_, AgentState>,
+    project: State<'_, ProjectState>,
+    source_path: String,
+) -> Result<ProjectSnapshot, String> {
+    let duration = {
+        let mut agent = agent
+            .lock()
+            .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
+        start_agent_if_needed(&app, &mut agent)?;
+        agent.probe_media_duration(&source_path)?
+    };
+    let snapshot = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .attach_soundtrack(&source_path, duration)?;
+    allow_project_media(&app, &snapshot)?;
+    Ok(snapshot)
+}
+
+#[tauri::command]
+fn clear_project_soundtrack(
+    app: AppHandle,
+    project: State<'_, ProjectState>,
+) -> Result<ProjectSnapshot, String> {
+    let snapshot = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .clear_soundtrack()?;
+    allow_project_media(&app, &snapshot)?;
+    Ok(snapshot)
+}
+
+#[tauri::command]
+fn set_soundtrack_offset(
+    project: State<'_, ProjectState>,
+    offset_seconds: f64,
+) -> Result<ProjectSnapshot, String> {
+    project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .set_soundtrack_offset(offset_seconds)
+}
+
+#[tauri::command]
+fn set_coverage_policy(
+    project: State<'_, ProjectState>,
+    policy: String,
+) -> Result<ProjectSnapshot, String> {
+    project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .set_coverage_policy(&policy)
+}
+
+#[tauri::command]
+fn set_scene_transition(
+    project: State<'_, ProjectState>,
+    from_scene_id: String,
+    transition: String,
+) -> Result<ProjectSnapshot, String> {
+    project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .set_scene_transition(&from_scene_id, &transition)
+}
+
+#[tauri::command]
+fn set_scene_slot_start(
+    project: State<'_, ProjectState>,
+    scene_id: String,
+    start_seconds: f64,
+) -> Result<ProjectSnapshot, String> {
+    project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .set_scene_slot_start(&scene_id, start_seconds)
+}
+
+#[tauri::command]
+fn render_sequence_preview(
+    app: AppHandle,
+    agent: State<'_, AgentState>,
+    project: State<'_, ProjectState>,
+) -> Result<Value, String> {
+    let request = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .sequence_preview_request()?;
+    let mut agent = agent
+        .lock()
+        .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
+    start_agent_if_needed(&app, &mut agent)?;
+    agent.render_sequence_preview(serde_json::to_value(request).map_err(|error| error.to_string())?)
+}
+
+#[tauri::command]
+fn list_recent_projects(app: AppHandle) -> Result<Vec<String>, String> {
+    Ok(recent_projects::list(&recents_path(&app)?)?
+        .into_iter()
+        .map(|item| item.path)
+        .collect())
+}
+
+#[tauri::command]
+fn remove_project_from_recents(
+    app: AppHandle,
+    project: State<'_, ProjectState>,
+    request: RemoveProjectFromRecentsRequest,
+) -> Result<Vec<String>, String> {
+    let _ = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .close_if_path(&request.project_path)?;
+    let remaining = recent_projects::remove(
+        &recents_path(&app)?,
+        &request.project_path,
+        request.move_to_os_trash,
+    )?;
+    Ok(remaining.into_iter().map(|item| item.path).collect())
 }
 
 #[tauri::command]
@@ -1382,8 +1572,19 @@ pub fn run() {
             record_export_result,
             list_export_history,
             reveal_export,
+            reveal_project_path,
             download_scene_preview,
+            export_scene_preview_to_project,
             import_assets,
+            attach_project_soundtrack,
+            clear_project_soundtrack,
+            set_soundtrack_offset,
+            set_coverage_policy,
+            set_scene_transition,
+            set_scene_slot_start,
+            render_sequence_preview,
+            list_recent_projects,
+            remove_project_from_recents,
             read_planning_artifact,
             list_planning_artifact_revisions,
             save_planning_artifact_revision,
@@ -1399,4 +1600,27 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running Educational Video Studio");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RemoveProjectFromRecentsRequest;
+
+    #[test]
+    fn remove_project_request_accepts_a_json_boolean() {
+        let request: RemoveProjectFromRecentsRequest = serde_json::from_value(serde_json::json!({
+            "projectPath": r"C:\lesson",
+            "moveToOsTrash": true
+        }))
+        .unwrap();
+        assert_eq!(request.project_path, r"C:\lesson");
+        assert!(request.move_to_os_trash);
+        assert!(
+            serde_json::from_value::<RemoveProjectFromRecentsRequest>(serde_json::json!({
+                "projectPath": r"C:\lesson",
+                "moveToOsTrash": {}
+            }))
+            .is_err()
+        );
+    }
 }

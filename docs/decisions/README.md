@@ -26,3 +26,9 @@ Create a dated Markdown file here only when implementation intentionally diverge
 - [0020: Chat hides Manim source](0020-chat-hides-manim-source.md)
 - [0022: Conversational Plan mode before typed artifacts](0022-conversational-plan-mode.md)
 - [0023: User-initiated global reference video preview](0023-reference-template-video-preview.md)
+- [0025: Scene-owned files use the operating-system trash](0025-scene-files-use-os-trash.md)
+- [0028: Tagged release channel and private-repository client distribution](0028-release-channel-and-client-distribution.md)
+
+## Specified, not yet implemented
+
+- [0024: Project soundtrack and sequence layout](0024-project-soundtrack-and-sequence-layout.md)

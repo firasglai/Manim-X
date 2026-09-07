@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { AgentStatus, ApprovedLatexSourceRef, CodexDoctor, DependencyReport, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, StartSceneTaskRequest, VisualCriticStatus, VisualQaEvent } from "../types/agent";
+import type { AgentStatus, ApprovedLatexSourceRef, CodexDoctor, DependencyReport, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, SequencePreviewEvent, StartSceneTaskRequest, VisualCriticStatus, VisualQaEvent } from "../types/agent";
 import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, ProjectStyleContent, ProjectStyleState, RenderRecordRequest, RenderSettings, SceneUpdate, StyleExportAcknowledgement, TemplateContent, TemplateLibrarySnapshot, ReferenceTemplateContent, ReferenceTemplateDescriptor, ReferenceTemplatePreview } from "../types/project";
 
 export function isDesktopRuntime(): boolean { return "__TAURI_INTERNALS__" in window; }
@@ -13,6 +13,18 @@ export async function listenToRenderEvents(handler: (event: RenderEvent) => void
 export async function exportProject(styleAcknowledgement?:StyleExportAcknowledgement): Promise<{jobId:string;kind:"export";projectId:string}> { return invoke("export_project", {styleAcknowledgement}); }
 export async function cancelExport(jobId:string): Promise<{jobId:string;accepted:boolean;previousState:string}> { return invoke("cancel_export", {jobId}); }
 export async function listenToExportEvents(handler:(event:ExportEvent)=>void):Promise<UnlistenFn> { return listen<ExportEvent>("export://job-event", ({payload})=>handler(payload)); }
+export async function listenToSequencePreviewEvents(handler:(event:SequencePreviewEvent)=>void):Promise<UnlistenFn> { return listen<SequencePreviewEvent>("sequence://job-event", ({payload})=>handler(payload)); }
+export async function attachProjectSoundtrack(sourcePath:string):Promise<ProjectSnapshot> { return invoke("attach_project_soundtrack", { sourcePath }); }
+export async function clearProjectSoundtrack():Promise<ProjectSnapshot> { return invoke("clear_project_soundtrack"); }
+export async function setSoundtrackOffset(offsetSeconds:number):Promise<ProjectSnapshot> { return invoke("set_soundtrack_offset", { offsetSeconds }); }
+export async function setCoveragePolicy(policy:"block"|"hold"|"silentTail"):Promise<ProjectSnapshot> { return invoke("set_coverage_policy", { policy }); }
+export async function setSceneTransition(fromSceneId:string, transition:"cut"|"fade"|"crossfade"):Promise<ProjectSnapshot> { return invoke("set_scene_transition", { fromSceneId, transition }); }
+export async function setSceneSlotStart(sceneId:string, startSeconds:number):Promise<ProjectSnapshot> { return invoke("set_scene_slot_start", { sceneId, startSeconds }); }
+export async function renderSequencePreview():Promise<{jobId:string;kind:"sequencePreview";projectId?:string}> { return invoke("render_sequence_preview"); }
+export async function listRecentProjects():Promise<string[]> { return invoke("list_recent_projects"); }
+export async function removeProjectFromRecents(projectPath:string, moveToOsTrash:boolean):Promise<string[]> {
+  return invoke("remove_project_from_recents", { request: { projectPath, moveToOsTrash: moveToOsTrash === true } });
+}
 export async function checkCodex():Promise<CodexDoctor> { return invoke("check_codex"); }
 export async function getVisualCriticStatus():Promise<VisualCriticStatus> { return invoke("get_visual_critic_status"); }
 export async function probeModelHealth(model:string):Promise<ModelHealthResult> { return invoke("probe_model_health",{model}); }
@@ -46,6 +58,8 @@ export async function repairSceneCode(taskId: string): Promise<SceneTaskJobResul
 export async function retrySceneTaskRender(taskId: string): Promise<{task: SceneTask; renderJob: {jobId: string; sceneId?: string}}> { return invoke("retry_scene_task_render", {taskId}); }
 export async function revealExport(exportId:string):Promise<void> { await invoke("reveal_export", {exportId}); }
 export async function downloadScenePreview(sceneId:string,destinationPath:string):Promise<void> { await invoke("download_scene_preview", {sceneId,destinationPath}); }
+export async function exportScenePreviewToProject(sceneId:string):Promise<string> { return invoke("export_scene_preview_to_project", {sceneId}); }
+export async function revealProjectPath(path:string):Promise<void> { await invoke("reveal_project_path", {path}); }
 export function normalizeLocalMediaPath(path: string): string {
   if (path.startsWith("\\\\?\\UNC\\")) return `\\\\${path.slice(8)}`;
   if (path.startsWith("\\\\?\\")) return path.slice(4);

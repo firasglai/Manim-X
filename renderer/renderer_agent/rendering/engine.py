@@ -265,15 +265,20 @@ def build_manim_command(request: RenderRequest, scene_path: Path, media_dir: Pat
     ]
 
 
+def strip_windows_extended_prefix(value: Path | str) -> str:
+    r"""Drop ``\\?\`` so Chocolatey/ShimGen and Manim see a normal Windows path."""
+    text = str(value)
+    if os.name == "nt":
+        if text.startswith("\\\\?\\UNC\\"):
+            return "\\\\" + text[8:]
+        if text.startswith("\\\\?\\"):
+            return text[4:]
+    return text
+
+
 def _manim_working_directory(job_root: Path) -> Path:
     r"""Return a normal Windows path so Manim does not regex-parse ``\\?\C:``."""
-    value = str(job_root)
-    if os.name == "nt":
-        if value.startswith("\\\\?\\UNC\\"):
-            return Path("\\\\" + value[8:])
-        if value.startswith("\\\\?\\"):
-            return Path(value[4:])
-    return job_root
+    return Path(strip_windows_extended_prefix(job_root))
 
 
 def build_render_environment(source: Mapping[str, str] | None = None) -> dict[str, str]:

@@ -35,6 +35,9 @@ def test_project_and_scene_schemas_keep_template_metadata_optional():
     Draft202012Validator.check_schema(scene_schema)
     assert "templateLibrary" not in project_schema["required"]
     assert "templateOrigin" not in scene_schema["required"]
+    assert "slotStartSeconds" not in scene_schema["required"]
+    assert "transitionOut" not in scene_schema["required"]
+    assert "soundtrack" not in project_schema["required"]
 
     Draft202012Validator(scene_schema).validate({
         "id": "scene_1",

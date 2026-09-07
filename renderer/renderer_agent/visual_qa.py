@@ -18,7 +18,7 @@ from uuid import uuid4
 
 from renderer_agent.planning.validation import validate
 from renderer_agent.protocol import AgentError, completed, event
-from renderer_agent.rendering.engine import build_render_environment
+from renderer_agent.rendering.engine import build_render_environment, strip_windows_extended_prefix
 
 MODEL = "google/gemma-4-26b-a4b-it:free"
 PROMPT_VERSION = "visual-qa-v2-exact-moment"
@@ -221,11 +221,12 @@ def _sha256(path: Path) -> str:
 def _probe_duration_ms(preview: Path) -> int:
     command = [
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1", str(preview),
+        "-of", "default=noprint_wrappers=1:nokey=1", strip_windows_extended_prefix(preview),
     ]
     try:
         process = subprocess.run(
             command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            cwd=strip_windows_extended_prefix(preview.parent),
             env=build_render_environment(), shell=False, timeout=20, check=False,
         )
         duration_ms = round(float(process.stdout.strip()) * 1000) if process.returncode == 0 else 0
@@ -252,12 +253,13 @@ def extract_frames(
         frame_id = f"frame_{index:02d}"
         destination = frames_dir / f"{frame_id}.png"
         command = [
-            "ffmpeg", "-y", "-ss", f"{timestamp_ms / 1000:.3f}", "-i", str(preview),
-            "-frames:v", "1", "-an", str(destination),
+            "ffmpeg", "-y", "-ss", f"{timestamp_ms / 1000:.3f}", "-i", strip_windows_extended_prefix(preview),
+            "-frames:v", "1", "-an", strip_windows_extended_prefix(destination),
         ]
         try:
             process = subprocess.run(
                 command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                cwd=strip_windows_extended_prefix(frames_dir),
                 env=build_render_environment(), shell=False, timeout=30, check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:

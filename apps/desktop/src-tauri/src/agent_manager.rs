@@ -16,6 +16,7 @@ use crate::project_manager::ProjectManager;
 
 pub const RENDER_EVENT: &str = "render://job-event";
 pub const EXPORT_EVENT: &str = "export://job-event";
+pub const SEQUENCE_PREVIEW_EVENT: &str = "sequence://job-event";
 pub const PLANNING_EVENT: &str = "planning://job-event";
 pub const VISUAL_QA_EVENT: &str = "visual-qa://job-event";
 
@@ -239,6 +240,32 @@ impl AgentManager {
         }
     }
 
+    pub fn render_sequence_preview(&mut self, params: Value) -> Result<Value, String> {
+        let response = self.request("renderSequencePreview", params, Duration::from_secs(10))?;
+        if response.get("event").and_then(Value::as_str) == Some("queued") {
+            response
+                .get("result")
+                .cloned()
+                .ok_or("Queued sequence preview omitted its result.".into())
+        } else {
+            response_result(response)
+        }
+    }
+
+    pub fn probe_media_duration(&mut self, path: &str) -> Result<f64, String> {
+        let response = self.request(
+            "probeMediaDuration",
+            json!({"path": path}),
+            Duration::from_secs(20),
+        )?;
+        let result = completed_result(response)?;
+        result
+            .get("durationSeconds")
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite() && *value > 0.0)
+            .ok_or_else(|| "The soundtrack duration could not be measured.".into())
+    }
+
     pub fn cancel_render(&mut self, job_id: &str) -> Result<Value, String> {
         let response = self.request(
             "cancelJob",
@@ -347,7 +374,7 @@ fn spawn_reader(
     thread::spawn(move || {
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
-            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+            let Ok(mut message) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
             let Some(id) = message.get("id").and_then(Value::as_str).map(str::to_owned) else {
@@ -360,11 +387,12 @@ fn spawn_reader(
             if is_job_event(&message) {
                 let channel = match message.pointer("/result/kind").and_then(Value::as_str) {
                     Some("export") => EXPORT_EVENT,
+                    Some("sequencePreview") => SEQUENCE_PREVIEW_EVENT,
                     Some("planning") => PLANNING_EVENT,
                     Some("visualQa") => VISUAL_QA_EVENT,
                     _ => RENDER_EVENT,
                 };
-                if channel == RENDER_EVENT {
+                if channel == RENDER_EVENT || channel == SEQUENCE_PREVIEW_EVENT {
                     if let Some(job_id) = message.pointer("/result/jobId").and_then(Value::as_str) {
                         if let Ok(mut jobs) = active_render_jobs.lock() {
                             if matches!(
@@ -505,6 +533,36 @@ fn spawn_reader(
                         }
                     }
                 }
+                if channel == SEQUENCE_PREVIEW_EVENT && event_name == "completed" {
+                    if let Some(path) = message
+                        .pointer("/result/videoPath")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                    {
+                        let validated = app
+                            .state::<Mutex<ProjectManager>>()
+                            .lock()
+                            .map_err(|_| "Project state is unavailable.".to_owned())
+                            .and_then(|project| project.sequence_preview_path(&path));
+                        match validated {
+                            Ok(safe) => {
+                                if let Some(slot) = message.pointer_mut("/result/videoPath") {
+                                    *slot = Value::String(safe.to_string_lossy().into_owned());
+                                }
+                            }
+                            Err(error) => {
+                                let failure = json!({
+                                    "id": id,
+                                    "event": "failed",
+                                    "result": message.get("result").cloned().unwrap_or(Value::Null),
+                                    "error": {"category": "EXPORT_VALIDATION_ERROR", "message": error}
+                                });
+                                let _ = app.emit(SEQUENCE_PREVIEW_EVENT, failure);
+                                continue;
+                            }
+                        }
+                    }
+                }
                 let _ = app.emit(channel, message);
             }
         }
@@ -527,7 +585,7 @@ fn spawn_reader(
 fn is_job_event(message: &Value) -> bool {
     if matches!(
         message.pointer("/result/kind").and_then(Value::as_str),
-        Some("planning" | "export" | "visualQa")
+        Some("planning" | "export" | "visualQa" | "sequencePreview")
     ) {
         return true;
     }
