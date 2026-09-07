@@ -1,0 +1,144 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      skip_checks:
+        description: "Skip the lint/type/test suites (test builds only)"
+        type: boolean
+        default: false
+
+# The release job publishes artifacts to the repository's Releases.
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows (x64)
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+
+      # A tag must name the same version the bundle will carry. Catching a
+      # mismatch here is much cheaper than shipping a mislabeled installer.
+      - name: Verify tag matches tauri.conf.json version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          conf_version=$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")
+          if [ "$tag_version" != "$conf_version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME implies version $tag_version, but tauri.conf.json declares $conf_version."
+            exit 1
+          fi
+          echo "Releasing version $conf_version"
+
+      - name: Install Python package
+        if: ${{ !inputs.skip_checks }}
+        run: python -m pip install -e "./renderer[dev]"
+
+      - name: Frontend checks
+        if: ${{ !inputs.skip_checks }}
+        run: pnpm lint && pnpm typecheck && pnpm test
+
+      - name: Python tests
+        if: ${{ !inputs.skip_checks }}
+        run: python -m pytest renderer/tests
+
+      - name: Rust checks
+        if: ${{ !inputs.skip_checks }}
+        working-directory: apps/desktop/src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --all-features -- -D warnings
+          cargo test
+
+      # tauri.conf.json sets bundle.targets to "all", which on Windows
+      # produces both the NSIS .exe installer and the .msi.
+      - name: Build desktop bundle
+        run: pnpm tauri:build
+
+      - name: Collect installers
+        id: collect
+        shell: bash
+        run: |
+          mkdir -p release-artifacts
+          bundle_root="apps/desktop/src-tauri/target/release/bundle"
+          find "$bundle_root" -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.sig' \) \
+            -exec cp {} release-artifacts/ \;
+          if [ -z "$(ls -A release-artifacts)" ]; then
+            echo "::error::No installers were produced under $bundle_root."
+            exit 1
+          fi
+          ls -la release-artifacts
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: manim-x-${{ runner.os }}
+          path: release-artifacts/*
+          if-no-files-found: error
+          retention-days: 14
+
+      # Published as a draft so release notes are written deliberately rather
+      # than auto-generated. Pre-release is inferred from a `-` in the tag
+      # (v1.0.0-rc.1), so release candidates never look like stable builds.
+      - name: Publish draft GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          name: Manim X ${{ github.ref_name }}
+          files: release-artifacts/*
+          fail_on_unmatched_files: true
+          body: |
+            <!-- Replace this before publishing. See RELEASING.md. -->
+
+            ## What's new
+
+            ## Fixed
+
+            ## Install
+
+            Download the `.exe` installer below and run it. Windows SmartScreen
+            will warn about an unsigned application: choose **More info** →
+            **Run anyway**.
+
+            Requires Python 3.11+, FFmpeg and a LaTeX distribution on the
+            machine. See the README for prerequisites.

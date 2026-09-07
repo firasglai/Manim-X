@@ -1,9 +1,11 @@
 [package]
 name = "educational-video-studio"
-version = "0.1.0"
+version = "1.0.0"
 description = "Local-first Manim educational video studio"
-authors = ["Educational Video Studio contributors"]
+authors = ["Manim X contributors"]
 edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/firasglai/Manim-X"
 
 [lib]
 name = "educational_video_studio_lib"

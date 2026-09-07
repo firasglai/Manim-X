@@ -1,0 +1,25 @@
+Manim X
+Copyright 2026 Firas Glai
+
+This product includes software developed as part of the Manim X project,
+licensed under the Apache License, Version 2.0.
+
+Third-party components are used under their own licenses and are not
+relicensed by this project:
+
+  - Manim Community Edition (MIT) — rendering engine, pinned to 0.20.1.
+    https://github.com/ManimCommunity/manim
+  - FFmpeg (LGPL/GPL depending on build) — invoked as an external process,
+    not linked or redistributed by this project.
+    https://ffmpeg.org
+  - Tauri (Apache-2.0 / MIT) — desktop application framework.
+    https://tauri.app
+
+manim-physics is an optional capability installed by the user through
+renderer/scripts/install-physics-capability.ps1. It is not redistributed
+with this project. Its license and declared Manim compatibility must be
+resolved before it is ever bundled.
+
+Generative Manim and Math-To-Manim are commit-pinned research references
+only. They are not installed runtime dependencies and no code from them is
+redistributed here. See docs/open-source-references.md.

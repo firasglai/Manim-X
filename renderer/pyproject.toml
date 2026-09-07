@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "educational-video-studio-renderer"
-version = "0.1.0"
+version = "1.0.0"
 description = "Local JSONL render-agent foundation for Educational Video Studio"
 requires-python = ">=3.11"
 dependencies = ["bm25s==0.3.10"]
