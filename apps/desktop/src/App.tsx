@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { Toaster, toast } from "sonner";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { open } from "@tauri-apps/plugin-dialog";
 import { Download, MonitorPlay, Save, Settings2, X } from "lucide-react";
 import "./App.css";
 import { ExportPanel } from "./components/ExportPanel";
@@ -24,10 +24,10 @@ import { resolveSceneConversation } from "./sceneConversation";
 import type { ProjectSnapshot, ProjectStyleContent, ProjectStyleState, ReferenceTemplateDescriptor, ReferenceTemplateMedia } from "./types/project";
 import type { CodexDoctor, HealthCheckModel, PlanningExecution, SceneTask, StartSceneTaskRequest, VisualCriticStatus } from "./types/agent";
 import {
-  acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, attachProjectSoundtrack, cancelExport, cancelPlanningJob, cancelRender, cancelSceneVisualQa, checkCodex, activateProjectStyle, clearProjectSoundtrack, createProject, deleteScene, downloadScenePreview, exportProject, getPlanningExecution, getPlanningRun, getVisualCriticStatus, probeModelHealth,
+  acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, attachProjectSoundtrack, cancelExport, cancelPlanningJob, cancelRender, cancelSceneVisualQa, checkCodex, activateProjectStyle, clearProjectSoundtrack, createProject, deleteScene, exportScenePreviewToProject, exportProject, getPlanningExecution, getPlanningRun, getVisualCriticStatus, probeModelHealth, revealProjectPath,
   getProjectStyle, isDesktopRuntime, isReferencePreviewSceneId, listenToExportEvents, listenToRenderEvents, listenToSequencePreviewEvents, listExportHistory, listRecentProjects, listReferenceTemplates, getReferenceTemplatePreview, previewReferenceTemplate, readReferenceTemplate, referencePreviewTemplateId, removeProjectFromRecents, renderScene, renderSequencePreview,
   deleteSceneTask, listSceneTasks, listenToPlanningEvents, listenToVisualQaEvents, localMediaUrl, openProject, readPlanningArtifact, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, repairSceneCode, requestVisualQaRepair, retrySceneTaskRender, runSceneVisualQa,
-  saveProject, setCoveragePolicy, setSceneSlotStart, setSceneTransition, setSoundtrackOffset, startSceneTask, answerSceneTaskInterview, finishSceneTaskInterview, reviseSceneTaskPlan, updateRenderSettings, updateScene, writeSceneCode, revealExport,
+  reorderScenes, saveProject, setCoveragePolicy, setSceneSlotStart, setSceneTransition, setSoundtrackOffset, startSceneTask, answerSceneTaskInterview, finishSceneTaskInterview, reviseSceneTaskPlan, updateRenderSettings, updateScene, writeSceneCode, revealExport,
 } from "./services/tauriCommands";
 import { runVisualQaWithConsent } from "./services/visualQaConsent";
 
@@ -764,13 +764,10 @@ export default function App() {
   const downloadPreview = async () => {
     if (!active || !playback.selectedPreview?.path || !isDesktopRuntime()) return;
     try {
-      const destinationPath = await save({
-        defaultPath: `${active.id}.mp4`,
-        filters: [{ name: "MP4 video", extensions: ["mp4"] }],
+      const destinationPath = await exportScenePreviewToProject(active.id);
+      toast.success(`Exported ${active.title} to ${destinationPath}`, {
+        action: { label: "Go To", onClick: () => { void revealProjectPath(destinationPath); } },
       });
-      if (!destinationPath) return;
-      await downloadScenePreview(active.id, destinationPath);
-      setNotice(`Downloaded ${active.title} to ${destinationPath}`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error), "error");
     }
@@ -879,6 +876,23 @@ export default function App() {
   const changeSlotStart = async (sceneId: string, startSeconds: number) => {
     try { applyProjectSnapshot(await setSceneSlotStart(sceneId, startSeconds)); }
     catch (error) { setNotice(String(error), "error"); }
+  };
+  const changeSceneOrder = async (sceneIds: string[]) => {
+    try {
+      let snapshot = await reorderScenes(sceneIds);
+      // Explicit slot starts are absolute sequence times, so a reorder on its own would leave pinned
+      // scenes at their old positions and contradict the order the user just dropped them into.
+      if (snapshot.project.scenes.some((scene) => scene.slotStartSeconds != null)) {
+        let cursor = 0;
+        for (const sceneId of snapshot.project.sceneOrder) {
+          const scene = snapshot.project.scenes.find((item) => item.id === sceneId);
+          if (!scene) continue;
+          snapshot = await setSceneSlotStart(sceneId, cursor);
+          cursor += Math.max(scene.durationSeconds ?? 0, 0);
+        }
+      }
+      applyProjectSnapshot(snapshot);
+    } catch (error) { setNotice(String(error), "error"); }
   };
   const changeCoveragePolicy = async (policy: "block" | "hold" | "silentTail") => {
     try { applyProjectSnapshot(await setCoveragePolicy(policy)); }
@@ -996,6 +1010,7 @@ export default function App() {
         onOffsetChange={(offset) => void changeOffset(offset)}
         onTransitionChange={(sceneId, transition) => void changeTransition(sceneId, transition)}
         onSlotStartChange={(sceneId, start) => void changeSlotStart(sceneId, start)}
+        onReorderScenes={(sceneIds) => void changeSceneOrder(sceneIds)}
         onCoveragePolicy={(policy) => void changeCoveragePolicy(policy)}
         onRenderPreview={() => void startSequencePreview()}
         onExport={() => void requestExport()}

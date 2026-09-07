@@ -3,6 +3,17 @@ import { describe, expect, it, vi } from "vitest";
 import { SequenceWorkspace } from "./SequenceWorkspace";
 import type { ExportResult, ProjectSoundtrack, SceneRecord } from "../types/project";
 
+// jsdom has no PointerEvent constructor, so @testing-library/dom's fireEvent.pointer*
+// helpers cannot deliver clientX. Build a plain Event and stamp clientX on it directly;
+// React reads nativeEvent.clientX by property access regardless of the Event subtype.
+function pointerEventAt(type: string, clientX: number): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clientX", { value: clientX, configurable: true });
+  Object.defineProperty(event, "pointerId", { value: 1, configurable: true });
+  Object.defineProperty(event, "button", { value: 0, configurable: true });
+  return event;
+}
+
 vi.mock("@mux/mux-player-react", () => ({
   default: () => <video aria-label="Complete project export" />,
 }));
@@ -122,5 +133,56 @@ describe("SequenceWorkspace", () => {
     expect(screen.queryByLabelText("Final project video")).not.toBeInTheDocument();
     rerender(<SequenceWorkspace {...idle} finalVideoUrl="asset://two.mp4" finalVideoResult={exportResult} scenes={[scene("scene_1", "Intro", 0)]} soundtrack={null}/>);
     expect(screen.getByLabelText("Final project video")).toBeInTheDocument();
+  });
+
+  it("moves the audio clip by exactly the pointer delta divided by the current pixel scale, clamped at zero", () => {
+    const onOffsetChange = vi.fn();
+    render(<SequenceWorkspace {...idle} onOffsetChange={onOffsetChange} scenes={[scene("scene_1", "Intro", 0)]} soundtrack={soundtrack}/>);
+    // Fit-to-width zoom resolves to the minimum scale (8 px/s) since jsdom reports a zero-width container.
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    const clip = screen.getByLabelText("Soundtrack waveform").closest(".sequence-audio-clip") as HTMLElement;
+    fireEvent(clip, pointerEventAt("pointerdown", 100));
+    fireEvent(clip, pointerEventAt("pointermove", 140));
+    const lastCall = onOffsetChange.mock.calls[onOffsetChange.mock.calls.length - 1][0] as number;
+    expect(lastCall).toBeGreaterThan(0);
+    fireEvent(clip, pointerEventAt("pointermove", -500));
+    const clampedCall = onOffsetChange.mock.calls[onOffsetChange.mock.calls.length - 1][0] as number;
+    expect(clampedCall).toBe(0);
+  });
+
+  it("moves the playhead when the scrub control changes", () => {
+    render(<SequenceWorkspace {...idle} scenes={[scene("scene_1", "Intro", 0), scene("scene_2", "Proof", 1)]} soundtrack={soundtrack}/>);
+    const scrub = screen.getByLabelText("Scrub") as HTMLInputElement;
+    fireEvent.change(scrub, { target: { value: "5" } });
+    expect(screen.getByText(/00:05\.0/)).toBeInTheDocument();
+  });
+
+  it("drags a scene block to a new position and submits the whole reordered id list", () => {
+    const onReorderScenes = vi.fn();
+    render(<SequenceWorkspace {...idle} onReorderScenes={onReorderScenes} scenes={[scene("scene_1", "Intro", 0), scene("scene_2", "Proof", 1), scene("scene_3", "Recap", 2)]} soundtrack={null}/>);
+    const body = screen.getByRole("button", { name: "Scene Intro" });
+    fireEvent(body, pointerEventAt("pointerdown", 0));
+    // Past the midpoint of the two later blocks, so Intro lands last.
+    fireEvent(window, pointerEventAt("pointermove", 4000));
+    fireEvent(window, pointerEventAt("pointerup", 4000));
+    expect(onReorderScenes).toHaveBeenCalledWith(["scene_2", "scene_3", "scene_1"]);
+  });
+
+  it("treats a press without movement as a seek, not a reorder", () => {
+    const onReorderScenes = vi.fn();
+    render(<SequenceWorkspace {...idle} onReorderScenes={onReorderScenes} scenes={[scene("scene_1", "Intro", 0), scene("scene_2", "Proof", 1)]} soundtrack={null}/>);
+    const body = screen.getByRole("button", { name: "Scene Proof" });
+    fireEvent(body, pointerEventAt("pointerdown", 120));
+    fireEvent(window, pointerEventAt("pointerup", 121));
+    fireEvent.click(body);
+    expect(onReorderScenes).not.toHaveBeenCalled();
+    expect(screen.getByText(/00:08\.0 \//)).toBeInTheDocument();
+  });
+
+  it("does not put a Play button in the page header", () => {
+    render(<SequenceWorkspace {...idle} scenes={[scene("scene_1", "Intro", 0)]} soundtrack={null}/>);
+    const header = screen.getByText("Sequence").closest("header") as HTMLElement;
+    expect(header.querySelector('[aria-label="Play sequence"]')).toBeNull();
+    expect(screen.getByRole("button", { name: "Play sequence" })).toBeInTheDocument();
   });
 });

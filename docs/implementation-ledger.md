@@ -34,6 +34,8 @@ The reliable manual production path through Phase 6 is implemented, and a real o
 | Task model and reasoning controls | FR-069-070, FR-075-080, FR-093; NFR-06/09-11 | Implemented locally; automatically verified; live acceptance pending | Rust and Python share Sol/Terra plus low/medium/high allowlists; new tasks default to Sol/medium and freeze values through planning, composition, repair and provenance | Verify one live Sol/medium task, then explicitly validate any Terra configuration before treating it as release evidence |
 | Phase 5A.1 local LaTeX retrieval | LTX-01-15; RAG-01-10 | Implemented locally; automatically verified; live/native acceptance pending | Safe single-file `.tex` import, application-owned source packs, deterministic structural extraction, BM25S Lucene retrieval, immutable evidence, cache invalidation, charter propagation and persisted UI reconstruction pass Python/Rust/frontend tests | Run one opt-in current-prompt live case and the native attach → evidence → two approvals → reviewed proposal → isolated preview scenario |
 | Project soundtrack and sequence layout | FR-108–118; SEQ-01–08; EX-04, EX-07–08; Decision 0024 | Implemented locally; automatically verified; native acceptance pending | Schema soundtrack/slot/transition fields, hashed `assets/audio/` copy, coverage ring, dedicated Sequence page, wall-clock Sequence Play, Windows-safe normalize-then-concat, Sequence final-video player, project-row Play/Trash, 480p/15 cache stitch, 720p/1080p mux/transitions, recents plus OS-trash confirmation | Run native attach → offset drag → gutter Fade/Crossfade → Render preview → Export mux. Phase 6 silent export remains valid without a soundtrack. |
+| Sequence transport and shared time axis | FR-119–124; SEQ-09–12; Decision 0026 | Implemented locally; automatically verified; native acceptance pending | One shared `pxPerSecond` scale, `mm:ss.s` transport bar bound to the sequence clock, video track above a positioned/draggable audio clip, ruler click-to-seek with a spanning draggable playhead, hover-revealed gutters, modifier-wheel/fit-to-width zoom. Vitest (91/91), typecheck and lint pass | Run the Increment 8.3 native scenario (drag, scrub, zoom, Render preview, Export) and confirm output is unchanged from Increment 8.2. |
+| Sequence scene reordering | FR-125; SEQ-13; Decision 0027 | Implemented locally; automatically verified; native acceptance pending | Scene blocks drag along the video track to change picture order through the pre-existing `reorder_scenes` command; one press serves both reorder and seek; explicit slot starts re-pin sequentially. Five Increment 8.3 review defects fixed alongside | Run the native reorder scenario, then Render preview and Export and confirm only the picture order changed. |
 | Cross-cutting quality | NFR-01-11 | Implemented in code/contracts; release verification incomplete | Isolation, responsiveness, recovery, portability, maintainability, observability, privacy, preservation, traceability, reproducibility and provider-neutral schemas have automated coverage | Close the native, current-prompt and hosted-CI gaps listed below |
 | Packaging and hosted verification | Sections 17.3-17.4; MVP acceptance | Incomplete | Windows development builds have succeeded historically | Rebuild the current executable, complete the native matrix, then add/observe hosted Windows and macOS CI; dependency bundling remains a separate milestone |
 
@@ -959,3 +961,59 @@ Verification evidence (2026-08-22; FR-040–045, FR-111–115, SEQ-03, SEQ-05, E
 - `.venv\Scripts\python.exe -m pytest renderer\tests\test_sequence.py renderer\tests\test_exporting.py -q -o addopts=`: 18 passed, including Cut assemble normalizing to 480p/15 before concat and concat.txt using relative names inside the job directory plus `file:` URIs for outside clips.
 - Architecture boundary unchanged: React → approved Tauri commands → local Python agent → isolated FFmpeg. Scene code still never runs in the persistent agent.
 
+
+## Increment 8.3 sequence transport, shared time axis and draggable audio clip
+
+Status: **Implemented; native acceptance pending** (Decision 0026; FR-119–124, SEQ-09–12).
+
+Recorded defects in the Increment 8/8.2 Sequence page, from review of `apps/desktop/src/components/SequenceWorkspace.tsx`, `apps/desktop/src/sequence/layout.ts` and the `.sequence-*` rules in `apps/desktop/src/App.css`:
+
+- No shared time axis. `.sequence-waveform` and `.sequence-track` are independent full-width elements. The waveform draw effect stretches the whole soundtrack edge to edge and never reads `offsetSeconds`; the scene track maps blocks onto `layout.durationSeconds`. The two rows agree only at offset zero with equal durations. `.sequence-playhead` is rendered inside `.sequence-track` and does not cross the audio row.
+- No transport. The live sequence player is `<video ref={videoRef} playsInline />` with no controls, while the rendered-stitch branch passes `controls`. There is no ruler, no time readout and no click-to-seek; `.sequence-playhead` is `pointer-events: none` and moves only when a scene block is clicked.
+- Offset drag does not read as draggable. Pointer handlers update `offsetSeconds`, but the canvas draw effect depends on `[peaks, props.soundtrack]` and ignores the offset, so nothing moves. `secondsPerPixel` is derived from `layout.durationSeconds`, which includes `audio.end = offset + duration`, so the scale grows during the drag and the gesture rubber-bands. The offset has no lower clamp.
+- Track order is inverted relative to every editing tool the client already uses (audio above video).
+- Three overlapping hit targets per block (`sequence-marker`, `sequence-block-body`, `sequence-gutter`) inside a `min-width: 48px` element.
+- No zoom; a fixed scale makes a long project unreadable.
+
+Checklist:
+
+- [x] Timeline container owns one `pxPerSecond` scale; ruler, scene blocks, hold tails, soundtrack clip and playhead all position against it (FR-119). `apps/desktop/src/sequence/timelineScale.ts` (new) holds `secondsToPx`/`pxToSeconds`/`clampPxPerSecond`/`fitPxPerSecond`; `SequenceWorkspace.tsx` holds the single `pxPerSecond` state and passes it to every positioned element.
+- [x] Timeline duration computed from picture end plus a fixed tail and frozen for the duration of an audio drag gesture (SEQ-09). `layout.ts` adds `TIMELINE_TAIL_SECONDS` (1.5s) to `durationSeconds`. Drag-independence is achieved structurally, not by freezing a ref: `onClipPointer` derives its delta from `pxToSeconds(deltaX, pxPerSecond)` alone, and `pxPerSecond` only changes via the zoom control, never during a drag, so the scale that measures the drag cannot be affected by the drag itself.
+- [x] Soundtrack rendered as a positioned clip with the waveform drawn inside it; drag moves the element under the pointer; offset clamped at or above zero with SEQ-02 snapping retained (FR-122, SEQ-10). `.sequence-audio-clip` positioned by `offsetSeconds × pxPerSecond`; `onClipPointer` clamps with `Math.max(0, next)`; `snapOffset` still runs on pointerup.
+- [x] Video track above audio; PRD §8.8/§9.7 and FR-114 amended by Decision 0026. `.sequence-track` (video) precedes `.sequence-audio-row` in both DOM order and the `.sequence-timeline-scroll` grid.
+- [x] Transport bar between stage and timeline: play/pause, step, `mm:ss.s` elapsed and total, scrub, volume, fullscreen, bound to the sequence clock; no native controls on the live sequence player; playback controls removed from the page header (FR-120, SEQ-11). New `.sequence-transport` block in `SequenceWorkspace.tsx`; the Play button was removed from `.sequence-heading-actions`. The scrub input writes directly to the existing `playhead` state, which the pre-existing media-sync effect already drives — no duplicate sync logic was needed.
+- [x] Ruler click-to-seek and a draggable playhead spanning both tracks (FR-121). `.sequence-ruler` and `.sequence-playhead-handle` share `beginScrub`; `.sequence-playhead` is a direct child of `.sequence-timeline-scroll` spanning `top:0; bottom:0` across the ruler, video track and audio row.
+- [x] Transition gutters revealed on block hover or selection; gutters remain the only transition control (FR-124, SEQ-06). `.sequence-gutter { opacity: 0 }`, `opacity: 1` on `.sequence-block:hover .sequence-gutter` or `.is-open`.
+- [x] Timeline zoom with modifier-wheel adjustment and fit-to-width (FR-123). Zoom in/out/fit buttons in `.sequence-timeline-toolbar`; `onTimelineWheel` adjusts `pxPerSecond` on Ctrl/Cmd+wheel; a `ResizeObserver`-driven "fit" mode recomputes `pxPerSecond` to the container width whenever not overridden by manual zoom.
+- [x] Encoded output unverified-by-change: EX-04, EX-07–08, SEQ-05 and SEQ-07 behaviour and existing tests unchanged (SEQ-12). No Rust, Python, schema, or FFmpeg-argument file touched; `renderer/tests` not affected.
+- [ ] Native acceptance: attach a soundtrack, set a non-zero offset, confirm clip and blocks agree on one ruler, drag without rubber-banding, scrub the whole project from the transport, then Render preview and Export and confirm output is identical to Increment 8.2. **Not run this session** — requires driving the live Tauri desktop window, which this session cannot automate.
+
+Verification evidence:
+- `pnpm --filter @educational-video-studio/desktop exec vitest run` (full desktop suite): 18 files, 91 tests passed, including the rewritten `src/components/SequenceWorkspace.test.tsx` (9 tests: existing 6 plus 3 new — offset-drag delta/clamp math, scrub-driven playhead, header no longer carries a Play control) and the pre-existing `src/sequence/layout.test.ts` (8 tests, unaffected by the `TIMELINE_TAIL_SECONDS` addition) and `src/App.test.tsx` integration suite (10 tests, including "opens Sequence from project-row Play").
+- `pnpm typecheck`: clean.
+- `pnpm lint`: 0 errors (1 pre-existing `react-refresh/only-export-components` warning on `sequenceLayoutForTest`, present before this increment).
+
+Boundary note: this increment is frontend presentation and interaction only. No new Tauri command, agent message, schema or FFmpeg argument is required. React → approved Tauri commands → local Python agent → isolated FFmpeg is unchanged, and scene code still never runs in the persistent agent.
+
+
+## Increment 8.4 scene reordering on the Sequence timeline
+
+Status: **Implemented; native acceptance pending** (Decision 0027; FR-125, SEQ-13).
+
+The `reorder_scenes` Tauri command and its `ProjectManager::reorder` implementation already existed and validated an exact permutation of `scene_order`; `reorderScenes` was already bound in `services/tauriCommands.ts`. Neither had a caller. This increment is the frontend gesture plus the slot-start reconciliation that the gesture makes necessary.
+
+Checklist:
+
+- [x] Scene blocks reorder by dragging the block body; drop position decided against block midpoints with a `.sequence-drop-indicator` shown before release (FR-125).
+- [x] One press serves both gestures: under `REORDER_THRESHOLD_PX` (4 px) it stays the FR-113 seek click, past it the seek is suppressed on release (FR-113, FR-125).
+- [x] The complete new id order is submitted to `reorder_scenes`; the frontend never sends an index delta and never touches `scene_order` itself (FR-125, boundary rule).
+- [x] Explicit slot starts re-pin sequentially after a reorder when any scene carries one, so absolute pinned times cannot contradict the dropped order (`changeSceneOrder` in `App.tsx`, FR-125).
+- [x] No new Tauri command, agent message, schema field or FFmpeg argument; encoded output for a given order unchanged (SEQ-13).
+- [x] Increment 8.3 review defects fixed: playhead/track 14 px misalignment from `.sequence-timeline-scroll` inline padding (broke FR-119's single-axis guarantee); Ctrl+wheel zoom unable to `preventDefault` under React's passive root listener (FR-123); join menu rendering inside the horizontally scrolling timeline; volume not re-applied when the stage swaps media element; unbounded ruler tick generation now capped at `MAX_TICKS`.
+- [ ] Native acceptance: drag a generated scene into a new position, confirm the order persists across reopen, confirm a short press still seeks, then Render preview and Export and confirm only the picture order changed. **Not run this session** — requires driving the live Tauri desktop window.
+
+Verification evidence:
+- `pnpm --filter @educational-video-studio/desktop exec vitest run`: 18 files, 93 tests passed, including two new `SequenceWorkspace` cases — a drag past both neighbour midpoints submitting `["scene_2","scene_3","scene_1"]`, and a press without movement seeking rather than reordering.
+- `pnpm typecheck`: clean. `pnpm lint`: 0 errors (same single pre-existing `react-refresh` warning).
+
+Boundary note: frontend only. React → the already-approved `reorder_scenes` command → Rust `ProjectManager::reorder`, which owns `scene_order`, rejects non-permutations and renumbers through `normalize_order`. Scene code still never runs in the persistent agent.

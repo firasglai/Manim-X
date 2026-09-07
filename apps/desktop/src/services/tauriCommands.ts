@@ -58,6 +58,8 @@ export async function repairSceneCode(taskId: string): Promise<SceneTaskJobResul
 export async function retrySceneTaskRender(taskId: string): Promise<{task: SceneTask; renderJob: {jobId: string; sceneId?: string}}> { return invoke("retry_scene_task_render", {taskId}); }
 export async function revealExport(exportId:string):Promise<void> { await invoke("reveal_export", {exportId}); }
 export async function downloadScenePreview(sceneId:string,destinationPath:string):Promise<void> { await invoke("download_scene_preview", {sceneId,destinationPath}); }
+export async function exportScenePreviewToProject(sceneId:string):Promise<string> { return invoke("export_scene_preview_to_project", {sceneId}); }
+export async function revealProjectPath(path:string):Promise<void> { await invoke("reveal_project_path", {path}); }
 export function normalizeLocalMediaPath(path: string): string {
   if (path.startsWith("\\\\?\\UNC\\")) return `\\\\${path.slice(8)}`;
   if (path.startsWith("\\\\?\\")) return path.slice(4);

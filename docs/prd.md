@@ -283,12 +283,15 @@ Phase 6 remains the silent ordered concat. Soundtrack mux and sequence audition 
 ### 8.8 Sequence layout
 
 1. The user activates Play on the active project row, or attaches audio later from the sequence page if create-project was skipped.
-2. The sequence page replaces the chat and scene-Preview columns. The main sidebar stays. The concatenated player uses the full remaining width.
+2. The sequence page replaces the chat and scene-Preview columns. The main sidebar stays. The stage uses the full remaining width.
 3. Existing 854 × 480, 15 FPS scene previews play in `sceneOrder` under the soundtrack. A missing preview is a gap, not a final-quality render.
-4. Under the player, an audio waveform sits above scene blocks. Dragging the waveform sideways sets one project offset. Visible hold tails show last-frame padding used to fill a slot.
-5. The user clicks a gutter between two scene blocks and selects Cut, Fade or Crossfade. Default is Cut. There is no side inspector for transition type.
-6. Play is instant while every join is Cut. Render preview encodes a 480p/15 stitch with transitions and audio so fades can be judged. Export remains the 720p or 1080p final path.
-7. Selecting a scene chat leaves the sequence page and restores that scene’s Preview, playhead and code.
+4. A transport bar sits directly under the stage: play/pause, step, elapsed and total time, a scrub control, volume and fullscreen. It drives the sequence playhead across every scene, not one clip.
+5. Under the transport, one time ruler governs the whole timeline. Scene blocks form a single video track; the soundtrack is a positioned audio clip below it. One playhead crosses both tracks. Visible hold tails show last-frame padding used to fill a slot.
+6. Dragging the audio clip sideways sets one project offset and the clip moves with the pointer. The offset never goes below zero, and the timeline scale does not change while the drag is in progress.
+7. Dragging a scene block sideways past its neighbours changes the picture order. The drop position follows block midpoints, and a press that does not travel stays a seek.
+8. The user reveals a gutter between two scene blocks and selects Cut, Fade or Crossfade. Default is Cut. There is no side inspector for transition type.
+9. Play is instant while every join is Cut. Render preview encodes a 480p/15 stitch with transitions and audio so fades can be judged. Export remains the 720p or 1080p final path.
+10. Selecting a scene chat leaves the sequence page and restores that scene’s Preview, playhead and code.
 
 ---
 
@@ -383,14 +386,34 @@ The panel includes:
 
 The sequence layout is a dedicated project page, the same presentation pattern as Templates, not a panel inside AI Chat and not a restoration of `TimelinePanel` under the edit shell.
 
+The page is four stacked regions: header, stage, transport, timeline.
+
+```
+┌───────────────────────────────────────────────────────┐
+│ header: title · Render preview · Final video · Export · ✕
+├───────────────────────────────────────────────────────┤
+│                      stage                            │  16:9, object-fit contain
+├───────────────────────────────────────────────────────┤
+│ ▶ ⏮ ⏭   00:12.4 / 01:38.0  ────────●──────────  🔊 ⛶   │  transport
+├───────────────────────────────────────────────────────┤
+│ 0:00      0:15      0:30      0:45      1:00    ruler │  one time axis
+│ ┌ Scene 1 ─┐┌ Scene 2 ───┐┌ Scene 3 ─┐          video │  locked track
+│      ┌───── voiceover.wav ──────┐               audio │  draggable clip
+│           ┃ playhead spans every track                │
+└───────────────────────────────────────────────────────┘
+```
+
 It includes:
 
-* A concatenated player that uses the full width remaining beside the main sidebar.
-* Playback of retained 854 × 480, 15 FPS scene previews in `sceneOrder`, with the project soundtrack overlaid at the stored offset when present.
-* An audio waveform track above a video track of scene blocks, hold tails and a shared playhead.
-* Sideways drag of the waveform to set one project offset. An empty audio track is the attach target when no soundtrack exists yet.
-* Clickable gutters between scene blocks. Activating a gutter lets the user choose Cut, Fade or Crossfade for that join. Transition controls do not live in a side column.
-* Play, Render preview and Export actions. Play stitches existing previews. Render preview encodes a 480p/15 sequence with transitions and audio. Export uses the project 720p or 1080p preset, the same joins and the muxed soundtrack.
+* A stage that uses the full width remaining beside the main sidebar and plays retained 854 × 480, 15 FPS scene previews in `sceneOrder`, with the project soundtrack overlaid at the stored offset when present.
+* A transport bar under the stage, bound to the virtual sequence clock rather than to one `<video>` element: play/pause, step, `mm:ss.s` elapsed and total, a scrub control, volume and fullscreen. Native media controls are not used for the live sequence player because it swaps source per scene.
+* One time ruler and one `pxPerSecond` scale shared by every track, with click-to-seek on the ruler and a draggable playhead that spans all tracks.
+* A single video track of scene blocks and hold tails above a positioned audio clip. Scene order and slot boundaries are edited here; the video track is not a general trim surface.
+* Sideways drag of a scene block to change the picture order, with the drop position decided against block midpoints and previewed by an insertion indicator. A press that does not travel remains a seek, so one gesture serves both.
+* Sideways drag of the audio clip to set one project offset. The clip moves with the pointer, the offset is clamped at or above zero, and the timeline scale is frozen for the duration of the gesture. An empty audio track is the attach target when no soundtrack exists yet.
+* Gutters between scene blocks, revealed on hover or block selection. Activating a gutter lets the user choose Cut, Fade or Crossfade for that join. Transition controls do not live in a side column.
+* Timeline zoom: a `pxPerSecond` control with modifier-wheel adjustment and a fit-to-width action.
+* Render preview, Final video and Export actions in the header. Render preview encodes a 480p/15 sequence with transitions and audio. Export uses the project 720p or 1080p preset, the same joins and the muxed soundtrack. Playback controls stay in the transport and are not mixed into the header.
 
 Selecting any scene chat, Code, or Templates leaves this page.
 
@@ -1407,7 +1430,7 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 **FR-113** The sequence concatenated player uses the full width remaining beside the main sidebar. It plays retained 854 × 480, 15 FPS scene previews in `sceneOrder` with the soundtrack overlaid at the stored offset. A scene without a current preview is a gap with an explicit render-this-scene action, never a 720p or 1080p job.
 
-**FR-114** Directly under the player, an audio waveform sits above scene blocks, hold tails and a shared playhead. Clicking a gutter between two blocks selects that join and lets the user choose Cut, Fade or Crossfade. Default is Cut. Transition type is not chosen from a side inspector.
+**FR-114** Under the transport bar, a locked video track of scene blocks and hold tails sits above the soundtrack clip, with one playhead crossing both. Revealing a gutter between two blocks selects that join and lets the user choose Cut, Fade or Crossfade. Default is Cut. Transition type is not chosen from a side inspector. Decision 0026 amends the original track order, which placed the waveform above the scene blocks.
 
 **FR-115** Sequence Play stitches existing previews without Manim. Render preview encodes a bounded 480p/15 FFmpeg stitch with the chosen transitions and muxed soundtrack so Fade and Crossfade can be judged. Export remains the existing 720p or 1080p final path, then applies the same joins and muxes the same soundtrack. The two jobs are separately labelled.
 
@@ -1416,6 +1439,30 @@ Zustand is recommended for the MVP because the state model is local and moderate
 **FR-117** Sequence Play and Render preview are disabled while a scene render, export or reference preview already owns the renderer, and when rendering dependencies are not ready.
 
 **FR-118** Phase 8 does not transcribe audio, attach per-scene audio files, add transition duration, elastic-stretch media, restore `TimelinePanel` in the Academia edit shell or expose unrestricted filesystem or shell access to the frontend.
+
+**FR-119** The Sequence timeline owns exactly one `pxPerSecond` scale. The ruler, scene blocks, hold tails, the soundtrack clip and the playhead all position against that single scale. No track derives its own implicit scale from its own width.
+
+**FR-120** The Sequence page provides a transport bar between the stage and the timeline with play/pause, single-step, `mm:ss.s` elapsed and total, a scrub control, volume and fullscreen. The transport is bound to the sequence playhead across all scenes. The live sequence player does not expose native media controls, because it swaps source per scene and a native scrubber would address one clip. Playback controls do not live in the page header.
+
+**FR-121** The Sequence ruler accepts click-to-seek and the playhead is draggable. The playhead spans the video and audio tracks so a scene boundary and a point in the voice-over can be compared directly.
+
+**FR-122** The soundtrack is presented as a positioned clip with its waveform drawn inside it, not as a full-width track background. Dragging the clip moves it under the pointer and updates the single project offset per FR-110. The rendered position of the clip is a function of the current offset.
+
+**FR-123** The Sequence timeline provides zoom: a `pxPerSecond` control with modifier-wheel adjustment and a fit-to-width action, so long projects remain readable.
+
+**FR-124** Sequence transition gutters are revealed on block hover or selection rather than permanently overlapping a scene block. Gutters remain the only transition control per SEQ-06.
+
+**FR-125** A scene block is dragged along the video track to change the picture order. The drop position is decided against block midpoints and shown by an insertion indicator before release. A press that travels less than the reorder threshold remains the FR-113 seek click. The frontend submits the complete new scene id order to the existing `reorder_scenes` command, which rejects anything that is not an exact permutation. Where any scene carries an explicit slot start, a reorder re-pins every scene sequentially so pinned absolute times cannot contradict the dropped order.
+
+**SEQ-09** Sequence timeline duration is computed from picture end plus a fixed tail. It is frozen for the duration of an audio drag gesture so the offset cannot alter the scale that measures its own drag.
+
+**SEQ-10** The project offset is clamped at or above zero. Snapping to zero and to the playhead per SEQ-02 is retained.
+
+**SEQ-11** The Sequence page presents one stage element with one transport. `FinalVideoPreview` continues to own playback of a recorded export; the live sequence player and the rendered 480p stitch do not present two different control sets.
+
+**SEQ-12** Decision 0026 is a presentation and interaction correction. It adds no per-scene audio, no additional audio lanes, no clip trimming, no gain envelopes and no third-party editor SDK. Encoded output is unchanged: EX-04, EX-07, EX-08, SEQ-05 and SEQ-07 continue to hold exactly as specified.
+
+**SEQ-13** Scene reordering per Decision 0027 is the only editing capability added beyond SEQ-12. The video track carries one lane and still has no clip trimming, per-scene audio, gain envelopes or third-party editor SDK. Reordering adds no Tauri command, agent message, schema field or FFmpeg argument, and encoded output for a given order is unchanged.
 
 **SEQ-01** After native selection, the soundtrack identity is the project-relative copy plus content hash. Later commands accept that identity only.
 
@@ -1822,6 +1869,18 @@ Success criterion: after the initial scene Preview exists, a user can stay on So
 Deliverables: optional soundtrack copy into `assets/audio/` at create or from the sequence page; duration via bounded ffprobe; composer coverage ring; one offset; hold-to-slot fitting; project-row Play and Trash; a dedicated full-width sequence page with waveform, scene blocks and gutter-chosen Cut/Fade/Crossfade; 480p preview stitch; 720p/1080p export mux per EX-07 and EX-08; ID-bounded Tauri commands listed in section 18.
 
 Success criterion: the user can skip or attach one soundtrack, fill fitted scene slots against its duration, open Play, drag the waveform to the first word, set joins on the timeline gutters, audition at 480p and export 720p or 1080p with the original voice-over muxed at that offset. No transcription, multi-track mix or edit-shell timeline restoration is required.
+
+### Phase 8.3: Sequence transport, shared time axis and draggable audio clip — implemented; native acceptance pending
+
+Deliverables: one `pxPerSecond` scale owning the ruler, scene blocks, hold tails, soundtrack clip and playhead; a transport bar under the stage bound to the sequence clock; click-to-seek ruler and draggable full-height playhead; the soundtrack rendered as a positioned clip that moves with the pointer, clamped at or above zero, against a drag-stable timeline duration; video track above audio; hover-revealed transition gutters; timeline zoom with fit-to-width; playback controls removed from the page header.
+
+Success criterion: with one soundtrack attached and a non-zero offset, the audio clip's rendered position agrees with the scene blocks on a single ruler, dragging the clip tracks the pointer without rubber-banding, and the user can scrub the whole project from the transport and read elapsed and total time. Encoded output is unchanged from Phase 8: the same 480p stitch, the same 720p/1080p mux, the same duration-neutral joins.
+
+### Phase 8.4: Scene reordering on the Sequence timeline — implemented; native acceptance pending
+
+Deliverables: drag a scene block along the video track to change the picture order, with midpoint-based drop positioning and an insertion indicator; one press serving both reorder and seek through a movement threshold; the complete new id order submitted to the existing `reorder_scenes` command; sequential re-pinning of explicit slot starts so pinned absolute times cannot contradict the dropped order; the Increment 8.3 review fixes recorded in Decision 0027.
+
+Success criterion: the user drags a generated scene into a new position on the timeline, the picture order changes and persists, transitions follow their scenes, a short press still seeks, and Render preview and Export produce the new order with no other change to encoded output.
 
 ---
 

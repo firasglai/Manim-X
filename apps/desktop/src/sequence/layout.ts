@@ -1,3 +1,5 @@
+import { TIMELINE_TAIL_SECONDS } from "./timelineScale";
+
 export type TransitionType = "cut" | "fade" | "crossfade";
 export type CoveragePolicy = "block" | "hold" | "silentTail";
 
@@ -139,7 +141,7 @@ export function buildSequenceLayout(
 
   plannedSeconds += Math.max(0, pendingCreateSeconds);
   const pictureEnd = blocks.length ? blocks[blocks.length - 1].endSeconds : 0;
-  const durationSeconds = Math.max(pictureEnd, audio.end, 0);
+  const durationSeconds = Math.max(pictureEnd, audio.end, 0) + TIMELINE_TAIL_SECONDS;
   const coverageDenom = soundtrack ? soundtrack.durationSeconds : 0;
   const covered = fittedSeconds + plannedSeconds;
   const coverageRatio = coverageDenom > 0 ? covered / coverageDenom : 0;

@@ -807,6 +807,45 @@ impl ProjectManager {
         Ok(())
     }
 
+    pub fn resolve_project_path(&self, path: &str) -> Result<PathBuf, String> {
+        let root = self.root()?.canonicalize().map_err(io_error)?;
+        let resolved = PathBuf::from(path).canonicalize().map_err(io_error)?;
+        if !resolved.starts_with(&root) || !resolved.is_file() {
+            return Err("The requested path is outside the active project.".into());
+        }
+        Ok(resolved)
+    }
+
+    pub fn export_scene_preview_to_project(&self, scene_id: &str) -> Result<String, String> {
+        let root = self.root()?.to_owned();
+        let scene = find_scene(self.document()?, scene_id)?;
+        let relative_preview = scene
+            .preview_path
+            .as_deref()
+            .ok_or("This scene does not have a rendered preview to export.")?;
+        let source = safe_join(&root, relative_preview)?
+            .canonicalize()
+            .map_err(io_error)?;
+        let preview_root = root
+            .join("renders/previews")
+            .canonicalize()
+            .map_err(io_error)?;
+        if !source.starts_with(preview_root) || !source.is_file() {
+            return Err(
+                "The selected preview is outside the approved project preview folder.".into(),
+            );
+        }
+
+        let scenes_dir = root.join("exports").join("scenes");
+        fs::create_dir_all(&scenes_dir).map_err(io_error)?;
+        let destination = scenes_dir.join(format!("{scene_id}.mp4"));
+        fs::copy(source, &destination).map_err(io_error)?;
+        destination
+            .to_str()
+            .map(str::to_owned)
+            .ok_or("The exported path is not valid UTF-8.".into())
+    }
+
     pub fn write_scene_code(
         &mut self,
         scene_id: &str,

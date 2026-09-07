@@ -1151,18 +1151,13 @@ fn list_export_history(
         .export_history()
 }
 
-#[tauri::command]
-fn reveal_export(state: State<'_, ProjectState>, export_id: String) -> Result<(), String> {
-    let path = state
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .export_path(&export_id)?;
+fn reveal_in_explorer(path: &std::path::Path) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     let status = Command::new("explorer")
         .arg(format!("/select,{}", path.to_string_lossy()))
         .status();
     #[cfg(target_os = "macos")]
-    let status = Command::new("open").arg("-R").arg(&path).status();
+    let status = Command::new("open").arg("-R").arg(path).status();
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     let status = Command::new("xdg-open")
         .arg(path.parent().ok_or("Export folder is unavailable.")?)
@@ -1175,6 +1170,24 @@ fn reveal_export(state: State<'_, ProjectState>, export_id: String) -> Result<()
 }
 
 #[tauri::command]
+fn reveal_export(state: State<'_, ProjectState>, export_id: String) -> Result<(), String> {
+    let path = state
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .export_path(&export_id)?;
+    reveal_in_explorer(&path)
+}
+
+#[tauri::command]
+fn reveal_project_path(state: State<'_, ProjectState>, path: String) -> Result<(), String> {
+    let resolved = state
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .resolve_project_path(&path)?;
+    reveal_in_explorer(&resolved)
+}
+
+#[tauri::command]
 fn download_scene_preview(
     state: State<'_, ProjectState>,
     scene_id: String,
@@ -1184,6 +1197,17 @@ fn download_scene_preview(
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .download_scene_preview(&scene_id, &destination_path)
+}
+
+#[tauri::command]
+fn export_scene_preview_to_project(
+    state: State<'_, ProjectState>,
+    scene_id: String,
+) -> Result<String, String> {
+    state
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .export_scene_preview_to_project(&scene_id)
 }
 
 fn reference_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -1548,7 +1572,9 @@ pub fn run() {
             record_export_result,
             list_export_history,
             reveal_export,
+            reveal_project_path,
             download_scene_preview,
+            export_scene_preview_to_project,
             import_assets,
             attach_project_soundtrack,
             clear_project_soundtrack,
