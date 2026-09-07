@@ -46,7 +46,7 @@ impl AgentManager {
             return Ok(self.status("Renderer agent is already running."));
         }
         self.clear_handles();
-        let renderer_dir = renderer_directory()?;
+        let renderer_dir = renderer_directory(&app)?;
         let mut failures = Vec::new();
         for candidate in python_candidates(&renderer_dir) {
             let mut command = Command::new(&candidate.program);
@@ -677,11 +677,58 @@ fn python_candidates(renderer_dir: &Path) -> Vec<PythonCandidate> {
     candidates
 }
 
-fn renderer_directory() -> Result<PathBuf, String> {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../renderer")
-        .canonicalize()
-        .map_err(|error| format!("Renderer package directory was not found: {error}"))
+fn renderer_directory(app: &AppHandle) -> Result<PathBuf, String> {
+    // Release bundles prefer their own resources even on the build machine, so
+    // a locally built installer exercises the same paths the client will.
+    resolve_renderer_directory(
+        app.path().resource_dir().ok(),
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../renderer")),
+        !cfg!(debug_assertions),
+    )
+}
+
+/// Development builds run out of the repository tree; installed builds carry
+/// `renderer/` (plus its sibling `charters/`, `schemas/` and `examples/`) as
+/// Tauri resources. `CARGO_MANIFEST_DIR` is a build-machine path, so it can
+/// only ever be trusted while the binary still runs on the machine that built
+/// it — an installed build must resolve the bundled copy instead.
+fn resolve_renderer_directory(
+    resource_dir: Option<PathBuf>,
+    workspace_dir: Option<PathBuf>,
+    prefer_bundled: bool,
+) -> Result<PathBuf, String> {
+    if let Ok(raw) = env::var("EVS_RENDERER_DIR") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return canonicalize_renderer_dir(PathBuf::from(trimmed));
+        }
+    }
+    let bundled = resource_dir.map(|dir| dir.join("renderer"));
+    let candidates = if prefer_bundled {
+        [bundled, workspace_dir]
+    } else {
+        [workspace_dir, bundled]
+    };
+    let mut attempted = Vec::new();
+    for candidate in candidates.into_iter().flatten() {
+        if candidate.is_dir() {
+            return canonicalize_renderer_dir(candidate);
+        }
+        attempted.push(candidate.display().to_string());
+    }
+    Err(format!(
+        "Renderer package directory was not found. Set EVS_RENDERER_DIR to override. Attempts: {}",
+        attempted.join("; ")
+    ))
+}
+
+fn canonicalize_renderer_dir(path: PathBuf) -> Result<PathBuf, String> {
+    path.canonicalize().map_err(|error| {
+        format!(
+            "Renderer package directory was not found at {}: {error}",
+            path.display()
+        )
+    })
 }
 
 #[cfg(test)]
@@ -725,8 +772,33 @@ mod tests {
         ));
     }
 
+    fn workspace_renderer() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../renderer")
+    }
+
     #[test]
     fn renderer_path_points_to_workspace_package() {
-        assert!(renderer_directory().unwrap().ends_with("renderer"));
+        assert!(
+            resolve_renderer_directory(None, Some(workspace_renderer()), false)
+                .unwrap()
+                .ends_with("renderer")
+        );
+    }
+
+    #[test]
+    fn renderer_path_resolves_bundled_resources_without_a_workspace() {
+        // An installed build has no workspace tree; only the resource dir.
+        let resource_dir = workspace_renderer().join("..");
+        assert!(resolve_renderer_directory(Some(resource_dir), None, true)
+            .unwrap()
+            .ends_with("renderer"));
+    }
+
+    #[test]
+    fn renderer_path_reports_every_attempt_when_missing() {
+        let error =
+            resolve_renderer_directory(Some(PathBuf::from("missing-resources")), None, true)
+                .unwrap_err();
+        assert!(error.contains("missing-resources"), "{error}");
     }
 }

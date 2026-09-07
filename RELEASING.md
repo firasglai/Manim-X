@@ -39,18 +39,22 @@ The git tag is the version with a `v` prefix: `v1.0.0`.
 
 ## Release gates
 
-Do not tag a version until every box is checked. These are not formalities — the first three are currently **unmet**, and shipping without them produces an installer that fails on the client's machine.
+Do not tag a version until every box is checked. These are not formalities — shipping without them produces an installer that fails on the client's machine.
 
 ### Blocking for any installed build
 
-- [ ] **The renderer directory resolves at runtime, not compile time.**
-      `agent_manager.rs::renderer_directory()` currently returns
-      `env!("CARGO_MANIFEST_DIR")/../../../renderer`, which is an absolute path
-      on the *build* machine. An installed binary will fail to start the Python
-      agent with "Renderer package directory was not found". Fix: bundle
-      `renderer/`, `charters/` and `schemas/` as Tauri resources and resolve
-      them through `app.path().resource_dir()`, falling back to the repository
-      layout in development.
+- [x] **The renderer directory resolves at runtime, not compile time.**
+      `tauri.conf.json` bundles `renderer/renderer_agent`,
+      `renderer/pyproject.toml`, `renderer/scripts`, `charters/`, `schemas/`
+      and `examples/` as Tauri resources, preserving the repository layout so
+      the agent's own `parents[3]` root resolution keeps working unchanged.
+      `agent_manager.rs::resolve_renderer_directory()` prefers
+      `app.path().resource_dir()/renderer` in release builds and the repository
+      tree in debug builds, so `pnpm desktop` still edits live sources while a
+      locally built installer exercises the same paths the client will.
+      `EVS_RENDERER_DIR` overrides both. Verified: the bundled tree under
+      `target/release/` resolves `CHARTER_ROOT`, `SCHEMA_ROOT` and `VALID_ROOT`
+      and rehearses all six charter stages.
 - [ ] **The Python interpreter strategy is decided and documented.**
       The installed app falls back to `python` / `py -3` on `PATH`, which
       requires the client to have Python 3.11+ *and* `pip install` the renderer

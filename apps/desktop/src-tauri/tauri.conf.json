@@ -38,6 +38,14 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "resources": {
+      "../../../renderer/renderer_agent": "renderer/renderer_agent",
+      "../../../renderer/pyproject.toml": "renderer/pyproject.toml",
+      "../../../renderer/scripts": "renderer/scripts",
+      "../../../charters": "charters",
+      "../../../schemas": "schemas",
+      "../../../examples": "examples"
+    }
   }
 }
