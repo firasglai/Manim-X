@@ -131,8 +131,6 @@ jobs:
       - name: Write updater manifest
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
-        env:
-          RELEASE_REPOSITORY: ${{ env.RELEASE_REPOSITORY }}
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
