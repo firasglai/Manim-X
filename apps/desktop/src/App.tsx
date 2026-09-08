@@ -15,6 +15,10 @@ import { SequenceWorkspace } from "./components/SequenceWorkspace";
 import { SettingsWorkspace } from "./components/SettingsWorkspace";
 import { TemplatesWorkspace } from "./components/TemplatesWorkspace";
 import { useDependencyCheck } from "./hooks/useDependencyCheck";
+import { useRuntimeSetup } from "./hooks/useRuntimeSetup";
+import { RuntimeSetupGate } from "./components/RuntimeSetupGate";
+import { useAppUpdate } from "./hooks/useAppUpdate";
+import { UpdateBanner } from "./components/UpdateBanner";
 import { buildTimelineSegments, clampSceneTime } from "./playback/timeline";
 import { useExportStore } from "./state/exportStore";
 import { usePlaybackStore } from "./state/playbackStore";
@@ -76,6 +80,8 @@ export default function App() {
   const exporting = useExportStore();
   const playback = usePlaybackStore();
   const dependencies = useDependencyCheck();
+  const runtime = useRuntimeSetup();
+  const appUpdate = useAppUpdate();
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
   const [projectStyle, setProjectStyle] = useState<ProjectStyleState | null>(null);
   const [referenceTemplates, setReferenceTemplates] = useState<ReferenceTemplateDescriptor[]>([]);
@@ -958,7 +964,21 @@ export default function App() {
   );
 
 
+  // Nothing in the studio works without an interpreter that can start the
+  // agent, so the setup gate replaces the shell rather than nagging inside it.
+  if (runtime.checked && runtime.status && !runtime.status.ready) {
+    return <RuntimeSetupGate
+      status={runtime.status}
+      progress={runtime.progress}
+      error={runtime.error}
+      onInstall={() => void runtime.install()}
+      onCancel={() => void runtime.cancel()}
+      onRecheck={() => { void runtime.refresh(); void dependencies.recheck(); }}
+    />;
+  }
+
   return <main className={`app-shell ${sidebarOpen ? "" : "sidebar-hidden"}`}>
+    <UpdateBanner {...appUpdate}/>
     {sidebarOpen && <ProjectSidebar
       activeProject={project?.project.title ?? "Example project"}
       activePath={project?.rootPath ?? null}

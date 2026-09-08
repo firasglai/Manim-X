@@ -5,6 +5,10 @@ export interface DependencyStatus { name: DependencyName; displayName: string; a
 export interface DependencyReport { platform: string; checkedAt: string; readyForRendering: boolean; dependencies: DependencyStatus[]; }
 export interface AgentStatus { running: boolean; processId: number | null; message: string; }
 export type DependencyCheckState = "idle" | "checking" | "ready" | "error";
+export type RuntimeSource = "override" | "managed" | "workspace" | "system" | "none";
+export interface PythonRuntimeStatus { ready: boolean; installing: boolean; source: RuntimeSource; pythonPath: string | null; version: string | null; missingModules: string[]; ffmpegPath: string | null; managedRoot: string | null; message: string; }
+export type RuntimeSetupStage = "downloadingTools" | "installingPython" | "creatingEnvironment" | "installingPackages" | "verifying" | "completed" | "failed" | "cancelled";
+export interface RuntimeSetupEvent { stage: RuntimeSetupStage; percentage: number; message: string; error: string | null; }
 export interface RenderRequest { sceneId: string; codePath: string; className: string; mode: "preview" | "final"; timeoutSeconds?: number; jobId?: string; }
 export interface RenderEvidence { schemaVersion: number; phase: string; fingerprint: string; exceptionType?: string; exceptionMessage?: string; sourceLine?: number; sourceExcerpt?: string; timeoutSeconds?: number; }
 export interface RenderError { category: string; message: string; details?: string | null; file?: string | null; line?: number | null; stdout?: string | null; stderr?: string | null; evidence?: RenderEvidence | null; }

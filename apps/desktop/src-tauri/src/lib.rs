@@ -1,6 +1,7 @@
 mod agent_manager;
 mod latex_source;
 mod project_manager;
+mod python_runtime;
 mod recent_projects;
 mod reference_template_library;
 mod template_library;
@@ -21,6 +22,7 @@ use std::{
 use tauri::{AppHandle, Manager, State, WindowEvent};
 
 type AgentState = Mutex<AgentManager>;
+type RuntimeInstallerState = python_runtime::RuntimeInstaller;
 type ProjectState = Mutex<ProjectManager>;
 
 #[derive(Debug, Deserialize)]
@@ -39,6 +41,27 @@ struct RenderSceneRequest {
 struct RemoveProjectFromRecentsRequest {
     project_path: String,
     move_to_os_trash: bool,
+}
+
+#[tauri::command]
+fn get_python_runtime_status(
+    app: AppHandle,
+    installer: State<'_, RuntimeInstallerState>,
+) -> python_runtime::RuntimeStatus {
+    python_runtime::status(&app, installer.is_running())
+}
+
+#[tauri::command]
+fn install_python_runtime(
+    app: AppHandle,
+    installer: State<'_, RuntimeInstallerState>,
+) -> Result<(), String> {
+    installer.start(app)
+}
+
+#[tauri::command]
+fn cancel_python_runtime_install(installer: State<'_, RuntimeInstallerState>) {
+    installer.cancel();
 }
 
 #[tauri::command]
@@ -1499,11 +1522,23 @@ fn approve_planning_gate(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // The updater is desktop-only; the plugin does not build for mobile targets.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        builder = builder
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_process::init());
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
+        .manage(python_runtime::RuntimeInstaller::default())
         .manage(Mutex::new(AgentManager::default()))
         .manage(Mutex::new(ProjectManager::default()))
         .invoke_handler(tauri::generate_handler![
+            get_python_runtime_status,
+            install_python_runtime,
+            cancel_python_runtime_install,
             start_render_agent,
             check_dependencies,
             detect_scene_classes,

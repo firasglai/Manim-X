@@ -1,10 +1,14 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { AgentStatus, ApprovedLatexSourceRef, CodexDoctor, DependencyReport, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, SequencePreviewEvent, StartSceneTaskRequest, VisualCriticStatus, VisualQaEvent } from "../types/agent";
+import type { AgentStatus, ApprovedLatexSourceRef, CodexDoctor, DependencyReport, PythonRuntimeStatus, RuntimeSetupEvent, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, SequencePreviewEvent, StartSceneTaskRequest, VisualCriticStatus, VisualQaEvent } from "../types/agent";
 import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, ProjectStyleContent, ProjectStyleState, RenderRecordRequest, RenderSettings, SceneUpdate, StyleExportAcknowledgement, TemplateContent, TemplateLibrarySnapshot, ReferenceTemplateContent, ReferenceTemplateDescriptor, ReferenceTemplatePreview } from "../types/project";
 
 export function isDesktopRuntime(): boolean { return "__TAURI_INTERNALS__" in window; }
 export async function startRenderAgent(): Promise<AgentStatus> { return invoke("start_render_agent"); }
+export async function getPythonRuntimeStatus(): Promise<PythonRuntimeStatus> { return invoke("get_python_runtime_status"); }
+export async function installPythonRuntime(): Promise<void> { await invoke("install_python_runtime"); }
+export async function cancelPythonRuntimeInstall(): Promise<void> { await invoke("cancel_python_runtime_install"); }
+export async function listenToRuntimeSetupEvents(handler: (event: RuntimeSetupEvent) => void): Promise<UnlistenFn> { return listen<RuntimeSetupEvent>("runtime://setup-event", ({ payload }) => handler(payload)); }
 export async function checkDependencies(): Promise<DependencyReport> { return invoke("check_dependencies"); }
 export async function stopRenderAgent(): Promise<void> { await invoke("stop_render_agent"); }
 export async function renderScene(request: RenderRequest): Promise<{ jobId: string; sceneId: string }> { return invoke("render_scene", { request }); }

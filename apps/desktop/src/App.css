@@ -818,3 +818,111 @@ body { min-width: 1024px; min-height: 680px; color: var(--academia-text); backgr
   .academia-wordmark { font-size: 19px; }
   .composer-actions button span { display: none; }
 }
+
+/* ---- First-run runtime setup gate ---- */
+.runtime-gate {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 32px;
+  background: var(--bg);
+}
+.runtime-gate-card {
+  width: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+}
+.runtime-gate-card header h1 { margin: 0 0 6px; font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
+.runtime-gate-card header p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.runtime-gate-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.runtime-gate-items li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel-2);
+}
+.runtime-gate-items strong { font-size: 13px; font-weight: 600; }
+.runtime-gate-items span { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.runtime-gate-note { margin: 0; font-size: 12px; color: var(--muted-2); line-height: 1.55; }
+.runtime-gate-progress { display: flex; flex-direction: column; gap: 8px; }
+.runtime-gate-progress strong { font-size: 13px; font-weight: 600; }
+.runtime-gate-progress progress { width: 100%; height: 6px; }
+.runtime-gate-log {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--muted-2);
+  overflow-wrap: anywhere;
+  min-height: 15px;
+}
+.runtime-gate-error {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 92, 97, 0.35);
+  border-radius: 9px;
+  background: rgba(255, 92, 97, 0.09);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.runtime-gate-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.runtime-gate-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--panel-3);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.runtime-gate-actions button:hover:not(:disabled) { background: var(--hover); }
+.runtime-gate-actions button:disabled { opacity: 0.5; cursor: default; }
+.runtime-gate-actions .primary { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.runtime-gate-manual summary { font-size: 12px; color: var(--muted); cursor: pointer; }
+.runtime-gate-manual p { margin: 8px 0 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
+.runtime-gate-manual code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--text); }
+
+/* ---- Self-update banner ---- */
+.update-banner {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--panel-3);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  font-size: 12.5px;
+}
+.update-banner-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.update-banner button {
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.update-banner-install { padding: 5px 10px; border-color: var(--accent) !important; background: var(--accent-soft) !important; color: var(--accent) !important; font-weight: 600; }
+.update-banner-dismiss { display: inline-flex; padding: 4px; color: var(--muted); }
+.update-banner-dismiss:hover { color: var(--text); }

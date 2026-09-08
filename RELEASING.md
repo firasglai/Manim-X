@@ -55,12 +55,18 @@ Do not tag a version until every box is checked. These are not formalities — s
       `EVS_RENDERER_DIR` overrides both. Verified: the bundled tree under
       `target/release/` resolves `CHARTER_ROOT`, `SCHEMA_ROOT` and `VALID_ROOT`
       and rehearses all six charter stages.
-- [ ] **The Python interpreter strategy is decided and documented.**
-      The installed app falls back to `python` / `py -3` on `PATH`, which
-      requires the client to have Python 3.11+ *and* `pip install` the renderer
-      package. Either document that as a prerequisite in the release notes or
-      ship an embeddable Python. PRD §17.4 tracks a PyInstaller sidecar as the
-      long-term answer.
+- [x] **The Python interpreter strategy is decided and documented.**
+      The app provisions its own environment on first run rather than requiring
+      the client to prepare one. `python_runtime.rs` probes for an interpreter
+      that can actually import what the agent needs; when none exists the setup
+      gate offers a one-click install that fetches `uv` (pinned by version and
+      SHA-256), installs a managed CPython 3.11 under the app data directory,
+      creates a venv and resolves the pinned package set. FFmpeg arrives as the
+      `imageio-ffmpeg` wheel, so nothing is added to the machine's `PATH`.
+      `EVS_PYTHON_BIN` still overrides everything for users who keep their own
+      environment. LaTeX remains an optional prerequisite, needed only by
+      scenes that render equations. PRD §17.4's PyInstaller sidecar is no
+      longer on the critical path.
 - [ ] **A clean-machine smoke test passes.** Install the built artifact on a
       machine that has never had this repository checked out. Create a project,
       render one scene, export it. If the agent does not start, the release is

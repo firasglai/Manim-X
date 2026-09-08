@@ -13,6 +13,7 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::project_manager::ProjectManager;
+use crate::python_runtime;
 
 pub const RENDER_EVENT: &str = "render://job-event";
 pub const EXPORT_EVENT: &str = "export://job-event";
@@ -48,7 +49,7 @@ impl AgentManager {
         self.clear_handles();
         let renderer_dir = renderer_directory(&app)?;
         let mut failures = Vec::new();
-        for candidate in python_candidates(&renderer_dir) {
+        for candidate in python_candidates(&app, &renderer_dir) {
             let mut command = Command::new(&candidate.program);
             command
                 .args(&candidate.leading_args)
@@ -60,6 +61,12 @@ impl AgentManager {
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null());
+            // Manim shells out to FFmpeg by name. When the runtime was
+            // provisioned by this app, FFmpeg came from the `imageio-ffmpeg`
+            // wheel and is not on the machine's PATH, so hand it down.
+            if let Some(ffmpeg_dir) = &candidate.ffmpeg_dir {
+                command.env("PATH", prepend_path(ffmpeg_dir));
+            }
             match command.spawn() {
                 Ok(mut child) => {
                     let stdin = child
@@ -629,27 +636,55 @@ fn completed_result(response: Value) -> Result<Value, String> {
 struct PythonCandidate {
     program: String,
     leading_args: Vec<String>,
+    ffmpeg_dir: Option<PathBuf>,
 }
 
-fn python_candidates(renderer_dir: &Path) -> Vec<PythonCandidate> {
+/// Prepend `directory` to this process's `PATH` for a child command.
+fn prepend_path(directory: &Path) -> std::ffi::OsString {
+    let mut value = directory.as_os_str().to_owned();
+    if let Some(existing) = env::var_os("PATH") {
+        #[cfg(windows)]
+        value.push(";");
+        #[cfg(not(windows))]
+        value.push(":");
+        value.push(existing);
+    }
+    value
+}
+
+fn python_candidates(app: &AppHandle, renderer_dir: &Path) -> Vec<PythonCandidate> {
+    let mut candidates = Vec::new();
+    // An interpreter that passed the runtime probe is the only one *known* to
+    // satisfy the agent's imports, and it is the one that carries FFmpeg.
+    if let Some(resolved) = python_runtime::resolve(app) {
+        candidates.push(PythonCandidate {
+            program: resolved.program,
+            leading_args: resolved.leading_args,
+            ffmpeg_dir: resolved.ffmpeg_dir,
+        });
+    }
     if let Ok(program) = env::var("EVS_PYTHON_BIN") {
         if !program.trim().is_empty() {
             return vec![PythonCandidate {
                 program,
                 leading_args: Vec::new(),
+                ffmpeg_dir: None,
             }];
         }
     }
+    // Unprobed fallbacks: the probe can fail for reasons that do not stop the
+    // agent (a slow import, an antivirus hiccup), so still try the obvious
+    // interpreters before giving up.
     let project_root = renderer_dir.parent().unwrap_or(renderer_dir);
     #[cfg(target_os = "windows")]
     let local_python = project_root.join(".venv/Scripts/python.exe");
     #[cfg(not(target_os = "windows"))]
     let local_python = project_root.join(".venv/bin/python");
-    let mut candidates = Vec::new();
     if local_python.is_file() {
         candidates.push(PythonCandidate {
             program: local_python.to_string_lossy().into_owned(),
             leading_args: Vec::new(),
+            ffmpeg_dir: None,
         });
     }
     #[cfg(target_os = "windows")]
@@ -657,10 +692,12 @@ fn python_candidates(renderer_dir: &Path) -> Vec<PythonCandidate> {
         PythonCandidate {
             program: "python".into(),
             leading_args: Vec::new(),
+            ffmpeg_dir: None,
         },
         PythonCandidate {
             program: "py".into(),
             leading_args: vec!["-3".into()],
+            ffmpeg_dir: None,
         },
     ]);
     #[cfg(not(target_os = "windows"))]
@@ -668,10 +705,12 @@ fn python_candidates(renderer_dir: &Path) -> Vec<PythonCandidate> {
         PythonCandidate {
             program: "python3".into(),
             leading_args: Vec::new(),
+            ffmpeg_dir: None,
         },
         PythonCandidate {
             program: "python".into(),
             leading_args: Vec::new(),
+            ffmpeg_dir: None,
         },
     ]);
     candidates

@@ -7,11 +7,14 @@ name = "educational-video-studio-renderer"
 version = "1.0.0"
 description = "Local JSONL render-agent foundation for Educational Video Studio"
 requires-python = ">=3.11"
-dependencies = ["bm25s==0.3.10"]
+# `renderer_agent` imports jsonschema (planning/validation.py) and yaml at
+# runtime, so they are not dev-only: an installed build that skipped them
+# fails on import before it can report anything useful.
+dependencies = ["bm25s==0.3.10", "jsonschema>=4.23,<5", "PyYAML>=6,<7"]
 
 [project.optional-dependencies]
-dev = ["jsonschema>=4.23,<5", "pytest>=8.3", "PyYAML>=6,<7"]
-render = ["manim==0.20.1"]
+dev = ["pytest>=8.3"]
+render = ["manim==0.20.1", "imageio-ffmpeg==0.6.0"]
 
 [project.scripts]
 evs-renderer-agent = "renderer_agent.agent:main"

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { checkDependencies, isDesktopRuntime, startRenderAgent } from "../services/tauriCommands";
+import { checkDependencies, getPythonRuntimeStatus, isDesktopRuntime, startRenderAgent } from "../services/tauriCommands";
 import type { DependencyCheckState, DependencyReport } from "../types/agent";
 
 interface DependencyCheckResult {
@@ -23,6 +23,15 @@ export function useDependencyCheck(): DependencyCheckResult {
       return;
     }
     try {
+      // Starting the agent needs a working interpreter. Without one the error
+      // is "could not start Python", which tells the user nothing about the
+      // setup they still owe — the runtime gate handles that case instead.
+      const runtime = await getPythonRuntimeStatus();
+      if (!runtime.ready) {
+        setReport(null);
+        setState("idle");
+        return;
+      }
       await startRenderAgent();
       setReport(await checkDependencies());
       setState("ready");
