@@ -18,6 +18,12 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # Installers and `latest.json` are published here so that installed builds can
+  # fetch updates without credentials. Must match `plugins.updater.endpoints`
+  # in tauri.conf.json.
+  RELEASE_REPOSITORY: firasglai/Manim-X-releases
+
 jobs:
   build:
     name: Build ${{ matrix.label }}
@@ -125,6 +131,8 @@ jobs:
       - name: Write updater manifest
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
+        env:
+          RELEASE_REPOSITORY: ${{ env.RELEASE_REPOSITORY }}
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
@@ -150,7 +158,7 @@ jobs:
               },
             };
             fs.writeFileSync("release-artifacts/latest.json", JSON.stringify(manifest, null, 2) + require("os").EOL);
-          ' "$installer" "$signature_file" "$version" "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"
+          ' "$installer" "$signature_file" "$version" "$GITHUB_REF_NAME" "$RELEASE_REPOSITORY"
           cat release-artifacts/latest.json
 
       - name: Upload build artifacts
@@ -164,6 +172,20 @@ jobs:
       # Published as a draft so release notes are written deliberately rather
       # than auto-generated. Pre-release is inferred from a `-` in the tag
       # (v1.0.0-rc.1), so release candidates never look like stable builds.
+      # Release assets on a private repository are not anonymously fetchable, so
+      # the updater could never read them. Artifacts go to a public channel repo
+      # instead; the source stays private. See RELEASING.md, "Option B".
+      - name: Verify the release channel token is present
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+        run: |
+          if [ -z "${RELEASE_REPO_TOKEN:-}" ]; then
+            echo "::error::RELEASE_REPO_TOKEN is not set. Create a token with contents:write on ${{ env.RELEASE_REPOSITORY }} and add it as a repository secret; without it the installers cannot be published where the updater can reach them."
+            exit 1
+          fi
+
       - name: Publish draft GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
@@ -173,6 +195,8 @@ jobs:
           name: Manim X ${{ github.ref_name }}
           files: release-artifacts/*
           fail_on_unmatched_files: true
+          repository: ${{ env.RELEASE_REPOSITORY }}
+          token: ${{ secrets.RELEASE_REPO_TOKEN }}
           body: |
             <!-- Replace this before publishing. See RELEASING.md. -->
 

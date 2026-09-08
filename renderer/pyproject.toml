@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "educational-video-studio-renderer"
-version = "1.0.0"
+version = "1.0.1"
 description = "Local JSONL render-agent foundation for Educational Video Studio"
 requires-python = ">=3.11"
 # `renderer_agent` imports jsonschema (planning/validation.py) and yaml at

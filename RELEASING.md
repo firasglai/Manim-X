@@ -7,7 +7,7 @@ How a version gets built, published, installed by the client, and updated.
 - [Cutting a release](#cutting-a-release)
 - [Getting the build to the client](#getting-the-build-to-the-client)
 - [The development cycle](#the-development-cycle)
-- [Enabling silent auto-updates](#enabling-silent-auto-updates-later)
+- [Signed auto-updates](#signed-auto-updates)
 - [Troubleshooting](#troubleshooting)
 
 ---
@@ -177,37 +177,44 @@ The repository is **private**, and that is fine for this — with one caveat wor
 
 ### What works today
 
-Yes, inviting your client is the easy path and it works:
+The source repository is private; the installers are not.
 
-1. **Settings → Collaborators → Add people**, invite their GitHub account.
-2. **Read** permission is enough. They can see the code, which is the trade-off of this approach; if that matters, see [the public releases repo option](#option-b-a-public-releases-repo) below.
-3. They accept the email invitation.
-4. Send them `https://github.com/firasglai/Manim-X/releases/latest`. While signed in to GitHub they can download the `.exe` directly.
+1. Send the client `https://github.com/firasglai/Manim-X-releases/releases/latest`.
+   No GitHub account, sign-in or invitation is needed — the channel repository is
+   public and holds no source.
+2. They download the `.exe` and run it. SmartScreen warns about an unsigned
+   application: **More info** → **Run anyway**.
+3. On first launch the app provisions its own Python 3.11, Manim and FFmpeg.
+   Nothing has to be installed beforehand except LaTeX, and only for scenes that
+   render equations.
 
-That is a complete, working distribution channel. Nothing else is required to ship 1.0.
+From then on updates are in-app: the client gets a banner and one button.
 
-### The caveat: automatic updates
+If you would rather hand someone the private repository directly — to read the
+source, not just to install — invite them as a **Read** collaborator on
+`Manim-X`. Note that release assets on a private repository are not anonymously
+downloadable, which is exactly why the artifacts live in the public channel repo:
+the updater fetches over plain HTTP with no GitHub credentials, and a token
+embedded in a shipped binary is extractable by anyone holding that binary.
 
-Release assets on a private repo are **not** anonymously downloadable. Every download needs an authenticated GitHub session or token. That is invisible to your client in a browser — they are already signed in — but it matters for auto-update, because Tauri's updater fetches the manifest and the installer over plain HTTP with no GitHub credentials. Against a private repo it gets a `404` and reports "no update available", silently.
 
-So on a private repo, the update loop is:
+### Option B: a public releases repo — in place
 
-> You publish a release → you tell the client → they open the releases page → they download and run the new installer → it upgrades in place.
+This is now how releases are published.
 
-That is manual, but it is honest and it works from day one. The installer upgrades over the previous version; projects live in their own folders and are untouched.
+- `firasglai/Manim-X-releases` is a public repository containing only a README,
+  the installers and `latest.json`. No source.
+- `release.yml` builds in this private repository and publishes the artifacts
+  there, via the `RELEASE_REPOSITORY` workflow variable and a
+  `RELEASE_REPO_TOKEN` secret holding a token with `contents: write` on the
+  channel repo.
+- `plugins.updater.endpoints` in `tauri.conf.json` points at that repository's
+  `latest/download/latest.json`, so the updater reaches it with no credentials.
 
-The workarounds for silent updates on a private repo all involve embedding a GitHub token in the shipped application. **Don't.** A token in a desktop binary is extractable by anyone who has the binary, and it would grant access to your private source. If you want silent updates, move the *artifacts* to a public location rather than making the app authenticate.
+Releases are still created as **drafts**. `releases/latest` only resolves to a
+published release, so the updater sees a new version at the moment you publish
+the draft — not when CI finishes.
 
-### Option B: a public releases repo
-
-When the manual step becomes annoying, this is the clean fix:
-
-1. Create a second, public repository — `firasglai/Manim-X-releases` — containing only a README and no source.
-2. Change the release workflow to publish artifacts there (add a `RELEASE_REPO_TOKEN` secret with `contents: write` on that repo, and pass `repository:` to the release step).
-3. Source code stays private in `Manim-X`. Only installers and the updater manifest are public.
-4. The download link is public, and Tauri's updater can reach it without credentials.
-
-This is also a natural landing spot for the open-source version later.
 
 ### Code signing
 
@@ -244,91 +251,29 @@ Practical cadence for one pilot client:
 
 ---
 
-## Enabling silent auto-updates (later)
+## Signed auto-updates
 
-Do this **after** the packaging blocker is fixed and artifacts are publicly reachable ([Option B](#option-b-a-public-releases-repo)). Wiring it before then produces an updater that can never succeed.
+Wired and active. What exists:
 
-### 1. Generate a signing keypair
+| Piece | Where |
+| --- | --- |
+| Signing keypair | Private key in the `TAURI_SIGNING_PRIVATE_KEY` secret; public key in `plugins.updater.pubkey` |
+| Signed artifacts | `bundle.createUpdaterArtifacts: true` makes the bundler emit a `.sig` beside each installer |
+| Manifest | The **Write updater manifest** workflow step builds `latest.json` from the installer and its `.sig` |
+| Endpoint | `https://github.com/firasglai/Manim-X-releases/releases/latest/download/latest.json` |
+| Client | `useAppUpdate` checks on launch; `UpdateBanner` offers "Install and restart" |
 
-```powershell
-pnpm --filter @educational-video-studio/desktop tauri signer generate -w %USERPROFILE%\.tauri\manim-x.key
-```
+An installed build refuses any installer whose signature does not verify against
+the compiled-in public key, so a compromised release host cannot push a payload.
 
-This prints a **public key** and writes a **private key**. The private key never enters the repository. Store it and its password as the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+**The private key is not recoverable.** It lives at `%USERPROFILE%\.tauri\manim-x.key`
+and in the repository secret, and nowhere else. Losing both means every existing
+install is permanently cut off from updates — they would each need a manual
+reinstall against a new key. Back it up somewhere durable.
 
-### 2. Add the plugin
+To rotate the key you must ship one more release signed with the *old* key that
+carries the new public key, then sign subsequent releases with the new one.
 
-```powershell
-cd apps\desktop\src-tauri
-cargo add tauri-plugin-updater
-cd ..
-pnpm add @tauri-apps/plugin-updater @tauri-apps/plugin-process
-```
-
-Register it in `src-tauri/src/lib.rs`:
-
-```rust
-.plugin(tauri_plugin_updater::Builder::new().build())
-```
-
-Add `"updater:default"` to the `permissions` array in `src-tauri/capabilities/default.json`.
-
-### 3. Configure the endpoint
-
-In `tauri.conf.json`:
-
-```jsonc
-{
-  "bundle": {
-    "createUpdaterArtifacts": true
-  },
-  "plugins": {
-    "updater": {
-      "pubkey": "<the public key from step 1>",
-      "endpoints": [
-        "https://github.com/firasglai/Manim-X-releases/releases/latest/download/latest.json"
-      ]
-    }
-  }
-}
-```
-
-### 4. Publish the manifest
-
-The release workflow must attach a `latest.json` alongside the installers:
-
-```json
-{
-  "version": "1.1.0",
-  "notes": "See the release page.",
-  "pub_date": "2026-09-07T00:00:00Z",
-  "platforms": {
-    "windows-x86_64": {
-      "signature": "<contents of the .sig file>",
-      "url": "https://github.com/firasglai/Manim-X-releases/releases/download/v1.1.0/Manim.X_1.1.0_x64-setup.exe"
-    }
-  }
-}
-```
-
-`tauri-action` generates this for you; hand-rolling it is also fine.
-
-### 5. Check for updates in the app
-
-```ts
-import { check } from '@tauri-apps/plugin-updater';
-import { relaunch } from '@tauri-apps/plugin-process';
-
-const update = await check();
-if (update) {
-  await update.downloadAndInstall();
-  await relaunch();
-}
-```
-
-Prompt before installing rather than updating silently — an update that restarts the app mid-render would lose work. Check on launch, and never while a render or export job is active.
-
----
 
 ## Troubleshooting
 
