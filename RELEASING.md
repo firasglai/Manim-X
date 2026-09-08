@@ -206,8 +206,32 @@ This is now how releases are published.
   the installers and `latest.json`. No source.
 - `release.yml` builds in this private repository and publishes the artifacts
   there, via the `RELEASE_REPOSITORY` workflow variable and a
-  `RELEASE_REPO_TOKEN` secret holding a token with `contents: write` on the
-  channel repo.
+  `RELEASE_REPO_TOKEN` secret.
+
+  That token is the one thing that is easy to get subtly wrong. It must be a
+  fine-grained PAT whose **Repository access** explicitly includes
+  `Manim-X-releases`, and whose **Repository permissions** grant
+  **Contents: Read and write**. Metadata-only or read-only access fails at the
+  very last step with:
+
+  ```
+  ⚠️ GitHub release failed with status: 403
+  {"message":"Resource not accessible by personal access token"}
+  ```
+
+  That failure costs a full build, so the workflow checks the secret exists
+  before building — but it cannot check the token's *scope* without spending the
+  API call, so verify the two settings when you create it.
+
+  If a build fails only at that step, nothing is lost: the installers, their
+  signatures and `latest.json` are already attached to the workflow run. Fetch
+  them with `gh run download <run-id>` and publish by hand rather than rebuilding:
+
+  ```powershell
+  gh run download <run-id> --dir dist
+  gh release create v1.0.1 --repo firasglai/Manim-X-releases `
+    --title "Manim X 1.0.1" --notes-file notes.md dist/manim-x-Windows/*
+  ```
 - `plugins.updater.endpoints` in `tauri.conf.json` points at that repository's
   `latest/download/latest.json`, so the updater reaches it with no credentials.
 

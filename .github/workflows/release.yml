@@ -180,7 +180,7 @@ jobs:
           RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
         run: |
           if [ -z "${RELEASE_REPO_TOKEN:-}" ]; then
-            echo "::error::RELEASE_REPO_TOKEN is not set. Create a token with contents:write on ${{ env.RELEASE_REPOSITORY }} and add it as a repository secret; without it the installers cannot be published where the updater can reach them."
+            echo "::error::RELEASE_REPO_TOKEN is not set. Create a fine-grained token whose repository access includes ${{ env.RELEASE_REPOSITORY }} and whose Repository permissions grant 'Contents: Read and write', then add it as a repository secret. Without it the installers cannot be published where the updater can reach them."
             exit 1
           fi
 
@@ -208,5 +208,9 @@ jobs:
             will warn about an unsigned application: choose **More info** →
             **Run anyway**.
 
-            Requires Python 3.11+, FFmpeg and a LaTeX distribution on the
-            machine. See the README for prerequisites.
+            On first launch the app provisions its own Python 3.11, Manim CE
+            0.20.1 and FFmpeg into its application data folder — roughly 400 MB,
+            downloaded once. Your system Python is left alone.
+
+            LaTeX is a separate, optional prerequisite: install MiKTeX or TeX
+            Live only for scenes that render equations.
