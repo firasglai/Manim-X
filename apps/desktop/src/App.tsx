@@ -976,14 +976,19 @@ export default function App() {
 
   // Nothing in the studio works without an interpreter that can start the
   // agent, so the setup gate replaces the shell rather than nagging inside it.
-  if (runtime.checked && runtime.status && !runtime.status.ready) {
+  // A status call that failed leaves `status` null — that is not permission to
+  // open the studio against an unknown runtime, so the gate handles it too.
+  if (runtime.supported && runtime.checked && (!runtime.status || !runtime.status.ready)) {
     return <RuntimeSetupGate
       status={runtime.status}
       progress={runtime.progress}
       error={runtime.error}
+      checking={runtime.checking}
       onInstall={() => void runtime.install()}
+      onRepair={() => void runtime.repair()}
       onCancel={() => void runtime.cancel()}
       onRecheck={() => { void runtime.refresh(); void dependencies.recheck(); }}
+      onOpenLog={() => void runtime.openLog()}
     />;
   }
 

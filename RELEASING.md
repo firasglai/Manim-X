@@ -121,12 +121,62 @@ Build the bundle once locally before trusting CI:
 pnpm tauri:build
 ```
 
+> `pnpm tauri:build` signs its bundle for the updater and therefore needs
+> `TAURI_SIGNING_PRIVATE_KEY`, which lives only in CI. For day-to-day iteration
+> use `pnpm package:local` instead — see **Local iteration** below.
+
 Artifacts land in `apps/desktop/src-tauri/target/release/bundle/`:
 
 ```text
 bundle/nsis/Educational Video Studio_1.0.0_x64-setup.exe   ← the installer to ship
 bundle/msi/Educational Video Studio_1.0.0_x64_en-US.msi    ← for managed/IT installs
 ```
+
+## Local iteration
+
+Release builds are slow and tagging is irreversible, so first-run behaviour is
+worked on locally against a real installer, not through CI.
+
+```powershell
+pnpm package:local
+```
+
+This fetches the pinned `uv` into the Tauri resource directory, builds the
+frontend, builds the NSIS installer **without** updater signing, and copies the
+result to `dist-local\Manim-X-local-setup.exe`.
+
+A locally built installer is a faithful rehearsal of a client install. Release
+builds compile out `workspace_python()`, so the binary cannot fall back to this
+repository's `.venv` the way a development build does — if it resolves a runtime,
+it resolved one the way a clean machine would.
+
+### Testing a genuine first run
+
+The provisioned runtime lives outside the application and **survives a
+reinstall**, so reinstalling alone does not re-test first-run setup. Clear it
+first:
+
+```powershell
+Remove-Item -Recurse -Force "$env:APPDATA\com.educationalvideostudio.desktop\runtime"
+```
+
+Or use the setup wizard's own **Repair the rendering runtime** action, which
+clears the environment in place and reprovisions.
+
+What a good first run looks like:
+
+1. The setup stepper appears with Python, Manim CE, Renderer packages and FFmpeg
+   all marked not installed — and **no** Windows error dialog. A
+   `python.exe ... 0xc0000142` box, or a window titled "Not Responding", is the
+   regression Decision 0030 addresses.
+2. Each step flips to installed with its version as provisioning proceeds.
+3. **Check again** shows a spinner while it runs and a "last checked" time when
+   it finishes.
+4. **Open log** reveals the per-attempt provisioning log under the runtime's
+   `logs\` folder.
+5. The studio opens and a sample scene renders.
+
+Only once that passes is the branch worth merging and tagging.
 
 ### 3. Commit and tag
 

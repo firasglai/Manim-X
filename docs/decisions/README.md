@@ -28,6 +28,7 @@ Create a dated Markdown file here only when implementation intentionally diverge
 - [0023: User-initiated global reference video preview](0023-reference-template-video-preview.md)
 - [0025: Scene-owned files use the operating-system trash](0025-scene-files-use-os-trash.md)
 - [0028: Tagged release channel and private-repository client distribution](0028-release-channel-and-client-distribution.md)
+- [0030: Bounded first-run probing, a component stepper, and bundled `uv`](0030-bounded-first-run-setup-and-bundled-uv.md)
 
 ## Specified, not yet implemented
 

@@ -45,7 +45,8 @@
       "../../../renderer/scripts": "renderer/scripts",
       "../../../charters": "charters",
       "../../../schemas": "schemas",
-      "../../../examples": "examples"
+      "../../../examples": "examples",
+      "uv": "uv"
     },
     "createUpdaterArtifacts": true
   },

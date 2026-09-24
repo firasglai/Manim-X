@@ -5,26 +5,37 @@ import {
   installPythonRuntime,
   isDesktopRuntime,
   listenToRuntimeSetupEvents,
+  repairPythonRuntime,
+  revealRuntimeLog,
 } from "../services/tauriCommands";
 import type { PythonRuntimeStatus, RuntimeSetupEvent } from "../types/agent";
 
 export interface RuntimeSetupResult {
+  /** False outside the Tauri window, where there is no runtime to check. */
+  supported: boolean;
   status: PythonRuntimeStatus | null;
   progress: RuntimeSetupEvent | null;
   /** Null until the first status call returns, so callers can hold the UI. */
   checked: boolean;
+  /** A status call is in flight — "Check again" has to show that it did something. */
+  checking: boolean;
   error: string | null;
   install: () => Promise<void>;
+  repair: () => Promise<void>;
   cancel: () => Promise<void>;
   refresh: () => Promise<void>;
+  openLog: () => Promise<void>;
 }
 
 export function useRuntimeSetup(): RuntimeSetupResult {
   const [status, setStatus] = useState<PythonRuntimeStatus | null>(null);
   const [progress, setProgress] = useState<RuntimeSetupEvent | null>(null);
   const [checked, setChecked] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
+  // Overlapping status calls would race their results into state out of order.
+  const inFlight = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -33,13 +44,19 @@ export function useRuntimeSetup(): RuntimeSetupResult {
 
   const refresh = useCallback(async () => {
     if (!isDesktopRuntime()) { setChecked(true); return; }
+    if (inFlight.current) return;
+    inFlight.current = true;
+    if (mounted.current) setChecking(true);
     try {
       const next = await getPythonRuntimeStatus();
       if (mounted.current) { setStatus(next); setError(null); }
     } catch (reason) {
+      // Leave `status` as it is: a transient failure should not blank a stepper
+      // that is already showing real state.
       if (mounted.current) setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      if (mounted.current) setChecked(true);
+      inFlight.current = false;
+      if (mounted.current) { setChecked(true); setChecking(false); }
     }
   }, []);
 
@@ -61,22 +78,32 @@ export function useRuntimeSetup(): RuntimeSetupResult {
     return () => unlisten?.();
   }, [refresh]);
 
-  const install = useCallback(async () => {
+  const begin = useCallback(async (start: () => Promise<void>, stage: RuntimeSetupEvent["stage"]) => {
     setError(null);
-    setProgress({ stage: "downloadingTools", percentage: 0, message: "Starting…", error: null });
+    setProgress({ stage, percentage: 0, message: "Starting…", error: null, components: [] });
     try {
-      await installPythonRuntime();
-      await refresh();
+      // `start` only queues the work; the terminal event handler above does the
+      // refresh. Refreshing here would probe a half-built environment.
+      await start();
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
       if (mounted.current) { setError(message); setProgress(null); }
     }
-  }, [refresh]);
+  }, []);
+
+  const install = useCallback(() => begin(installPythonRuntime, "downloadingTools"), [begin]);
+  const repair = useCallback(() => begin(repairPythonRuntime, "downloadingTools"), [begin]);
 
   const cancel = useCallback(async () => {
     try { await cancelPythonRuntimeInstall(); } catch { /* the installer already stopped */ }
     await refresh();
   }, [refresh]);
 
-  return { status, progress, checked, error, install, cancel, refresh };
+  const openLog = useCallback(async () => {
+    try { await revealRuntimeLog(); } catch (reason) {
+      if (mounted.current) setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }, []);
+
+  return { supported: isDesktopRuntime(), status, progress, checked, checking, error, install, repair, cancel, refresh, openLog };
 }

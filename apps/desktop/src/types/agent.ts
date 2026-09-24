@@ -6,9 +6,13 @@ export interface DependencyReport { platform: string; checkedAt: string; readyFo
 export interface AgentStatus { running: boolean; processId: number | null; message: string; }
 export type DependencyCheckState = "idle" | "checking" | "ready" | "error";
 export type RuntimeSource = "override" | "managed" | "workspace" | "system" | "none";
-export interface PythonRuntimeStatus { ready: boolean; installing: boolean; source: RuntimeSource; pythonPath: string | null; version: string | null; missingModules: string[]; ffmpegPath: string | null; managedRoot: string | null; message: string; }
+export type RuntimeComponentState = "satisfied" | "missing" | "unsupported" | "installing";
+export type RuntimeComponentId = "python" | "manim" | "support" | "ffmpeg" | "latex" | "agentCli" | "manimPhysics";
+/** One row of the first-run setup stepper. Required rows gate the studio; optional ones never do. */
+export interface RuntimeComponent { id: RuntimeComponentId; label: string; detail: string; required: boolean; state: RuntimeComponentState; foundVersion: string | null; requiredVersion: string | null; path: string | null; }
+export interface PythonRuntimeStatus { ready: boolean; installing: boolean; source: RuntimeSource; pythonPath: string | null; version: string | null; missingModules: string[]; ffmpegPath: string | null; managedRoot: string | null; message: string; components: RuntimeComponent[]; checkedAt: string; logPath: string | null; }
 export type RuntimeSetupStage = "downloadingTools" | "installingPython" | "creatingEnvironment" | "installingPackages" | "verifying" | "completed" | "failed" | "cancelled";
-export interface RuntimeSetupEvent { stage: RuntimeSetupStage; percentage: number; message: string; error: string | null; }
+export interface RuntimeSetupEvent { stage: RuntimeSetupStage; percentage: number; message: string; error: string | null; components: RuntimeComponentId[]; }
 export interface RenderRequest { sceneId: string; codePath: string; className: string; mode: "preview" | "final"; timeoutSeconds?: number; jobId?: string; }
 export interface RenderEvidence { schemaVersion: number; phase: string; fingerprint: string; exceptionType?: string; exceptionMessage?: string; sourceLine?: number; sourceExcerpt?: string; timeoutSeconds?: number; }
 export interface RenderError { category: string; message: string; details?: string | null; file?: string | null; line?: number | null; stdout?: string | null; stderr?: string | null; evidence?: RenderEvidence | null; }

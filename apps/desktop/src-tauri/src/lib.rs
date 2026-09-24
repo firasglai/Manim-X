@@ -44,12 +44,23 @@ struct RemoveProjectFromRecentsRequest {
     move_to_os_trash: bool,
 }
 
+/// Probing spawns child processes, and a child that cannot start used to block
+/// this call forever behind a modal Windows error dialog — with the window
+/// frozen, because a synchronous command runs on the main thread. The probes are
+/// deadline-bounded now, and this stays `async` on a blocking worker so the UI
+/// thread is never the one waiting.
 #[tauri::command]
-fn get_python_runtime_status(
+async fn get_python_runtime_status(
     app: AppHandle,
     installer: State<'_, RuntimeInstallerState>,
-) -> python_runtime::RuntimeStatus {
-    python_runtime::status(&app, installer.is_running())
+) -> Result<python_runtime::RuntimeStatus, String> {
+    let installing = installer.is_running();
+    let stage = installer.stage();
+    tauri::async_runtime::spawn_blocking(move || {
+        python_runtime::status_with_stage(&app, installing, stage.as_deref())
+    })
+    .await
+    .map_err(|error| format!("The runtime check did not complete: {error}"))
 }
 
 #[tauri::command]
@@ -57,12 +68,36 @@ fn install_python_runtime(
     app: AppHandle,
     installer: State<'_, RuntimeInstallerState>,
 ) -> Result<(), String> {
-    installer.start(app)
+    installer.start(app, false)
+}
+
+/// Clears the provisioned environment before reinstalling. The runtime survives
+/// an app reinstall, so this is the only way to retry a first run from scratch.
+#[tauri::command]
+fn repair_python_runtime(
+    app: AppHandle,
+    installer: State<'_, RuntimeInstallerState>,
+) -> Result<(), String> {
+    installer.start(app, true)
 }
 
 #[tauri::command]
 fn cancel_python_runtime_install(installer: State<'_, RuntimeInstallerState>) {
     installer.cancel();
+}
+
+/// Opens the folder holding the provisioning logs, so a failed install can be
+/// inspected rather than guessed at.
+#[tauri::command]
+fn reveal_runtime_log(app: AppHandle) -> Result<(), String> {
+    let target = python_runtime::latest_log(&app)
+        .or_else(|| python_runtime::log_dir(&app).ok())
+        .ok_or_else(|| "No setup log has been written yet.".to_owned())?;
+    if !target.exists() {
+        std::fs::create_dir_all(&target)
+            .map_err(|error| format!("Could not create the log folder: {error}"))?;
+    }
+    reveal_in_explorer(&target)
 }
 
 #[tauri::command]
@@ -1545,6 +1580,10 @@ fn approve_planning_gate(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Must happen before anything spawns a child: a modal Windows hard-error
+    // dialog from a failing interpreter has no owner to dismiss it, so a probe
+    // behind one blocks forever.
+    python_runtime::suppress_hard_error_dialogs();
     let mut builder = tauri::Builder::default();
     // The updater is desktop-only; the plugin does not build for mobile targets.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1561,7 +1600,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_python_runtime_status,
             install_python_runtime,
+            repair_python_runtime,
             cancel_python_runtime_install,
+            reveal_runtime_log,
             start_render_agent,
             check_dependencies,
             detect_scene_classes,

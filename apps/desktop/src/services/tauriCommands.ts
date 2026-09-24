@@ -7,7 +7,9 @@ export function isDesktopRuntime(): boolean { return "__TAURI_INTERNALS__" in wi
 export async function startRenderAgent(): Promise<AgentStatus> { return invoke("start_render_agent"); }
 export async function getPythonRuntimeStatus(): Promise<PythonRuntimeStatus> { return invoke("get_python_runtime_status"); }
 export async function installPythonRuntime(): Promise<void> { await invoke("install_python_runtime"); }
+export async function repairPythonRuntime(): Promise<void> { await invoke("repair_python_runtime"); }
 export async function cancelPythonRuntimeInstall(): Promise<void> { await invoke("cancel_python_runtime_install"); }
+export async function revealRuntimeLog(): Promise<void> { await invoke("reveal_runtime_log"); }
 export async function listenToRuntimeSetupEvents(handler: (event: RuntimeSetupEvent) => void): Promise<UnlistenFn> { return listen<RuntimeSetupEvent>("runtime://setup-event", ({ payload }) => handler(payload)); }
 export async function checkDependencies(): Promise<DependencyReport> { return invoke("check_dependencies"); }
 export async function stopRenderAgent(): Promise<void> { await invoke("stop_render_agent"); }
