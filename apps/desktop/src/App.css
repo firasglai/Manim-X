@@ -188,6 +188,8 @@ button:disabled { cursor: not-allowed; opacity: 0.42; }
 .health-result { margin: 8px 0 0; font-size: 8px; }
 .health-result.is-ok { color: #77d7c8; }
 .health-result.is-fail { color: #f08888; }
+.engine-check-result { display: flex; align-items: flex-start; gap: 6px; font-size: 11px; line-height: 1.4; }
+.engine-check-result svg { flex: none; margin-top: 1px; }
 .saved-message { display: inline-flex; align-items: center; gap: 5px; margin-left: 9px; color: #77d7c8; font-size: 8px; }
 .settings-grid-card { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(180px, 0.65fr); gap: 12px; }
 .aspect-field { grid-row: span 2; }

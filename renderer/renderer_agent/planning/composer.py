@@ -8,13 +8,13 @@ from typing import Any
 from uuid import uuid4
 
 from renderer_agent.dependency_check import manim_physics_available
+from renderer_agent.planning.engines import adapter_for_model
 from renderer_agent.planning.validation import ROOT, validate
 from renderer_agent.scene_analysis import detect_scene_classes
 from renderer_agent.template_validation import validate_template_scene
 
 MODEL = "gpt-5.6-sol"
 DEFAULT_REASONING_EFFORT = "medium"
-ADAPTER = "codex-cli"
 PROMPT_VERSION = "phase7-v10-pinned-follow-up"
 SCHEMA_ROOT = ROOT / "schemas"
 CHARTER = ROOT / "charters" / "07-manim-scene-composer.md"
@@ -154,7 +154,7 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> di
         "assumptions": output["assumptions"],
         "approvedArtifactRevisions": artifact_refs,
         "producer": {
-            "adapter": ADAPTER, "model": model, "reasoningEffort": reasoning_effort,
+            "adapter": adapter_for_model(model), "model": model, "reasoningEffort": reasoning_effort,
             "promptTemplateVersion": PROMPT_VERSION,
         },
         "attempt": attempt,

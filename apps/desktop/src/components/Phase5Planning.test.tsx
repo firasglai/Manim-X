@@ -57,6 +57,19 @@ describe("project AI chat", () => {
     expect(onStart).toHaveBeenCalledWith({operation:"create",prompt:"Explain combinations",durationSeconds:30,videoCategory:"Math",outputLanguage:"French",referenceTemplateId:reference.id,model:"gpt-5.6-terra",reasoningEffort:"high",planMode:true});
   });
 
+  it("starts from the saved Claude Code default and cycles only that engine's models", async () => {
+    const onStart=vi.fn(async()=>{});
+    render(<EditWorkspace {...baseProps} onStart={onStart} defaultModel="claude-sonnet" defaultReasoningEffort="low"/>);
+    expect(screen.getByRole("button",{name:"Reasoning effort: Low"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Model: Claude Sonnet"}));
+    fireEvent.click(screen.getByRole("button",{name:"Model: Claude Opus"}));
+    fireEvent.click(screen.getByRole("button",{name:"Model: Gemma 4 Visual QA"}));
+    expect(screen.queryByRole("button",{name:/GPT-5\.6/})).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Explain limits"}});
+    fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({model:"claude-sonnet",reasoningEffort:"low"}));
+  });
+
     it("keeps pinned Preview frames in Sol follow-up chat so a second moment can be attached", () => {
     const onStart=vi.fn(async()=>{});
     const proposal={proposalId:"proposal_1",rootProposalId:"proposal_1",taskId:"task_1",projectId:"project_1",sceneId:"scene_1",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"class ExistingScene(Scene): pass",className:"ExistingScene",summary:"Accepted",assumptions:[],attempt:0,status:"accepted" as const};
@@ -427,16 +440,52 @@ describe("project AI chat", () => {
     expect(screen.getByText("Make the title larger")).toBeInTheDocument();
   });
 
-  it("edits and activates a shared project theme and exposes mismatched scenes", async () => {
-    const onActivateProjectStyle = vi.fn(async()=>{});
+  it("keeps project theming out of global Settings", () => {
     render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={null} execution={null}
-      projectStyle={{active:{content:{typography:{fontFamily:"Arial",headlineSize:48,bodySize:32,mathSize:38,mathRenderer:"latex"},palette:{background:"#1A1A2E",text:"#FFFFFF",accents:["#3366FF"],tokens:[{id:"primary",label:"Primary",color:"#3366FF"}]},layout:{safeMarginPercent:5,rules:["Safe"]},camera:["Stable"],pacing:["Measured"],captions:["Short"],accessibility:["Contrast"]}},activeRef:{artifactId:"style",revision:2,contentHash:"a".repeat(64)},mismatchedSceneIds:["scene_1"]}}
-      onActivateProjectStyle={onActivateProjectStyle} onCheckCodex={vi.fn()} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
-    expect(screen.getByText("Revision 2")).toBeInTheDocument();
-    expect(screen.getByText(/1 AI scene use an older theme/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Visual density")).toHaveValue("balanced");
-    fireEvent.click(screen.getByRole("button",{name:"Activate immutable revision"}));
-    await waitFor(()=>expect(onActivateProjectStyle).toHaveBeenCalledWith(expect.objectContaining({shapeLanguage:expect.any(Object),composition:expect.any(Object),motionGrammar:expect.any(Object)}),2));
+      onCheckCodex={vi.fn()} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
+    expect(screen.queryByText("Project theme")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Activate immutable revision"})).not.toBeInTheDocument();
+  });
+
+  it("shows a pass or fail icon with the engine check result", async () => {
+    const ready = {available:true,ready:true,adapter:"codex-cli" as const,binary:"codex",version:"0.146.0",versionSupported:true,authenticated:true,authMethod:"chatgpt",missingFeatures:[],model:"gpt-5.6-sol" as const,message:"Codex CLI is ready for Phase 5 planning.",manualCommands:[]};
+    let finish: () => void = () => undefined;
+    const onCheckCodex = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const props = {aspectRatio:"16:9" as const,exportWidth:1920,exportHeight:1080,exportFps:30,execution:null,onCheckCodex,onAspectRatioChange:vi.fn(),onExportQualityChange:vi.fn(),onExportFpsChange:vi.fn()};
+    const view = render(<SettingsWorkspace {...props} doctor={null}/>);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:/Check Codex/}));
+    expect(await screen.findByRole("button",{name:/Checking Codex/})).toBeDisabled();
+    view.rerender(<SettingsWorkspace {...props} doctor={ready}/>);
+    finish();
+    expect(await screen.findByLabelText("Check passed")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Codex CLI is ready");
+    const failing = vi.fn(async () => { throw new Error("Renderer agent is not running."); });
+    view.rerender(<SettingsWorkspace {...props} doctor={ready} onCheckCodex={failing}/>);
+    fireEvent.click(screen.getByRole("button",{name:/Check Codex/}));
+    expect(await screen.findByLabelText("Check failed")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Renderer agent is not running.");
+  });
+
+  it("saves a Claude Code engine default and checks its own CLI", async () => {
+    const onSaveAppSettings = vi.fn(async()=>{});
+    const onCheckClaudeCode = vi.fn(async()=>{});
+    const onCheckCodex = vi.fn(async()=>{});
+    render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={null} execution={null}
+      appSettings={{schemaVersion:1,engine:"codex-cli",model:"gpt-5.6-sol",reasoningEffort:"medium"}}
+      claudeDoctor={{available:true,ready:false,adapter:"claude-code-cli",binary:"claude",version:"2.1.270",versionSupported:true,authenticated:false,authMethod:null,missingFeatures:[],model:"claude-sonnet",message:"Claude Code is not authenticated.",manualCommands:["claude auth login"]}}
+      onSaveAppSettings={onSaveAppSettings} onCheckClaudeCode={onCheckClaudeCode} onCheckCodex={onCheckCodex} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
+    expect(screen.getByRole("button",{name:"Save engine default"})).toBeDisabled();
+    fireEvent.click(screen.getByRole("button",{name:"Use Claude Code CLI"}));
+    expect(screen.getByLabelText("Default model")).toHaveValue("claude-sonnet");
+    expect(screen.getByText("Claude Code is not authenticated.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Default model"),{target:{value:"claude-opus"}});
+    fireEvent.change(screen.getByLabelText("Default effort"),{target:{value:"high"}});
+    fireEvent.click(screen.getByRole("button",{name:/Check Claude Code/}));
+    expect(onCheckClaudeCode).toHaveBeenCalled();
+    expect(onCheckCodex).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button",{name:"Save engine default"}));
+    await waitFor(()=>expect(onSaveAppSettings).toHaveBeenCalledWith({schemaVersion:1,engine:"claude-code-cli",model:"claude-opus",reasoningEffort:"high"}));
   });
 
   it("probes the selected Settings model without starting Visual QA", async () => {

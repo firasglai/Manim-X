@@ -1,4 +1,5 @@
 mod agent_manager;
+mod app_settings;
 mod latex_source;
 mod project_manager;
 mod python_runtime;
@@ -176,13 +177,35 @@ fn probe_model_health(
     state: State<'_, AgentState>,
     model: String,
 ) -> Result<Value, String> {
-    if !matches!(
-        model.as_str(),
-        "gpt-5.6-sol" | "gpt-5.6-terra" | "google/gemma-4-26b-a4b-it:free"
-    ) {
+    if !app_settings::is_planning_model(&model) && model != "google/gemma-4-26b-a4b-it:free" {
         return Err("Unsupported health-check model.".into());
     }
     ensure_agent(app, &state)?.probe_model_health(&model)
+}
+
+#[tauri::command]
+fn check_claude_code(app: AppHandle, state: State<'_, AgentState>) -> Result<Value, String> {
+    ensure_agent(app, &state)?.check_claude_code()
+}
+
+#[tauri::command]
+fn get_app_settings(app: AppHandle) -> Result<app_settings::AppSettings, String> {
+    Ok(app_settings::load(&app_settings_path(&app)?))
+}
+
+#[tauri::command]
+fn update_app_settings(
+    app: AppHandle,
+    settings: app_settings::AppSettings,
+) -> Result<app_settings::AppSettings, String> {
+    app_settings::save(&app_settings_path(&app)?, settings)
+}
+
+fn app_settings_path(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|dir| app_settings::settings_file(&dir))
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -1545,6 +1568,9 @@ pub fn run() {
             validate_planning_artifact,
             validate_planning_run,
             check_codex,
+            check_claude_code,
+            get_app_settings,
+            update_app_settings,
             get_visual_critic_status,
             probe_model_health,
             inspect_latex_attachment,

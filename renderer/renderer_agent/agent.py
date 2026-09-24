@@ -12,6 +12,7 @@ from renderer_agent.scene_analysis import detect_scene_classes
 from renderer_agent.template_validation import validate_template_scene
 from renderer_agent.planning.validation import validate_artifact, validate_artifact_chain, validate_run
 from renderer_agent.planning.sol import PlanningJobManager, check_codex
+from renderer_agent.planning.claude_code import check_claude_code
 from renderer_agent.planning.latex_retrieval import LatexRetrievalFailure, prepare_latex_retrieval
 from renderer_agent.local_env import load_local_env
 from renderer_agent.model_health import probe_model_health
@@ -76,6 +77,8 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                     writer.emit(completed(request_id, validate_run(params.get("run") if isinstance(params, dict) else None)))
                 elif method == "checkCodex":
                     writer.emit(completed(request_id, check_codex()))
+                elif method == "checkClaudeCode":
+                    writer.emit(completed(request_id, check_claude_code()))
                 elif method == "getVisualCriticStatus":
                     writer.emit(completed(request_id, visual_critic_status()))
                 elif method == "probeModelHealth":

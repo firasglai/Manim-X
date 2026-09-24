@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { ArrowUp, BrainCircuit, Check, ChevronLeft, ChevronRight, ClipboardList, Crosshair, FileText, LoaderCircle, PanelLeftOpen, PanelRightClose, PanelRightOpen, Paperclip, RotateCcw, SlidersHorizontal, Square, X, Zap } from "lucide-react";
+import { ENGINE_MODELS, engineForModel } from "../types/agent";
 import type { AiModel, ApprovedLatexSourceRef, LatexAttachmentInspection, OutputLanguage, PlanningInterview, PlanningInterviewTopic, ReasoningEffort, RetrievalEvidence, SceneTask, StartSceneTaskRequest } from "../types/agent";
 import type { SceneSummary } from "../state/studioStore";
 import type { ProjectSoundtrack, ReferenceTemplateDescriptor, SceneRecord, VideoCategory } from "../types/project";
@@ -53,8 +54,13 @@ const suggestedPrompts = [
 const suggestionPageCount = Math.ceil(suggestedPrompts.length / suggestionPageSize);
 const repairableCategories = new Set(["SYNTAX_ERROR","INVALID_SCENE_CLASS","SCENE_CLASS_NOT_FOUND","UNSAFE_CODE","REMOTE_ASSET","MISSING_ASSET","PYTHON_RUNTIME_ERROR","MANIM_RUNTIME_ERROR","LATEX_ERROR","TIMEOUT"]);
 type ComposerModel = AiModel | "gemma-visual-qa";
-const modelLabel = (model:ComposerModel) => model === "gpt-5.6-sol" ? "GPT-5.6 Sol" : model === "gpt-5.6-terra" ? "GPT-5.6 Terra" : "Gemma 4 Visual QA";
-const modelShortLabel = (model:ComposerModel) => model === "gpt-5.6-sol" ? "Sol" : model === "gpt-5.6-terra" ? "Terra" : "Gemma";
+const composerModelLabels: Record<ComposerModel, [string, string]> = {
+  "gpt-5.6-sol": ["GPT-5.6 Sol", "Sol"], "gpt-5.6-terra": ["GPT-5.6 Terra", "Terra"],
+  "claude-sonnet": ["Claude Sonnet", "Sonnet"], "claude-opus": ["Claude Opus", "Opus"],
+  "gemma-visual-qa": ["Gemma 4 Visual QA", "Gemma"],
+};
+const modelLabel = (model:ComposerModel) => composerModelLabels[model][0];
+const modelShortLabel = (model:ComposerModel) => composerModelLabels[model][1];
 const timestampLabel = (timestampMs:number) => `${Math.floor(timestampMs/60000).toString().padStart(2,"0")}:${((timestampMs%60000)/1000).toFixed(3).padStart(6,"0")}`;
 const maxPinnedFrames = 2;
 
@@ -62,6 +68,7 @@ interface LegacyPlanning { run: Record<string, unknown>; prompt: string; }
 interface Props {
   projectOpen: boolean; scenes: SceneSummary[]; activeTask: SceneTask | null; sceneTaskHistory?: SceneTask[]; legacyOpen: boolean; legacyPlanning: LegacyPlanning | null;
   sidebarOpen?: boolean; previewOpen?: boolean; onToggleSidebar?: () => void; onTogglePreview?: () => void;
+  defaultModel?: AiModel; defaultReasoningEffort?: ReasoningEffort;
   seedPrompt?: string; sceneSessionId?: string | null; referenceTemplates?: ReferenceTemplateDescriptor[]; runningTaskId: string | null; status: string; reasoningTrace?: string[]; renderActive: boolean; renderPercentage: number | null; renderElapsedMs: number; currentPreviewTimeSeconds?:number;
   onStart: (request: StartSceneTaskRequest) => Promise<void>;
   onAnswerInterview?: (taskId: string, text: string, questionId?: string) => Promise<void>;
@@ -82,9 +89,12 @@ export function EditWorkspace(props: Props) {
   const [duration, setDuration] = useState<(typeof durations)[number]>(30);
   const [videoCategory,setVideoCategory] = useState<VideoCategory>("General");
   const [outputLanguage,setOutputLanguage] = useState<OutputLanguage>("French");
-  const [model,setModel] = useState<ComposerModel>("gpt-5.6-sol");
+  const engineModels = ENGINE_MODELS[engineForModel(props.defaultModel ?? "gpt-5.6-sol")];
+  const [model,setModel] = useState<ComposerModel>(props.defaultModel ?? "gpt-5.6-sol");
   const [pinnedTimestampsMs,setPinnedTimestampsMs] = useState<number[]>([]);
-  const [reasoningEffort,setReasoningEffort] = useState<ReasoningEffort>("medium");
+  const [reasoningEffort,setReasoningEffort] = useState<ReasoningEffort>(props.defaultReasoningEffort ?? "medium");
+  useEffect(() => { if (props.defaultModel) setModel(props.defaultModel); }, [props.defaultModel]);
+  useEffect(() => { if (props.defaultReasoningEffort) setReasoningEffort(props.defaultReasoningEffort); }, [props.defaultReasoningEffort]);
   const [planMode, setPlanMode] = useState(true);
   const [optionsOpen,setOptionsOpen] = useState(false);
   const [pendingLatex,setPendingLatex] = useState<{sourcePath:string;inspection:LatexAttachmentInspection}|null>(null);
@@ -212,7 +222,10 @@ export function EditWorkspace(props: Props) {
     await props.onStart(operation === "create" ? {operation,prompt:promptForTask,durationSeconds:duration,videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,referenceTemplateId:selectedReference?.id,model,reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{})} : {operation,prompt:promptForTask,targetSceneId,videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,referenceTemplateId:selectedReference?.id,model,reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{}),...(pinnedTimestampsMs.length?{visualFocusTimestampsMs:pinnedTimestampsMs}:{})});
     setPrompt(""); setLatexSourceRef(null); setPendingLatex(null); setPinnedTimestampsMs([]);
   });
-  const cycleModel = () => setModel((current) => current === "gpt-5.6-sol" ? "gpt-5.6-terra" : current === "gpt-5.6-terra" ? "gemma-visual-qa" : "gpt-5.6-sol");
+  const cycleModel = () => setModel((current) => {
+    const cycle: ComposerModel[] = [...engineModels, "gemma-visual-qa"];
+    return cycle[(cycle.indexOf(current) + 1) % cycle.length];
+  });
   const pinCurrentFrame = () => {
     if (!targetScene?.durationSeconds) return;
     const maximumMs = Math.max(0,Math.round(targetScene.durationSeconds*1000)-1);
@@ -321,7 +334,7 @@ export function EditWorkspace(props: Props) {
         <div className="composer-actions">
         <div className="composer-tools">
           {!codeOnlyComposer && <button type="button" className="attach-source-button" aria-label="Attach LaTeX source" title="Attach LaTeX source" onClick={()=>void selectLatex()}><Paperclip size={16}/><span>LaTeX</span></button>}
-          <button type="button" className="model-toggle" aria-label={`Model: ${modelLabel(model)}`} title={gemmaMode ? "Gemma inspects frames; GPT-5.6 still writes reviewed Manim changes" : "Cycle model"} onClick={cycleModel}><BrainCircuit size={16}/><span>{modelShortLabel(model)}</span></button>
+          <button type="button" className="model-toggle" aria-label={`Model: ${modelLabel(model)}`} title={gemmaMode ? "Gemma inspects frames; the scene task's model still writes reviewed Manim changes" : "Cycle model"} onClick={cycleModel}><BrainCircuit size={16}/><span>{modelShortLabel(model)}</span></button>
           {!gemmaMode && <button type="button" className="effort-toggle" aria-label={`Reasoning effort: ${reasoningEffort[0].toUpperCase()}${reasoningEffort.slice(1)}`} title="Cycle reasoning effort" onClick={cycleEffort}><Zap size={16}/><span>{reasoningEffort}</span></button>}
           {(gemmaMode || pinEligible) && <button type="button" className="pin-frame-button" aria-label="Pin current preview frame" title={`Pin current Preview frame at ${timestampLabel(Math.round((props.currentPreviewTimeSeconds ?? 0)*1000))}`} disabled={!pinEligible} onClick={pinCurrentFrame}><Crosshair size={16}/><span>Pin frame</span></button>}
           {!codeOnlyComposer && <button type="button" className={`composer-options-toggle ${planMode?"is-active":""}`} aria-label="Toggle plan mode" aria-pressed={planMode} title={planMode ? "Plan mode asks clarifying questions before generating artifacts" : "Plan mode is off; planning generates artifacts immediately"} onClick={()=>setPlanMode((value)=>!value)}><ClipboardList size={16}/><span>Plan</span></button>}

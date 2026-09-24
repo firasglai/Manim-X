@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from renderer_agent.planning.charters import load_manifest
 from renderer_agent.planning.composer import ComposerFailure, build_scene_code_prompt, materialize_scene_code
+from renderer_agent.planning.engines import CLAUDE_CODE_ADAPTER, PLANNING_MODELS, adapter_for_model
 from renderer_agent.planning.validation import ROOT, validate, validate_artifact_chain
 from renderer_agent.protocol import AgentError, event, failed
 
@@ -25,7 +26,6 @@ MODEL = "gpt-5.6-sol"
 ALLOWED_MODELS = ("gpt-5.6-sol", "gpt-5.6-terra")
 DEFAULT_REASONING_EFFORT = "medium"
 ALLOWED_REASONING_EFFORTS = ("low", "medium", "high")
-ADAPTER = "codex-cli"
 PLANNING_PROMPT_VERSION = "phase5-v11-plan-mode"
 PINNED_MANIM_VERSION = "0.20.1"
 MAX_INTERVIEW_QUESTIONS = 6
@@ -266,7 +266,7 @@ def planning_working_directory(path: Path) -> str:
 def resolve_generation_config(params: dict[str, Any]) -> tuple[str, str]:
     model = str(params.get("model") or MODEL)
     reasoning_effort = str(params.get("reasoningEffort") or DEFAULT_REASONING_EFFORT)
-    if model not in ALLOWED_MODELS:
+    if model not in PLANNING_MODELS:
         raise SolFailure("MODEL_NOT_ALLOWED", f"Model {model!r} is not in the EVS model allowlist.")
     if reasoning_effort not in ALLOWED_REASONING_EFFORTS:
         raise SolFailure(
@@ -286,6 +286,8 @@ def build_codex_args(
     reasoning_effort: str = DEFAULT_REASONING_EFFORT,
 ) -> list[str]:
     model, reasoning_effort = resolve_generation_config({"model": model, "reasoningEffort": reasoning_effort})
+    if model not in ALLOWED_MODELS:
+        raise SolFailure("MODEL_NOT_ALLOWED", f"Model {model!r} is not a Codex model.")
     common = [
         "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
         *ISOLATION_ARGS, "--config", 'web_search="disabled"',
@@ -403,6 +405,39 @@ def run_codex_json(
     if not validation["valid"]:
         raise SolFailure("CODEX_OUTPUT_SCHEMA", json.dumps(validation["errors"], ensure_ascii=False))
     return CodexRun(result, session[-1] if session else session_id, usage, str(doctor["version"]), "same-session" if session_id else "new-session")
+
+
+SESSION_UNAVAILABLE_CODES = {"CODEX_SESSION_UNAVAILABLE", "CLAUDE_SESSION_UNAVAILABLE"}
+
+
+def check_engine(model: str) -> dict[str, Any]:
+    if adapter_for_model(model) == CLAUDE_CODE_ADAPTER:
+        from renderer_agent.planning.claude_code import check_claude_code
+        return check_claude_code()
+    return check_codex()
+
+
+def run_engine_json(
+    prompt: str,
+    run_dir: Path,
+    schema_path: Path,
+    cancel: threading.Event,
+    session_id: str | None = None,
+    *,
+    model: str,
+    reasoning_effort: str,
+    process_hook: Callable[[subprocess.Popen[str] | None], None] | None = None,
+) -> CodexRun:
+    if adapter_for_model(model) == CLAUDE_CODE_ADAPTER:
+        from renderer_agent.planning.claude_code import run_claude_json
+        return run_claude_json(
+            prompt, run_dir, schema_path, cancel, session_id,
+            model=model, reasoning_effort=reasoning_effort, process_hook=process_hook,
+        )
+    return run_codex_json(
+        prompt, run_dir, schema_path, cancel, session_id,
+        model=model, reasoning_effort=reasoning_effort, process_hook=process_hook,
+    )
 
 
 def _collect_session(value: Any, found: list[str]) -> None:
@@ -707,7 +742,7 @@ def materialize_interview(params: dict[str, Any], run: CodexRun) -> dict[str, An
         "checkpoint": "interview",
         "sessionId": run.session_id,
         "resumeMode": run.resume_mode,
-        "adapter": ADAPTER,
+        "adapter": adapter_for_model(model),
         "model": model,
         "reasoningEffort": reasoning_effort,
         "cliVersion": run.cli_version,
@@ -952,7 +987,7 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
         "stageId": target,
         "sessionId": run.session_id,
         "resumeMode": run.resume_mode,
-        "adapter": ADAPTER,
+        "adapter": adapter_for_model(model),
         "model": model,
         "reasoningEffort": reasoning_effort,
         "cliVersion": run.cli_version,
@@ -1240,7 +1275,7 @@ def _artifact_envelope(
         "revision": revision,
         "status": "needs_review",
         "producer": {
-            "kind": "ai", "adapter": ADAPTER, "model": model,
+            "kind": "ai", "adapter": adapter_for_model(model), "model": model,
             "reasoningEffort": reasoning_effort,
             "promptTemplateVersion": PLANNING_PROMPT_VERSION,
         },
@@ -1334,11 +1369,11 @@ class PlanningJobManager:
                 raise SolFailure("PROJECT_NOT_FOUND", "Planning requires an open portable project.")
             job_dir.mkdir(parents=True, exist_ok=False)
             input_hash = canonical_hash({key: value for key, value in params.items() if key != "jobId"})
-            doctor = check_codex()
+            doctor = check_engine(model)
             execution = {
                 "schemaVersion": 1, "executionId": f"execution_{uuid4().hex}", "jobId": job.job_id,
                 "runId": params["runId"], "projectId": params["projectId"], "checkpoint": checkpoint,
-                "adapter": ADAPTER, "model": model, "reasoningEffort": reasoning_effort,
+                "adapter": adapter_for_model(model), "model": model, "reasoningEffort": reasoning_effort,
                 "cliVersion": str(doctor.get("version") or "unknown"),
                 "sessionId": params.get("sessionId"), "status": "running", "startedAt": started,
                 "inputHash": input_hash, "resumeMode": "same-session" if params.get("sessionId") else "new-session",
@@ -1370,16 +1405,16 @@ class PlanningJobManager:
                 else "planning-checkpoint-proposal.schema.json"
             )
             try:
-                codex_run = run_codex_json(
+                codex_run = run_engine_json(
                     prompt, job_dir, SCHEMA_ROOT / output_schema, job.cancelled,
                     params.get("sessionId"), model=model, reasoning_effort=reasoning_effort,
                     process_hook=hook,
                 )
             except SolFailure as first:
-                if checkpoint != "production" or not params.get("sessionId") or first.code != "CODEX_SESSION_UNAVAILABLE":
+                if checkpoint != "production" or not params.get("sessionId") or first.code not in SESSION_UNAVAILABLE_CODES:
                     raise
                 fallback_dir = job_dir / "fresh-context"
-                codex_run = run_codex_json(
+                codex_run = run_engine_json(
                     prompt, fallback_dir, SCHEMA_ROOT / output_schema, job.cancelled,
                     model=model, reasoning_effort=reasoning_effort, process_hook=hook,
                 )
@@ -1447,8 +1482,8 @@ class PlanningJobManager:
         payload = {
             "schemaVersion": 1, "executionId": f"execution_{uuid4().hex}", "jobId": job.job_id,
             "runId": params["runId"], "projectId": params["projectId"], "checkpoint": checkpoint,
-            "adapter": ADAPTER, "model": model, "reasoningEffort": reasoning_effort,
-            "cliVersion": str(check_codex().get("version") or "unknown"),
+            "adapter": adapter_for_model(model), "model": model, "reasoningEffort": reasoning_effort,
+            "cliVersion": str(check_engine(model).get("version") or "unknown"),
             "sessionId": params.get("sessionId"), "status": status, "startedAt": started, "completedAt": utc_now(),
             "inputHash": canonical_hash({key: value for key, value in params.items() if key != "jobId"}),
             "resumeMode": "same-session" if params.get("sessionId") else "new-session",

@@ -1017,3 +1017,29 @@ Verification evidence:
 - `pnpm typecheck`: clean. `pnpm lint`: 0 errors (same single pre-existing `react-refresh` warning).
 
 Boundary note: frontend only. React → the already-approved `reorder_scenes` command → Rust `ProjectManager::reorder`, which owns `scene_order`, rejects non-permutations and renumbers through `normalize_order`. Scene code still never runs in the persistent agent.
+
+## Increment 8.5 Claude Code CLI agent engine
+
+Status: **Implemented; native desktop acceptance pending** (Decision 0029; FR-126, amends FR-093).
+
+Checklist:
+
+- [x] `renderer_agent/planning/claude_code.py`: headless `claude --print --output-format json --json-schema … --tools "" --safe-mode --strict-mcp-config --permission-prompts none`, prompt on stdin, `--session-id`/`--resume`, cancel via the shared process-tree kill (FR-126).
+- [x] Flags verified against Claude Code 2.1.270 help output and live runs, not assumed. Live run found the CLI rejects the draft 2020-12 `$schema`; the inline schema drops `$schema`/`$id` and the app still validates the full schema.
+- [x] `engines.py` maps model → adapter; `sol.run_engine_json`/`check_engine` dispatch planning, interview and composition; provenance records `claude-code-cli` (FR-093, FR-126).
+- [x] Child env filter mirrors Codex (`CLAUDE_CONFIG_DIR` instead of `CODEX_HOME`); API keys, OAuth tokens and base URL overrides are dropped (FR-126).
+- [x] `checkClaudeCode` JSONL method + `check_claude_code` Tauri command; `probeModelHealth` routes Claude models to the Claude doctor.
+- [x] Schemas widened additively: `planning-execution`, `planning-checkpoint-result`, `scene-code-proposal`, `scene-task`. No prompt template version bump (identical payload for both engines).
+- [x] Rust `app_settings.rs` + `get_app_settings`/`update_app_settings`: global `app-settings.json`, engine/model validation, Codex fallback on missing or invalid file.
+- [x] Settings > Agent engine card (engine, model, effort, save, per-engine CLI check); health checks list Claude Sonnet/Opus; composer defaults to the saved model and cycles only that engine plus Gemma.
+- [x] Engine check shows a spinner while running and a pass/fail icon with the doctor message or the invoke error afterwards.
+- [x] Project theme editor removed from Parameters: theming stays project-scoped and is produced through chat planning (style-charter artifact, FR-096). The `activate_project_style` command and export-time theme mismatch acknowledgement are unchanged.
+- [ ] Native acceptance: in `pnpm desktop`, save Claude Code / Opus, run a full-planning task through code review and Preview, then a code follow-up that resumes the session. **Not run this session** — requires driving the Tauri window.
+
+Verification evidence:
+- `pytest renderer/tests`: all pass (3 pre-existing skips), including new `test_claude_code_engine.py` (fake CLI: args, env stripping, stdin prompt, usage/session, doctor login/feature failures, schema/missing/is_error failures, unknown-session mapping, cancellation) and a Claude case in `test_model_health.py`.
+- Live adapter run through `run_engine_json` with the real `claude` 2.1.270 under the filtered env: doctor ready (claude.ai login), `scene-code-output` structured result, then `--resume` on the same session id returned `same-session`.
+- `cargo clippy --all-targets --all-features -- -D warnings`: clean. `cargo test`: 60 passed, including three `app_settings` tests.
+- `pnpm typecheck`: clean. `pnpm lint`: 0 errors (pre-existing warning). `vitest run`: 19 files, 100 tests passed, including the Settings engine card and Claude composer cycle.
+
+Boundary note: React sends only model IDs and settings values; Rust owns the settings file and the model allowlist; scene code is still AST-checked in the agent and executed only in the isolated Manim subprocess. The Claude child has no tools and never runs scene code.

@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { AgentStatus, ApprovedLatexSourceRef, CodexDoctor, DependencyReport, PythonRuntimeStatus, RuntimeSetupEvent, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, SequencePreviewEvent, StartSceneTaskRequest, VisualCriticStatus, VisualQaEvent } from "../types/agent";
+import type { AgentStatus, AppSettings, ApprovedLatexSourceRef, CodexDoctor, EngineDoctor, DependencyReport, PythonRuntimeStatus, RuntimeSetupEvent, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, SequencePreviewEvent, StartSceneTaskRequest, VisualCriticStatus, VisualQaEvent } from "../types/agent";
 import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, ProjectStyleContent, ProjectStyleState, RenderRecordRequest, RenderSettings, SceneUpdate, StyleExportAcknowledgement, TemplateContent, TemplateLibrarySnapshot, ReferenceTemplateContent, ReferenceTemplateDescriptor, ReferenceTemplatePreview } from "../types/project";
 
 export function isDesktopRuntime(): boolean { return "__TAURI_INTERNALS__" in window; }
@@ -30,6 +30,9 @@ export async function removeProjectFromRecents(projectPath:string, moveToOsTrash
   return invoke("remove_project_from_recents", { request: { projectPath, moveToOsTrash: moveToOsTrash === true } });
 }
 export async function checkCodex():Promise<CodexDoctor> { return invoke("check_codex"); }
+export async function checkClaudeCode():Promise<EngineDoctor> { return invoke("check_claude_code"); }
+export async function getAppSettings():Promise<AppSettings> { return invoke("get_app_settings"); }
+export async function updateAppSettings(settings:AppSettings):Promise<AppSettings> { return invoke("update_app_settings",{settings}); }
 export async function getVisualCriticStatus():Promise<VisualCriticStatus> { return invoke("get_visual_critic_status"); }
 export async function probeModelHealth(model:string):Promise<ModelHealthResult> { return invoke("probe_model_health",{model}); }
 export async function runSceneVisualQa(taskId:string,focus?:{timestampMs:number;instruction:string}):Promise<SceneTaskJobResult> { return invoke("run_scene_visual_qa",{taskId,focusTimestampMs:focus?.timestampMs,focusInstruction:focus?.instruction}); }

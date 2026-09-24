@@ -155,6 +155,10 @@ impl AgentManager {
         completed_result(self.request("checkCodex", json!({}), Duration::from_secs(30))?)
     }
 
+    pub fn check_claude_code(&mut self) -> Result<Value, String> {
+        completed_result(self.request("checkClaudeCode", json!({}), Duration::from_secs(70))?)
+    }
+
     pub fn visual_critic_status(&mut self) -> Result<Value, String> {
         completed_result(self.request(
             "getVisualCriticStatus",

@@ -1505,8 +1505,10 @@ impl ProjectManager {
             .unwrap_or(DEFAULT_AI_MODEL)
             .trim()
             .to_owned();
-        if !matches!(model.as_str(), "gpt-5.6-sol" | "gpt-5.6-terra") {
-            return Err("Model must be gpt-5.6-sol or gpt-5.6-terra.".into());
+        if !crate::app_settings::is_planning_model(&model) {
+            return Err(
+                "Model must be gpt-5.6-sol, gpt-5.6-terra, claude-sonnet, or claude-opus.".into(),
+            );
         }
         let reasoning_effort = request
             .reasoning_effort
