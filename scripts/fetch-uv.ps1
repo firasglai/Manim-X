@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Downloads the pinned `uv` binary into the Tauri resource directory.
 

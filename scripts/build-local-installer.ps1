@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Builds a Windows installer locally, without release signing.
 
@@ -11,8 +11,8 @@
     round-trip and no release tag.
 
     The installer it produces is otherwise the real thing: the same bundled
-    resources, the same release profile, and — because `workspace_python()` is
-    compiled out of release builds — the same runtime resolution a clean machine
+    resources, the same release profile, and (because `workspace_python()` is
+    compiled out of release builds) the same runtime resolution a clean machine
     sees. A locally built installer will NOT quietly adopt this repository's
     `.venv`.
 
@@ -68,8 +68,11 @@ try {
     # The patch goes through a file rather than an inline JSON string: Windows
     # argument quoting mangles braces and quotes on the way through pnpm to the
     # Tauri CLI, and a path has nothing to mangle.
+    # Written as ASCII, not utf8: Windows PowerShell 5.1 prepends a BOM to
+    # `-Encoding utf8`, and a BOM ahead of the opening brace makes the JSON
+    # parser reject the file. The patch is pure ASCII, so nothing is lost.
     $configPatch = Join-Path ([System.IO.Path]::GetTempPath()) "evs-local-build-$([guid]::NewGuid()).json"
-    '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content -Path $configPatch -Encoding utf8
+    '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content -Path $configPatch -Encoding ascii
     try {
         pnpm --filter "@educational-video-studio/desktop" tauri build --bundles nsis --config $configPatch
         if ($LASTEXITCODE -ne 0) { throw "The Tauri build failed." }
@@ -94,7 +97,7 @@ try {
     Write-Host ""
     Write-Host "Installer ready: $destination ($sizeMb MB)" -ForegroundColor Green
     Write-Host ""
-    Write-Host "To test a genuine first run, clear the provisioned runtime first — it" -ForegroundColor Yellow
+    Write-Host "To test a genuine first run, clear the provisioned runtime first: it" -ForegroundColor Yellow
     Write-Host "survives an app reinstall and would otherwise mask a broken setup:" -ForegroundColor Yellow
     Write-Host "  Remove-Item -Recurse -Force `"$env:APPDATA\com.educationalvideostudio.desktop\runtime`"" -ForegroundColor DarkGray
     Write-Host "Or use the wizard's own Repair action, which clears it in place." -ForegroundColor DarkGray
