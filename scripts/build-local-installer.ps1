@@ -34,6 +34,11 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
+# StrictMode treats reading an unset variable as an error, and $LASTEXITCODE is
+# unset until an external program has run. Seed it so the checks below are safe
+# on a fresh shell.
+$global:LASTEXITCODE = 0
+
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $outputDir = Join-Path $repoRoot "dist-local"
 
@@ -41,8 +46,8 @@ Push-Location $repoRoot
 try {
     if (-not $SkipUv) {
         Write-Host "==> Ensuring the bundled uv is present" -ForegroundColor Cyan
+        # The script throws on any failure, so there is no exit code to test.
         & (Join-Path $PSScriptRoot "fetch-uv.ps1")
-        if ($LASTEXITCODE -ne 0) { throw "Fetching uv failed." }
     }
 
     # The signing key is CI-only. Clearing it here makes the intent explicit
@@ -59,9 +64,19 @@ try {
     Write-Host "==> Building the NSIS installer (unsigned, no updater artifacts)" -ForegroundColor Cyan
     # Updater artifacts require the signing key, so they are switched off for a
     # local build. Everything else matches the release configuration.
-    $configPatch = '{"bundle":{"createUpdaterArtifacts":false}}'
-    pnpm --filter "@educational-video-studio/desktop" tauri build --bundles nsis --config $configPatch
-    if ($LASTEXITCODE -ne 0) { throw "The Tauri build failed." }
+    #
+    # The patch goes through a file rather than an inline JSON string: Windows
+    # argument quoting mangles braces and quotes on the way through pnpm to the
+    # Tauri CLI, and a path has nothing to mangle.
+    $configPatch = Join-Path ([System.IO.Path]::GetTempPath()) "evs-local-build-$([guid]::NewGuid()).json"
+    '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content -Path $configPatch -Encoding utf8
+    try {
+        pnpm --filter "@educational-video-studio/desktop" tauri build --bundles nsis --config $configPatch
+        if ($LASTEXITCODE -ne 0) { throw "The Tauri build failed." }
+    }
+    finally {
+        Remove-Item -Force -Path $configPatch -ErrorAction SilentlyContinue
+    }
 
     $bundleRoot = Join-Path $repoRoot "apps/desktop/src-tauri/target/release/bundle/nsis"
     $installer = Get-ChildItem -Path $bundleRoot -Filter "*-setup.exe" -ErrorAction SilentlyContinue |

@@ -26,6 +26,11 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
+# Windows PowerShell 5.1 still negotiates TLS 1.0/1.1 by default, which GitHub
+# refuses. Without this the download fails with an unhelpful "could not create
+# SSL/TLS secure channel". Harmless on PowerShell 7, which already defaults higher.
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $runtimeSource = Join-Path $repoRoot "apps/desktop/src-tauri/src/python_runtime.rs"
 $destinationDir = Join-Path $repoRoot "apps/desktop/src-tauri/uv"
@@ -55,8 +60,17 @@ Write-Host "uv $version ($archiveName), pinned sha256 $expectedHash"
 
 if ((Test-Path $destination) -and -not $Force) {
     Write-Host "A uv binary is already present; verifying it can still be used." -ForegroundColor DarkGray
-    $existingVersion = & $destination --version 2>$null
-    if ($LASTEXITCODE -eq 0) {
+    $existingVersion = $null
+    try {
+        $global:LASTEXITCODE = 0
+        $existingVersion = & $destination --version 2>$null
+    }
+    catch {
+        # A binary that cannot even launch is exactly the case we want to replace,
+        # so swallow the launch failure rather than aborting the build.
+        $global:LASTEXITCODE = 1
+    }
+    if ($LASTEXITCODE -eq 0 -and $existingVersion) {
         Write-Host "Keeping $destination ($existingVersion). Pass -Force to re-download." -ForegroundColor Green
         exit 0
     }
