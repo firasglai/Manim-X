@@ -4,15 +4,16 @@ Reference notes from an evaluation of two external projects. Not a plan of recor
 here is approved. Anything adopted needs a PRD amendment plus a record under
 `docs/decisions/`, per `CLAUDE.md`.
 
-**Goal driving all of this:** reduce render errors as far as possible, so the AI's first
-render succeeds and the repair loop is rarely needed.
+**Priority driving this document:** make the AI's Manim code render correctly the first time.
+Everything below is ordered by how directly it serves that. Scene generation and render
+reliability come first; the web-book work comes last.
 
 ## Projects reviewed
 
 | Project | What it is | Verdict |
 | --- | --- | --- |
-| [DozenTwelve/Papermorph](https://github.com/DozenTwelve/Papermorph) | Claude Code skill producing animated HTML/SVG web books from PDFs. MIT. | Do not integrate. Harvest authoring principles and QA rubric only. |
 | [academa-labs/manimgx](https://github.com/academa-labs/manimgx) | Rust/wgpu reimplementation of Manim, ManimCE-compatible API, browser player, npm + pip packages, built for agents. MIT. | Do not fork or restart on it. Treat as a possible dependency. Evaluate with measurements. |
+| [DozenTwelve/Papermorph](https://github.com/DozenTwelve/Papermorph) | Claude Code skill producing animated HTML/SVG web books from PDFs. MIT. | Lowest priority. Do not integrate. Harvest authoring principles only, later. |
 
 **Why not restart on ManimGX:** our value is the typed planning pipeline (31 schemas, 7
 charters, approval gates, 28 decision records, 2,060-line PRD) and the Tauri app. ManimGX has
@@ -23,45 +24,118 @@ break us.
 
 ---
 
-## Step 1 — Reduce first-render errors (highest priority, no external bet)
+## Step 0 — Environment and version decisions (do before Step 1)
 
-Two separate checkers. Neither needs ManimGX. Both attack the stated goal directly.
+### ManimCE is four releases behind
+
+We pin `manim==0.20.1`. Current upstream is **v0.22.0, released 8 October 2026**
+(0.21.0 and 0.22.0 both landed after our pin). Minimum Python is now 3.11 and **Python 3.14
+is supported**.
+
+Upgrading is worth doing on its own merits — four releases of bug fixes in geometry, hashing
+and typing — and it removes the Python-version obstacle to evaluating ManimGX.
+
+### One virtual environment, not two
+
+Earlier notes suggested a second venv for ManimGX. **Prefer raising the floor and keeping one
+environment.** Two interpreters in a shipped desktop app means two installs to keep in sync
+and two sets of failure modes on a client machine, for no gain.
+
+Coexistence looks feasible: the packages have different names and different import names, and
+their dependency sets are small and mostly disjoint.
+
+| | ManimGX requires |
+| --- | --- |
+| Python | ≥ 3.13 |
+| numpy | ≥ 2.4.3 |
+| pillow | ≥ 12.2.0 |
+| others | skia-pathops, networkx, svgelements, typer, isosurfaces, own font packages |
+
+The engine is vendored in the wheel — no separate FFmpeg, LaTeX or GPU install. The only
+plausible clash is the `numpy` / `pillow` / `skia-pathops` floors against whatever ManimCE
+resolves to, which a newer ManimCE makes less likely. **Verify with the pip resolver rather
+than assuming**: that takes under a minute and settles the question.
+
+Proposed: raise `requires-python` to `>=3.13`, upgrade ManimCE, one venv. Keep the
+`EVS_PYTHON_BIN` override as the escape hatch if a second interpreter ever proves necessary.
+
+### manim-physics is a dead dependency — this is the real constraint
+
+`manim-physics` 0.4.0 is the latest release, from **April 2024** — two and a half years old.
+Its declared constraint is `manim >=0.18.0,<0.19.0`. It therefore **does not support our
+current 0.20.1 either**; `renderer/scripts/install-physics-capability.ps1` exists precisely to
+force it in against its own metadata.
+
+Consequences:
+
+- Upgrading ManimCE does not break the physics capability — **it is already unsupported**, and
+  upgrading only widens an existing gap.
+- The plugin is effectively unmaintained. Planning the Physics category around it is a
+  standing risk independent of any engine decision.
+- The alternative is hand-computed physics: calculate positions in Python and animate them
+  with ordinary Manim. This is what ManimGX's own physics examples do (colliding blocks,
+  Galton board, spinning tops, Lagrange points) and it works on any engine.
+
+Recommended: treat replacing `manim_physics` with hand-computed motion as its own increment,
+and decide it on the merits rather than letting it block the engine evaluation. PRD surface:
+FR-098, Decision 0015.
+
+### Visual QA removal is a separate cleanup
+
+The Gemma / OpenRouter visual critic is no longer used. It is still referenced across roughly
+28 files — `renderer/renderer_agent/visual_qa.py`, `model_health.py`, `agent.py`, three test
+modules, `schemas/visual-qa-run.schema.json` plus two other schemas, Rust in
+`agent_manager.rs` / `project_manager.rs` / `lib.rs`, frontend in `EditWorkspace.tsx`,
+`SettingsWorkspace.tsx`, `visualQaConsent.ts`, `README.md`, `QUICKSTART.md`, `CLAUDE.md`,
+`docs/prd.md`, `docs/agent-pipeline.md` and `docs/decisions/0018-render-aware-visual-qa-critic.md`.
+
+Removing it cleanly needs its own increment: delete the code and schema, drop the frontend
+consent surface and settings, remove `OPENROUTER_API_KEY` from `CLAUDE.md` / `.env.example`,
+amend the PRD, and add a decision record superseding 0018. **The layout checker in Step 1b is
+the replacement** — deterministic, free, and it names the offending variables, which the
+critic never could.
+
+---
+
+## Step 1 — Reduce first-render errors (highest priority)
+
+Two checkers. Neither needs ManimGX, and together they are where the error reduction comes
+from. Do them as one piece of work.
 
 ### 1a. Code checker — catch bad Manim code before rendering
 
-`renderer/renderer_agent/scene_analysis.py` currently does only two things: parse for syntax
-errors, and find classes deriving from `Scene` / `ThreeDScene` / `MovingCameraScene`. It does
-**not** check whether the Manim API is used correctly. Every API mistake therefore costs a
-full render to discover.
+`renderer/renderer_agent/scene_analysis.py` is 44 lines and does only two things: parse for
+syntax errors, and find classes deriving from `Scene` / `ThreeDScene` / `MovingCameraScene`.
+It does **not** check whether the Manim API is used correctly, so every API mistake costs a
+full render to discover. This is the single largest source of avoidable failed renders.
 
 Checks to add, all static (no execution), on the AST we already build:
 
-- **Unknown names.** Every `m.X` / imported Manim symbol exists in the pinned ManimCE 0.20.1
-  surface. Catches hallucinated classes and functions.
-- **Bad call signatures.** Required arguments present, keyword arguments real, argument
-  counts plausible — matched against the installed ManimCE signatures via `inspect`.
-- **Import policy.** Only allowed modules. Enforces FR-098: `manim_physics` appears only for
-  a Physics task with an approved capability declaration, never for General, Math or
-  Chemistry.
+- **Unknown names.** Every Manim symbol used exists in the pinned ManimCE surface. Catches
+  hallucinated classes and functions.
+- **Bad call signatures.** Required arguments present, keyword arguments real, counts
+  plausible — matched against the installed ManimCE signatures via `inspect`, so the checker
+  follows the pinned version automatically instead of hard-coding an API list.
+- **Import policy.** Only allowed modules. Enforces FR-098 mechanically: `manim_physics`
+  appears only for a Physics task with an approved capability declaration, never for General,
+  Math or Chemistry.
 - **Scene shape.** A `construct` method exists; time actually advances (`self.play` /
   `self.wait` present); `self.add` alone is not mistaken for animation.
-- **Known failure patterns.** A library of mistakes seen in our own render logs — wrong
-  `MathTex` escaping, `ValueTracker` updaters keyed to frame count instead of elapsed time,
-  animating a mobject never added to the scene.
+- **Known failure patterns.** A library of mistakes taken from our own retained render logs
+  and `evals/` results — wrong `MathTex` escaping, `ValueTracker` updaters keyed to frame
+  count instead of elapsed time, animating a mobject never added to the scene.
 
-Output: structured findings with line numbers, fed to the composer **before** any render is
-attempted. A render is only queued once this passes.
+The failure-pattern library **must be mined from our own logs, not invented.** That is what
+makes it fit our scenes rather than generic Manim, and it is the part that keeps paying off.
 
-**The library of failure patterns should be built from our own retained render logs and
-`evals/` results, not invented.** That is what makes it fit our scenes rather than generic
-Manim.
+Output: structured findings with line numbers, returned to the composer **before** any render
+is queued. A render only starts once this passes.
 
-### 1b. Layout checker — catch scenes that render fine but look wrong
+### 1b. Layout checker — catch scenes that render but look wrong
 
 Adapted from `manimgx/src/manimgx/cli/diagnostics.py` (MIT; attribution goes in `NOTICE`).
-It measures the live scene objects geometrically — no model, no cost, deterministic.
-
-Defects detected:
+It measures the live scene objects geometrically — no model, no API call, no cost,
+deterministic. It replaces the removed visual critic.
 
 | Kind | Check |
 | --- | --- |
@@ -72,33 +146,36 @@ Defects detected:
 | `crossing` | a shape's stroke or edge running through a text |
 | `covered` | a shape drawn over more than 30% of a text |
 
-Three design points that decide whether this is useful or merely noisy:
+Three design points decide whether this is useful or merely noisy:
 
-1. **Findings name the author's own variables.** Walk the Python stack outside the package
-   and harvest the scene's local variable names, a few levels into groups. A finding reads
-   `formula and label: texts overlap, t=1.5–2s (scene.py:42)` — a fixable instruction, unlike
-   "frame 4 looks cluttered".
+1. **Findings name the author's own variables.** Walk the Python stack outside the package and
+   harvest the scene's local variable names, a few levels into groups. A finding reads
+   `formula and label: texts overlap, t=1.5–2s (scene.py:42)` — a fixable instruction, and
+   something the frame-sampling critic could never produce.
 2. **Notes versus problems.** A graph deliberately leaving frame is marked "likely meant" and
    does not fail the check. Without this, the checker gets switched off.
-3. **Fold repeats.** Four labels with the same defect report once, then "the same for
-   label2, label3, label4". Otherwise the repair prompt floods and the model fixes only the
-   first.
-
-Pair it with the existing frame capture: number the findings and draw matching numbered
-markers on the contact sheet, so the visual critic and the text report refer to the same
-thing. ManimGX sizes tiles at 960×540, six to a sheet, with a note in the source that 330 px
-tiles miss defects — worth reusing rather than rediscovering.
+3. **Fold repeats.** Four labels with the same defect report once, then "the same for label2,
+   label3, label4". Otherwise the repair prompt floods and the model fixes only the first.
 
 **Where it runs:** inside the isolated Manim subprocess, because it needs the live scene
 graph. Nothing executes in the persistent agent, so the architecture boundary in `CLAUDE.md`
 is unaffected. Findings return over JSONL as structured data.
 
-**Ordering in the pipeline:** code checker (static, free) → render → layout checker
-(geometric, free) → visual QA (Gemma, paid) → repair. Each stage is cheaper than the next and
-removes work from it.
+### Resulting pipeline
+
+```
+code checker (static, free)
+  → render
+    → layout checker (geometric, free)
+      → bounded repair, with named variables and line numbers
+```
+
+No model-based critique stage. Each check is free and deterministic, and the repair step
+finally receives information specific enough to act on — which is what makes a second attempt
+different from the first.
 
 PRD surface touched: FR-086 (application-owned validation), FR-098 (Physics capability),
-Decision 0018 (render-aware visual QA), Decision 0019 (Sol/Terra follow-up frames).
+Decision 0018 (superseded), Decision 0019 (Sol/Terra follow-up frames).
 
 ---
 
@@ -117,16 +194,13 @@ Record:
 - whether the output looks the same.
 
 **The trap to plan for.** Their `CONTRIBUTING.md` states plainly: *"ManimGX takes its API from
-Manim Community Edition: the same names and parameters. It does not take CE's behavior."* So
-a scene can render without error and still look different. Our reference templates, composer
+Manim Community Edition: the same names and parameters. It does not take CE's behavior."* So a
+scene can render without error and still look different. Our reference templates, composer
 charter and eval baselines all encode CE *behavior*. They will not accept patches to make
 ManimGX match CE.
 
-**Blockers to confirm first:**
-
-- Python: ManimGX needs ≥ 3.13; `renderer/pyproject.toml` declares ≥ 3.11.
-- `manim-physics` 0.4.0 (FR-098) has no ManimGX equivalent, and ManimGX has no physics or
-  chemistry plugin at all.
+Prerequisites from Step 0: Python floor at 3.13, and the physics question separated out so it
+does not block the measurement.
 
 Deliverable: a decision record with the measurements in it.
 
@@ -137,17 +211,18 @@ Deliverable: a decision record with the measurements in it.
 Previews today encode a 480p/15 MP4 through FFmpeg and retain it, every iteration. ManimGX
 ships a browser player (`browser/src/player.ts`, `director.ts`, `protocol.ts`) and an npm
 package, and our frontend is already a Tauri WebView — so a scene could play directly in the
-app, with free scrubbing and no encode step. Combined with the render speed, Decision 0021's
-duration-aware timeout largely stops mattering.
+app, with free scrubbing and no encode step. Combined with the render speed (they measure
+90.6× against ManimCE on five scenes at 1080p60), Decision 0021's duration-aware timeout
+largely stops mattering.
 
-Keep ManimCE for final export until templates and the physics capability are settled.
-Previews are cheap to be wrong about; client deliverables are not.
+Keep ManimCE for final export until templates and the physics question are settled. Previews
+are cheap to be wrong about; client deliverables are not.
 
 ### Engine routing by category
 
 Chemistry is a task category (FR-090) but is barred from `manim_physics` (FR-098), so
-chemistry scenes are ordinary drawing — shapes, bonds, labels, LaTeX. They are not a
-ManimGX problem.
+chemistry scenes are ordinary drawing — shapes, bonds, labels, LaTeX. They are not a ManimGX
+problem.
 
 | Category | Preview engine | Why |
 | --- | --- | --- |
@@ -157,25 +232,27 @@ ManimGX problem.
 | Physics, `manim-physics` declared | ManimCE | no ManimGX equivalent for `Charge`, `ElectricField`, rigid-body simulation |
 
 The capability is already a declared flag on the task, so routing is deterministic and known
-before the render — no guessing, no fallback-on-failure path.
+before the render — no guessing and no fallback-on-failure path. If the physics capability is
+eventually replaced with hand-computed motion, the last row disappears and every category
+previews on ManimGX.
 
 ---
 
 ## Step 4 — Contribute upstream, do not fork
 
-Their `CONTRIBUTING.md` asks for an issue first on anything non-trivial. If the layout
-checker work is good and applies to their engine, offer it there: they maintain it, we
-benefit, and we stay on the mainline.
+Their `CONTRIBUTING.md` asks for an issue first on anything non-trivial. If the layout checker
+work is good and applies to their engine, offer it there: they maintain it, we benefit, and we
+stay on the mainline.
 
 Forking means inheriting a GPU driver matrix, 57k lines of tests, and three platforms' wheel
-builds, then rebasing forever against an active 0.x project. MIT means forking stays
-available later, with a real reason and a known-good commit.
+builds, then rebasing forever against an active 0.x project. MIT means forking stays available
+later, with a real reason and a known-good commit.
 
 ---
 
-## Also noted — audio ordering (separate from the above)
+## Step 5 — Narration ordering (after render reliability is solved)
 
-Narration should be **script-first, measured before render**, not audio-first authoring and
+Narration should be **script-first, measured before render** — not audio-first authoring, and
 not video-first:
 
 1. The scene script is authored (charters 06/07 already emit narration text, FR-099).
@@ -191,31 +268,34 @@ encoded file.
 
 Both reviewed projects independently landed on this design:
 
-- Papermorph marks narration text with `[[mark]]`, then resolves each mark to the start time
-  of the following word via edge-tts word boundaries (`scripts/tts.py`).
 - ManimGX ships it in the engine: `Scene.say("The derivative of [x squared] is [two x].",
-  Indicate(x2), Write(dx))` sets `anim.run_time = max(anim.run_time, measured_span)` and
-  caches speech beside the scene file keyed by text (`src/manimgx/scene.py:1605`).
+  Indicate(x2), Write(dx))` sets `anim.run_time = max(anim.run_time, measured_span)` and caches
+  speech beside the scene file keyed by text (`src/manimgx/scene.py:1605`).
+- Papermorph marks narration text with `[[mark]]`, then resolves each mark to the start time of
+  the following word via edge-tts word boundaries (`scripts/tts.py`).
 
-For iteration, estimate durations from words-per-minute and skip TTS entirely; lock to
-measured timings only before final export.
+For iteration, estimate durations from words-per-minute and skip TTS entirely; lock to measured
+timings only before final export.
 
-Currently out of scope: voice-over generation is an MVP non-goal (`docs/prd.md:176`) and
-FR-118 bars per-scene audio. Adopting this needs a decision record and PRD amendment.
+Currently out of scope: voice-over generation is an MVP non-goal (`docs/prd.md:176`) and FR-118
+bars per-scene audio. Adopting this needs a decision record and PRD amendment.
 
 ---
 
-## Papermorph — what is worth taking
+## Step 6 — Papermorph borrows (lowest priority, last)
 
-Nothing structural; its output is web pages, not video, and its pipeline assumes shell access
-and PDF ingestion that our design excludes. Two things are worth borrowing:
+Nothing structural. Its output is web pages rather than video, and its pipeline assumes shell
+access and PDF ingestion that our design excludes. Two things are worth taking, once render
+reliability and the engine question are settled:
 
 - **Authoring principles** for charters 05/06/07: the animation is the argument, not
   decoration; open on the subject; one new thing at a time; same colour, same meaning; be
   exact (`≈ 4.47…`, never `= 4.47`); show the common mistake crossed out, then the right way.
   Charter wording is the layer `docs/agent-pipeline.md` permits revising — version plus
-  SHA-256 bump in the manifest, offline rehearsal must still pass.
-- **A sharper visual-QA rubric** from its `references/review.md`: text over drawings, labels
-  colliding, anything clipped, a question card covering its subject, half-faded leftovers from
-  the previous beat, geometry contradicting intended values, text unreadable at half size,
-  inconsistent colours for one idea. Bump `PROMPT_VERSION` and refresh live evals.
+  SHA-256 bump in the manifest, and offline rehearsal must still pass.
+- **A defect list for the layout checker and for human review**, from its
+  `references/review.md`: text over drawings, labels colliding, anything clipped, a question
+  card covering its subject, half-faded leftovers from the previous beat, geometry
+  contradicting intended values, text unreadable at half size, inconsistent colours for one
+  idea. Several of these are already covered by Step 1b; the remainder are candidates for
+  extending it, or for the human review checklist.
