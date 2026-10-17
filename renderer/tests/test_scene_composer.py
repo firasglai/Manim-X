@@ -67,7 +67,7 @@ def output() -> dict[str, object]:
     return {
         "sourceCode": "from manim import *\n\nclass Generated(Scene):\n    def construct(self):\n        self.wait(30)\n",
         "summary": "A single reviewed scene.",
-        "assumptions": ["Manim 0.20.1 is available."],
+        "assumptions": ["Manim 0.22.0 is available."],
     }
 
 
@@ -75,7 +75,7 @@ def test_composer_prompt_requires_exact_approved_context_and_keeps_verified_temp
     request = params()
     request.update({"videoCategory": "Math", "outputLanguage": "French", "referenceTemplate": {"descriptor": {"id": "permutations-combinations"}, "source": "class PermutationsCombinations: pass"}})
     payload = json.loads(build_scene_code_prompt(request))
-    assert payload["promptTemplateVersion"] == "phase7-v10-pinned-follow-up"
+    assert payload["promptTemplateVersion"] == "phase7-v13-no-plugin-capability"
     assert payload["sceneId"] == "scene_1"
     assert payload["durationSeconds"] == 30
     assert payload["templateOrigin"]["templateHash"] == "b" * 64
@@ -154,20 +154,16 @@ def test_composer_repairs_are_bounded_and_keep_the_root_proposal() -> None:
 def test_composer_rejects_missing_repair_evidence_and_duplicate_source() -> None:
     missing = params()
     missing["repairAttempt"] = 1
-    with pytest.raises(ComposerFailure, match="render or visual QA evidence"):
+    with pytest.raises(ComposerFailure, match="render-failure evidence"):
         materialize_scene_code(missing, output())
 
-    visual = params(repair_attempt=1)
-    visual.pop("renderError", None)
-    visual["visualCritique"] = {
-        "critiqueId": "critique_one",
-        "focus": {"timestampMs": 4250, "instruction": "Move the label up here.", "frameId": "frame_04"},
-        "critique": {"verdict": "needs_correction", "issues": [{"severity": "high", "confidence": "high"}]},
-    }
-    visual_prompt = json.loads(build_scene_code_prompt(visual))
-    assert visual_prompt["visualCritique"]["focus"]["frameId"] == "frame_04"
-    assert any("exact pinned frame" in rule for rule in visual_prompt["rules"])
-    assert materialize_scene_code(visual, output())["attempt"] == 1
+    # A retired visual critique is no longer accepted as repair evidence.
+    stale_critique = params(repair_attempt=1)
+    stale_critique.pop("renderError", None)
+    stale_critique["visualCritique"] = {"critiqueId": "critique_one"}
+    assert "visualCritique" not in json.loads(build_scene_code_prompt(stale_critique))
+    with pytest.raises(ComposerFailure, match="render-failure evidence"):
+        materialize_scene_code(stale_critique, output())
 
     duplicate = params(repair_attempt=1)
     duplicate["previousProposalHashes"] = [hashlib.sha256(str(output()["sourceCode"]).encode()).hexdigest()]
@@ -175,8 +171,7 @@ def test_composer_rejects_missing_repair_evidence_and_duplicate_source() -> None
         materialize_scene_code(duplicate, output())
 
 
-def test_manim_physics_requires_physics_category_and_approved_capability(monkeypatch) -> None:
-    monkeypatch.setattr(composer_module, "manim_physics_available", lambda: True)
+def test_a_declared_runtime_capability_is_refused_in_every_category() -> None:
     request = params()
     request["videoCategory"] = "Physics"
     artifacts = approved_artifacts()
@@ -185,22 +180,23 @@ def test_manim_physics_requires_physics_category_and_approved_capability(monkeyp
         "content": {"resources": {"runtimeCapabilities": ["manim-physics"]}},
     })
     request["currentArtifacts"] = artifacts
-    prompt = json.loads(build_scene_code_prompt(request))
-    assert prompt["runtimeCapabilities"] == ["manim-physics"]
+    with pytest.raises(ComposerFailure, match="No runtime capability is available"):
+        build_scene_code_prompt(request)
 
-    physics_output = output()
-    physics_output["sourceCode"] = (
+    request["videoCategory"] = "Math"
+    with pytest.raises(ComposerFailure, match="No runtime capability is available"):
+        build_scene_code_prompt(request)
+
+    # A Physics task with no declaration composes normally, and a plugin import
+    # is still rejected by the AST safety check.
+    plain_physics = params()
+    plain_physics["videoCategory"] = "Physics"
+    assert json.loads(build_scene_code_prompt(plain_physics))["runtimeCapabilities"] == []
+    plugin_output = output()
+    plugin_output["sourceCode"] = (
         "from manim import *\nfrom manim_physics import Charge\n\n"
         "class Generated(Scene):\n    def construct(self):\n        self.add(Charge(1, ORIGIN))\n"
     )
-    assert materialize_scene_code(request, physics_output)["className"] == "Generated"
-
-    request["videoCategory"] = "Math"
-    with pytest.raises(ComposerFailure, match="Physics-category"):
-        build_scene_code_prompt(request)
-
-    no_capability = params()
-    no_capability["videoCategory"] = "Physics"
     with pytest.raises(ComposerFailure) as failure:
-        materialize_scene_code(no_capability, physics_output)
+        materialize_scene_code(plain_physics, plugin_output)
     assert failure.value.code == "CODE_SAFETY_INVALID"

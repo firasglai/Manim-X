@@ -238,7 +238,7 @@ class RenderController:
 
 def build_manim_command(request: RenderRequest, scene_path: Path, media_dir: Path) -> list[str]:
     preset = request.preset
-    # Manim 0.20.1 turns the supplied scene path into a regular-expression
+    # Manim 0.22.0 turns the supplied scene path into a regular-expression
     # module filter. An absolute Windows path therefore fails on escapes such
     # as ``\C`` before the scene is imported. The copied scene and media folder
     # share the isolated job root used as the child process cwd, so a relative

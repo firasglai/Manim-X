@@ -37,9 +37,8 @@ def test_unsupported_health_check_model_does_not_call_adapters(monkeypatch) -> N
 
     monkeypatch.setattr("renderer_agent.model_health.check_codex", fail)
     monkeypatch.setattr("renderer_agent.model_health.check_claude_code", fail)
-    monkeypatch.setattr("renderer_agent.model_health.probe_openrouter_model", fail)
     result = probe_model_health({"model": "arbitrary-model"})
     assert result["ok"] is False
     assert result["category"] == "MODEL_HEALTH_UNSUPPORTED"
     assert "gpt-5.6-sol" in HEALTH_CHECK_MODELS
-    assert "google/gemma-4-26b-a4b-it:free" in HEALTH_CHECK_MODELS
+    assert not any("/" in model for model in HEALTH_CHECK_MODELS)

@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Educational Video Studio",
+  "productName": "Ecoline Studio",
+  "mainBinaryName": "Ecoline Studio",
   "version": "1.0.2",
-  "identifier": "com.educationalvideostudio.desktop",
+  "identifier": "com.ecolinestudio.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Educational Video Studio",
+        "title": "Ecoline Studio",
         "width": 1360,
         "height": 860,
         "minWidth": 980,
@@ -40,7 +41,9 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../../../renderer/renderer_agent": "renderer/renderer_agent",
+      "../../../renderer/renderer_agent/*.py": "renderer/renderer_agent",
+      "../../../renderer/renderer_agent/planning/*.py": "renderer/renderer_agent/planning",
+      "../../../renderer/renderer_agent/rendering/*.py": "renderer/renderer_agent/rendering",
       "../../../renderer/pyproject.toml": "renderer/pyproject.toml",
       "../../../renderer/scripts": "renderer/scripts",
       "../../../charters": "charters",

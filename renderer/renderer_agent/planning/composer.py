@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from renderer_agent.dependency_check import manim_physics_available
 from renderer_agent.planning.engines import adapter_for_model
 from renderer_agent.planning.validation import ROOT, validate
 from renderer_agent.scene_analysis import detect_scene_classes
@@ -15,7 +14,7 @@ from renderer_agent.template_validation import validate_template_scene
 
 MODEL = "gpt-5.6-sol"
 DEFAULT_REASONING_EFFORT = "medium"
-PROMPT_VERSION = "phase7-v10-pinned-follow-up"
+PROMPT_VERSION = "phase7-v13-no-plugin-capability"
 SCHEMA_ROOT = ROOT / "schemas"
 CHARTER = ROOT / "charters" / "07-manim-scene-composer.md"
 
@@ -43,15 +42,13 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
     if any(item.get("status") != "approved" for item in artifacts if isinstance(item, dict)):
         raise ComposerFailure("PLANNING_NOT_APPROVED", "Every planning artifact must be approved before code generation.")
     runtime_capabilities = _approved_runtime_capabilities(artifacts)
-    if "manim-physics" in runtime_capabilities and params.get("videoCategory") != "Physics":
-        raise ComposerFailure("PHYSICS_CAPABILITY_CATEGORY_INVALID", "manim-physics requires a Physics-category task.")
-    if "manim-physics" in runtime_capabilities and not manim_physics_available():
-        raise ComposerFailure("PHYSICS_CAPABILITY_UNAVAILABLE", "The approved scene requires manim-physics 0.4.0, but it is not available in the renderer environment.")
+    if runtime_capabilities:
+        raise ComposerFailure("RUNTIME_CAPABILITY_INVALID", "No runtime capability is available; this scene must be composed with ordinary Manim.")
     output_language = str(params.get("outputLanguage", "English"))
     if output_language not in {"English", "French"}:
         raise ComposerFailure("OUTPUT_LANGUAGE_INVALID", "Output language must be English or French.")
     payload = {
-        "task": "Produce exactly one complete Manim 0.20.1 source proposal. Return JSON only. Do not execute code or use tools.",
+        "task": "Produce exactly one complete Manim 0.22.0 source proposal. Return JSON only. Do not execute code or use tools.",
         "promptTemplateVersion": PROMPT_VERSION,
         "operation": params["operation"],
         "workflowMode": params.get("workflowMode", "full-planning"),
@@ -69,7 +66,6 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
         "referenceTemplate": params.get("referenceTemplate"),
         "runtimeCapabilities": sorted(runtime_capabilities),
         "renderError": params.get("renderError"),
-        "visualCritique": params.get("visualCritique"),
         "repairAttempt": params.get("repairAttempt", 0),
         "repairHistory": params.get("repairHistory", []),
         "charter": CHARTER.read_text(encoding="utf-8-sig"),
@@ -82,7 +78,7 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
             "Use the exact text font family, size, weight, width, and semantic color role from the approved style. Use MathTex for approved mathematics and Text for prose; do not treat LaTeX as a text font family.",
             "Use outputLanguage for every learner-visible Manim Text string, title, label, caption, annotation, and narration. French means natural French with correct accents; English means natural English. Preserve mathematical notation, identifiers, citations, Python names, and Manim API names.",
             "For code follow-ups and repairs, preserve outputLanguage and do not reintroduce learner-visible text in another language.",
-            "Import manim_physics only when runtimeCapabilities contains manim-physics. In that case use only its public physics mobjects needed by the approved Physics scene; never import another plugin.",
+            "Import no third-party Manim plugin. A Physics scene computes its own positions, velocities and collisions in Python and animates them with ordinary Manim mobjects and updaters.",
             "Use only Manim, Python standard math, and project-local asset paths explicitly present in approved context.",
             "Do not read arbitrary files, access the network, spawn processes, inspect environment variables, or use eval/exec.",
             "Return a complete replacement proposal; never include markdown fences.",
@@ -90,7 +86,6 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
             "For a code follow-up, do not reinterpret the request as a new lesson or redesign the scene. Make the smallest complete source change that satisfies the instruction and keep the existing scene class unless changing it is technically required.",
             "When visualFocus lists one or two scene-local Preview timestamps on a code-follow-up, treat those exact moments as the visual locations the changeRequest refers to. Change only the smallest source regions needed at those times. Do not infer unseen fine-grained timing or redesign unrelated parts of the scene.",
             "For a repair, make the smallest complete correction that addresses the supplied failure while preserving approved behavior.",
-            "For a visual QA repair, treat visualCritique as grounded evidence from the accepted preview. When it contains focus, use the exact pinned frame and bounded instruction only through the high-confidence critical/high issue that cites that frame. Correct the smallest relevant source region and preserve unrelated educational, timing, language, style, and motion decisions.",
             "Use repairHistory to avoid repeating earlier failed approaches or returning any previous proposal hash.",
         ],
     }
@@ -108,17 +103,15 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> di
     classes = detected.get("classes", [])
     if len(classes) != 1:
         raise ComposerFailure("SCENE_CLASS_INVALID", "The proposal must define exactly one supported Manim scene class.")
-    capabilities = _approved_runtime_capabilities(params["currentArtifacts"])
-    allowed_modules = {"manim_physics"} if "manim-physics" in capabilities and params.get("videoCategory") == "Physics" else set()
-    template_validation = validate_template_scene(source, classes[0], additional_allowed_modules=allowed_modules)
+    template_validation = validate_template_scene(source, classes[0])
     if not template_validation.get("valid"):
         raise ComposerFailure("CODE_SAFETY_INVALID", json.dumps(template_validation.get("issues", []), ensure_ascii=False))
     attempt = int(params.get("repairAttempt", 0))
     if attempt < 0 or attempt > 2:
         raise ComposerFailure("REPAIR_LIMIT", "Repair attempts are limited to two.")
     if attempt > 0:
-        if not isinstance(params.get("renderError"), dict) and not isinstance(params.get("visualCritique"), dict):
-            raise ComposerFailure("REPAIR_EVIDENCE_MISSING", "Repair requires stored render or visual QA evidence.")
+        if not isinstance(params.get("renderError"), dict):
+            raise ComposerFailure("REPAIR_EVIDENCE_MISSING", "Repair requires stored render-failure evidence.")
         history = params.get("repairHistory")
         if not isinstance(history, list) or not history:
             raise ComposerFailure("REPAIR_EVIDENCE_MISSING", "Repair requires the stored root-proposal failure history.")

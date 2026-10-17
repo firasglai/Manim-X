@@ -16,13 +16,12 @@ const component = (
 
 const components = (overrides: Partial<Record<RuntimeComponentId, RuntimeComponent>> = {}): RuntimeComponent[] => {
   const base: RuntimeComponent[] = [
-    component("python", "Python 3.11", "missing", true, { requiredVersion: "3.11" }),
-    component("manim", "Manim CE", "missing", true, { requiredVersion: "0.20.1" }),
+    component("python", "Python 3.13", "missing", true, { requiredVersion: "3.13" }),
+    component("manim", "Manim CE", "missing", true, { requiredVersion: "0.22.0" }),
     component("support", "Renderer packages", "missing", true),
     component("ffmpeg", "FFmpeg", "missing", true),
     component("latex", "LaTeX", "missing", false),
     component("agentCli", "AI assistant CLI", "missing", false),
-    component("manimPhysics", "Physics scenes", "missing", false),
   ];
   return base.map((item) => overrides[item.id] ?? item);
 };
@@ -36,7 +35,7 @@ const status = (overrides: Partial<PythonRuntimeStatus> = {}): PythonRuntimeStat
   missingModules: ["bm25s", "jsonschema", "yaml", "manim"],
   ffmpegPath: null,
   managedRoot: "C:\\Users\\x\\AppData\\Roaming\\evs\\runtime",
-  message: "No Python 3.11+ environment was found.",
+  message: "No Python 3.13+ environment was found.",
   components: components(),
   checkedAt: "2026-09-24T10:00:00Z",
   logPath: null,
@@ -53,15 +52,15 @@ describe("runtime setup gate", () => {
   it("shows every required step with its own state, not one undifferentiated message", () => {
     render(<RuntimeSetupGate status={status({
       components: components({
-        python: component("python", "Python 3.11", "satisfied", true, { foundVersion: "3.11.9" }),
-        manim: component("manim", "Manim CE", "unsupported", true, { foundVersion: "0.18.1", requiredVersion: "0.20.1" }),
+        python: component("python", "Python 3.13", "satisfied", true, { foundVersion: "3.13.15" }),
+        manim: component("manim", "Manim CE", "unsupported", true, { foundVersion: "0.20.1", requiredVersion: "0.22.0" }),
       }),
     })} progress={null} error={null} checking={false} {...handlers}/>);
 
-    expect(within(step("Python 3.11")).getByText("Installed")).toBeInTheDocument();
-    expect(within(step("Python 3.11")).getByText("3.11.9")).toBeInTheDocument();
+    expect(within(step("Python 3.13")).getByText("Installed")).toBeInTheDocument();
+    expect(within(step("Python 3.13")).getByText("3.13.15")).toBeInTheDocument();
     expect(within(step("Manim CE")).getByText("Wrong version")).toBeInTheDocument();
-    expect(within(step("Manim CE")).getByText("0.18.1 found, 0.20.1 required")).toBeInTheDocument();
+    expect(within(step("Manim CE")).getByText("0.20.1 found, 0.22.0 required")).toBeInTheDocument();
     expect(within(step("FFmpeg")).getByText("Not installed")).toBeInTheDocument();
   });
 
@@ -70,18 +69,18 @@ describe("runtime setup gate", () => {
       status={status({
         installing: true,
         components: components({
-          python: component("python", "Python 3.11", "satisfied", true, { foundVersion: "3.11.9" }),
+          python: component("python", "Python 3.13", "satisfied", true, { foundVersion: "3.13.15" }),
           manim: component("manim", "Manim CE", "installing", true),
         }),
       })}
-      progress={{stage:"installingPackages",percentage:60,message:"Resolving manim==0.20.1",error:null,components:["manim","ffmpeg"]}}
+      progress={{stage:"installingPackages",percentage:60,message:"Resolving manim==0.22.0",error:null,components:["manim","ffmpeg"]}}
       error={null} checking={false} {...handlers}/>);
 
     // The regression: the step list used to be swapped out for a bare bar.
-    expect(step("Python 3.11")).toBeInTheDocument();
+    expect(step("Python 3.13")).toBeInTheDocument();
     expect(within(step("Manim CE")).getByText("Installing")).toBeInTheDocument();
     expect(screen.getByText("Installing Manim and FFmpeg")).toBeInTheDocument();
-    expect(screen.getByText("Resolving manim==0.20.1")).toBeInTheDocument();
+    expect(screen.getByText("Resolving manim==0.22.0")).toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toHaveValue(60);
   });
 
@@ -89,7 +88,7 @@ describe("runtime setup gate", () => {
     render(<RuntimeSetupGate status={status({
       components: components({ latex: component("latex", "LaTeX", "satisfied", false, { path: "C:\\miktex\\latex.exe" }) }),
     })} progress={null} error={null} checking={false} {...handlers}/>);
-    expect(screen.getByText(/1 of 3 found/)).toBeInTheDocument();
+    expect(screen.getByText(/1 of 2 found/)).toBeInTheDocument();
     expect(step("LaTeX")).toHaveClass("runtime-step-satisfied");
     expect(within(step("LaTeX")).getByText("C:\\miktex\\latex.exe")).toBeInTheDocument();
     expect(step("AI assistant CLI")).toHaveClass("runtime-step-missing");
@@ -150,9 +149,9 @@ describe("runtime setup gate", () => {
 
   it("tells a user with a partial Python exactly what is missing", () => {
     render(<RuntimeSetupGate
-      status={status({source:"system", pythonPath:"C:\\Python311\\python.exe", version:"3.11.9", missingModules:["manim"], message:"Python 3.11.9 is missing manim."})}
+      status={status({source:"system", pythonPath:"C:\\Python311\\python.exe", version:"3.13.15", missingModules:["manim"], message:"Python 3.13.15 is missing manim."})}
       progress={null} error={null} checking={false} {...handlers}/>);
-    expect(screen.getByText("Python 3.11.9 is missing manim.")).toBeInTheDocument();
+    expect(screen.getByText("Python 3.13.15 is missing manim.")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Use an existing Python instead"));
     expect(screen.getByText("C:\\Python311\\python.exe")).toBeInTheDocument();
     expect(screen.getByText(/LaTeX is separate/)).toBeInTheDocument();

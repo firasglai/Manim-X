@@ -69,24 +69,6 @@ views {
     evs.python.planning <- evs.desktop.rust.projects "bounded 24k-character context for both checkpoints"
   }
 
-  dynamic view visual-qa-flow {
-    title "Opt-in Visual QA after preview"
-    description "Render-aware critic (Decision 0018). Consent-gated; repairs never auto-install."
-    variant sequence
-
-    creator -> evs.desktop.ui.settings "consents to Visual QA"
-    creator -> evs.desktop.ui.chat "runs critic on the last preview"
-    evs.desktop.ui.chat -> evs.desktop.rust.commands "runSceneVisualQa"
-    evs.desktop.rust.commands -> evs.desktop.rust.agent-bridge "JSONL runVisualQa"
-    evs.python.protocol -> evs.python.visual-qa "submit critic job"
-    evs.python.visual-qa -> workspace.media "read rendered frames"
-    evs.python.visual-qa -> tools.codex "schema-bound critique"
-    evs.python.visual-qa <- tools.codex "visual-critique"
-    evs.desktop.ui.chat <- evs.desktop.rust.agent-bridge "visual-qa://job-event"
-    creator -> evs.desktop.ui.chat "requestVisualQaRepair when eligible"
-    evs.python.visual-qa -> evs.python.composer "reviewed repair proposal"
-  }
-
   dynamic view export-final {
     title "Export ordered scenes"
     description "Isolated FFmpeg concatenation (EX-01–EX-06). Style hash recomputed in Rust."

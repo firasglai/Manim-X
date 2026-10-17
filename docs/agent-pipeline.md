@@ -1,6 +1,6 @@
 # Agent pipeline
 
-Working map of Educational Video Studio's specialist charters and live prompts. Use this file when you want to improve planning, composition or visual QA **without guessing which layer to touch**.
+Working map of Educational Video Studio's specialist charters and live prompts. Use this file when you want to improve planning or composition **without guessing which layer to touch**.
 
 Canonical product rules remain in [`prd.md`](prd.md) (CH-01–06, FR-060–074, FR-081, FR-092–093, FR-099–107, Section 22). This document extracts the current implementation so enhancement work can target the right contract.
 
@@ -13,8 +13,8 @@ Three layers can change independently:
 | Layer | What it is | When to change it | What else must move |
 | --- | --- | --- | --- |
 | Charter Markdown | Specialist mission, quality bar, non-goals | Wording, pedagogy, visual grammar, composer technique | Increment `version` + SHA-256 in `charters/manifest.json` or `charters/scene-composer-manifest.json`. Offline rehearsal must still pass. |
-| Prompt template | JSON stdin payload + numbered `rules` sent to Codex / OpenRouter | Hard constraints the model keeps missing (language, one scene, reuse style, no Manim in Phase 5) | Bump `PLANNING_PROMPT_VERSION`, `PROMPT_VERSION` (composer) or `PROMPT_VERSION` (visual QA). Refresh live evals; old baselines stay historical. |
-| Schema / validation | Artifact JSON, interview, code proposal, critique | New fields, stricter structure, new motion recipes | Update `schemas/`, Python materializers, Rust persistence, tests. Do **not** silently add a ninth planning artifact. |
+| Prompt template | JSON stdin payload + numbered `rules` sent to the agent CLI | Hard constraints the model keeps missing (language, one scene, reuse style, no Manim in Phase 5) | Bump `PLANNING_PROMPT_VERSION` or `PROMPT_VERSION` (composer). Refresh live evals; old baselines stay historical. |
+| Schema / validation | Artifact JSON, interview, code proposal | New fields, stricter structure, new motion recipes | Update `schemas/`, Python materializers, Rust persistence, tests. Do **not** silently add a ninth planning artifact. |
 
 Charter wording may be revised through prompt engineering while **artifact types, stage ownership, gates and disabled capabilities stay frozen** (Decision 0003).
 
@@ -53,7 +53,6 @@ user prompt + category + language + duration
  Isolated 480p Manim preview
         │
         ├── render failure  → bounded Sol/Terra repair (max 2)
-        ├── Visual QA       → Gemma critic on 8 frames → optional Sol/Terra repair
         └── code-only follow-up → same composer, immutable plan + changeRequest
 ```
 
@@ -68,9 +67,8 @@ Architecture boundary: React → approved Tauri commands → persistent Python a
 | Role | Model IDs | Adapter | Sees pixels? | Writes project files? |
 | --- | --- | --- | --- | --- |
 | Planning + Manim source | `gpt-5.6-sol` (default), `gpt-5.6-terra` | Codex CLI, read-only sandbox, JSON output schema | No. Follow-up pins are timestamps only. | No. Rust commits schema-valid revisions. |
-| Visual QA critic | `google/gemma-4-26b-a4b-it:free` | OpenRouter, eight hashed PNGs | Yes, static frames only | No. Critique is evidence for a reviewed repair. |
 
-Effort is `low` / `medium` / `high`, default `medium`. Natural-language prompt text cannot override model or effort (FR-093). Selecting Gemma never routes planning or code generation to Gemma (FR-105).
+Effort is `low` / `medium` / `high`, default `medium`. Natural-language prompt text cannot override model or effort (FR-093). No model in the pipeline sees rendered pixels: the visual QA critic was retired by Decision 0032.
 
 Default output language is **French**; older tasks without the field read as English (FR-099).
 
@@ -79,8 +77,7 @@ Current frozen prompt versions:
 | Surface | Constant | Value | Source |
 | --- | --- | --- | --- |
 | Plan-mode interview + both checkpoints | `PLANNING_PROMPT_VERSION` | `phase5-v11-plan-mode` | `renderer/renderer_agent/planning/sol.py` |
-| Manim composer | `PROMPT_VERSION` | `phase7-v10-pinned-follow-up` | `renderer/renderer_agent/planning/composer.py` |
-| Visual QA | `PROMPT_VERSION` | `visual-qa-v2-exact-moment` | `renderer/renderer_agent/visual_qa.py` |
+| Manim composer | `PROMPT_VERSION` | `phase7-v12-no-visual-critic` | `renderer/renderer_agent/planning/composer.py` |
 | Live eval suite (historical) | `generatorPromptVersion` | `phase5-v3-single-scene` | `evals/phase5-prompt-suite.yaml` |
 
 The live eval suite has **not** been refreshed to v11. v3 results are historical evidence only.
@@ -265,7 +262,7 @@ Must include numbered phases, normalized 0..1 areas inside the style safe frame,
 
 Comparison rule: keep the principal subject focal; extra curves/equations/labels are supporting unless the style allows a second dominant comparison object. Timeline target lists name affected objects; they do not make every target dominant.
 
-`runtimeCapabilities` is application-owned: empty, or `["manim-physics"]` only for a Physics-category task that genuinely needs it. Declaring it does not install the plugin.
+`runtimeCapabilities` is application-owned and always empty. No third-party plugin is available; a Physics scene is specified as hand-computed motion (Decision 0033). Declaring it does not install the plugin.
 
 ### Enhance here when
 
@@ -273,7 +270,7 @@ Comparison rule: keep the principal subject focal; extra curves/equations/labels
 - Area coordinates contradict geometry (half-plane, incidence, parallelism). The production prompt already prefers relative placement over contradictory fixed coordinates — this is a frequent live failure.
 - Phase durations do not match `durationSeconds` within 0.1s.
 - Acceptance checks are unobservable (“looks good”) instead of frame-checkable.
-- Physics capability leaks into Math/General/Chemistry, or is omitted when the storyboard needs fields/charges.
+- A physical process is specified as a plugin call rather than as hand-computed motion.
 
 ---
 
@@ -291,18 +288,17 @@ Freezes style (bootstrap), storyboard and the selected scene-spec (FR-066). Code
 | Manifest | `charters/scene-composer-manifest.json` (not in the six-charter manifest) |
 | Prompt builder | `build_scene_code_prompt` in `composer.py` |
 | Output | One complete replacement source + summary + assumptions (`scene-code-proposal`) |
-| Engine | ManimCE 0.20.1; one of `Scene`, `MovingCameraScene`, `ThreeDScene` |
+| Engine | ManimCE 0.22.0; one of `Scene`, `MovingCameraScene`, `ThreeDScene` |
 
 The composer always receives the **entire approved eight-artifact chain**, accepted source + hash, duration, category, language, optional reference template, optional originating project template (ID/version/hash/source only).
 
-### Four workflow modes (same charter, different rules)
+### Three workflow modes (same charter, different rules)
 
 1. **Full planning → first proposal.** Implement the phased spec as one branded scene: typography roles, semantic color, shape hierarchy, density, lifecycle, motion grammar. `ValueTracker` / updaters / `always_redraw` / traced paths when the recipe is continuous; clear updaters when the phase ends; hold completed states.
 2. **Code-only follow-up.** Planning is immutable. Implement only `changeRequest` against `acceptedSource`. Smallest complete replacement. Optional `visualFocus`: at most two scene-local Preview timestamps. **No frames, no video, no extra Python sent to Sol/Terra** (Decision 0019).
 3. **Render repair.** Frozen spec + structured render failure. Smallest correction. At most two proposals per root. Failure fingerprints and previous proposal hashes must not be repeated.
-4. **Visual QA repair.** Same quota. Address high-confidence **critical/high** findings only. If a pinned frame exists, change only the smallest region at that cited frame. Static frames cannot justify unseen timing claims.
 
-Learner-visible `Text` strings follow `outputLanguage`. `MathTex` for approved mathematics. `manim_physics` only when the spec declared it and category is Physics.
+Learner-visible `Text` strings follow `outputLanguage`. `MathTex` for approved mathematics. No third-party plugin import, in any category.
 
 ### Enhance here when
 
@@ -315,30 +311,6 @@ Learner-visible `Text` strings follow `outputLanguage`. `MathTex` for approved m
 - Reference template educational claims override the approved dossier.
 
 If the spec is decision-complete and the video is still generic, this charter and `composer.py` `rules` are the right lever. If the spec itself is a card sequence, go back to charters 05–06.
-
----
-
-## Visual QA critic (not a charter)
-
-Experimental, explicit per-Preview action (FR-100–106, Decision 0018).
-
-| | |
-| --- | --- |
-| Prompt | `_prompt` in `visual_qa.py` |
-| Schema | `schemas/visual-critique.schema.json` |
-| Input | Eight midpoint PNGs (or seven midpoints + one pinned exact frame) + bounded approved style/scene-spec |
-| Output | `pass` or `needs_correction`; issues in `overlap`, `clipping`, `occlusion`, `alignment`, `contrast`, `unexpected_visibility`, `lifecycle_inconsistency`, `coarse_timing_transition`, `other` |
-
-Grounding: every issue must cite supplied `frameIds`. Actionable repairs require severity `critical`/`high` **and** `confidence: high`. Failures are inconclusive; they never invalidate accepted code or the retained Preview.
-
-### Enhance here when
-
-- Critic invents timestamps or motion it cannot see.
-- Overlap/clipping is missed, or every pass becomes a stylistic redesign.
-- Rate limits / schema misses need a more reliable parser or a different experimental adapter (provider remains swappable; critique schema is application-owned).
-- You want timing QA: that needs a **new increment** (full-video or multi-frame temporal analysis). Static frames are a stated limitation.
-
-Do not send Visual QA frames to Sol/Terra. Do not auto-loop critic → repair → critic.
 
 ---
 
@@ -402,7 +374,7 @@ Enhancement here is retrieval quality (chunking, query, 12-hit cap, 24k context)
 | 12 frozen JSONL charter cases | Manifest hashes, schemas, citations, ordering, gates, disabled capabilities | Semantic teaching or visual quality |
 | `evals/phase5-prompt-suite.yaml` | Opt-in live smoke/release cases; binary gates must equal 1 | Current v11 wording (suite still pinned to v3) |
 | Sol judge `phase5-judge-v1` | Concept coverage, prerequisite order, visual feasibility, narrative alignment | Motion grammar, French copy, branded look |
-| Native Preview + Visual QA | What the learner actually sees | Fine-grained timing |
+| Native Preview | What the learner actually sees | Fine-grained timing |
 
 Release bars (PRD 22.3): binary checks = 1; subjective average ≥ 0.80; no category < 0.60; no unapproved frozen-case regression > 0.10.
 
@@ -418,15 +390,14 @@ Work top-down. A later stage cannot honestly fix an earlier missing decision.
 2. **Curriculum + math dossier (3–4)** — shortest spine, stable symbols, duration-honest acts. This is pedagogy.
 3. **Visual language + storyboard (5)** — named motion recipes, layer order, readable holds, brandable style. This is look and teaching motion.
 4. **Scene-spec (6)** — no leftover product decisions; consistent geometry; observable acceptance checks.
-5. **Composer rules (7)** — implement the spec with Manim 0.20.1 technique; smallest follow-up/repair diffs.
-6. **Visual QA prompt** — catch overlap/clipping the text pipeline cannot see; keep it grounded.
+5. **Composer rules (7)** — implement the spec with Manim 0.22.0 technique; smallest follow-up/repair diffs.
 7. **Eval refresh** — otherwise you cannot tell whether a prompt change helped.
 
 When editing:
 
 1. Change the charter Markdown **or** the Python `rules`, not both with different intent.
 2. Bump the matching version/hash or `promptTemplateVersion`.
-3. Run `.venv\Scripts\python.exe -m renderer_agent.planning.charters evaluate` (always) and the relevant `test_sol_planning.py` / `test_scene_composer.py` / `test_visual_qa.py`.
+3. Run `.venv\Scripts\python.exe -m renderer_agent.planning.charters evaluate` (always) and the relevant `test_sol_planning.py` / `test_scene_composer.py`.
 4. Record the new prompt version in [`implementation-ledger.md`](implementation-ledger.md). Keep old live results labeled historical.
 
 ---
@@ -438,12 +409,11 @@ When editing:
 | `charters/01`–`06-*.md` | Six specialist contracts |
 | `charters/07-manim-scene-composer.md` | Code-proposal contract |
 | `charters/manifest.json` | Order, hashes, disabled capabilities |
-| `charters/scene-composer-manifest.json` | Composer hash + `phase7-v10-pinned-follow-up` |
+| `charters/scene-composer-manifest.json` | Composer hash + `phase7-v12-no-visual-critic` |
 | `charters/README.md` | Offline rehearsal vs live quality |
 | `renderer/renderer_agent/planning/sol.py` | Interview + checkpoint prompts, Codex launch |
 | `renderer/renderer_agent/planning/composer.py` | Phase 7 prompt + proposal materialization |
 | `renderer/renderer_agent/planning/charters.py` | Zero-model stage-request assembler |
-| `renderer/renderer_agent/visual_qa.py` | Gemma critic prompt |
 | `schemas/*.schema.json` | Artifact, interview, proposal, critique contracts |
 | `evals/phase5-prompt-suite.yaml` | Live cases (currently historical v3) |
 | [`architecture.md`](architecture.md) | Process and isolation boundary |

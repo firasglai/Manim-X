@@ -26,14 +26,13 @@ import { useRenderStore } from "./state/renderStore";
 import { useStudioStore } from "./state/studioStore";
 import { resolveSceneConversation } from "./sceneConversation";
 import type { ProjectSnapshot, ProjectStyleState, ReferenceTemplateDescriptor, ReferenceTemplateMedia } from "./types/project";
-import type { AppSettings, CodexDoctor, EngineDoctor, HealthCheckModel, PlanningExecution, SceneTask, StartSceneTaskRequest, VisualCriticStatus } from "./types/agent";
+import type { AiModel, AppSettings, CodexDoctor, EngineDoctor, PlanningExecution, SceneTask, StartSceneTaskRequest } from "./types/agent";
 import {
-  acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, attachProjectSoundtrack, cancelExport, cancelPlanningJob, cancelRender, cancelSceneVisualQa, checkClaudeCode, checkCodex, getAppSettings, updateAppSettings, clearProjectSoundtrack, createProject, deleteScene, exportScenePreviewToProject, exportProject, getPlanningExecution, getPlanningRun, getVisualCriticStatus, probeModelHealth, revealProjectPath,
+  acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, attachProjectSoundtrack, cancelExport, cancelPlanningJob, cancelRender, checkClaudeCode, checkCodex, getAppSettings, updateAppSettings, clearProjectSoundtrack, createProject, deleteScene, exportScenePreviewToProject, exportProject, getPlanningExecution, getPlanningRun, probeModelHealth, revealProjectPath,
   getProjectStyle, isDesktopRuntime, isReferencePreviewSceneId, listenToExportEvents, listenToRenderEvents, listenToSequencePreviewEvents, listExportHistory, listRecentProjects, listReferenceTemplates, getReferenceTemplatePreview, previewReferenceTemplate, readReferenceTemplate, referencePreviewTemplateId, removeProjectFromRecents, renderScene, renderSequencePreview,
-  deleteSceneTask, listSceneTasks, listenToPlanningEvents, listenToVisualQaEvents, localMediaUrl, openProject, readPlanningArtifact, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, repairSceneCode, requestVisualQaRepair, retrySceneTaskRender, runSceneVisualQa,
+  deleteSceneTask, listSceneTasks, listenToPlanningEvents, localMediaUrl, openProject, readPlanningArtifact, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, repairSceneCode, retrySceneTaskRender, 
   reorderScenes, saveProject, setCoveragePolicy, setSceneSlotStart, setSceneTransition, setSoundtrackOffset, startSceneTask, answerSceneTaskInterview, finishSceneTaskInterview, reviseSceneTaskPlan, updateRenderSettings, updateScene, writeSceneCode, revealExport,
 } from "./services/tauriCommands";
-import { runVisualQaWithConsent } from "./services/visualQaConsent";
 
 const RECENT_KEY = "evs.recent-projects.v1";
 const projectMediaPath = (root: string, relative: string | null | undefined) => relative ? `${root}\\${relative.replaceAll("/", "\\")}` : null;
@@ -103,7 +102,6 @@ export default function App() {
   const [codexDoctor, setCodexDoctor] = useState<CodexDoctor | null>(null);
   const [claudeDoctor, setClaudeDoctor] = useState<EngineDoctor | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
-  const [visualCritic, setVisualCritic] = useState<VisualCriticStatus | null>(null);
   const [planningExecution, setPlanningExecution] = useState<PlanningExecution | null>(null);
   const [planningJobId, setPlanningJobId] = useState<string | null>(null);
   const [activePlanningTaskId, setActivePlanningTaskId] = useState<string | null>(null);
@@ -207,19 +205,6 @@ export default function App() {
       } else if (event.event === "failed") {
         void listSceneTasks().then((tasks) => setSceneTasks(tasks));
       }
-    }).then((unlisten) => { dispose = unlisten; });
-    return () => dispose?.();
-  }, []);
-
-  useEffect(() => {
-    if (!isDesktopRuntime()) return;
-    let dispose: (() => void) | undefined;
-    void listenToVisualQaEvents((event) => {
-      if (event.event === "passed") setNotice("Visual QA passed with no actionable issue.", "success");
-      else if (event.event === "issues_found") setNotice("Visual QA found high-confidence issues. Review them before requesting a fix.");
-      else if (event.event === "inconclusive") setNotice(event.result?.record?.error?.message ?? "Visual QA was inconclusive.");
-      else if (event.event === "failed") setNotice(event.error?.message ?? event.result?.record?.error?.message ?? "Visual QA failed.", "error");
-      void listSceneTasks().then((tasks) => setSceneTasks(tasks));
     }).then((unlisten) => { dispose = unlisten; });
     return () => dispose?.();
   }, []);
@@ -641,28 +626,6 @@ export default function App() {
     setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
     setActivePlanningTaskId(taskId); setPlanningJobId(result.job.jobId); setPlanningStatus("Generating reviewed repair proposal");
   };
-  const runVisualQa = async (taskId: string, focus?: {timestampMs:number;instruction:string}) => {
-    const result = await runVisualQaWithConsent(
-      taskId,
-      window.confirm,
-      getVisualCriticStatus,
-      (boundedTaskId) => runSceneVisualQa(boundedTaskId, focus),
-    );
-    if (!result) return;
-    setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
-    setNotice(focus ? `Visual QA is inspecting the pinned frame at ${(focus.timestampMs/1000).toFixed(2)}s plus seven context frames.` : "Visual QA is sampling eight timestamped frames.");
-  };
-  const cancelVisualQa = async (runId: string) => {
-    const result = await cancelSceneVisualQa(runId);
-    if (!result.accepted) throw new Error("The Visual QA run is no longer active.");
-    setNotice("Cancelling Visual QA.");
-  };
-  const repairVisualQa = async (taskId: string, critiqueId: string) => {
-    const result = await requestVisualQaRepair(taskId, critiqueId);
-    if (!result.job) throw new Error("Visual QA repair generation did not start.");
-    setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
-    setActivePlanningTaskId(taskId); setPlanningJobId(result.job.jobId); setPlanningStatus("Generating reviewed visual correction proposal");
-  };
   const retryTaskRender = async (taskId: string) => {
     const result = await retrySceneTaskRender(taskId);
     setFinalVideoOpen(false); playback.markOutdated();
@@ -683,7 +646,7 @@ export default function App() {
       setNotice(error instanceof Error ? error.message : String(error));
     }
   };
-  const probeSelectedModel = async (model: HealthCheckModel) => probeModelHealth(model);
+  const probeSelectedModel = async (model: AiModel) => probeModelHealth(model);
 
   const loadReferenceMedia = async (items: ReferenceTemplateDescriptor[]) => {
     const entries = await Promise.all(items.map(async (item) => {
@@ -761,13 +724,6 @@ export default function App() {
     }).catch(() => undefined).finally(() => { if (mounted) setReferenceTemplatesLoading(false); });
     return () => { mounted = false; };
   }, []);
-
-  useEffect(() => {
-    if (!parametersOpen || !isDesktopRuntime()) return;
-    let mounted = true;
-    void getVisualCriticStatus().then((status) => { if (mounted) setVisualCritic(status); }).catch(() => undefined);
-    return () => { mounted = false; };
-  }, [parametersOpen]);
 
   useEffect(() => {
     if (!isDesktopRuntime()) return;
@@ -1106,10 +1062,6 @@ export default function App() {
             onRepair={repairProposal}
             onRetryRender={retryTaskRender}
             projectRootPath={project?.rootPath ?? null}
-            onRunVisualQa={runVisualQa}
-            onRunFocusedVisualQa={(taskId,timestampMs,instruction)=>runVisualQa(taskId,{timestampMs,instruction})}
-            onCancelVisualQa={cancelVisualQa}
-            onVisualQaRepair={repairVisualQa}
             onRegenerate={regenerateStage}
             onCancelPlanning={cancelPlanning}
             onCancelRender={() => render.activeJobId ? cancelRender(render.activeJobId).then(() => undefined) : Promise.resolve()}
@@ -1177,7 +1129,7 @@ export default function App() {
     {parametersOpen && <div className="parameters-backdrop" role="presentation" onMouseDown={() => setParametersOpen(false)}>
       <section className="parameters-modal" role="dialog" aria-modal="true" aria-label="Parameters" onMouseDown={(event) => event.stopPropagation()}>
         <header><div><Settings2 size={17}/><span><strong>Parameters</strong><small>Agent engine, model health and export controls</small></span></div><button type="button" aria-label="Close Parameters" onClick={() => setParametersOpen(false)}><X size={16}/></button></header>
-        <SettingsWorkspace aspectRatio={studio.settings.aspectRatio} doctor={codexDoctor} claudeDoctor={claudeDoctor} appSettings={appSettings} onCheckClaudeCode={refreshClaudeCode} onSaveAppSettings={saveAppSettings} critic={visualCritic} execution={planningExecution} exportWidth={project?.project.renderSettings.width ?? 1920} exportHeight={project?.project.renderSettings.height ?? 1080} exportFps={project?.project.renderSettings.fps ?? 30} onCheckCodex={refreshCodex} onProbeModel={probeSelectedModel} onAspectRatioChange={(value) => void changeAspect(value)} onExportQualityChange={(value) => void changeExportQuality(value)} onExportFpsChange={(value) => void changeExportFps(value)}/>
+        <SettingsWorkspace aspectRatio={studio.settings.aspectRatio} doctor={codexDoctor} claudeDoctor={claudeDoctor} appSettings={appSettings} onCheckClaudeCode={refreshClaudeCode} onSaveAppSettings={saveAppSettings} execution={planningExecution} exportWidth={project?.project.renderSettings.width ?? 1920} exportHeight={project?.project.renderSettings.height ?? 1080} exportFps={project?.project.renderSettings.fps ?? 30} onCheckCodex={refreshCodex} onProbeModel={probeSelectedModel} onAspectRatioChange={(value) => void changeAspect(value)} onExportQualityChange={(value) => void changeExportQuality(value)} onExportFpsChange={(value) => void changeExportFps(value)}/>
         <footer className="parameters-modal-actions">
           <button type="button" disabled={!project || !studio.dirtySceneIds.length} onClick={() => void saveActive()}><Save size={15}/>Save scene</button>
           {exportVideoUrl && exporting.result && <button type="button" onClick={toggleFinalVideo}><MonitorPlay size={15}/>Final video</button>}

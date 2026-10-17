@@ -4,7 +4,9 @@ This register records reviewed upstream commits, license boundaries, extracted c
 
 Last reviewed: 2026-08-13. The reviewed main revisions still matched the pinned commits below, so the immutable pins remain unchanged.
 
-## Manim Physics
+## Manim Physics — retired
+
+> **Retired by [Decision 0033](decisions/0033-retire-the-manim-physics-capability.md) on 2026-10-14.** The capability, its installer and its probe were removed; the plugin is no longer a dependency of any kind. The review below is kept as the record of what was evaluated and why, and its figures are the ones measured at the time (ManimCE 0.20.1, Python 3.11).
 
 - Repository: <https://github.com/Matheart/manim-physics>
 - Package: <https://pypi.org/project/manim-physics/>

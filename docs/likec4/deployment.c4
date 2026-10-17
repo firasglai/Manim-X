@@ -30,7 +30,7 @@ deployment {
       #isolated
       title "Isolated Manim child"
       description "One scene file, one class, one video. Filtered environment."
-      technology "ManimCE 0.20.1"
+      technology "ManimCE 0.22.0"
       instanceOf tools.manim
     }
 

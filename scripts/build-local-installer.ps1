@@ -90,7 +90,7 @@ try {
     }
 
     New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
-    $destination = Join-Path $outputDir "Manim-X-local-setup.exe"
+    $destination = Join-Path $outputDir "Ecoline-Studio-local-setup.exe"
     Copy-Item -Path $installer.FullName -Destination $destination -Force
 
     $sizeMb = [math]::Round($installer.Length / 1MB, 1)
@@ -99,7 +99,7 @@ try {
     Write-Host ""
     Write-Host "To test a genuine first run, clear the provisioned runtime first: it" -ForegroundColor Yellow
     Write-Host "survives an app reinstall and would otherwise mask a broken setup:" -ForegroundColor Yellow
-    Write-Host "  Remove-Item -Recurse -Force `"$env:APPDATA\com.educationalvideostudio.desktop\runtime`"" -ForegroundColor DarkGray
+    Write-Host "  Remove-Item -Recurse -Force `"$env:APPDATA\com.ecolinestudio.desktop\runtime`"" -ForegroundColor DarkGray
     Write-Host "Or use the wizard's own Repair action, which clears it in place." -ForegroundColor DarkGray
 }
 finally {

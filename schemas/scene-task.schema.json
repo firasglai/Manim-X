@@ -25,7 +25,8 @@
                                                           1,
                                                           2,
                                                           3,
-                                                          4
+                                                          4,
+                                                          5
                                                       ]
                                          },
                        "taskId":  {
@@ -213,13 +214,16 @@
                                                         }
                                           },
                        "visualQaStatus": {
+                                             "description":  "Retired with the visual QA critic. Declared only so schemaVersion 4 task manifests already on disk still validate; never written at schemaVersion 5 or later.",
                                              "enum": ["idle", "sampling", "critic_running", "passed", "issues_found", "inconclusive", "cancelled", "failed"]
                                          },
                        "latestVisualQaRunId": {
+                                                   "description":  "Retired with the visual QA critic. Legacy schemaVersion 4 field.",
                                                    "type": ["string", "null"],
                                                    "pattern": "^visualqa_[A-Za-z0-9_]+$"
                                                },
                        "latestVisualQa": {
+                                             "description":  "Retired with the visual QA critic. Legacy schemaVersion 4 field.",
                                              "type": ["object", "null"]
                                          },
                        "diagnostics":  {
@@ -275,6 +279,23 @@
                    },
     "additionalProperties":  false,
     "allOf":  [
+                  {
+                      "if":  {
+                                 "properties":  {
+                                                    "schemaVersion":  { "const": 5 }
+                                                }
+                             },
+                      "then":  {
+                                   "required": ["videoCategory"],
+                                   "not":  {
+                                               "anyOf":  [
+                                                             { "required": ["visualQaStatus"] },
+                                                             { "required": ["latestVisualQaRunId"] },
+                                                             { "required": ["latestVisualQa"] }
+                                                         ]
+                                           }
+                               }
+                  },
                   {
                       "if":  {
                                  "properties":  {

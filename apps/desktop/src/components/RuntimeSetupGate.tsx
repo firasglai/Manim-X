@@ -16,7 +16,7 @@ interface RuntimeSetupGateProps {
 
 const STAGE_LABEL: Record<RuntimeSetupStage, string> = {
   downloadingTools: "Preparing the installer",
-  installingPython: "Installing Python 3.11",
+  installingPython: "Installing Python 3.13",
   creatingEnvironment: "Creating the rendering environment",
   installingPackages: "Installing Manim and FFmpeg",
   verifying: "Verifying the installation",
@@ -157,7 +157,7 @@ export function RuntimeSetupGate({ status, progress, error, checking, onInstall,
       <details className="runtime-gate-manual">
         <summary>Use an existing Python instead</summary>
         <p>
-          Set <code>EVS_PYTHON_BIN</code> to an interpreter that already has Manim 0.20.1, then choose <em>Check again</em>.
+          Set <code>EVS_PYTHON_BIN</code> to an interpreter that already has Manim 0.22.0, then choose <em>Check again</em>.
           {status.pythonPath && <> The closest match found was <code>{status.pythonPath}</code>
             {status.missingModules.length > 0 && <>, missing <code>{status.missingModules.join(", ")}</code></>}.</>}
         </p>

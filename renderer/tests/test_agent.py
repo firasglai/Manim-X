@@ -44,17 +44,17 @@ def test_probe_model_health_request_returns_completed(monkeypatch):
     monkeypatch.setattr(
         agent,
         "probe_model_health",
-        lambda params: {"ok": True, "model": params["model"], "adapter": "openrouter"},
+        lambda params: {"ok": True, "model": params["model"], "adapter": "codex-cli"},
     )
     messages = run_messages(
         monkeypatch,
-        '{"id":"health","method":"probeModelHealth","params":{"model":"google/gemma-4-26b-a4b-it:free"}}\n'
+        '{"id":"health","method":"probeModelHealth","params":{"model":"gpt-5.6-sol"}}\n'
         '{"id":"bye","method":"shutdown","params":{}}\n',
     )
     assert messages[0] == {
         "id": "health",
         "event": "completed",
-        "result": {"ok": True, "model": "google/gemma-4-26b-a4b-it:free", "adapter": "openrouter"},
+        "result": {"ok": True, "model": "gpt-5.6-sol", "adapter": "codex-cli"},
     }
 
 

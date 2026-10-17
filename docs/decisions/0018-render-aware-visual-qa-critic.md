@@ -2,6 +2,8 @@
 
 Date: 2026-08-14
 
+> **Superseded by [Decision 0032](0032-retire-the-visual-qa-critic.md) on 2026-10-14.** The critic was removed; nothing below is in force. The record is kept because it explains why the critic existed and what its acceptance bar was. `pin-current-frame` survives as the timestamp-only control of [Decision 0019](0019-sol-terra-pinned-follow-up-frames.md).
+
 Affected requirements: FR-030-039, FR-070-081, FR-093, FR-100-106, RE-06, RE-09-10, NFR-01-11; Phase 7.10 and 7.10.1.
 
 ## Context

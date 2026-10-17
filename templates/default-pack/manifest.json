@@ -6,12 +6,12 @@
     {
       "id": "circle-transformation",
       "descriptorPath": "circle-transformation/template.json",
-      "descriptorHash": "40f2487f3c291eb8d33813d5b389e226ca03f2306959b19f4b8495380c32000d"
+      "descriptorHash": "32713e316373d46b1cf6596f22b4ede5750ea01fc78253ee7bb415f5c26a2a3b"
     },
     {
       "id": "equation-reveal",
       "descriptorPath": "equation-reveal/template.json",
-      "descriptorHash": "440e32ad5fa597653fcdc1da806cd12fb45e377a1da7b091219b1e345fa3f720"
+      "descriptorHash": "bad8be4a25b79ac62991a8340c3d0d9b5a0d360f663c83db8a95423bd3884307"
     }
   ]
 }

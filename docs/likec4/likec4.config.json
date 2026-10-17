@@ -1,7 +1,7 @@
 {
   "$schema": "https://likec4.dev/schemas/config.json",
   "name": "educational-video-studio",
-  "title": "Educational Video Studio",
+  "title": "Ecoline Studio",
   "metadata": {
     "product": "AI-Assisted Manim Educational Video Creator",
     "prd": "docs/prd.md",

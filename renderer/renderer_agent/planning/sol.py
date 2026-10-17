@@ -27,7 +27,7 @@ ALLOWED_MODELS = ("gpt-5.6-sol", "gpt-5.6-terra")
 DEFAULT_REASONING_EFFORT = "medium"
 ALLOWED_REASONING_EFFORTS = ("low", "medium", "high")
 PLANNING_PROMPT_VERSION = "phase5-v11-plan-mode"
-PINNED_MANIM_VERSION = "0.20.1"
+PINNED_MANIM_VERSION = "0.22.0"
 MAX_INTERVIEW_QUESTIONS = 6
 MAX_INTERVIEW_ROUNDS = 2
 INTERVIEW_TOPICS = ("intent", "phases", "areas", "motion-lifecycle")
@@ -585,7 +585,7 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
             "For French output, use natural French with correct accents. For English output, use natural English. Do not translate source quotations or approved mathematical notation, but explain them in outputLanguage.",
             "Phase numbers start at 1, are contiguous, and phase and per-phase timeline durations match durationSeconds within 0.1 seconds.",
             "Resource paths must be project-relative under assets/, color aliases must reference active style tokens, and resources.manimVersion must equal engineVersion exactly. engineVersion is application-owned and authoritative.",
-            "resources.runtimeCapabilities is application-owned. It may be empty, or contain only manim-physics when videoCategory is Physics and the approved scene genuinely needs that plugin. Never request it for General, Math, or Chemistry, and never request any other package.",
+            "resources.runtimeCapabilities is application-owned and must stay empty. No third-party runtime package is available to any category. Physics scenes compute their own motion in Python and animate it with ordinary Manim.",
             "The only permitted storyboard and scene-spec scene ID is targetSceneId.",
             "Make storyboard shot seconds and scene-spec timeline seconds each sum to durationSeconds within 0.1 seconds.",
             "Before returning production artifacts, cross-check every storyboard shot against its scene specification so coordinates, relative placement, continuity, formulas, durations, and acceptance checks are mutually satisfiable.",
@@ -1215,11 +1215,8 @@ def validate_phased_scene_spec(
     }
     if unknown_tokens:
         raise SolFailure("THEME_TOKEN_INVALID", f"Scene color aliases reference unknown theme tokens: {sorted(unknown_tokens)}")
-    capabilities = set(resources.get("runtimeCapabilities", []))
-    if capabilities - {"manim-physics"}:
-        raise SolFailure("RUNTIME_CAPABILITY_INVALID", "Scene resources request an unsupported runtime capability.")
-    if "manim-physics" in capabilities and video_category != "Physics":
-        raise SolFailure("PHYSICS_CAPABILITY_CATEGORY_INVALID", "manim-physics is available only to Physics-category tasks.")
+    if set(resources.get("runtimeCapabilities", [])):
+        raise SolFailure("RUNTIME_CAPABILITY_INVALID", "No runtime capability is available; Physics scenes use hand-computed motion with ordinary Manim.")
 
 
 def _decode_proposed_artifacts(value: Any) -> list[dict[str, Any]]:

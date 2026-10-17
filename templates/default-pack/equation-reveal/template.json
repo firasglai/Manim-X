@@ -6,7 +6,7 @@
   "description": "A complete starter scene for introducing a mathematical equation in readable steps.",
   "tags": ["equation", "latex", "teaching"],
   "sceneClass": "EquationReveal",
-  "manimVersion": "0.20.1",
+  "manimVersion": "0.22.0",
   "supportedAspectRatios": ["16:9", "9:16", "1:1"],
   "codePath": "equation-reveal/scene.py",
   "thumbnailPath": "equation-reveal/thumbnail.png",

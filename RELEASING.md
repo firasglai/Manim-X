@@ -55,12 +55,18 @@ Do not tag a version until every box is checked. These are not formalities — s
       `EVS_RENDERER_DIR` overrides both. Verified: the bundled tree under
       `target/release/` resolves `CHARTER_ROOT`, `SCHEMA_ROOT` and `VALID_ROOT`
       and rehearses all six charter stages.
+      The `renderer_agent` package is bundled as one glob per sub-package rather
+      than as a directory: Tauri walks a directory entry verbatim, which shipped
+      the build machine's `__pycache__` bytecode into the installer. A glob
+      entry lands each file at `<target>/<file name>`, so the package layout is
+      preserved and only `.py` files travel. Adding a sub-package means adding a
+      line to `bundle.resources`.
 - [x] **The Python interpreter strategy is decided and documented.**
       The app provisions its own environment on first run rather than requiring
       the client to prepare one. `python_runtime.rs` probes for an interpreter
       that can actually import what the agent needs; when none exists the setup
       gate offers a one-click install that fetches `uv` (pinned by version and
-      SHA-256), installs a managed CPython 3.11 under the app data directory,
+      SHA-256), installs a managed CPython 3.13 under the app data directory,
       creates a venv and resolves the pinned package set. FFmpeg arrives as the
       `imageio-ffmpeg` wheel, so nothing is added to the machine's `PATH`.
       `EVS_PYTHON_BIN` still overrides everything for users who keep their own
@@ -82,13 +88,16 @@ Do not tag a version until every box is checked. These are not formalities — s
 
 ### Decide before 1.0, cheap now and expensive later
 
-- [ ] **Product name.** The repository is `Manim-X`; `tauri.conf.json` still ships
-      `productName: "Educational Video Studio"` and
-      `identifier: "com.educationalvideostudio.desktop"`. The product name sets
-      the installer filename, the install directory and the Start Menu entry.
-      The identifier keys the app's data directory and update identity — changing
-      it *after* clients have installed orphans their existing install. Nothing
-      has shipped yet, so now is the free moment to settle it.
+- [x] **Product name.** Settled before any install base existed. The
+      repository stays `Manim-X`; the product ships as
+      `productName: "Ecoline Studio"` with
+      `identifier: "com.ecolinestudio.desktop"`. The product name sets the
+      installer filename, the install directory and the Start Menu entry. The
+      identifier keys the app's data directory and update identity — changing
+      it *after* clients have installed orphans their existing install, so it is
+      now frozen. The crate, npm workspace and Python distribution keep their
+      `educational-video-studio` names: they are internal and renaming them
+      would churn the lockfiles and the schema `$id`s for no user-visible gain.
 
 ---
 
@@ -128,8 +137,8 @@ pnpm tauri:build
 Artifacts land in `apps/desktop/src-tauri/target/release/bundle/`:
 
 ```text
-bundle/nsis/Educational Video Studio_1.0.0_x64-setup.exe   ← the installer to ship
-bundle/msi/Educational Video Studio_1.0.0_x64_en-US.msi    ← for managed/IT installs
+bundle/nsis/Ecoline Studio_1.0.0_x64-setup.exe   ← the installer to ship
+bundle/msi/Ecoline Studio_1.0.0_x64_en-US.msi    ← for managed/IT installs
 ```
 
 ## Local iteration
@@ -157,7 +166,7 @@ reinstall**, so reinstalling alone does not re-test first-run setup. Clear it
 first:
 
 ```powershell
-Remove-Item -Recurse -Force "$env:APPDATA\com.educationalvideostudio.desktop\runtime"
+Remove-Item -Recurse -Force "$env:APPDATA\com.ecolinestudio.desktop\runtime"
 ```
 
 Or use the setup wizard's own **Repair the rendering runtime** action, which
@@ -214,9 +223,9 @@ Good release notes for this client are short and concrete:
 - The playhead no longer sits 14px off from the tracks.
 
 ## Install
-Download `Educational Video Studio_1.0.0_x64-setup.exe` below and run it.
+Download `Ecoline.Studio_1.0.0_x64-setup.exe` below and run it.
 Windows SmartScreen will warn about an unsigned app — click "More info" →
-"Run anyway". Requires Python 3.11+, FFmpeg and a LaTeX distribution.
+"Run anyway". Requires Python 3.13+, FFmpeg and a LaTeX distribution.
 ```
 
 ---
@@ -234,7 +243,7 @@ The source repository is private; the installers are not.
    public and holds no source.
 2. They download the `.exe` and run it. SmartScreen warns about an unsigned
    application: **More info** → **Run anyway**.
-3. On first launch the app provisions its own Python 3.11, Manim and FFmpeg.
+3. On first launch the app provisions its own Python 3.13, Manim and FFmpeg.
    Nothing has to be installed beforehand except LaTeX, and only for scenes that
    render equations.
 
@@ -360,8 +369,8 @@ The workflow needs `contents: write`. Check **Settings → Actions → General �
 **`Renderer package directory was not found` on the client's machine.**
 The packaging blocker in [Release gates](#release-gates). The installed binary cannot reach the build machine's `renderer/` folder. It is not fixable by reinstalling.
 
-**`Could not start Python 3.11+`.**
-No Python 3.11+ on the client's `PATH`, or the renderer package is not installed into it. Until the packaging work lands, this is a documented prerequisite.
+**`Could not start Python 3.13+`.**
+No Python 3.13+ on the client's `PATH`, or the renderer package is not installed into it. Until the packaging work lands, this is a documented prerequisite.
 
 **The client sees "Windows protected your PC".**
 Expected for an unsigned installer. "More info" → "Run anyway". See [Code signing](#code-signing).

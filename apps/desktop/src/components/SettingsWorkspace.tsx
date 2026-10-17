@@ -1,18 +1,17 @@
 import { useEffect, useState } from "react";
 import { Activity, Bot, Check, CheckCircle2, Gauge, Loader2, ShieldCheck, Terminal, Timer, WandSparkles, XCircle } from "lucide-react";
 import { ENGINE_MODELS, engineForModel } from "../types/agent";
-import type { AgentEngine, AiModel, AppSettings, EngineDoctor, HealthCheckModel, ModelHealthResult, PlanningExecution, ReasoningEffort, VisualCriticStatus } from "../types/agent";
+import type { AgentEngine, AiModel, AppSettings, EngineDoctor, ModelHealthResult, PlanningExecution, ReasoningEffort } from "../types/agent";
 import type { AspectRatio } from "../state/studioStore";
 
 interface Props {
   aspectRatio: AspectRatio; exportWidth: number; exportHeight: number; exportFps: number;
   doctor: EngineDoctor | null; claudeDoctor?: EngineDoctor | null; appSettings?: AppSettings | null;
   execution: PlanningExecution | null;
-  critic?: VisualCriticStatus | null;
   onCheckCodex: () => Promise<void>; onCheckClaudeCode?: () => Promise<void>; onSaveAppSettings?: (settings: AppSettings) => Promise<void>;
   onAspectRatioChange: (value: AspectRatio) => void;
   onExportQualityChange: (quality: "720p" | "1080p") => void; onExportFpsChange: (fps: 24 | 30 | 60) => void;
-  onProbeModel?: (model: HealthCheckModel) => Promise<ModelHealthResult>;
+  onProbeModel?: (model: AiModel) => Promise<ModelHealthResult>;
 }
 const ratios: Array<{ value: AspectRatio; title: string; subtitle: string }> = [
   { value: "16:9", title: "YouTube", subtitle: "16:9 landscape" },
@@ -29,16 +28,15 @@ const defaultCommands: Record<AgentEngine, string[]> = {
   "codex-cli": ["codex --version","codex login status","codex login","codex login --device-auth"],
   "claude-code-cli": ["claude --version","claude auth status","claude auth login"],
 };
-const healthModels: Array<{ id: HealthCheckModel; label: string; subtitle: string }> = [
+const healthModels: Array<{ id: AiModel; label: string; subtitle: string }> = [
   { id: "gpt-5.6-sol", label: "GPT-5.6 Sol", subtitle: "Codex planning" },
   { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", subtitle: "Codex planning" },
   { id: "claude-sonnet", label: "Claude Sonnet", subtitle: "Claude Code planning" },
   { id: "claude-opus", label: "Claude Opus", subtitle: "Claude Code planning" },
-  { id: "google/gemma-4-26b-a4b-it:free", label: "Gemma 4 Visual QA", subtitle: "OpenRouter critic" },
 ];
-export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, exportFps, doctor, claudeDoctor, appSettings, execution, critic, onCheckCodex, onCheckClaudeCode, onSaveAppSettings, onProbeModel, onAspectRatioChange, onExportQualityChange, onExportFpsChange }: Props) {
+export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, exportFps, doctor, claudeDoctor, appSettings, execution, onCheckCodex, onCheckClaudeCode, onSaveAppSettings, onProbeModel, onAspectRatioChange, onExportQualityChange, onExportFpsChange }: Props) {
   const usage = execution?.usage;
-  const [healthModel, setHealthModel] = useState<HealthCheckModel>("google/gemma-4-26b-a4b-it:free");
+  const [healthModel, setHealthModel] = useState<AiModel>("gpt-5.6-sol");
   const [healthTesting, setHealthTesting] = useState(false);
   const [healthResult, setHealthResult] = useState<ModelHealthResult | null>(null);
   const [checking, setChecking] = useState<AgentEngine | null>(null);
@@ -64,7 +62,7 @@ export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, expo
     if (!onProbeModel) return;
     setHealthTesting(true);
     try { setHealthResult(await onProbeModel(healthModel)); }
-    catch (error) { setHealthResult({ok:false, model:healthModel, adapter:healthModel.includes("/")?"openrouter":engineForModel(healthModel as AiModel), configured:false, message:error instanceof Error?error.message:String(error)}); }
+    catch (error) { setHealthResult({ok:false, model:healthModel, adapter:engineForModel(healthModel), configured:false, message:error instanceof Error?error.message:String(error)}); }
     finally { setHealthTesting(false); }
   };
   return <section className="settings-workspace" aria-label="Studio settings">
@@ -85,10 +83,10 @@ export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, expo
       <small>Existing tasks keep the model they were created with. The application never starts login or accepts credentials.</small>
     </article>
     <article className="settings-card">
-      <div className="settings-card-heading"><div><Activity size={17}/><span><strong>Model health checks</strong><small>Select one allowlisted model and run a manual probe. No frames, source, or credentials leave this form.</small></span></div><b>{healthResult ? (healthResult.ok ? "Passed" : "Failed") : critic?.configured ? "Key present" : "Manual test"}</b></div>
+      <div className="settings-card-heading"><div><Activity size={17}/><span><strong>Model health checks</strong><small>Select one allowlisted model and run a manual probe. No frames, source, or credentials leave this form.</small></span></div><b>{healthResult ? (healthResult.ok ? "Passed" : "Failed") : "Manual test"}</b></div>
       <div className="model-health-options">{healthModels.map((item)=><button type="button" key={item.id} className={healthModel===item.id?"is-selected":""} aria-pressed={healthModel===item.id} aria-label={`Select ${item.label}`} onClick={()=>{setHealthModel(item.id);setHealthResult(null);}}><span><strong>{item.label}</strong><small>{item.subtitle}</small></span>{healthModel===item.id&&<Check size={15}/>}</button>)}</div>
       <button type="button" className="settings-save" disabled={healthTesting || !onProbeModel} onClick={()=>void testSelectedModel()}><Activity size={15}/>{healthTesting?"Testing…":"Test model"}</button>
-      {healthResult ? <p className={`health-result ${healthResult.ok?"is-ok":"is-fail"}`}>{healthResult.message}{typeof healthResult.latencyMs==="number" ? ` · ${healthResult.latencyMs}ms` : ""}{healthResult.replyPreview ? ` · ${healthResult.replyPreview}` : ""}</p> : <small>Codex and Claude Code tests check the installed CLI and login. Gemma's Settings ping is one text word only. Visual QA still uploads eight frames on a stricter privacy route and can be rate-limited even after a passing ping.</small>}
+      {healthResult ? <p className={`health-result ${healthResult.ok?"is-ok":"is-fail"}`}>{healthResult.message}{typeof healthResult.latencyMs==="number" ? ` · ${healthResult.latencyMs}ms` : ""}{healthResult.replyPreview ? ` · ${healthResult.replyPreview}` : ""}</p> : <small>Each test checks the installed CLI and its login. Nothing is sent to a remote model.</small>}
     </article>
     <article className="settings-card token-card"><div className="settings-card-heading"><div><Gauge size={17}/><span><strong>Recorded planning usage</strong><small>Latest completed planning execution</small></span></div><b>{(usage?.inputTokens ?? 0)+(usage?.outputTokens ?? 0)} tokens</b></div><p>{execution?.model ?? "No execution"} / {execution?.reasoningEffort ?? "effort not recorded"} · input {usage?.inputTokens ?? 0} · cached {usage?.cachedInputTokens ?? 0} · output {usage?.outputTokens ?? 0}</p></article>
     <article className="settings-card settings-grid-card">

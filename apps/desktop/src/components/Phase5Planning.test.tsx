@@ -20,7 +20,7 @@ vi.mock("../services/tauriCommands", () => ({
 
 const scene = {id:"scene_1",title:"Existing",className:"ExistingScene",codePath:"scenes/scene_1.py",status:"ready" as const,durationLabel:"12 sec",durationSeconds:12,code:"class ExistingScene(Scene): pass"};
 const task: SceneTask = {schemaVersion:1,taskId:"task_1",runId:"task_1",projectId:"project_1",operation:"create",prompt:"Explain derivatives",durationSeconds:30,targetSceneId:"scene_new",status:"waitingEducationalApproval",createdAt:"2026-08-05T00:00:00Z",updatedAt:"2026-08-05T00:00:00Z",approvalGates:{educational:"pending",production:"pending"},artifacts:{"intent-brief":{artifactId:"artifact_1",artifactType:"intent-brief",revision:1,status:"needs_review",contentHash:"a".repeat(64),content:{audience:"Beginners",language:"en",durationSeconds:30,learningObjectives:["Understand slope"],scopeIn:["Basic algebra"]}}},repairAttempts:0,diagnostics:[]};
-const callbacks = {onStart:vi.fn(async()=>{}),onApproveEducational:vi.fn(async()=>{}),onApproveProduction:vi.fn(async()=>{}),onAccept:vi.fn(async()=>{}),onReject:vi.fn(async()=>{}),onRepair:vi.fn(async()=>{}),onRetryRender:vi.fn(async()=>{}),onRunVisualQa:vi.fn(async()=>{}),onRunFocusedVisualQa:vi.fn(async()=>{}),onCancelVisualQa:vi.fn(async()=>{}),onVisualQaRepair:vi.fn(async()=>{}),onRegenerate:vi.fn(async()=>{}),onCancelPlanning:vi.fn(async()=>{}),onCancelRender:vi.fn(async()=>{}),onCopyLegacyPrompt:vi.fn()};
+const callbacks = {onStart:vi.fn(async()=>{}),onApproveEducational:vi.fn(async()=>{}),onApproveProduction:vi.fn(async()=>{}),onAccept:vi.fn(async()=>{}),onReject:vi.fn(async()=>{}),onRepair:vi.fn(async()=>{}),onRetryRender:vi.fn(async()=>{}),onRegenerate:vi.fn(async()=>{}),onCancelPlanning:vi.fn(async()=>{}),onCancelRender:vi.fn(async()=>{}),onCopyLegacyPrompt:vi.fn()};
 const baseProps = {projectOpen:true,scenes:[scene],activeTask:null,legacyOpen:false,legacyPlanning:null,seedPrompt:"",runningTaskId:null,status:"Idle",renderActive:false,renderPercentage:null,renderElapsedMs:0,...callbacks};
 
 describe("project AI chat", () => {
@@ -44,7 +44,7 @@ describe("project AI chat", () => {
 
   it("resolves a copied template reference code into the bounded task request", async () => {
     const onStart=vi.fn(async()=>{});
-    const reference={id:"permutations-combinations",version:"1.0.0",title:"Permutations vs combinations",description:"Phased tree",category:"Math" as const,tags:["phases"],sceneClass:"PermutationsCombinations",manimVersion:"0.20.1",sourceHash:"a".repeat(64)};
+    const reference={id:"permutations-combinations",version:"1.0.0",title:"Permutations vs combinations",description:"Phased tree",category:"Math" as const,tags:["phases"],sceneClass:"PermutationsCombinations",manimVersion:"0.22.0",sourceHash:"a".repeat(64)};
     render(<EditWorkspace {...baseProps} onStart={onStart} referenceTemplates={[reference]}/>);
     fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
     fireEvent.change(screen.getByLabelText("Video category"),{target:{value:"Math"}});
@@ -63,7 +63,6 @@ describe("project AI chat", () => {
     expect(screen.getByRole("button",{name:"Reasoning effort: Low"})).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Model: Claude Sonnet"}));
     fireEvent.click(screen.getByRole("button",{name:"Model: Claude Opus"}));
-    fireEvent.click(screen.getByRole("button",{name:"Model: Gemma 4 Visual QA"}));
     expect(screen.queryByRole("button",{name:/GPT-5\.6/})).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Explain limits"}});
     fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
@@ -73,7 +72,7 @@ describe("project AI chat", () => {
     it("keeps pinned Preview frames in Sol follow-up chat so a second moment can be attached", () => {
     const onStart=vi.fn(async()=>{});
     const proposal={proposalId:"proposal_1",rootProposalId:"proposal_1",taskId:"task_1",projectId:"project_1",sceneId:"scene_1",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"class ExistingScene(Scene): pass",className:"ExistingScene",summary:"Accepted",assumptions:[],attempt:0,status:"accepted" as const};
-    const completed:SceneTask={...task,schemaVersion:4,operation:"modify",targetSceneId:"scene_1",status:"completed",approvalGates:{educational:"approved",production:"approved"},latestProposal:proposal,visualQaStatus:"idle"};
+    const completed:SceneTask={...task,schemaVersion:4,operation:"modify",targetSceneId:"scene_1",status:"completed",approvalGates:{educational:"approved",production:"approved"},latestProposal:proposal};
     const view = render(<EditWorkspace {...baseProps} activeTask={completed} currentPreviewTimeSeconds={4.25} onStart={onStart}/>);
     expect(screen.getByRole("button",{name:"Model: GPT-5.6 Sol"})).toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Pin current preview frame"})).toBeEnabled();
@@ -89,24 +88,6 @@ describe("project AI chat", () => {
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({operation:"modify",prompt:"Move the equation, then brighten the later label",targetSceneId:"scene_1",model:"gpt-5.6-sol",visualFocusTimestampsMs:[4250,8100],planMode:false}));
   });
 
-  it("offers Gemma as a visual role and pins the exact Preview moment without starting code generation", () => {
-    const onStart=vi.fn(async()=>{});
-    const onRunFocusedVisualQa=vi.fn(async()=>{});
-    const proposal={proposalId:"proposal_1",rootProposalId:"proposal_1",taskId:"task_1",projectId:"project_1",sceneId:"scene_1",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"class ExistingScene(Scene): pass",className:"ExistingScene",summary:"Accepted",assumptions:[],attempt:0,status:"accepted" as const};
-    const completed:SceneTask={...task,schemaVersion:4,operation:"modify",targetSceneId:"scene_1",status:"completed",approvalGates:{educational:"approved",production:"approved"},latestProposal:proposal,visualQaStatus:"idle"};
-    render(<EditWorkspace {...baseProps} activeTask={completed} currentPreviewTimeSeconds={4.25} onStart={onStart} onRunFocusedVisualQa={onRunFocusedVisualQa}/>);
-    fireEvent.click(screen.getByRole("button",{name:"Model: GPT-5.6 Sol"}));
-    fireEvent.click(screen.getByRole("button",{name:"Model: GPT-5.6 Terra"}));
-    expect(screen.getByRole("button",{name:"Model: Gemma 4 Visual QA"})).toBeInTheDocument();
-    expect(screen.queryByRole("button",{name:/Reasoning effort/})).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Move the equation above the circle here"}});
-    expect(screen.getByRole("button",{name:"Run focused Visual QA"})).toBeDisabled();
-    fireEvent.click(screen.getByRole("button",{name:"Pin current preview frame"}));
-    expect(screen.getByText("00:04.250")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button",{name:"Run focused Visual QA"}));
-    expect(onRunFocusedVisualQa).toHaveBeenCalledWith("task_1",4250,"Move the equation above the circle here");
-    expect(onStart).not.toHaveBeenCalled();
-  });
   it("inspects, explicitly confirms, replaces, and submits an approved LaTeX attachment", async()=>{
     const onStart=vi.fn(async()=>{});
     const approved={schemaVersion:1 as const,sourceId:"source_latex_abc",citationId:"SRC_LATEX_ABC",title:"lesson.tex",checksum:"a".repeat(64),byteSize:240,lineCount:12,storedRelativePath:`planning/approved-sources/${"a".repeat(64)}.tex`};
@@ -227,29 +208,6 @@ describe("project AI chat", () => {
     expect(callbacks.onRetryRender).toHaveBeenCalledWith("task_1");
   });
 
-  it("shows explicit Visual QA actions and grounded issue evidence for a successful preview", () => {
-    const proposal={proposalId:"proposal_1",rootProposalId:"proposal_1",taskId:"task_1",projectId:"project_1",sceneId:"scene_1",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"class ExistingScene(Scene): pass",className:"ExistingScene",summary:"Accepted",assumptions:[],attempt:0,status:"accepted" as const};
-    const frames=Array.from({length:8},(_,index)=>({frameId:`frame_0${index+1}`,timestampMs:500+index*1000,relativePath:`planning/tasks/task_1/visual-qa/visualqa_one/frames/frame_0${index+1}.png`,sha256:"c".repeat(64)}));
-    const completed:SceneTask={...task,schemaVersion:4,operation:"modify",targetSceneId:"scene_1",status:"completed",latestProposal:proposal,visualQaStatus:"issues_found",latestVisualQaRunId:"visualqa_one",latestVisualQa:{schemaVersion:1,runId:"visualqa_one",critiqueId:"critique_one",taskId:"task_1",sceneId:"scene_1",status:"issues_found",acceptedCodeHash:"b".repeat(64),previewRenderHash:"d".repeat(64),planningSourceHash:"e".repeat(64),frames,critique:{verdict:"needs_correction",summary:"The equation overlaps the circle.",issues:[{issueId:"issue_overlap",category:"overlap",severity:"high",confidence:"high",frameIds:["frame_03"],description:"The equation covers the circle.",suggestion:"Move the equation upward."}]},producer:{adapter:"openrouter",model:"google/gemma-4-26b-a4b-it:free",promptTemplateVersion:"visual-qa-v1"},createdAt:"2026-08-14T00:00:00Z",completedAt:"2026-08-14T00:00:02Z"},repairAttempts:0};
-    render(<EditWorkspace {...baseProps} activeTask={completed}/>);
-    expect(screen.getByText("The equation overlaps the circle.")).toBeInTheDocument();
-    expect(screen.getAllByText(/frame_03/).length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole("button",{name:/Run Visual QA/}));
-    fireEvent.click(screen.getByRole("button",{name:/Create reviewed fix proposal/}));
-    expect(callbacks.onRunVisualQa).toHaveBeenCalledWith("task_1");
-    expect(callbacks.onVisualQaRepair).toHaveBeenCalledWith("task_1","critique_one");
-  });
-
-  it("hides resolved render diagnostics on a completed Preview and keeps the Visual QA error on its card", () => {
-    const proposal={proposalId:"proposal_1",rootProposalId:"proposal_1",taskId:"task_1",projectId:"project_1",sceneId:"scene_1",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"class ExistingScene(Scene): pass",className:"ExistingScene",summary:"Accepted",assumptions:[],attempt:0,status:"accepted" as const};
-    const completed:SceneTask={...task,schemaVersion:4,operation:"modify",targetSceneId:"scene_1",status:"completed",latestProposal:proposal,visualQaStatus:"inconclusive",latestVisualQaRunId:"visualqa_one",latestVisualQa:{schemaVersion:1,runId:"visualqa_one",critiqueId:"critique_one",taskId:"task_1",sceneId:"scene_1",status:"inconclusive",acceptedCodeHash:"b".repeat(64),previewRenderHash:"d".repeat(64),planningSourceHash:"e".repeat(64),frames:[],producer:{adapter:"openrouter",model:"google/gemma-4-26b-a4b-it:free",promptTemplateVersion:"visual-qa-v2-exact-moment"},error:{category:"VISUAL_CRITIC_RESPONSE_INVALID",message:"The critic response omitted structured content."},createdAt:"2026-08-15T00:00:00Z",completedAt:"2026-08-15T00:00:02Z"},repairAttempts:0,diagnostics:[{code:"LATEX_ERROR",message:"Manim could not render the scene.",createdAt:"2026-08-15T00:00:00Z"},{code:"VISUAL_CRITIC_RATE_LIMITED",message:"OpenRouter returned HTTP 429.",createdAt:"2026-08-15T00:00:01Z"}]};
-    render(<EditWorkspace {...baseProps} activeTask={completed}/>);
-    expect(screen.getByText("Playable preview is ready.")).toBeInTheDocument();
-    expect(screen.getByText(/omitted structured content/)).toBeInTheDocument();
-    expect(screen.queryByText(/LATEX_ERROR/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Technical diagnostics/)).not.toBeInTheDocument();
-  });
-
   it("expands project folders and selects scene chats from the main sidebar", () => {
     const onOpenRecent=vi.fn();
     const onNewChat=vi.fn();
@@ -340,15 +298,15 @@ describe("project AI chat", () => {
         phases:[{phaseNumber:1,name:"Introduction",durationSeconds:4,description:"Pose the question"}],
         areas:[{id:"center",name:"Center",content:"Tree diagram",notes:"Nodes and edges"}],
         timeline:[{step:1,motionRecipe:"field-reconfiguration",lifecycle:"transform",relationship:"Field follows charge position"}],
-        resources:{manimVersion:"0.20.1",requiresLatex:true,typographyRoles:["headline","mathPrimary"],assets:[],runtimeCapabilities:["manim-physics"]}
+        resources:{manimVersion:"0.22.0",requiresLatex:true,typographyRoles:["headline","mathPrimary"],assets:[],runtimeCapabilities:[]}
       }}
     }};
     render(<EditWorkspace {...baseProps} activeTask={productionTask}/>);
     expect(screen.getByText("Introduction")).toBeInTheDocument();
     expect(screen.getAllByText("Tree diagram").length).toBeGreaterThan(0);
     expect(screen.getAllByText("field-reconfiguration").length).toBeGreaterThan(0);
-    expect(screen.getByText(/Runtime: manim-physics/)).toBeInTheDocument();
-    expect(screen.getAllByText(/Manim 0.20.1/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Runtime: Manim core only/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Manim 0.22.0/).length).toBeGreaterThan(0);
     expect(screen.getByText("Inspect phases, areas, and motion")).toBeInTheDocument();
   });
 
@@ -387,7 +345,7 @@ describe("project AI chat", () => {
         objects:[{id:"tree",kind:"VGroup",styleRole:"focal",specification:{}}],
         timeline:[{step:1,motionRecipe:"field-reconfiguration",lifecycle:"transform",relationship:"Field follows charge position"}],
         acceptanceChecks:["The final line is tangent at the fixed point."],
-        resources:{manimVersion:"0.20.1",requiresLatex:true,typographyRoles:["headline","mathPrimary"],assets:[],runtimeCapabilities:["manim-physics"]}
+        resources:{manimVersion:"0.22.0",requiresLatex:true,typographyRoles:["headline","mathPrimary"],assets:[],runtimeCapabilities:[]}
       }}
     }};
     render(<EditWorkspace {...baseProps} activeTask={productionTask}/>);
@@ -488,12 +446,11 @@ describe("project AI chat", () => {
     await waitFor(()=>expect(onSaveAppSettings).toHaveBeenCalledWith({schemaVersion:1,engine:"claude-code-cli",model:"claude-opus",reasoningEffort:"high"}));
   });
 
-  it("probes the selected Settings model without starting Visual QA", async () => {
-    const onProbeModel = vi.fn(async (model: string) => ({ok:true, model, adapter:model.startsWith("gpt-")?"codex-cli" as const:"openrouter" as const, configured:true, message:"Codex CLI is ready for Phase 5 planning.", latencyMs:12, replyPreview:null}));
+  it("probes the selected Settings model against its own CLI", async () => {
+    const onProbeModel = vi.fn(async (model: string) => ({ok:true, model, adapter:"codex-cli" as const, configured:true, message:"Codex CLI is ready for Phase 5 planning.", latencyMs:12, replyPreview:null}));
     render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={null} execution={null}
-      critic={{configured:true,model:"google/gemma-4-26b-a4b-it:free",experimental:true,message:"ready"}}
       onProbeModel={onProbeModel} onCheckCodex={vi.fn()} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
-    expect(screen.getByRole("button",{name:"Select Gemma 4 Visual QA"})).toHaveAttribute("aria-pressed","true");
+    expect(screen.getByRole("button",{name:"Select GPT-5.6 Sol"})).toHaveAttribute("aria-pressed","true");
     fireEvent.click(screen.getByRole("button",{name:"Select GPT-5.6 Terra"}));
     fireEvent.click(screen.getByRole("button",{name:"Test model"}));
     await waitFor(()=>expect(onProbeModel).toHaveBeenCalledWith("gpt-5.6-terra"));

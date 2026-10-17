@@ -144,9 +144,9 @@
                                               ],
                        "id":  "scene-specification-composer",
                        "document":  "06-scene-specification-composer.md",
-                       "version":  5,
+                       "version":  6,
                        "order":  6,
-                       "documentHash":  "3c9ab7275170ea0557b058f6679d0ee61477d993fee723de3f9f971396b7bc64",
+                       "documentHash":  "26b030eac0e59ca02e813e7ad6dbb5627f972ed3c7f6fc14578fac7d903e4a3a",
                        "capabilities":  {
                                             "filesystem":  false,
                                             "tools":  false,

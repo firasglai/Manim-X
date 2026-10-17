@@ -504,7 +504,7 @@ educational-video-studio/
 │           └── reference_template_library.rs
 │
 ├── renderer/
-│   ├── pyproject.toml            # ManimCE 0.20.1 render extra
+│   ├── pyproject.toml            # ManimCE 0.22.0 render extra
 │   ├── renderer_agent/
 │   │   ├── agent.py
 │   │   ├── dependency_check.py
@@ -635,7 +635,7 @@ Local educational source paths stored in planning artifacts must be relative to 
   "updatedAt": "2026-07-29T12:00:00Z",
   "engine": {
     "name": "manim-ce",
-    "version": "0.20.1"
+    "version": "0.22.0"
   },
   "renderSettings": {
     "aspectRatio": "16:9",
@@ -741,7 +741,7 @@ Each line must contain one valid JSON object.
     },
     "manim": {
       "available": true,
-      "version": "0.20.1"
+      "version": "0.22.0"
     },
     "ffmpeg": {
       "available": true,
@@ -1195,9 +1195,6 @@ accept_scene_code_proposal(taskId)
 reject_scene_code_proposal(taskId)
 repair_scene_code(taskId)
 get_visual_critic_status
-run_scene_visual_qa(taskId)
-cancel_scene_visual_qa(runId)
-request_visual_qa_repair(taskId, critiqueId)
 ```
 
 Legacy project-level planning artifacts, revisions, execution metadata and history remain readable. Legacy start, resume, regeneration, gate, artifact-write and scene-plan-apply commands return a migration error. A legacy user-prompt source entry, or the intent core claim as fallback, can seed a new 30-second Create task.
@@ -1356,7 +1353,7 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 **FR-085** Every new scene-specification revision contains contiguous numbered phases, normalized spatial areas, phase-linked timeline actions and bounded assets/dependencies in addition to objects, constraints, citations and acceptance checks.
 
-**FR-086** Application-owned validation requires phase and timeline duration agreement, valid object/area references, safe-frame bounds, project-relative asset paths, approved theme tokens, the project Manim version and no model-selected third-party runtime packages. The only application-owned exception is the bounded Physics capability in FR-098. A recoverable area edge overflow may be deterministically clamped to the approved safe frame before hashing and persistence and must be recorded as an application adjustment; inverted, empty or wholly off-frame areas remain rejected.
+**FR-086** Application-owned validation requires phase and timeline duration agreement, valid object/area references, safe-frame bounds, project-relative asset paths, approved theme tokens, the project Manim version and no third-party runtime package at all. There is no exception: `resources.runtimeCapabilities` must be empty, and both planning validation and composition reject a non-empty list (Decision 0033). A recoverable area edge overflow may be deterministically clamped to the approved safe frame before hashing and persistence and must be recorded as an application adjustment; inverted, empty or wholly off-frame areas remain rejected.
 
 **FR-087** Accepted AI-generated scenes record the exact style artifact ID, revision and hash. Activating a newer theme marks only older AI-managed lineage as theme-outdated and offers explicit single-scene Modify tasks; it never rewrites source or deletes media.
 
@@ -1380,27 +1377,15 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 **FR-097** New phased scene specifications assign each object a visual role and each timeline action a named motion recipe, lifecycle state and educational relationship. Production validation requires those references to resolve against the approved project style, keeps at most one dominant teaching focus unless an approved comparison requires two, and makes enter/persist/transform/dim/remove behavior inspectable before code generation.
 
-**FR-098** Physics tasks may declare the application-owned `manim-physics` runtime capability. The declaration is valid only for category Physics, pins plugin release 0.4.0 without changing application-owned ManimCE 0.20.1, requires a successful local dependency/compatibility probe, and permits only the `manim_physics` import after production approval. General, Math and Chemistry tasks cannot request or import it. Generation never installs packages, chooses versions, fetches assets or broadens the renderer environment.
+**FR-098** *(Retired — Decision 0033.)* No task of any category may declare a runtime capability, and no third-party Manim plugin is available. A Physics scene is specified and composed as hand-computed motion: positions, velocities and collisions derived in Python and animated with ordinary Manim mobjects and updaters. `resources.runtimeCapabilities` is kept in the scene-spec schema only so approved revisions already on disk still validate; a non-empty list is rejected by planning validation and by the composer. Generation still never installs packages, chooses versions, fetches assets or broadens the renderer environment.
 
 **FR-099** Every new scene task freezes one application-owned output language from English or French, defaulting to French. The setting is authoritative even when the submitted prompt uses another language. Both planning checkpoints use it for learner-facing artifact text, and Phase 7 uses it for every learner-visible Manim title, label, caption, annotation and narration. Mathematical notation, citations, stable identifiers, Python names and Manim APIs remain unchanged. Code-only follow-ups, repairs and retries inherit the planning source language and cannot silently switch it; older tasks without the field read as English.
 
-### Render-aware visual QA
+### Pinned Preview moments
 
-**FR-100** A completed task with accepted code and a current successful Preview exposes an explicit Run Visual QA action. Every run discloses that exactly eight rendered frames plus bounded approved scene/style context will be sent through the configured remote critic; no request occurs without that action.
+**FR-107** After a completed accepted Preview, Sol and Terra code-only follow-up composers expose the same pin-current-frame control. The user may keep one pinned scene-local time and pin a second distinct moment, at most two. Those timestamps remain on the composer until removed or submitted, freeze on the follow-up task as `visualFocus`, and reach Phase 7 as exact-moment locations for the change request. Sol and Terra never receive frames, full video or Python source from this control.
 
-**FR-101** Visual QA samples exactly eight timestamped PNG frames at the midpoints of equal-duration Preview intervals. Every frame is project-relative and content-hashed, and the immutable run binds the task, scene, accepted-code, Preview-render and planning-source hashes.
-
-**FR-102** Visual critique is an application-owned provider-neutral contract. Issues use bounded categories, severities and confidence, cite only supplied frame IDs and distinguish actionable high-confidence critical/high findings from advisory observations. Static-frame inspection does not claim fine-grained video timing certainty.
-
-**FR-103** A current actionable critique may request one GPT-5.6 correction through the existing diff review, isolated render, duplicate rejection and shared two-proposal repair allowance. The critique becomes structured repair evidence; it never installs source or triggers another remote inspection automatically.
-
-**FR-104** The initial experimental adapter is `google/gemma-4-26b-a4b-it:free` through OpenRouter. `OPENROUTER_API_KEY` is configured outside the application in a gitignored repository-root `.env` loaded only into the persistent agent, is never displayed or persisted by the application, and is removed from Codex, Manim, FFmpeg and frontend contexts. Critic authentication, privacy-routing, rate-limit, schema or availability failures are recoverable and never invalidate accepted code or the latest successful Preview.
-
-**FR-105** The chat model control presents GPT-5.6 Sol and Terra as code/planning models and Gemma 4 as a distinct Visual QA mode. Selecting Gemma never sends a planning or code-generation request to Gemma. It is available only for a completed accepted Preview and routes the resulting grounded critique back to GPT-5.6 through the existing reviewed repair flow.
-
-**FR-106** In Gemma Visual QA mode, the user may seek the retained scene Preview and explicitly pin its current scene-local time to the modification message. A focused inspection still sends exactly eight frames: the exact pinned frame replaces its nearest interval midpoint and is marked in immutable evidence alongside the bounded user instruction. The pinned time and Preview hash are revalidated before inspection; no full video, Python source or automatic follow-up request is sent.
-
-**FR-107** After a completed accepted Preview, Sol and Terra code-only follow-up composers expose the same pin-current-frame control. The user may keep one pinned scene-local time and pin a second distinct moment, at most two. Those timestamps remain on the composer until removed or submitted, freeze on the follow-up task as `visualFocus`, and reach Phase 7 as exact-moment locations for the change request. Sol and Terra never receive frames, full video or Python source from this control. Gemma Visual QA remains a single-focus eight-frame inspection.
+FR-100 to FR-106 defined the render-aware visual QA critic. They are retired: see Decision 0032. No component sends rendered frames to a remote model, and `pin-current-frame` survives as the timestamp-only control FR-107 describes.
 
 ### Global reference templates
 
@@ -1412,7 +1397,7 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 **GRT-04** Selected task manifests store reference metadata and hash, not a copied source file. Planning and composition receive source only after Rust re-resolves the bundled ID and hash.
 
-**GRT-05** The initial catalog contains the user-supplied Permutations vs combinations and Logarithms examples, pinned as references for ManimCE 0.20.1.
+**GRT-05** The initial catalog contains the user-supplied Permutations vs combinations and Logarithms examples, pinned as references for ManimCE 0.22.0.
 
 **GRT-06** Global references do not install packages, fetch remote assets, mutate the project theme, execute during browsing or autonomously generate multiple scenes.
 
@@ -1814,7 +1799,7 @@ Success criterion: the first generated scene activates one reviewed project them
 
 ### Phase 7.3.1: Application-owned Manim pin - implemented locally
 
-Deliverables: one supported ManimCE 0.20.1 renderer version, an explicit authoritative `engineVersion` in production planning, application-owned scene-resource stamping before validation and hashing, versioned prompt provenance and expected/received mismatch diagnostics.
+Deliverables: one supported ManimCE 0.22.0 renderer version, an explicit authoritative `engineVersion` in production planning, application-owned scene-resource stamping before validation and hashing, versioned prompt provenance and expected/received mismatch diagnostics.
 
 Success criterion: a model-selected Manim version cannot cause a valid production plan to fail or persist a renderer version different from the project and supported EVS environment.
 
@@ -1838,9 +1823,9 @@ Success criterion: the user can collapse or expand a project, see the folder ico
 
 ### Phase 7.8: Visual-language fidelity and bounded Physics motion - active increment
 
-Deliverables: structured project typography roles, shape language, composition grammar and motion recipes; motion/lifecycle-aware scene plans; enhanced Settings controls and preview; stricter planning/composer prompts and validation; an optional diagnosed `manim-physics` 0.4.0 capability gated by Physics category and the approved scene specification; and a real compatibility render that preserves ManimCE 0.20.1.
+Deliverables: structured project typography roles, shape language, composition grammar and motion recipes; motion/lifecycle-aware scene plans; enhanced Settings controls and preview; stricter planning/composer prompts and validation. The `manim-physics` 0.4.0 capability this phase delivered was retired by Decision 0033.
 
-Success criterion: a new project style produces visibly hierarchical, branded scene code; a scene plan identifies how each focal object enters, changes and leaves; non-Physics tasks cannot request or import `manim_physics`; a Physics task cannot import it without an approved capability declaration; ordinary rendering remains usable when the optional plugin is missing; and the pinned plugin renders a representative `Charge`/`ElectricField` scene without downgrading Manim.
+Success criterion: a new project style produces visibly hierarchical, branded scene code, and a scene plan identifies how each focal object enters, changes and leaves. The original plugin criteria are superseded: no task of any category can request or import a third-party plugin (Decision 0033).
 
 ### Phase 7.9: Conversational code-only scene follow-ups - active increment
 
@@ -1848,15 +1833,15 @@ Deliverables: immutable parent/planning-source lineage for follow-up tasks, dire
 
 Success criterion: after one generated scene reaches Preview, a user can submit a narrow follow-up in the same chat without repeating or hiding the initial planning; the proposal modifies the same scene, remains reviewable and either renders successfully or enters the existing bounded diagnostic/repair path.
 
-### Phase 7.10: Render-aware visual QA critic - implemented locally; live/native evaluation pending
+### Phase 7.10: Render-aware visual QA critic - retired (Decision 0032)
 
-Deliverables: explicit per-Preview consent; eight hashed midpoint frames; a provider-neutral structured critique; an experimental OpenRouter/Gemma adapter using an external environment credential; task-local immutable QA evidence; stale-render rejection; visible grounded findings; and GPT-5.6 corrections routed through the existing reviewed two-proposal repair boundary.
+Retired with the critic (Decision 0032). Original deliverables: explicit per-Preview consent; eight hashed midpoint frames; a provider-neutral structured critique; an experimental OpenRouter/Gemma adapter using an external environment credential; task-local immutable QA evidence; stale-render rejection; visible grounded findings; and GPT-5.6 corrections routed through the existing reviewed two-proposal repair boundary.
 
 Success criterion: the frozen 12-render evaluation detects at least six of eight human-confirmed visual defects, marks no more than one of four clean controls for correction, grounds every finding in supplied frames and improves reviewed correction success by at least 25 percentage points over a generic GPT visual-improvement prompt without introducing a new critical defect. Until live and native evidence passes, Visual QA remains experimental and cannot be required for rendering or export.
 
-### Phase 7.10.1: Chat-selected exact-moment visual modifications
+### Phase 7.10.1: Chat-selected exact-moment visual modifications - retired (Decision 0032)
 
-Deliverables: Gemma Visual QA as a role-labelled chat model choice; an explicit pin-current-frame control bound to the selected scene's local Preview playhead; exact-moment evidence replacing the nearest one of the eight deterministic samples; and the unchanged Gemma critique to GPT-5.6 reviewed-correction boundary.
+Retired with the critic (Decision 0032). Original deliverables: Gemma Visual QA as a role-labelled chat model choice; an explicit pin-current-frame control bound to the selected scene's local Preview playhead; exact-moment evidence replacing the nearest one of the eight deterministic samples; and the unchanged Gemma critique to GPT-5.6 reviewed-correction boundary.
 
 Success criterion: after an accepted Preview, the user can seek to a visible problem, select Gemma Visual QA, pin that exact moment, describe the desired correction and receive grounded evidence referencing the pinned frame. Gemma never generates source, and no correction changes accepted code without the existing diff review and explicit acceptance.
 

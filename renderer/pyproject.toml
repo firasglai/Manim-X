@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "educational-video-studio-renderer"
 version = "1.0.2"
 description = "Local JSONL render-agent foundation for Educational Video Studio"
-requires-python = ">=3.11"
+requires-python = ">=3.13"
 # `renderer_agent` imports jsonschema (planning/validation.py) and yaml at
 # runtime, so they are not dev-only: an installed build that skipped them
 # fails on import before it can report anything useful.
@@ -14,7 +14,7 @@ dependencies = ["bm25s==0.3.10", "jsonschema>=4.23,<5", "PyYAML>=6,<7"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.3"]
-render = ["manim==0.20.1", "imageio-ffmpeg==0.6.0"]
+render = ["manim==0.22.0", "imageio-ffmpeg==0.6.0"]
 
 [project.scripts]
 evs-renderer-agent = "renderer_agent.agent:main"

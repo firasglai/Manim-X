@@ -1,3 +1,4 @@
+use crate::python_runtime::MANIM_VERSION;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -66,7 +67,7 @@ fn descriptor(
         category: category.into(),
         tags: tags.iter().map(|value| (*value).into()).collect(),
         scene_class: scene_class.into(),
-        manim_version: "0.20.1".into(),
+        manim_version: MANIM_VERSION.into(),
         source_hash: sha256(source.as_bytes()),
     }
 }
@@ -104,7 +105,9 @@ pub fn read(template_id: &str) -> Result<ReferenceTemplateContent, String> {
         .into_iter()
         .find(|item| item.id == template_id)
         .ok_or("Global reference template was not found.")?;
-    if descriptor.manim_version != "0.20.1" || descriptor.source_hash != sha256(source.as_bytes()) {
+    if descriptor.manim_version != MANIM_VERSION
+        || descriptor.source_hash != sha256(source.as_bytes())
+    {
         return Err("Global reference template failed its bundled integrity check.".into());
     }
     Ok(ReferenceTemplateContent {
@@ -262,7 +265,7 @@ mod tests {
         assert_eq!(templates.len(), 2);
         for item in templates {
             let content = read(&item.id).unwrap();
-            assert_eq!(content.descriptor.manim_version, "0.20.1");
+            assert_eq!(content.descriptor.manim_version, MANIM_VERSION);
             assert_eq!(
                 content.descriptor.source_hash,
                 sha256(content.source.as_bytes())

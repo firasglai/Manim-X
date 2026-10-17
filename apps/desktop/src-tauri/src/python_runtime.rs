@@ -1,6 +1,6 @@
 //! First-run Python runtime bootstrap.
 //!
-//! An installed build cannot assume the client has Python 3.11, Manim or
+//! An installed build cannot assume the client has Python 3.13, Manim or
 //! FFmpeg. The persistent agent needs all three before it can report anything
 //! useful, so this module resolves a usable interpreter *without* the agent and
 //! can provision one into the app data directory on demand.
@@ -41,12 +41,12 @@ const UV_SHA256: &str = "f65744f94072152b1f86ba2aace4d01f1124d9a8ecb235805039e37
 const UV_ARCHIVE: &str = "uv-x86_64-pc-windows-msvc.zip";
 const UV_MEMBER: &str = "uv.exe";
 
-const PYTHON_VERSION: &str = "3.11";
+const PYTHON_VERSION: &str = "3.13";
 
 /// The renderer is built and validated against exactly this Manim. A different
 /// version is reported as unsupported rather than silently accepted, because
-/// scene code composed for 0.20.1 does not reliably run on 0.18.x.
-const MANIM_VERSION: &str = "0.20.1";
+/// scene code composed for 0.22.0 does not reliably run on 0.20.x.
+pub const MANIM_VERSION: &str = "0.22.0";
 
 /// A probe that has not answered by now is treated as unusable. Generous enough
 /// for a cold interpreter on a slow disk, short enough that four dead candidates
@@ -61,7 +61,7 @@ const STATUS_TTL: Duration = Duration::from_secs(4);
 /// `manim` stays at the version the renderer is validated against; FFmpeg rides
 /// along as a wheel so Manim never depends on a system install.
 const RUNTIME_PACKAGES: &[&str] = &[
-    "manim==0.20.1",
+    "manim==0.22.0",
     "bm25s==0.3.10",
     "jsonschema>=4.23,<5",
     "PyYAML>=6,<7",
@@ -109,7 +109,6 @@ print(json.dumps({
     "executable": sys.executable,
     "modules": modules,
     "manimVersion": _version("manim"),
-    "physicsVersion": _version("manim-physics"),
     "ffmpeg": ffmpeg,
 }))
 "#;
@@ -199,7 +198,6 @@ struct Probe {
     version: String,
     missing: Vec<String>,
     manim_version: Option<String>,
-    physics_version: Option<String>,
     ffmpeg: Option<PathBuf>,
 }
 
@@ -386,8 +384,15 @@ fn capture_with_deadline(command: &mut Command, timeout: Duration) -> Option<Str
             }
         }
     };
-    let captured = reader.and_then(|handle| handle.join().ok());
-    success.then_some(captured).flatten()
+    if !success {
+        // Do not join the reader here. Killing the child does not close a
+        // stdout pipe a surviving grandchild still holds, so `read_to_string`
+        // can block for as long as that grandchild lives — which would make the
+        // deadline above decorative. The thread is left to finish on its own;
+        // it owns nothing but its buffer.
+        return None;
+    }
+    reader.and_then(|handle| handle.join().ok())
 }
 
 fn parse_probe(stdout: &str) -> Option<Probe> {
@@ -414,7 +419,6 @@ fn parse_probe(stdout: &str) -> Option<Probe> {
         version,
         missing,
         manim_version: string_field("manimVersion"),
-        physics_version: string_field("physicsVersion"),
         ffmpeg: string_field("ffmpeg").map(PathBuf::from),
     })
 }
@@ -482,7 +486,7 @@ fn compute_status(app: &AppHandle, installing: bool, stage: Option<&str>) -> Run
         .ok()
         .map(|root| root.display().to_string());
     // Report the best candidate even when it is unusable, so the UI can say
-    // "Python 3.9, needs 3.11" instead of a bare "not found".
+    // "Python 3.9, needs 3.13" instead of a bare "not found".
     let mut best: Option<(Candidate, Probe)> = None;
     for candidate in candidates(app) {
         let Some(probe) = probe(&candidate) else {
@@ -558,7 +562,7 @@ fn compute_status(app: &AppHandle, installing: bool, stage: Option<&str>) -> Run
             ffmpeg_path: None,
             managed_root: managed,
             message:
-                "No Python 3.11+ environment was found. Install the bundled runtime to continue."
+                "No Python 3.13+ environment was found. Install the bundled runtime to continue."
                     .into(),
             components: build_components(None, None, stage),
             checked_at,
@@ -575,7 +579,7 @@ fn manim_matches(probe: &Probe) -> bool {
 }
 
 /// Compares two versions on their numeric release components only, so a local
-/// or pre-release build of the pinned version — `0.20.1.dev0`, `0.20.1rc1` — is
+/// or pre-release build of the pinned version — `0.22.0.dev0`, `0.22.0rc1` — is
 /// accepted while a genuinely different release is not. A developer running the
 /// repository's own pinned environment must not be locked out of the studio by a
 /// suffix.
@@ -655,7 +659,7 @@ fn build_components(
     let mut components = vec![
         RuntimeComponent {
             id: "python",
-            label: "Python 3.11",
+            label: "Python 3.13",
             detail:
                 "A private interpreter, installed beside the app. Your system Python is left alone.",
             required: true,
@@ -736,20 +740,6 @@ fn build_components(
         required_version: None,
         path: cli.map(|path| path.display().to_string()),
     });
-    components.push(RuntimeComponent {
-        id: "manimPhysics",
-        label: "Physics scenes",
-        detail:
-            "The optional manim-physics capability. Installed separately by a developer script.",
-        required: false,
-        state: match probe.and_then(|probe| probe.physics_version.clone()) {
-            Some(_) => ComponentState::Satisfied,
-            None => ComponentState::Missing,
-        },
-        found_version: probe.and_then(|probe| probe.physics_version.clone()),
-        required_version: None,
-        path: None,
-    });
     components
 }
 
@@ -787,7 +777,7 @@ fn supported_version(version: &str) -> bool {
         .split('.')
         .filter_map(|part| part.parse::<u32>().ok());
     match (parts.next(), parts.next()) {
-        (Some(major), Some(minor)) => major > 3 || (major == 3 && minor >= 11),
+        (Some(major), Some(minor)) => major > 3 || (major == 3 && minor >= 13),
         _ => false,
     }
 }
@@ -1191,8 +1181,8 @@ fn extract_member(archive: &[u8], member: &str, destination: &Path) -> Result<()
     Ok(())
 }
 
-/// The only variables a provisioning or probe child inherits. Everything else
-/// this process holds — `OPENROUTER_API_KEY` above all — stays behind.
+/// The only variables a provisioning or probe child inherits. Every secret
+/// this process happens to hold stays behind, named or not.
 const INHERITED_ENV: &[&str] = &[
     "SystemRoot",
     "SystemDrive",
@@ -1388,17 +1378,17 @@ mod tests {
 
     fn full_probe() -> Probe {
         parse_probe(
-            r#"{"version":"3.11.9","executable":"py","modules":{"bm25s":true,"jsonschema":true,"yaml":true,"manim":true},"manimVersion":"0.20.1","physicsVersion":null,"ffmpeg":"/rt/ffmpeg"}"#,
+            r#"{"version":"3.13.15","executable":"py","modules":{"bm25s":true,"jsonschema":true,"yaml":true,"manim":true},"manimVersion":"0.22.0","ffmpeg":"/rt/ffmpeg"}"#,
         )
         .unwrap()
     }
 
     #[test]
     fn version_gate_matches_the_renderer_requirement() {
-        assert!(supported_version("3.11.9"));
-        assert!(supported_version("3.12.0"));
+        assert!(supported_version("3.13.15"));
+        assert!(supported_version("3.14.0"));
         assert!(supported_version("4.0.0"));
-        assert!(!supported_version("3.10.14"));
+        assert!(!supported_version("3.12.11"));
         assert!(!supported_version("2.7.18"));
         assert!(!supported_version("nonsense"));
     }
@@ -1406,17 +1396,17 @@ mod tests {
     #[test]
     fn probe_output_lists_only_missing_modules() {
         let probe = parse_probe(
-            r#"{"version":"3.11.9","modules":{"bm25s":true,"jsonschema":true,"yaml":false,"manim":false},"ffmpeg":"C:\\rt\\ffmpeg.exe"}"#,
+            r#"{"version":"3.13.15","modules":{"bm25s":true,"jsonschema":true,"yaml":false,"manim":false},"ffmpeg":"C:\\rt\\ffmpeg.exe"}"#,
         )
         .unwrap();
-        assert_eq!(probe.version, "3.11.9");
+        assert_eq!(probe.version, "3.13.15");
         assert_eq!(probe.missing, vec!["yaml", "manim"]);
         assert_eq!(probe.ffmpeg, Some(PathBuf::from("C:\\rt\\ffmpeg.exe")));
     }
 
     #[test]
     fn probe_treats_absent_modules_as_missing() {
-        let probe = parse_probe(r#"{"version":"3.11.9","modules":{},"ffmpeg":null}"#).unwrap();
+        let probe = parse_probe(r#"{"version":"3.13.15","modules":{},"ffmpeg":null}"#).unwrap();
         assert_eq!(probe.missing, REQUIRED_MODULES.to_vec());
         assert!(probe.ffmpeg.is_none());
     }
@@ -1424,7 +1414,7 @@ mod tests {
     #[test]
     fn probe_rejects_output_that_is_not_a_probe() {
         assert!(parse_probe("").is_none());
-        assert!(parse_probe("Python 3.11.9").is_none());
+        assert!(parse_probe("Python 3.13.15").is_none());
         assert!(parse_probe(r#"{"modules":{}}"#).is_none());
     }
 
@@ -1432,25 +1422,25 @@ mod tests {
     /// would lock a developer out of their own checkout.
     #[test]
     fn a_pre_release_of_the_pinned_manim_is_still_the_pinned_manim() {
-        assert!(same_release("0.20.1", "0.20.1"));
-        assert!(same_release("0.20.1rc1", "0.20.1"));
-        assert!(same_release("0.20.1.dev0", "0.20.1"));
-        assert!(same_release("0.20.1.post1", "0.20.1"));
+        assert!(same_release("0.22.0", "0.22.0"));
+        assert!(same_release("0.22.0rc1", "0.22.0"));
+        assert!(same_release("0.22.0.dev0", "0.22.0"));
+        assert!(same_release("0.22.0.post1", "0.22.0"));
     }
 
     #[test]
     fn a_different_manim_release_is_rejected() {
-        assert!(!same_release("0.18.1", "0.20.1"));
-        assert!(!same_release("0.20.0", "0.20.1"));
-        assert!(!same_release("0.20", "0.20.1"));
-        assert!(!same_release("1.0.0", "0.20.1"));
-        assert!(!same_release("", "0.20.1"));
-        assert!(!same_release("nonsense", "0.20.1"));
+        assert!(!same_release("0.20.1", "0.22.0"));
+        assert!(!same_release("0.22.1", "0.22.0"));
+        assert!(!same_release("0.22", "0.22.0"));
+        assert!(!same_release("1.0.0", "0.22.0"));
+        assert!(!same_release("", "0.22.0"));
+        assert!(!same_release("nonsense", "0.22.0"));
     }
 
     #[test]
     fn probe_reports_the_manim_distribution_version() {
-        assert_eq!(full_probe().manim_version.as_deref(), Some("0.20.1"));
+        assert_eq!(full_probe().manim_version.as_deref(), Some("0.22.0"));
     }
 
     #[test]
@@ -1511,10 +1501,14 @@ mod tests {
     /// must be killed and reported as unusable, not waited on forever.
     #[test]
     fn a_child_that_never_exits_is_killed_and_reported_unusable() {
+        // Not `cmd /C pause`: the probe hands its children a null stdin, which
+        // `pause` reads as EOF, so it returns straight away and the child the
+        // deadline is supposed to bound never actually hangs. `ping` ignores
+        // stdin and runs for two minutes.
         #[cfg(windows)]
         let mut command = {
             let mut command = Command::new("cmd");
-            command.args(["/C", "pause"]);
+            command.args(["/C", "ping", "-n", "120", "127.0.0.1"]);
             command
         };
         #[cfg(not(windows))]
@@ -1582,13 +1576,13 @@ mod tests {
     #[test]
     fn components_report_a_version_mismatch_as_unsupported_not_missing() {
         let probe = parse_probe(
-            r#"{"version":"3.11.9","modules":{"bm25s":true,"jsonschema":true,"yaml":true,"manim":true},"manimVersion":"0.18.1","ffmpeg":"/rt/ffmpeg"}"#,
+            r#"{"version":"3.13.15","modules":{"bm25s":true,"jsonschema":true,"yaml":true,"manim":true},"manimVersion":"0.20.1","ffmpeg":"/rt/ffmpeg"}"#,
         )
         .unwrap();
         let components = build_components(Some(&probe), Some("py"), None);
         let manim = components.iter().find(|item| item.id == "manim").unwrap();
         assert_eq!(manim.state, ComponentState::Unsupported);
-        assert_eq!(manim.found_version.as_deref(), Some("0.18.1"));
+        assert_eq!(manim.found_version.as_deref(), Some("0.20.1"));
         assert_eq!(manim.required_version, Some(MANIM_VERSION));
     }
 
@@ -1622,7 +1616,7 @@ mod tests {
     #[test]
     fn optional_rows_never_gate_the_studio() {
         let components = build_components(Some(&full_probe()), Some("py"), None);
-        for id in ["latex", "agentCli", "manimPhysics"] {
+        for id in ["latex", "agentCli"] {
             let component = components.iter().find(|item| item.id == id).unwrap();
             assert!(!component.required, "{id} must not be required");
         }

@@ -6,7 +6,7 @@ Local-first desktop app for building Manim educational videos.
 
 - Node.js 20+ and pnpm 10
 - Rust (stable)
-- Python 3.11+
+- Python 3.13+
 - FFmpeg
 - LaTeX (for scenes that use LaTeX)
 - Windows: Microsoft C++ Build Tools + WebView2
@@ -27,14 +27,6 @@ macOS / Linux:
 ```bash
 source .venv/bin/activate
 ```
-
-Optional physics capability (`manim-physics`):
-
-```powershell
-.\renderer\scripts\install-physics-capability.ps1
-```
-
-Optional Visual QA: copy `.env.example` → `.env` and set `OPENROUTER_API_KEY`.
 
 ## Run the desktop app
 

@@ -55,7 +55,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.13"
 
       - name: Install JavaScript dependencies
         run: pnpm install --frozen-lockfile
@@ -216,8 +216,8 @@ jobs:
             will warn about an unsigned application: choose **More info** →
             **Run anyway**.
 
-            On first launch the app provisions its own Python 3.11, Manim CE
-            0.20.1 and FFmpeg into its application data folder — roughly 400 MB,
+            On first launch the app provisions its own Python 3.13, Manim CE
+            0.22.0 and FFmpeg into its application data folder — roughly 400 MB,
             downloaded once. Your system Python is left alone.
 
             LaTeX is a separate, optional prerequisite: install MiKTeX or TeX

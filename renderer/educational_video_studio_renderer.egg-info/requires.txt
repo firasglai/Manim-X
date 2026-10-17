@@ -1,8 +1,10 @@
-
-[dev]
+bm25s==0.3.10
 jsonschema<5,>=4.23
-pytest>=8.3
 PyYAML<7,>=6
 
+[dev]
+pytest>=8.3
+
 [render]
-manim==0.20.1
+manim==0.22.0
+imageio-ffmpeg==0.6.0

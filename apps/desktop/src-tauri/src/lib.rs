@@ -202,17 +202,12 @@ fn check_codex(app: AppHandle, state: State<'_, AgentState>) -> Result<Value, St
 }
 
 #[tauri::command]
-fn get_visual_critic_status(app: AppHandle, state: State<'_, AgentState>) -> Result<Value, String> {
-    ensure_agent(app, &state)?.visual_critic_status()
-}
-
-#[tauri::command]
 fn probe_model_health(
     app: AppHandle,
     state: State<'_, AgentState>,
     model: String,
 ) -> Result<Value, String> {
-    if !app_settings::is_planning_model(&model) && model != "google/gemma-4-26b-a4b-it:free" {
+    if !app_settings::is_planning_model(&model) {
         return Err("Unsupported health-check model.".into());
     }
     ensure_agent(app, &state)?.probe_model_health(&model)
@@ -512,7 +507,7 @@ fn approve_production_and_generate(
             .lock()
             .map_err(|_| "Project state is unavailable.".to_owned())?;
         let snapshot = project.apply_and_approve_scene_task(&task_id)?;
-        let params = project.scene_code_request(&task_id, None, None)?;
+        let params = project.scene_code_request(&task_id, None)?;
         (snapshot, params)
     };
     let job = start_scene_task_job(app, &agent, &project, &task_id, "generateSceneCode", params)?;
@@ -621,70 +616,6 @@ fn repair_scene_code(
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .read_scene_task(&task_id)?;
     Ok(json!({"task":task,"job":job}))
-}
-
-#[tauri::command]
-fn run_scene_visual_qa(
-    app: AppHandle,
-    agent: State<'_, AgentState>,
-    project: State<'_, ProjectState>,
-    task_id: String,
-    focus_timestamp_ms: Option<u64>,
-    focus_instruction: Option<String>,
-) -> Result<Value, String> {
-    let params = project
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .begin_visual_qa(&task_id, focus_timestamp_ms, focus_instruction.as_deref())?;
-    let run_id = params["runId"]
-        .as_str()
-        .ok_or("Visual QA run ID is unavailable.")?
-        .to_owned();
-    let job = match ensure_agent(app, &agent).and_then(|mut value| value.start_visual_qa(params)) {
-        Ok(job) => job,
-        Err(message) => {
-            if let Ok(mut manager) = project.lock() {
-                let error = json!({"category":"VISUAL_QA_START_FAILED","message":message});
-                let _ =
-                    manager.record_visual_qa_event(&task_id, &run_id, "failed", None, Some(&error));
-            }
-            return Err(message);
-        }
-    };
-    let task = project
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .read_scene_task(&task_id)?;
-    Ok(json!({"task": task, "job": job}))
-}
-
-#[tauri::command]
-fn cancel_scene_visual_qa(
-    app: AppHandle,
-    agent: State<'_, AgentState>,
-    run_id: String,
-) -> Result<Value, String> {
-    ensure_agent(app, &agent)?.cancel_visual_qa(&run_id)
-}
-
-#[tauri::command]
-fn request_visual_qa_repair(
-    app: AppHandle,
-    agent: State<'_, AgentState>,
-    project: State<'_, ProjectState>,
-    task_id: String,
-    critique_id: String,
-) -> Result<Value, String> {
-    let params = project
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .begin_visual_qa_repair(&task_id, &critique_id)?;
-    let job = start_scene_task_job(app, &agent, &project, &task_id, "repairSceneCode", params)?;
-    let task = project
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .read_scene_task(&task_id)?;
-    Ok(json!({"task": task, "job": job}))
 }
 
 #[tauri::command]
@@ -1612,7 +1543,6 @@ pub fn run() {
             check_claude_code,
             get_app_settings,
             update_app_settings,
-            get_visual_critic_status,
             probe_model_health,
             inspect_latex_attachment,
             approve_latex_attachment,
@@ -1632,9 +1562,6 @@ pub fn run() {
             accept_scene_code_proposal,
             reject_scene_code_proposal,
             repair_scene_code,
-            run_scene_visual_qa,
-            cancel_scene_visual_qa,
-            request_visual_qa_repair,
             retry_scene_task_render,
             start_planning_run,
             resume_planning_run,
@@ -1701,7 +1628,7 @@ pub fn run() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("error while running Educational Video Studio");
+        .expect("error while running Ecoline Studio");
 }
 
 #[cfg(test)]

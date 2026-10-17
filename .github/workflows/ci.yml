@@ -24,7 +24,7 @@ jobs:
           components: rustfmt, clippy
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.13"
       # Windows PowerShell 5.1 reads a BOM-less .ps1 as Windows-1252, where the
       # bytes of a UTF-8 em dash decode to a smart quote the parser accepts as a
       # string delimiter -- which silently breaks the script. Parsing with the
