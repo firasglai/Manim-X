@@ -1140,3 +1140,33 @@ Boundary note: the import allowlist is absolute again — no code path lets a mo
 Known consequence, stated rather than hidden: an approved Physics scene-spec from before this change that declares the capability is now **refused at composition** with `RUNTIME_CAPABILITY_INVALID`. It still validates and still reads as a stored artifact; it cannot produce new code, because its declared dependency does not support the renderer it would run on. Such a task needs a new specification that states its motion explicitly.
 
 Follow-up this increment deliberately does not do: nothing here teaches the composer *how* to compute motion well. Charter 06/07 now require hand-computed physics; whether planning produces good hand-computed physics is open, and strengthening that guidance is its own increment.
+
+## Increment 10.1 Pre-render static validation gate — specification
+
+Status: **Specified, not yet implemented** (Decision 0034; adds RE-12, FR-127, FR-128; amends RE-07).
+
+This increment deliberately lands specification only. No renderer, Rust or frontend code changes. The measurements below come from a throwaway prototype outside the repository, and are recorded because they are what the specification rests on.
+
+Checklist:
+
+- [x] Established the premise by measurement rather than assumption. Ten fixtures, one per failure class named in `ENHANCEMENTS.md` Step 1a, plus a known-good control, each **actually rendered** on ManimCE 0.22.0 / Python 3.13.15 to separate real failures from imagined ones. Six fail a render; four render `exit=0` with wrong output. That split is what the severity model in RE-12 is built on.
+- [x] Measured what an off-the-shelf type checker contributes. ManimCE 0.22.0 ships `py.typed`. pyright 1.1.414 and mypy 2.4.0 both catch unknown names (3 of 3) and the one genuine missing argument, both resolve `from manim import *` correctly, and both produce **zero false positives on the known-good control**. Neither catches a bad keyword, `self.play(circle)`, or any of the four `exit=0` classes.
+- [x] Ruled out two candidate approaches on evidence. `ruff` 0.17.1 is unusable for name checking because `from manim import *` turns `F405` into noise on every symbol — 8 findings on one 10-line file. The `inspect`-based signature check that Step 1a proposed cannot work either: every Manim constructor accepts `**kwargs`, so reading one signature proves nothing.
+- [x] Prototyped the generated keyword surface and measured it. Caught all three keyword typos in the bad-keyword fixture with nearest-spelling suggestions (`fill_colour` → `fill_color`, `fontsize` → `font_size`, `thickness` with none close enough). **Zero false positives across three corpora**: the good control, the nine other bad fixtures, and all five real scene sources in the repository (160 constructor calls, 118 keyword arguments). 346 of 346 injected mutations caught across four typo families. Coverage on the real corpus is total: 160 of 160 call sites and 118 of 118 keyword arguments.
+- [x] Established that the approach scales and is safe namespace-wide. 218 public `Mobject` / `Animation` subclasses exist in 0.22.0; the MRO harvest over all of them takes 44 ms. Auto-probing the 100 needing no positional argument took 6.7 s: **91 checkable, 9 undecidable, 0 permissive**. No Manim class silently swallows an unknown keyword, which is the fact that makes an unrecognised keyword a real error rather than a guess.
+- [x] Schema: added `schemas/scene-code-findings.schema.json` as the cross-process contract, with a closed 12-value `ruleId` enum, a two-valued `severity`, a `coverage` object and a `repeatedAt` list for folded duplicates. `engine` records the Manim version and the content hash of the surface the result was generated against, so two results are only comparable when that identity matches.
+- [x] PRD: added RE-12 (the three-stage gate, the severity rule, the coverage obligation, the non-security-boundary statement), FR-127 (the gate runs before queueing and before the RE-11 cache; blocking prevents a render, warnings travel to the composer) and FR-128 (the surface is generated per pin and probe-verified, excluded classes are reported unchecked). Narrowed RE-07's "configurable rule set" to a fixed one, since severity is now decided by measurement, and pointed it at RE-12 as the later stages.
+- [ ] Implementation: not started. The gate, the generator and their tests are the next increment.
+- [ ] Failure-pattern mining: not started, and deliberately so. Step 1a requires the pattern library be mined from our own retained render logs and `evals/` results rather than invented. Four rule identities are in the enum because a render was observed to fail or misbehave on each; any further pattern needs its own evidence first.
+
+Verification evidence:
+- `schemas/scene-code-findings.schema.json` checked with `Draft202012Validator.check_schema`: valid, 12 rule identities.
+- Sample instance built from the real prototype output for the bad-keyword fixture validates against the schema. Four negative controls are rejected as intended: an unknown `ruleId`, a third severity value, an undeclared top-level property, and a malformed `codeHash`.
+- `pnpm typecheck`: clean (no frontend change in this increment).
+- No Python, Rust or TypeScript source file is touched, so the existing suites are unaffected and were not re-run beyond the typecheck.
+
+Boundary note: RE-12 is explicit that the gate runs in the persistent agent on the AST and that nothing in the scene under test is imported or executed. The hard rule in `CLAUDE.md` is unchanged — scene code is AST-checked in the persistent agent and executed only in the isolated Manim subprocess. The gate adds no Tauri command, no event channel and no frontend surface in this increment; findings are agent-internal until implementation wires them to the composer.
+
+Known limitation, stated rather than hidden: the type-checker stage adds `mypy` as a dev-time dependency of the renderer. A gate that depends on an external checker binary must degrade to the AST and keyword stages when that checker is absent rather than refusing to render, and the implementing increment has to decide and record that behaviour.
+
+Follow-up this increment deliberately does not do: nothing here addresses scenes that render but look wrong. `ENHANCEMENTS.md` Step 1b (the geometric layout checker that runs inside the Manim subprocess and names the author's own variables) remains unspecified and needs its own record, as Decision 0032 already noted.

@@ -39,3 +39,4 @@ Create a dated Markdown file here only when implementation intentionally diverge
 ## Specified, not yet implemented
 
 - [0024: Project soundtrack and sequence layout](0024-project-soundtrack-and-sequence-layout.md)
+- [0034: A pre-render static validation gate, generated per pinned Manim version](0034-pre-render-static-validation-gate.md)

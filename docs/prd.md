@@ -944,9 +944,11 @@ The initial checks should detect:
 * Socket or network libraries.
 * Obvious filesystem deletion operations.
 
-These checks are warnings or blockers according to a configurable rule set.
+These checks are warnings or blockers according to a fixed rule set. Severity is a property of each rule, decided by whether the defect was measured to fail a real render, and is not user-configurable (Decision 0034).
 
 The checks are not considered a complete security sandbox.
+
+These checks are the first stage of the pre-render static validation gate in RE-12, which carries the remaining API-correctness rules.
 
 ### RE-08: Local assets only
 
@@ -1013,6 +1015,33 @@ The application must calculate a render hash based on:
 * Renderer settings.
 
 When the hash matches the last successful render, the existing output may be reused.
+
+### RE-12: Pre-render static validation gate
+
+Before a render is queued, and before the render cache in RE-11 is consulted, the agent must run a static validation gate over the scene code (Decision 0034).
+
+The gate runs in the persistent agent on the AST. Nothing in the scene under test is imported or executed to produce its result, so scene code still executes only in the isolated Manim subprocess.
+
+The gate has three stages:
+
+* The RE-07 AST checks: syntax, scene class, class name and banned constructs.
+* A type-checker stage covering unknown names and missing required arguments, resolved against the pinned ManimCE surface.
+* A keyword stage covering constructor keyword arguments, resolved against the generated keyword surface in FR-128, plus the Manim-specific rules that no type checker can express — a bare mobject passed to `self.play`, a `MathTex` or `Tex` string literal whose backslash escapes are silently consumed by Python, a keyword that `Scene.play` accepts and ignores, a scene whose time never advances, and a mobject animated but never added.
+
+Every finding carries a rule identity from a closed set, a severity, a line number and, where the AST makes it recoverable, the scene's own identifier for the object concerned.
+
+Severity is fixed per rule:
+
+* `blocking` is reserved for defects measured to fail a real render. A blocking finding prevents the render from being queued.
+* `warning` is for defects measured to render successfully with wrong output. A warning never prevents a render; it travels to the composer as advisory evidence.
+
+Identical defects at several sites are reported once, with the remaining sites listed on the single finding.
+
+The gate must report its own coverage: how many constructor calls and keyword arguments it checked, and which classes it could not check. A clean result must not be presentable as a fully checked one when coverage was partial.
+
+The gate is not a security boundary. RE-07's statement that the checks are not a complete security sandbox continues to apply to the gate as a whole.
+
+The result is a `scene-code-findings` document and travels over JSONL like every other agent document.
 
 ---
 
@@ -1440,6 +1469,10 @@ FR-100 to FR-106 defined the render-aware visual QA critic. They are retired: se
 **FR-125** A scene block is dragged along the video track to change the picture order. The drop position is decided against block midpoints and shown by an insertion indicator before release. A press that travels less than the reorder threshold remains the FR-113 seek click. The frontend submits the complete new scene id order to the existing `reorder_scenes` command, which rejects anything that is not an exact permutation. Where any scene carries an explicit slot start, a reorder re-pins every scene sequentially so pinned absolute times cannot contradict the dropped order.
 
 **FR-126** Settings > Agent engine selects the default engine for new scene chats: Codex CLI (`gpt-5.6-sol`, `gpt-5.6-terra`) or Claude Code CLI (`claude-sonnet`, `claude-opus`), plus a default effort. The choice is a global application setting owned by Rust, validated so the model belongs to the engine, and defaults to Codex / `gpt-5.6-sol` / `medium`. The model ID selects the engine at run time; existing tasks keep their frozen model. Claude Code runs headless with no tools, safe mode, no MCP, a schema-bound structured response and the same credential-free child environment as Codex. Settings checks each CLI's version, required flags and login, and never starts login or accepts credentials (Decision 0029).
+
+**FR-127** Before a render is queued, application-owned validation runs the pre-render static validation gate of RE-12 over the scene code and produces a `scene-code-findings` document. A blocking finding prevents the render from being queued and is returned to the composer with its rule identity, line number, the scene's own identifier for the object concerned and, for a keyword defect, the nearest accepted spelling. A warning never prevents a render and is carried to the composer as advisory evidence. Severity is fixed per rule by measurement against real render outcomes and is not user-configurable. The gate reports its own coverage, so a clean result is never presentable as a fully checked one when the keyword surface did not cover the scene (Decision 0034).
+
+**FR-128** The keyword surface the gate checks against is generated from the pinned ManimCE build, never hard-coded. Generation walks each class's method resolution order, unions the named parameters of every `__init__`, and admits a class only once a bogus-keyword probe has proved that the class rejects unknown keywords. A class whose probe fails or cannot decide is excluded from checking and reported as unchecked rather than guessed at. The surface is content-hashed and carries the Manim version it was generated from; a findings document records that identity, and results generated against different surfaces are not comparable. Raising the Manim pin regenerates the surface (Decision 0034).
 
 **SEQ-09** Sequence timeline duration is computed from picture end plus a fixed tail. It is frozen for the duration of an audio drag gesture so the offset cannot alter the scale that measures its own drag.
 
