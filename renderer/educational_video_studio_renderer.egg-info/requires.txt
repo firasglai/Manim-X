@@ -4,6 +4,7 @@ PyYAML<7,>=6
 
 [dev]
 pytest>=8.3
+mypy>=1.11
 
 [render]
 manim==0.22.0

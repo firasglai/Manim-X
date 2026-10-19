@@ -97,3 +97,44 @@ def test_subprocess_jsonl_is_utf8_on_windows():
     messages = [json.loads(line) for line in stdout.decode("utf-8").splitlines()]
     assert messages[0]["event"] == "completed"
     assert messages[0]["result"] == {"classes": ["IonicBonding"], "syntaxError": None}
+
+
+def test_static_validation_travels_over_jsonl(monkeypatch):
+    """RE-12: the findings document is an ordinary agent document."""
+    import pytest
+
+    pytest.importorskip("manim")
+    source = (
+        "from manim import *\n\n"
+        "class Demo(Scene):\n"
+        "    def construct(self):\n"
+        "        circle = Circle(fill_colour=BLUE)\n"
+        "        self.add(circle)\n"
+        "        self.wait(1)\n"
+    )
+    request = json.dumps({
+        "id": "request_gate",
+        "method": "validateSceneCodeStatically",
+        "params": {"code": source, "className": "Demo", "typeCheck": False, "sceneId": "scene-1"},
+    })
+    messages = run_messages(
+        monkeypatch,
+        request + "\n" + '{"id":"bye","method":"shutdown","params":{}}\n',
+    )
+    assert messages[0]["event"] == "completed"
+    document = messages[0]["result"]
+    assert document["schemaVersion"] == 1
+    assert document["status"] == "blocked"
+    assert document["sceneId"] == "scene-1"
+    assert [item["ruleId"] for item in document["findings"]] == ["CODE_UNKNOWN_KEYWORD"]
+    assert document["coverage"]["constructorCallsChecked"] == 1
+
+
+def test_static_validation_rejects_a_non_string_source(monkeypatch):
+    messages = run_messages(
+        monkeypatch,
+        '{"id":"request_bad","method":"validateSceneCodeStatically","params":{"code":42}}\n'
+        '{"id":"bye","method":"shutdown","params":{}}\n',
+    )
+    assert messages[0]["event"] == "failed"
+    assert messages[0]["error"]["category"] == "INVALID_REQUEST"

@@ -8,6 +8,7 @@ Requires-Dist: jsonschema<5,>=4.23
 Requires-Dist: PyYAML<7,>=6
 Provides-Extra: dev
 Requires-Dist: pytest>=8.3; extra == "dev"
+Requires-Dist: mypy>=1.11; extra == "dev"
 Provides-Extra: render
 Requires-Dist: manim==0.22.0; extra == "render"
 Requires-Dist: imageio-ffmpeg==0.6.0; extra == "render"

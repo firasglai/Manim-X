@@ -10,6 +10,7 @@ from uuid import uuid4
 from renderer_agent.planning.engines import adapter_for_model
 from renderer_agent.planning.validation import ROOT, validate
 from renderer_agent.scene_analysis import detect_scene_classes
+from renderer_agent.static_gate import TEMPLATE_IMPORT_ALLOWLIST, gate_summary, run_gate
 from renderer_agent.template_validation import validate_template_scene
 
 MODEL = "gpt-5.6-sol"
@@ -20,9 +21,13 @@ CHARTER = ROOT / "charters" / "07-manim-scene-composer.md"
 
 
 class ComposerFailure(RuntimeError):
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, findings: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.code = code
+        # The `scene-code-findings` document, when the failure came from the
+        # pre-render static validation gate. It is what a repair attempt is
+        # seeded with (FR-127).
+        self.findings = findings
 
 
 def _hash_text(value: str) -> str:
@@ -66,6 +71,7 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
         "referenceTemplate": params.get("referenceTemplate"),
         "runtimeCapabilities": sorted(runtime_capabilities),
         "renderError": params.get("renderError"),
+        "staticFindings": params.get("staticFindings"),
         "repairAttempt": params.get("repairAttempt", 0),
         "repairHistory": params.get("repairHistory", []),
         "charter": CHARTER.read_text(encoding="utf-8-sig"),
@@ -86,13 +92,20 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
             "For a code follow-up, do not reinterpret the request as a new lesson or redesign the scene. Make the smallest complete source change that satisfies the instruction and keep the existing scene class unless changing it is technically required.",
             "When visualFocus lists one or two scene-local Preview timestamps on a code-follow-up, treat those exact moments as the visual locations the changeRequest refers to. Change only the smallest source regions needed at those times. Do not infer unseen fine-grained timing or redesign unrelated parts of the scene.",
             "For a repair, make the smallest complete correction that addresses the supplied failure while preserving approved behavior.",
+            "When staticFindings is present it is the pre-render static validation result. Correct every blocking finding; a blocking finding was measured to fail a real render. Treat a warning as advisory evidence about a scene that renders but behaves wrongly. Each finding names its rule, its line and, where recoverable, your own identifier for the object concerned.",
             "Use repairHistory to avoid repeating earlier failed approaches or returning any previous proposal hash.",
         ],
     }
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
 
 
-def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> dict[str, Any]:
+def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Validate and materialize a proposal, with its static-validation result.
+
+    Returns the proposal and the `scene-code-findings` document the gate
+    produced for it. A blocking finding raises instead, carrying the document,
+    so the render queue is never reached (FR-127).
+    """
     validation = validate("scene-code-output.schema.json", output)
     if not validation["valid"]:
         raise ComposerFailure("CODE_OUTPUT_INVALID", json.dumps(validation["errors"], ensure_ascii=False))
@@ -106,6 +119,23 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> di
     template_validation = validate_template_scene(source, classes[0])
     if not template_validation.get("valid"):
         raise ComposerFailure("CODE_SAFETY_INVALID", json.dumps(template_validation.get("issues", []), ensure_ascii=False))
+    # RE-12 / FR-127: the gate runs here, before a render is ever queued, so a
+    # blocking defect never costs a render. Composed scene code is bound by
+    # FR-086's flat import allowlist, so the allowlist is in scope.
+    gate = run_gate(
+        source,
+        classes[0],
+        import_allowlist=TEMPLATE_IMPORT_ALLOWLIST,
+        task_id=str(params["taskId"]),
+        project_id=str(params["projectId"]),
+        scene_id=str(params["targetSceneId"]),
+    )
+    if gate.blocked:
+        raise ComposerFailure(
+            "CODE_STATIC_VALIDATION_BLOCKED",
+            "Pre-render static validation rejected the proposal.\n" + gate_summary(gate),
+            gate.document,
+        )
     attempt = int(params.get("repairAttempt", 0))
     if attempt < 0 or attempt > 2:
         raise ComposerFailure("REPAIR_LIMIT", "Repair attempts are limited to two.")
@@ -157,4 +187,9 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> di
     proposal_validation = validate("scene-code-proposal.schema.json", proposal)
     if not proposal_validation["valid"]:
         raise ComposerFailure("CODE_PROPOSAL_INVALID", json.dumps(proposal_validation["errors"], ensure_ascii=False))
-    return proposal
+    findings = dict(gate.document)
+    findings["proposalId"] = proposal_id
+    findings_validation = validate("scene-code-findings.schema.json", findings)
+    if not findings_validation["valid"]:
+        raise ComposerFailure("CODE_FINDINGS_INVALID", json.dumps(findings_validation["errors"], ensure_ascii=False))
+    return proposal, findings

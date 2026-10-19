@@ -9,6 +9,7 @@ from renderer_agent.dependency_check import check_dependencies
 from renderer_agent.jobs import RenderJobManager
 from renderer_agent.protocol import AgentError, completed, failed
 from renderer_agent.scene_analysis import detect_scene_classes
+from renderer_agent.static_gate import validate_scene_code_statically
 from renderer_agent.template_validation import validate_template_scene
 from renderer_agent.planning.validation import validate_artifact, validate_artifact_chain, validate_run
 from renderer_agent.planning.sol import PlanningJobManager, check_codex
@@ -66,6 +67,8 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                         params.get("code") if isinstance(params, dict) else None,
                         params.get("className") if isinstance(params, dict) else None,
                     )))
+                elif method == "validateSceneCodeStatically":
+                    writer.emit(completed(request_id, validate_scene_code_statically(params if isinstance(params, dict) else None)))
                 elif method == "validatePlanningArtifact":
                     writer.emit(completed(request_id, validate_artifact(params.get("artifact") if isinstance(params, dict) else None)))
                 elif method == "validatePlanningChain":

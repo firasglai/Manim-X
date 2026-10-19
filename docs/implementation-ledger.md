@@ -1156,7 +1156,7 @@ Checklist:
 - [x] Established that the approach scales and is safe namespace-wide. 218 public `Mobject` / `Animation` subclasses exist in 0.22.0; the MRO harvest over all of them takes 44 ms. Auto-probing the 100 needing no positional argument took 6.7 s: **91 checkable, 9 undecidable, 0 permissive**. No Manim class silently swallows an unknown keyword, which is the fact that makes an unrecognised keyword a real error rather than a guess.
 - [x] Schema: added `schemas/scene-code-findings.schema.json` as the cross-process contract, with a closed 12-value `ruleId` enum, a two-valued `severity`, a `coverage` object and a `repeatedAt` list for folded duplicates. `engine` records the Manim version and the content hash of the surface the result was generated against, so two results are only comparable when that identity matches.
 - [x] PRD: added RE-12 (the three-stage gate, the severity rule, the coverage obligation, the non-security-boundary statement), FR-127 (the gate runs before queueing and before the RE-11 cache; blocking prevents a render, warnings travel to the composer) and FR-128 (the surface is generated per pin and probe-verified, excluded classes are reported unchecked). Narrowed RE-07's "configurable rule set" to a fixed one, since severity is now decided by measurement, and pointed it at RE-12 as the later stages.
-- [ ] Implementation: not started. The gate, the generator and their tests are the next increment.
+- [ ] Implementation: not started in this increment. Landed in Increment 10.2 below, which also records the two decisions this one deferred.
 - [ ] Failure-pattern mining: not started, and deliberately so. Step 1a requires the pattern library be mined from our own retained render logs and `evals/` results rather than invented. Four rule identities are in the enum because a render was observed to fail or misbehave on each; any further pattern needs its own evidence first.
 
 Verification evidence:
@@ -1167,6 +1167,109 @@ Verification evidence:
 
 Boundary note: RE-12 is explicit that the gate runs in the persistent agent on the AST and that nothing in the scene under test is imported or executed. The hard rule in `CLAUDE.md` is unchanged — scene code is AST-checked in the persistent agent and executed only in the isolated Manim subprocess. The gate adds no Tauri command, no event channel and no frontend surface in this increment; findings are agent-internal until implementation wires them to the composer.
 
-Known limitation, stated rather than hidden: the type-checker stage adds `mypy` as a dev-time dependency of the renderer. A gate that depends on an external checker binary must degrade to the AST and keyword stages when that checker is absent rather than refusing to render, and the implementing increment has to decide and record that behaviour.
+Known limitation, stated rather than hidden: the type-checker stage adds `mypy` as a dev-time dependency of the renderer. A gate that depends on an external checker binary must degrade to the AST and keyword stages when that checker is absent rather than refusing to render, and the implementing increment has to decide and record that behaviour. Decided and recorded in Increment 10.2 below.
 
 Follow-up this increment deliberately does not do: nothing here addresses scenes that render but look wrong. `ENHANCEMENTS.md` Step 1b (the geometric layout checker that runs inside the Manim subprocess and names the author's own variables) remains unspecified and needs its own record, as Decision 0032 already noted.
+
+## Increment 10.2 Pre-render static validation gate — implementation
+
+Status: **Implemented** (Decision 0034; satisfies RE-12, FR-127, FR-128; amends RE-07's first stage). Renderer only: no Rust, schema or frontend change, and the schema committed in Increment 10.1 is unchanged.
+
+What landed:
+
+- `renderer/renderer_agent/keyword_surface.py` — the generated accepted-keyword surface (FR-128). Walks each class's MRO, unions the named parameters of every `__init__`, and admits a class only once a bogus-keyword probe has proved it rejects unknown keywords. A class whose probe fails or cannot decide is excluded with a stated reason, never guessed at. The surface is content-hashed over its classes, methods and exclusions, carries the Manim and Python versions, and is cached on disk keyed by both.
+- `renderer/renderer_agent/static_gate.py` — the three-stage gate (RE-12) and the `scene-code-findings` document, with the twelve rule identities, folding, coverage and the RE-09 category mapping.
+- Wiring: `materialize_scene_code` runs the gate before a proposal is returned, so a blocking defect never reaches the render queue (FR-127); `jobs.py` runs it in the render worker immediately before the RE-11 cache is consulted; `agent.py` exposes `validateSceneCodeStatically` so the document travels over JSONL like every other agent document.
+- `renderer/pyproject.toml` — `mypy>=1.11` added to the `dev` extra. Installed with `VIRTUAL_ENV=$(pwd)/.venv uv pip install -e "./renderer[dev]"`; the venv is uv-managed and has no pip.
+
+Checklist:
+
+- [x] Keyword-surface generator, probe-verified and content-hashed, with a sample-value table resolving required arguments by parameter name plus per-class overrides for the classes that validate their arguments before the keyword chain is reached.
+- [x] Severity fixed per rule by measurement, partitioning the schema's closed 12-value enum into 8 blocking and 4 warning identities. Asserted in a test, so a rule cannot acquire a configurable severity by accident.
+- [x] The four exit-0 classes (`SCENE_CONSTRUCT_MISSING`, `SCENE_TIME_NEVER_ADVANCES`, `SCENE_MOBJECT_NEVER_ADDED`, `CODE_KEYWORD_IGNORED`) are warnings that never prevent a render.
+- [x] Shadowing guard: a module that binds its own `Circle` is not checked against the Manim class. An explicit `from manim import X` is excepted, because that name *is* the Manim class.
+- [x] Coverage block emitted on every document, naming the classes the surface could not check.
+- [x] Repeats folded into one finding with the remaining sites in `repeatedAt`.
+- [x] Nothing from the scene under test is imported or executed. The source is parsed and walked; the type-checker stage writes it to a scratch file that mypy reads statically. Asserted by a test that watches `builtins.__import__` while the gate runs a source whose module body raises.
+- [x] Findings wired to the composer ahead of the render queue (FR-127), with `staticFindings` carried into the repair prompt and a composer rule telling the model what a blocking finding means.
+- [ ] Failure-pattern mining: still not started, deliberately. Unchanged from Increment 10.1 — Step 1a requires the library be mined from retained render logs and `evals/` rather than invented.
+- [ ] `ENHANCEMENTS.md` Step 1b (the geometric layout checker): out of scope, unspecified, and still needs its own record. It runs inside the Manim subprocess, which this gate never does.
+
+### Verification evidence
+
+Generator, against the pinned build (ManimCE 0.22.0 / Python 3.13.15):
+
+- 218 public `Mobject` / `Animation` subclasses, **212 checkable, 6 excluded, 0 permissive**. The zero is the load-bearing number: no Manim class silently swallows an unknown keyword, which is what makes an unrecognised keyword a defect rather than a guess. Asserted directly by `test_no_manim_class_silently_swallows_an_unknown_keyword`.
+- The 6 exclusions are honest and each states its reason: `ArrowTip` is abstract (`NotImplementedError`); `Typst` and `MathTypst` need the optional `typst` package, which is not installed; `ImageMobjectFromCamera` needs a live camera; `VMobjectFromSVGPath` needs a parsed SVG path object; `ApplyPointwiseFunctionToCenter` forwards only one of the two arguments its base requires, so construction fails before the keyword chain is reached.
+- The sample-value table rescues all nine classes the prototype could not decide — `FadeIn`, `FadeOut`, `Union`, `Intersection`, `ConvexHull`, `ConvexHull3D`, `LabeledArrow`, `LabeledPolygram` — plus `ReplacementTransform` with its two positionals. `ArrowTip`, the tenth the prototype named, stays excluded because it is abstract, not because a sample value is missing.
+- `surfaceHash dc5006bba111046888e83ea43e3eeea071789b6ea1131a8156c06a0e11ec8afb`, stable across repeated generations in one process and across processes.
+- Fixing the prototype's MRO walk mattered: taking required arguments from the first `__init__` Python actually calls, rather than from the first base that declares any, moved the generator from 95 checkable classes to 212.
+
+The three corpora that validated the prototype, re-measured against the committed implementation:
+
+- **The five real scene sources: zero findings, and coverage is total.** `templates/default-pack/circle-transformation` 11 calls / 11 keywords, `templates/default-pack/equation-reveal` 13 / 5, `templates/reference-pack/logarithms` 69 / 59, `templates/reference-pack/permutations-combinations` 63 / 41, `examples/basic-circle` 4 / 2 — **160 of 160 constructor calls and 118 of 118 keyword arguments checked**, matching the prototype's figures exactly. Asserted as an equality, so a surface regression that silently narrowed coverage fails the suite.
+- **The known-good control: zero findings**, 4 of 4 calls and 4 of 4 keywords checked.
+- **No cross-talk between rules.** Each of the nine fixtures drawn from the measured failure classes produces exactly its own rule identity and no other, asserted as set equality rather than membership.
+
+Rules, each with a fixture and an assertion on what the finding says:
+
+- `CODE_UNKNOWN_KEYWORD`: all three typos caught with a nearest spelling where one exists — `fill_colour` to `fill_color`, `fontsize` to `font_size`, and `thickness` with **no** suggestion, because nothing is close enough and a spelling is never invented. Four typo families (British spelling, dropped underscore, plural slip, spurious suffix) each caught with the right spelling.
+- `CODE_UNKNOWN_NAME`: 3 of 3. `--check-untyped-defs` is required and was the one flag that mattered: a scene's `construct` is unannotated, and mypy skips an unannotated function body by default, which hid every finding this stage exists to produce.
+- `CODE_MISSING_ARGUMENT`: `axes.plot()` missing `function`, caught.
+- `CODE_TEX_ESCAPE_CORRUPT`: the corrupt `MathTex` literal is caught, naming `\f` as the escape Python consumed. The three negative controls pass clean: a raw string, the deliberate doubled-backslash spelling, and `\sum` — an *invalid* escape, which leaves the backslash and the LaTeX intact and is therefore not a defect.
+- `CODE_PLAY_ARGUMENT_NOT_ANIMATION`: `self.play(circle)` caught and names `circle`; `self.play(Create(circle))` and an `.animate` chain are left alone.
+- `CODE_KEYWORD_IGNORED`: `self.play(..., duration=2.0)` caught as a warning suggesting `run_time`; `self.wait(duration=1.0)` is correct and silent, because `duration` is a real `Scene.wait` parameter. `Scene.play` forwards its `**kwargs` into the animation, so the play surface is unioned with `AnimationGroup`'s MRO parameters — without that, `run_time` was a false positive on two of the five real scenes.
+- `SCENE_CONSTRUCT_MISSING`, `SCENE_TIME_NEVER_ADVANCES`, `SCENE_MOBJECT_NEVER_ADDED`: each caught as a warning. The never-added rule stays quiet for all three ways a mobject is introduced (`self.add`, an introducing animation, a `VGroup` that is added).
+- `CODE_SYNTAX_INVALID`, `SCENE_CLASS_MISSING`, `CODE_IMPORT_POLICY`: each caught as blocking, with the import rule scoped as described below.
+- Folding: three identical `fill_colour` typos collapse to one finding carrying lines 7 and 8 and the symbols `second` and `third`; two *different* typos stay two findings.
+- Coverage honesty: a scene constructing `ArrowTip` reports 0 of 1 calls checked and `unknownClasses: ["ArrowTip"]`, and the summary says so, so a clean result cannot be read as a fully checked one.
+
+Contract and schema:
+
+- Every document emitted for all 14 fixtures validates against the committed `schemas/scene-code-findings.schema.json`, with `engine.manimVersion` of `0.22.0`, a 64-character `surfaceHash` matching the loaded surface, and a `surfaceClassCount` matching it.
+- `pnpm test:python` (`pytest renderer/tests`): **223 passed, 2 skipped**, run twice from a cleared surface cache with identical results. The full `pnpm check` is green end to end with the project venv on PATH; with bare system `python` it cannot run at all, because that interpreter is 3.11 and the renderer requires 3.13.
+- `pnpm lint`: 0 errors, 1 pre-existing `react-refresh/only-export-components` warning in `SequenceWorkspace.tsx`, untouched by this increment.
+- `pnpm typecheck`: clean. `pnpm test` (vitest): 101 passed across 18 files.
+- No Rust file is touched, so the cargo checks were not re-run.
+
+Measured cost (ManimCE 0.22.0, Windows 11, Python 3.13.15):
+
+- AST and keyword stages alone, on the largest real scene (158 lines, 69 constructor calls): **58 ms**.
+- With the type-checker stage: **31 s on a cold mypy cache, 1.8 s afterwards**. The cold cost is building mypy's cache over the installed ManimCE package and is paid once per machine.
+- Surface generation: **18.7 s**, then **3 ms** to read back from the disk cache. Generation is slower than the prototype's 6.5 s probe pass because it now supplies sample values and compiles LaTeX for the Tex-family probes.
+- Against a preview render of tens of seconds, a 1.8 s gate that turns an API mistake into a line number is the trade this increment exists to make. Both one-off costs are warmed in a background thread when the render queue starts, so neither is paid inside a user's first render.
+
+### What the gate does not catch, measured
+
+The gate stops the six defect classes Decision 0034 measured against real renders. It is not a guarantee that a scene renders, and the following were measured on 2026-10-17 against the committed implementation. Each one fails a real render and passes the gate clean.
+
+**1. A misspelled method or attribute on a mobject.** `circle.shfit(RIGHT)` and `circle.animate.shfit(RIGHT)` both raise `AttributeError` at render time and are reported by nothing — not the gate, and not mypy with every error code enabled. The reason is structural and is the same shape as the `**kwargs` problem that made the keyword surface necessary: **`Mobject` defines `__getattr__`**, so every type checker treats any attribute on a mobject as valid, and `_AnimationBuilder` does the same for everything after `.animate`. The runtime `__getattr__` raises rather than returning a value, so an unrecognised attribute is a real error and not a guess — which means the keyword surface's mechanism (generate the real attribute set per class, probe-verified, and track names the scene assigns itself) transfers directly. Not implemented here: there is no rule identity for it in the committed enum, and it needs its own record.
+
+**2. LaTeX that is valid Python and invalid LaTeX.** `CODE_TEX_ESCAPE_CORRUPT` only catches the case where *Python* consumed the backslash. The content itself is unchecked, so `MathTex(r"\frac{1}")`, `MathTex(r"\notacommand{x}")` and an unclosed `\begin{matrix}` all pass the gate and then fail the render with `ValueError: latex error converting to dvi`. Measured: compiling the extracted string literal on its own detects each in **about 0.9 s**, against a render of tens of seconds, and a valid string costs about 1.7 s once and is then served from Manim's own tex cache. `x^{2` is not detectable this way because LaTeX accepts it. This is likely the largest remaining source of failed renders for a mathematics tool, and it is checkable before a render; it is not implemented because it compiles LaTeX from the persistent agent, which needs its own record even though the surface generator already does the same thing.
+
+**3. Ordinary runtime and logic errors.** `VGroup(Circle())[3]`, division by zero, an arithmetic mistake, a wrong-typed argument. The type-checker stage deliberately adopts only `name-defined`, `used-before-def`, `call-arg`, `import-not-found` and `import-untyped`; `arg-type`, `union-attr` and `assignment` are excluded because they produce **5 findings across the five real scene sources and the known-good control**, all of which render correctly. Widening the adopted set to buy those checks would cost the zero-false-positive property that is the condition for the gate staying switched on.
+
+Verified end to end rather than only at the helper: `test_a_blocked_scene_never_reaches_the_renderer` submits a scene with a keyword typo through `RenderJobManager`, replaces `RenderController` with one that fails the test if `render` is ever called, and asserts the queue emits a `failed` event carrying the findings document while the renderer is never started.
+
+### The two decisions Increment 10.1 left to this one
+
+**Degradation when the type checker is absent.** The type-checker stage is skipped — not fatal — when mypy is not importable in the agent interpreter, when it exceeds its 45 s timeout, when it cannot be started, or when it exits with an internal error (any code other than 0 or 1). The gate still runs the AST and keyword stages, still produces a document and still returns a status, so a missing checker never refuses a render. The absence is recorded by **omitting `engine.typeCheckerVersion`**, which the committed schema already makes optional: a result therefore states whether it had the stage, and a clean result produced without it is not readable as a fully checked one. Measured: with the stage removed, the bad-keyword fixture is still blocked by the keyword stage alone, and the unknown-names fixture — which only the type checker can see — comes back not blocked rather than refused. Three tests cover absence, timeout and internal failure.
+
+**`mypy` in the dev extras.** Added as `mypy>=1.11` to `renderer/pyproject.toml`'s `dev` extra rather than to `dependencies`: the gate degrades without it, so it is not an import-time requirement of an installed build. 2.4.0 is what is installed. `pyright` and `ruff` were present in `.venv` from the prototype rounds and are deliberately **not** added — Decision 0034 rules both out on evidence, and leaving them uninstalled-by-contract keeps that choice auditable.
+
+### Three further decisions this increment had to make
+
+**The import-policy rule is scoped by the caller, not by its severity.** `run_gate` takes an `import_allowlist`. The composer passes FR-086's flat set, because composed scene code is bound by that policy; the render path leaves it unset. Reason: `templates/reference-pack/logarithms/scene.py` imports `numpy`, which renders fine, and the existing `validate_template_scene` already reports it as a `FORBIDDEN_TEMPLATE_IMPORT` — a pre-existing finding this increment neither introduces nor hides. Applying the allowlist to a hand-edited project scene would newly reject a render that works today, which the gate must not do. Severity stays fixed per rule; what varies is whether the rule is in scope, which is the caller's contract. The type-checker stage still catches a module that is genuinely absent on both paths, because that fails the render whatever the policy says.
+
+**A blocking finding reports the RE-09 category the render would have failed with** — `SYNTAX_ERROR`, `SCENE_CLASS_NOT_FOUND`, `UNSAFE_CODE`, `LATEX_ERROR`, `PYTHON_RUNTIME_ERROR` or `MANIM_RUNTIME_ERROR` — rather than a new category. A new one would not be in the host's `repairable_render_category` list and would silently lose the repair path, and the honest claim is that the gate reports the same failure the render would have, only in milliseconds. `CODE_IMPORT_POLICY` maps to `UNSAFE_CODE` rather than `MISSING_DEPENDENCY` because that is what RE-07's existing checker already reports for a disallowed import, it is repairable, and the repair — stop importing the module — is one a composer can actually make.
+
+**No new event name on the render channel.** The render path emits a blocking result as an ordinary `failed` job event and does not emit warnings. `agent_manager.rs`'s `is_job_event` treats an unrecognised event name carrying a `jobId` as the *response* to the pending `renderScene` request, so a `staticValidation` event would have resolved the render call with a findings document. Warnings reach the composer on the composition path, which is where FR-127 requires them; carrying them to the frontend as well needs a Rust and frontend change and belongs in its own increment.
+
+### Two defects found and fixed while implementing, both outside the specification
+
+- **Manim's logger writes to stdout**, which in the persistent agent is the JSONL protocol stream: its `RichHandler` console is attached to `sys.stdout`. Probing a Tex-family class makes it log, so a surface generation inside the agent would have corrupted the protocol. Generation now raises the `manim` logger to `CRITICAL` and redirects stdout to stderr for its duration.
+- **Generation mutates process-wide Manim state** — `config.media_dir`, and `ChangeSpeed`'s class-level `is_changing_dt` flag — so two concurrent generations corrupted each other's probes and silently produced a 207-class surface instead of 212, which was then cached and reused. Generation is now serialized under a lock, the probe is pointed at a scratch media directory and restores the previous one, class-level probe state is reset after each probe, and a surface whose exclusions name a transient environment failure is returned but **not** written to the disk cache, so one unlucky run cannot shrink coverage for every later process. A test covers the last of these.
+
+Boundary note: unchanged from Increment 10.1, and now asserted rather than only stated. Scene code is AST-checked in the persistent agent and executed only in the isolated Manim subprocess. The gate parses and walks the source; the type-checker stage hands mypy a scratch file it reads statically. The generator constructs **Manim's own** classes with its own sample values, never anything from the scene under test. The surface cache is deliberately not a project path, because the surface is a property of the installed ManimCE build rather than of any project, and `project_manager` owns project roots.
+
+Known limitation, stated rather than hidden: the "updater keyed to frame count" failure class, the fourth exit-0 case the prototype rendered, has **no rule identity in the committed enum** and is therefore not implemented. Decision 0034 names only four new rule identities and the schema's enum is closed at twelve; adding a thirteenth is a schema change and needs its own record.

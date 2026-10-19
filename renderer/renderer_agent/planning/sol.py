@@ -1421,8 +1421,19 @@ class PlanningJobManager:
                 "checkpoint": checkpoint, "stage": f"{checkpoint}-validating",
             }))
             if checkpoint == "code":
-                proposal = materialize_scene_code(params, codex_run.result)
+                proposal, findings = materialize_scene_code(params, codex_run.result)
                 (job_dir / "proposal.json").write_text(json.dumps(proposal, indent=2, ensure_ascii=False), encoding="utf-8")
+                # RE-12: the gate's result travels with the proposal, so the
+                # warnings reach the composer as advisory evidence even when
+                # nothing blocked (FR-127).
+                (job_dir / "scene-code-findings.json").write_text(
+                    json.dumps(findings, indent=2, ensure_ascii=False), encoding="utf-8"
+                )
+                if findings.get("findings"):
+                    self._emit(event(job.request_id, "stage", {
+                        "jobId": job.job_id, "kind": "planning", "runId": params["runId"],
+                        "checkpoint": checkpoint, "stage": "static-validation-warnings",
+                    }))
             elif checkpoint == "interview":
                 staged = materialize_interview(params, codex_run)
                 staged_path.write_text(json.dumps(staged, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -1441,6 +1452,11 @@ class PlanningJobManager:
             self._emit(event(job.request_id, "waitingApproval", result))
             self._emit(event(job.request_id, "completed", result))
         except (SolFailure, ComposerFailure) as exc:
+            gate_findings = getattr(exc, "findings", None)
+            if isinstance(gate_findings, dict):
+                (job_dir / "scene-code-findings.json").write_text(
+                    json.dumps(gate_findings, indent=2, ensure_ascii=False), encoding="utf-8"
+                )
             self._record_failure(execution_path, params, job, checkpoint, started, exc)
             result = {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint}
             if exc.code == "CANCELLED":
