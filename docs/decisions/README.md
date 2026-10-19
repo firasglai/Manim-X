@@ -40,3 +40,4 @@ Create a dated Markdown file here only when implementation intentionally diverge
 
 - [0024: Project soundtrack and sequence layout](0024-project-soundtrack-and-sequence-layout.md)
 - [0034: A pre-render static validation gate, generated per pinned Manim version](0034-pre-render-static-validation-gate.md)
+- [0035: Project-scoped educational planning, amending Decision 0003 on stage ownership and gate placement](0035-project-scoped-educational-planning.md)

@@ -3,6 +3,7 @@
 - Date: 2026-07-31
 - Status: accepted
 - Affected requirements: CH-01-06, FR-060-069, NFR-05, NFR-09-11
+- Amended in part by [0035](0035-project-scoped-educational-planning.md) on stage ownership and gate placement. The artifact-type freeze, the six-charter ordering, the manifest freeze and the forbidden-capability list below are unchanged.
 
 ## Context
 

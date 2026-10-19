@@ -1273,3 +1273,123 @@ Verified end to end rather than only at the helper: `test_a_blocked_scene_never_
 Boundary note: unchanged from Increment 10.1, and now asserted rather than only stated. Scene code is AST-checked in the persistent agent and executed only in the isolated Manim subprocess. The gate parses and walks the source; the type-checker stage hands mypy a scratch file it reads statically. The generator constructs **Manim's own** classes with its own sample values, never anything from the scene under test. The surface cache is deliberately not a project path, because the surface is a property of the installed ManimCE build rather than of any project, and `project_manager` owns project roots.
 
 Known limitation, stated rather than hidden: the "updater keyed to frame count" failure class, the fourth exit-0 case the prototype rendered, has **no rule identity in the committed enum** and is therefore not implemented. Decision 0034 names only four new rule identities and the schema's enum is closed at twelve; adding a thirteenth is a schema change and needs its own record.
+
+## Increment 11.1 Project-scoped educational planning — decision (ManimGX migration B0)
+
+Status: **Recorded, not implemented** (Decision 0035; amends Decision 0003 in part). Documentation only: no code, schema, charter or PRD text changes with this increment, and it adds no requirement. The requirements the recorded target state will re-scope are named in the record so the implementing change inherits the list: FR-060, FR-062, FR-065, FR-067, FR-075, FR-078, FR-079 and CH-01 through CH-06.
+
+This increment exists because of the repository's own rules rather than because of a product need. `CLAUDE.md` step 5 and `AGENTS.md` step 6 require a decision record before an implementation may diverge from a recorded decision. Track B of the ManimGX migration re-scopes the educational planning package from task scope to project scope, which diverges from Decision 0003's stage ownership and gate placement. Without this record the implementing change is unmergeable.
+
+What landed:
+
+- `docs/decisions/0035-project-scoped-educational-planning.md` — the eight-row artifact scope table (five artifacts promote to project scope, `storyboard` and `scene-spec` stay scene-scoped, `style-charter` is already project-scoped under FR-084, no artifact type is added), the post-amendment stage ownership of charters 01-06, both gates' positions **and** the exact revision set each one freezes, the mandatory scene-spec lineage field, the two questions assigned to the implementing change, and the review-burden risk with its mitigation.
+- `docs/decisions/0003-offline-specialist-charters.md` — one added line recording the partial amendment. Status stays `accepted`; the artifact-type freeze, the six-charter ordering, the manifest freeze and the forbidden-capability list are explicitly unchanged.
+- `docs/decisions/README.md` — 0035 indexed under "Specified, not yet implemented".
+- `openspec/changes/amend-planning-scope-decision/` — the OpenSpec change that owns this delta while it is in flight: proposal, design and tasks. `specs` is skipped by `skip_specs: true` because no observable behaviour changes.
+
+Checklist:
+
+- [x] Separated Decision 0003's two freezes, so the artifact-type freeze survives and only stage ownership and gate placement are amended.
+- [x] Stated scope per artifact as a table rather than as prose, because a half-promoted chain — a project `curriculum` over a task-scoped `knowledge-map` — produces silently incoherent lineage, and a table makes an omission visible.
+- [x] Stated what each gate freezes, not only where it sits. FR-067 and FR-079 revoke gates along dependency edges that now cross the project/scene boundary, and a gate whose frozen revision set is unstated cannot have its revocation behaviour specified.
+- [x] Required the scene-spec lineage field from the implementing change rather than from the later staleness change, because a field added later is a data migration over artifacts already written.
+- [x] Named the review-burden risk explicitly: a project-scoped gate approves a whole lesson plan in one decision, and a rubber-stamped project plan damages every scene instead of one.
+- [ ] Implementation: not started, deliberately. The target state lands in the `add-project-educational-package` change; nothing in this increment makes any artifact project-scoped.
+- [ ] PRD amendment: not in this increment. Per the authority split recorded in `openspec/config.yaml`, the OpenSpec change owns the delta while in flight and `docs/prd.md` absorbs it when the implementing change archives. Amending the PRD here would describe behaviour no code implements.
+
+Verification evidence:
+
+- `openspec validate amend-planning-scope-decision --strict`: passes, with one informational note that `skip_specs` is set.
+- `openspec validate --all --strict`: 2 passed, 0 failed.
+- `docs/decisions/0003-offline-specialist-charters.md`: `git diff` shows exactly one added line and no other change.
+- No file outside `docs/` and `openspec/` is touched by this increment, so no suite was re-run beyond the OpenSpec validation above.
+
+Boundary note: nothing here changes the architecture boundary. Exactly one isolated model child still runs at a time, planning or composition. The record's target state changes how often the educational call is made — once per project instead of once per scene — not how many children exist.
+
+Known consequence, stated rather than hidden: the project-scoped educational call carries one project package instead of one scene's worth of context, against a retrieval excerpt cap of 24k characters. That makes BM25S retrieval load-bearing for the educational call, not only for the composer.
+
+## A0 spike — ManimGX engine viability (ManimGX migration A0)
+
+Status: **Measurement only; three gates run, three passed. No product code, schema, charter, PRD text or requirement changes, and no OpenSpec change** — `OPENSPEC_MANIMGX.md` §8 states that A0 gets neither. Nothing under `apps/` or `renderer/` is touched. A0 is a throwaway spike whose only job is to kill the ManimGX track cheaply if the engine cannot handle the product's content; it did not.
+
+Gates 1 and 3 passed on 2026-10-19 and are already recorded in `OPENSPEC_MANIMGX.md` §2.5 and §2.6. This increment ran the three gates that are runnable on the development machine. Gate 5 — one frame rendering on the client's machine, inside his Windows VM on a Mac — **remains unrun and remains the blocker for A1**; it needs his hardware and is waiting on §11 question 1, which Mac he has. So the spike does not unblock the engine track. What it does is measure the facts A1 and A2 will be specified against, and establish that ManimGX can render the content the product ships.
+
+Environment: native Windows 11 Home 10.0.26200, x86_64, NVIDIA RTX 3050 + AMD Radeon, CPython 3.13.15, uv 0.8.15, in an isolated scratchpad venv at `C:\gxspike\.venv` outside the repository tree. The repository's own `.venv`, which holds the pinned ManimCE 0.22.0 the app still ships against, was not modified; it was read once, to compare a default `run_time`. `UV_HTTP_TIMEOUT=180` for every install (§2.2), `PYTHONUTF8=1` for every ManimGX and `ty` invocation (§2.7).
+
+### Gate 2 — port and construct coverage: PASSES
+
+`examples/basic-circle/scene.py` ported to ManimGX. It type-checks clean, inspects clean and renders. Two edits of substance: `from manim import *` -> `import manimgx as m` with `m.` prefixes, and `-ql` -> `-r 854x480 --fps 15` at the CLI. **No class, keyword or method substitution was needed.**
+
+Coverage was measured over the smoke scene plus the four bundled template scenes (`default-pack/circle-transformation`, `default-pack/equation-reveal`, `reference-pack/logarithms`, `reference-pack/permutations-combinations`), which were read for their construct inventory and deliberately **not** ported. The inventory was extracted from the sources with `grep` and then probed twice, because neither probe alone is sufficient: `hasattr` answers existence, and `ty` answers keyword and argument-type acceptance, which runtime cannot — ManimGX silently ignores a keyword it does not take.
+
+**82 constructs: 1 scene base class, 12 mobject classes, 8 animation classes, 17 direction/colour constants, 15 mobject methods, 3 scene-surface members, the `.animate` chain, 20 keyword arguments, 4 container semantics, 1 star-import side effect. 82/82 supported = 100%. Zero renamed, zero unsupported. The list of unsupported constructs is empty.** The full table is in `OPENSPEC_MANIMGX.md` §2.10.
+
+`np` is re-exported by `from manimgx import *` exactly as ManimCE does, which matters because `permutations-combinations/scene.py` calls `np.array` without importing numpy and relies on that leak.
+
+Scene duration did not shift on port: ManimGX gives the ported scene 4.00 s, and so would ManimCE 0.22.0, because CE's `Write` picks `run_time = 1 if length < 15 else 2` over submobject count (`manim/animation/creation.py:352`) and the label has 16 glyphs. One scene is not a guarantee about charter 03's duration arithmetic, but it is not evidence against it either.
+
+### Gate 4 — `ty` against three defect classes: PASSES
+
+`ty` catches **all three**, each at exit 1, and misses none:
+
+| Defect | `ty` | `manimgx render` | Only `ty` sees it |
+|---|---|---|---|
+| Unknown keyword — `m.Circle(colour=m.BLUE)` | caught, `unknown-argument`, prints the real signature | **missed**, exit 0, clean layout report, wrong video | **yes** |
+| Unknown attribute / method — `circle.set_colour(...)`, `circle.radius_in_pixels` | caught, both in one pass | caught, first only, with a `did you mean` hint | no |
+| Misspelled class — `m.Cirlce(...)` | caught, `Module manimgx has no member Cirlce` | caught, with a `did you mean Circle` hint | no |
+
+The first row is the one that justifies deleting `keyword_surface.py` rather than porting it, and it was confirmed visually rather than taken from ManimGX's documentation. The `colour=` scene renders, exits 0, reports no layout problems, and its storyboard contains **no ManimGX `BLUE` (88, 196, 221) pixels at all** where the correct scene has 1256. A hallucinated keyword produces a silently off-colour video; no runtime probe can see it.
+
+**`ty` is a separate install, not part of the ManimGX package set.** After `uv pip install manimgx==0.1.1` there is no `ty.exe` in the venv and `ty` appears nowhere in the dependency tree. This closes `OPENSPEC_MANIMGX.md` §11 question 6, which A2 was otherwise going to have to answer: A2 pins `ty==0.0.89` as its own entry. Stage cost is **0.57 s** on an 11-play scene with no cold penalty, against the 45 s timeout the mypy stage carries today.
+
+### Gate 6 — export-resolution render: PASSES
+
+Two scenes, 720p and 1080p, 30 and 60 fps, each cold and warm. **All twelve runs exit 0.** 10.80 s of video renders in 4.7 s of engine time at 1080p60 — 0.44x realtime, so §2.4's 480p figure is not a ceiling that export resolution breaks. Full matrix in `OPENSPEC_MANIMGX.md` §2.12.
+
+Two readings matter more than the headline:
+
+- **Cold ≈ warm.** Only the first `manimgx` invocation in a fresh shell pays ~1.4 s. There is no per-resolution warm-up and no shader-cache effect worth modelling.
+- **A fixed ~2 s of non-render overhead per invocation.** `wall − engine` is 1.92–2.09 s in every row regardless of scene, resolution or frame rate. For a 480p preview whose engine time is 1.1 s, interpreter and CLI start-up is two thirds of the latency the user feels. Preview responsiveness under ManimGX is an invocation-overhead and cache problem, not a render problem — which raises, not lowers, the value of the existing preview cache identity rules.
+
+### One finding the plan did not anticipate
+
+`uv pip install` **failed** into the 150-character session scratchpad path, on `annotated_doc`'s `dist-info/REQUESTED`, reporting `failed to persist temporary file: Le chemin d'accès spécifié est introuvable. (os error 3)` — Windows `MAX_PATH`, surfacing as "path not found" rather than as a length error. The venv was recreated at a short path. This is an A1 constraint: the managed runtime root must stay short, and provisioning must not report this to the user as a missing path.
+
+A second finding corrects §2.2 rather than adding to it: a clean install resolves **18 packages, not 12**. §2.2 omits `annotated-doc`, `colorama`, `isosurfaces`, `pygments` and, load-bearing, `manimgx-fonts` and `manimgx-fonts-cjk` — which are where the no-LaTeX typesetting fonts come from, so they are not optional. `RUNTIME_PACKAGES` pins all eighteen.
+
+Checklist:
+
+- [x] Isolated scratchpad venv outside the repository tree; `manimgx==0.1.1` pinned exactly; the repository `.venv` and its pinned ManimCE 0.22.0 untouched.
+- [x] Gate 2 run, with a stated denominator and a named (empty) list of unsupported constructs, rather than an unqualified percentage.
+- [x] Gate 4 run per defect class, and the runtime behaviour of each defect measured alongside `ty`, because the gate's value is the difference between the two.
+- [x] Gate 6 run cold and warm at both resolutions and both frame rates.
+- [x] `OPENSPEC_MANIMGX.md` §8 gate table, §2.13 "not yet measured", §10 risk register and §11 question 6 updated to match. New measurements added as §2.9–§2.12 rather than by editing §2.1–§2.8.
+- [ ] Gate 5: not run, deliberately. It needs the client's machine and §11 question 1 is unanswered. It stays the blocker for A1.
+- [ ] No OpenSpec change, no spec, no decision record. A0 is specified to have none, and nothing here diverges from a recorded decision.
+
+Verification evidence — every command below was run from `C:\gxspike` with `PYTHONUTF8=1`:
+
+- `uv venv --python 3.13 .venv` -> `Using CPython 3.13.15`.
+- `UV_HTTP_TIMEOUT=180 uv pip install manimgx==0.1.1` -> `Resolved 18 packages`, `Installed 18 packages`.
+- `ls .venv/Scripts/` -> no `ty.exe`; `.venv/Scripts/ty.exe --version` -> `No such file or directory`.
+- `UV_HTTP_TIMEOUT=180 uv pip install ty`; `ty --version` -> `ty 0.0.89 (82b0fd431 2026-10-16)`.
+- `ty check smoke.py` -> `All checks passed!`, exit 0.
+- `manimgx inspect smoke.py BasicCircle` -> `4.00 s, 3 plays`, `layout: no problems in 3 samples`, exit 0.
+- `manimgx render smoke.py BasicCircle -r 854x480 --fps 15` -> `BasicCircle.mp4  4.00 s, 854x480 at 15 fps (rendered in 1.2 s)`, 12955 bytes, exit 0.
+- `python -I probe_names.py` -> 56 names and the `np` star-import `PRESENT`; `missing: 1`, and that one is `numpy` under its own name, which CE does not re-export either.
+- `ty check probe_keywords.py` -> `All checks passed!` for all 82 constructs with their ManimCE keyword spellings.
+- `manimgx inspect probe_keywords.py KeywordSurface` -> all 11 plays evaluate; exit **1** on the probe's own (expected, uncomposed) layout collision. `manimgx inspect smoke.py BasicCircle` -> exit **0**. Together these re-confirm §2.6's exit-code claim, which an earlier run of this increment got wrong by reading `tail`'s status through a pipe.
+- `ty check gate4/d1_unknown_keyword.py` -> `error[unknown-argument]: Argument colour does not match any known parameter of Circle.__init__`, exit 1. `manimgx render gate4/d1_unknown_keyword.py D1 -r 854x480 --fps 15` -> exit **0**, `layout: no problems in 2 samples`.
+- `python -I colorcheck.py gate4/D1.storyboard.png BasicCircle.storyboard.png` -> correct scene `(88, 196, 221) 1256`; defect scene has no `(88, 196, 221)` entry at all.
+- `ty check gate4/d2_unknown_attribute.py` -> 2 diagnostics (`set_colour`, `radius_in_pixels`), exit 1; render -> `AttributeError`, exit 1, `hint: did you mean set_color or set_coord or get_color?`.
+- `ty check gate4/d3_unknown_class.py` -> `Module manimgx has no member Cirlce`, exit 1; render -> `AttributeError`, exit 1, `hint: ManimGX has no Cirlce; did you mean Circle?`.
+- `time ty check probe_keywords.py` x3 -> 0.579 / 0.567 / 0.565 s.
+- `time manimgx inspect probe_keywords.py KeywordSurface` -> 4.457 s cold, 3.043 s warm.
+- Gate 6 matrix: 12 renders, all exit 0, wall and engine times and byte sizes in `OPENSPEC_MANIMGX.md` §2.12. A separate three-samples-per-cell pass reproduced every figure within 0.1 s.
+- `renderer/tests` and the frontend suites were **not** re-run: this increment changes no code, only `docs/implementation-ledger.md` and `OPENSPEC_MANIMGX.md`.
+
+Unabridged console output, the probe sources and the port are in the session notes folder as `a0-spike-gates-2-4-6-raw-evidence.md`, kept out of the repository because A0 is throwaway. The probes live at `C:\gxspike\` and nothing was committed from there.
+
+Boundary note: nothing here crosses the architecture boundary, because nothing here is wired into the application. Every ManimGX and `ty` invocation was a manual CLI call in a scratchpad venv — no Tauri command, no agent session, no JSONL traffic, and no scene code executed inside a persistent agent.
+
+Known limitation, stated rather than hidden: **gate 2's 100% is a floor, not a coverage measurement of ManimGX.** The five scenes use none of the CE spellings ManimGX renamed — no `ShowCreation`, `ApplyMethod`, `ScaleInPlace`, `FadeToColor`, `MovingCameraScene`, `Group`, `arrange_submobjects`, `get_edge_center`, `rotate_about_origin`, `add_foreground_mobjects`, `tex_template`, TikZ, `\def`, manim-voiceover or manim-slides — so the port exercised the rename surface not at all. And C1 deletes four of the five sources, leaving a 10-line example as the whole denominator. The construct surface that actually decides this migration is whatever the Phase 7 composer emits, which stays unmeasurable until A3's retrieval index exists. The §10 risk row "No published list of unsupported ManimGX classes" is therefore **not** retired by this gate, and A3 remains the mitigation for it.
