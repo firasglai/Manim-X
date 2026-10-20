@@ -46,8 +46,9 @@ An exit-0 renderer SHALL NOT erase a static diagnostic about silently ignored AP
 
 - **WHEN** source contains `m.Circle(colour=m.BLUE)` against ManimGX 0.1.1
 - **THEN** static evidence identifies `colour` as an unknown keyword and retains the real
-  signature or evidenced accepted spelling, without claiming that the measured exit-0
-  render failed or that its clean layout report proves the keyword was honored
+  signature or evidenced accepted spelling, reports `CODE_UNKNOWN_KEYWORD` as a warning,
+  permits rendering and does not claim that its clean layout report proves the keyword
+  was honored
 
 #### Scenario: An unknown object member or class would fail rendering
 
@@ -86,6 +87,14 @@ rule without GX outcome evidence SHALL NOT be enabled with an invented severity.
   output
 - **THEN** the finding travels as advisory evidence, does not by itself prevent rendering
   and does not acquire blocking severity merely because the checker returned exit 1
+
+#### Scenario: An unknown keyword is the only finding
+
+- **WHEN** the verified GX type check detects the measured unknown keyword and no other
+  applicable check produces a blocking finding
+- **THEN** the result is `passed_with_warnings`, the composer receives the keyword finding
+  as advisory evidence, the proposal is not rejected for that warning and a requested
+  render is permitted to proceed despite the checker's diagnostic exit 1
 
 #### Scenario: A CE rule has no measured GX outcome
 
@@ -151,11 +160,11 @@ as a scene-code defect. CE fallback SHALL NOT claim GX static-type coverage.
 - **THEN** the available CE AST/policy checks remain effective, API coverage is explicitly
   partial/unavailable and no GX declaration identity is used to claim CE was fully checked
 
-## Specification gate
+## Acceptance conflict resolution
 
-The severity requirement above records the currently controlling Decision 0034 rule. The
-owner has been asked whether A2 should explicitly supersede it for silently ignored
-keywords to satisfy the ladder's keyword-blocking done-when. This artifact does not
-authorize that exception. Final keyword routing and implementation acceptance remain
-blocked until the choice is recorded coherently in this spec, the proposal, design and
-tasks. Structural validation of the artifacts does not resolve this policy conflict.
+On 2026-10-20 the owner selected Decision 0034's measured severity rule: keyword findings
+warn and rendering proceeds. This explicitly conflicts with the ladder's original A2
+keyword-blocking done-when. Acceptance for this change verifies detection and warning
+propagation while permitting the render; it SHALL NOT be reported as satisfying the
+original keyword-blocking condition. The design and implementation tasks retain that
+conflict for the future decision record and ledger. No severity exception is authorized.

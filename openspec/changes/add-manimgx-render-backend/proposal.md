@@ -35,10 +35,11 @@ by `ty` are the measured way to find those mistakes before rendering.
 - Layout diagnostics are a **post-render advisory channel** using the equivalent diagnostics
   already printed by `render`. Do not launch `inspect` automatically before or after each
   render. Layout warnings do not fail a successful video or invalidate its cache.
-- Severity remains evidence-based under Decision 0034. The ladder's keyword-blocking
-  acceptance conflicts with A0's exit-0 keyword measurement; its resolution is an explicit
-  owner decision before implementation, detailed in `design.md`, rather than an invented
-  claim that the keyword fails at runtime.
+- Severity remains evidence-based under Decision 0034. **Owner resolution, 2026-10-20:**
+  unknown-keyword findings warn and rendering proceeds. A0 measured the keyword rendering
+  exit 0 with wrong appearance. A2's original keyword-blocking done-when therefore remains
+  explicitly incompatible with this policy; acceptance uses detection plus warning
+  propagation, not a claim that keyword blocking was delivered. See `design.md`.
 
 ## Capabilities
 

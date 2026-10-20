@@ -192,11 +192,13 @@ calls (retrieval is separate and cannot replace deterministic validation).
 Revise `schemas/scene-code-findings.schema.json` with separate version branches: retain
 historical schemaVersion 1 documents unchanged, and emit schemaVersion 2 for A2. The v2
 engine identity requires `engineId`, `engineVersion`, `pythonVersion` and `typeChecker`
-(`ty` for the GX stage); optional `typeCheckerVersion` is present only when actually
-verified. Hash the pinned installed GX static type declarations deterministically as
+(`ty` for the GX stage, `none` when no applicable checker is selected for CE); optional
+`typeCheckerVersion` is present only when actually verified. Hash the pinned installed GX
+static type declarations deterministically as
 `typeSurfaceHash`, with a documented file selection, normalized ordering and contents.
-It identifies static declarations, not generated constructor probes. If that identity
-cannot be obtained, coverage is unavailable and no comparable successful check is claimed.
+It identifies static declarations, not generated constructor probes. Include
+`typeSurfaceHash` only when verified; if that identity cannot be obtained, coverage is
+unavailable and no comparable successful check is claimed. Do not create placeholder hashes.
 Do not fabricate v1 `surfaceHash`, class count or the old Manim version label for GX.
 
 Keep `coverage` totals and checked counts, add `typeCheckStatus` (`complete`, `partial`,
@@ -209,8 +211,9 @@ accepted spelling, not guessed intent.
 
 Add the closed rule identity `CODE_UNKNOWN_ATTRIBUTE` for measured mobject member failures;
 class-name lookup defects use `CODE_UNKNOWN_NAME`. A missing-member finding maps to
-`PYTHON_RUNTIME_ERROR` only when its measured GX execution fails as in A0. The keyword
-severity conflict below must be settled before the v2 severity contract is finalized.
+`PYTHON_RUNTIME_ERROR` only when its measured GX execution fails as in A0. In GX v2,
+`CODE_UNKNOWN_KEYWORD` is a warning and has no blocking RE-09 failure mapping; retain the
+existing v1 CE interpretation where the same identity represented a measured fatal typo.
 Preserve v1 rule meanings when reading historical documents; v2 severity is engine-specific
 evidence, not a user preference.
 
@@ -224,17 +227,27 @@ Rejected: reuse a probe hash for static types; silently reinterpret all old docu
 claim every AST call was checked when only file-level exit status is known; add a bespoke
 `staticValidation` event (the ledger records the response-routing hazard).
 
-## Implementation gate: severity conflict requiring owner resolution
+## Recorded acceptance conflict: Decision 0034 controls keyword severity
 
 Decision 0034, FR-127 and RE-12 reserve `blocking` for defects measured to fail a real
 render. A0 §2.11 measured unknown keywords producing a wrong video at render exit 0, which
 implies **warning** under that rule. Yet A2's done-when says `ty` must **block** a misspelled
 keyword before enqueue. A checker exit 1 does not resolve this: it is not a failed render.
 
-The owner has been asked to choose preservation of Decision 0034 or an explicitly recorded
-exception for silent keyword defects. No exception is authorized by this design. Finalize
-the corresponding static-validation requirement, task acceptance and decision record only
-after that answer. This is a blocking specification decision, not a deferrable open question.
+**Owner decision, 2026-10-20:** "Keep Decision 0034: keyword findings warn and rendering
+proceeds; record the A2 acceptance conflict." No severity exception is authorized. Emit
+`CODE_UNKNOWN_KEYWORD` with `warning` severity and `passed_with_warnings` when it is the
+only finding. Carry the diagnostic to the composer as advisory evidence; it neither rejects
+the proposal nor prevents a render. Keep a regression proving the render child is allowed
+to start for the isolated keyword defect while measured unknown-member/class defects block.
+
+The ladder's original keyword-blocking done-when cannot be claimed satisfied. The
+owner-selected acceptance for these artifacts is: ty detects the typo before rendering,
+reports its source/signature and warning, and rendering remains allowed. At implementation
+time record this conflict and the owner decision under `docs/decisions/` and reference it
+from the ledger. Do not edit `OPENSPEC_MANIMGX.md` in this change or silently describe the
+original condition as passing. This resolves the specification choice without changing
+the measured outcome or Decision 0034's severity principle.
 
 All other migrated heuristic severities require fresh GX render measurements. CE results
 do not prove GX behavior for missing construct, nonadvancing time, never-added objects,
@@ -264,10 +277,10 @@ the established safety policy, not new evidence that GX throws a runtime excepti
 
 ## Migration Plan
 
-1. Resolve the severity gate and verify A1 implementation prerequisites. At implementation
-   time add a decision record superseding the CE-specific portions of 0034 for GX, and any
-   authorized severity exception; do not edit the PRD or historic evidence during this spec
-   session.
+1. Verify A1 implementation prerequisites. At implementation time add a decision record
+   superseding the CE-specific probe/checker mechanism of 0034 for GX while retaining its
+   severity principle, and record the owner's keyword-warning decision and original A2
+   acceptance conflict; do not edit the PRD or historic evidence during this spec session.
 2. Introduce versioned findings/readers, replace the static stage and update engine-bound
    AST policy. Preserve C1's relocated test corpus; port fixtures without reviving templates.
 3. Add the explicit GX command/output path, UTF-8 handling and engine cache identity, keeping
