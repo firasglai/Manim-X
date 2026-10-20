@@ -30,10 +30,11 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 - [0033: Retire the manim-physics capability; Physics scenes compute their own motion](0033-retire-the-manim-physics-capability.md)
 - [0038: A0 gate 5 is assumed, not measured; the install probe and the ManimCE fallback carry the risk](0038-gate-5-client-device-assumption.md)
 - [0039: Retire both template systems; tombstone their persisted keys](0039-retire-the-template-systems.md)
+- [0040: A1 implementation proceeds on the owner's decision; the recorded gates it does not close](0040-a1-implementation-gates.md)
 
 ## Open — awaiting a decision
 
-- [0036: The licensing position of the provisioned ManimGX wheel](0036-manimgx-wheel-licensing-position.md) — decides nothing; blocks A1 implementation and distribution until the application owner answers it
+- [0036: The licensing position of the provisioned ManimGX wheel](0036-manimgx-wheel-licensing-position.md) — decides nothing; blocks distribution of any build that provisions ManimGX until the application owner answers it. Implementation proceeds under [0040](0040-a1-implementation-gates.md)
 
 ## Superseded
 

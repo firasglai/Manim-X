@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/dependency-report.schema.json",
+  "title": "Engine-aware dependency report",
+  "description": "The result of the agent's checkDependencies method, validated against this schema inside the unchanged completed envelope of agent-message.schema.json. The report is keyed by the engine the host selected rather than by a single manim module, and it carries no executable paths: the host owns those. The request itself stays parameterless, so the frontend cannot ask for a different engine.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "platform",
+    "architecture",
+    "checkedAt",
+    "engineId",
+    "engineVersion",
+    "detectedEngineVersion",
+    "hostAgreement",
+    "readyForRendering",
+    "dependencies"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "platform": { "type": "string", "minLength": 1 },
+    "architecture": {
+      "description": "The interpreter's own architecture, so an ARM64 Windows interpreter is identified rather than assumed compatible.",
+      "type": "string",
+      "minLength": 1
+    },
+    "checkedAt": { "type": "string", "format": "date-time" },
+    "engineId": {
+      "description": "The engine the host selected and passed in through the bootstrap allowlist. Null when that selection is missing or not a supported identifier, which is reported as unready rather than guessed.",
+      "oneOf": [{ "enum": ["manimgx", "manim-ce"] }, { "type": "null" }]
+    },
+    "engineVersion": {
+      "description": "The version the host's selection requires.",
+      "oneOf": [{ "enum": ["0.1.1", "0.22.0"] }, { "type": "null" }]
+    },
+    "detectedEngineVersion": {
+      "description": "What the agent actually found installed for the selected engine.",
+      "type": ["string", "null"]
+    },
+    "hostAgreement": {
+      "description": "Whether the agent's detected engine identity matches the host's selection. 'unknown' covers a missing or unsupported bootstrap selection. Only 'agreed' can be ready.",
+      "enum": ["agreed", "mismatch", "unknown"]
+    },
+    "readyForRendering": { "type": "boolean" },
+    "dependencies": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/dependency" }
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": { "properties": { "readyForRendering": { "const": true } }, "required": ["readyForRendering"] },
+      "then": {
+        "description": "Readiness needs an identified engine that host and agent agree on.",
+        "required": ["engineId", "engineVersion"],
+        "properties": {
+          "engineId": { "enum": ["manimgx", "manim-ce"] },
+          "engineVersion": { "enum": ["0.1.1", "0.22.0"] },
+          "hostAgreement": { "const": "agreed" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "engineId": { "const": "manimgx" } }, "required": ["engineId"] },
+      "then": {
+        "description": "The ManimGX path requires its checker and reports LaTeX as not applicable; it never asks for the manim module.",
+        "properties": { "engineVersion": { "const": "0.1.1" } }
+      }
+    },
+    {
+      "if": { "properties": { "engineId": { "const": "manim-ce" } }, "required": ["engineId"] },
+      "then": { "properties": { "engineVersion": { "const": "0.22.0" } } }
+    }
+  ],
+  "$defs": {
+    "dependency": {
+      "type": "object",
+      "required": [
+        "name",
+        "displayName",
+        "available",
+        "applicable",
+        "version",
+        "expectedVersion",
+        "requiredForRendering",
+        "guidance"
+      ],
+      "properties": {
+        "name": {
+          "description": "A bounded component identifier shared with runtime-status.schema.json. 'engine' is whichever engine the host selected.",
+          "enum": ["python", "engine", "support", "checker", "ffmpeg", "latex"]
+        },
+        "displayName": { "type": "string", "minLength": 1 },
+        "available": { "type": "boolean" },
+        "applicable": {
+          "description": "False for a component the selected engine does not use at all, such as LaTeX on the ManimGX path. An inapplicable component is never probed and never shown as missing.",
+          "type": "boolean"
+        },
+        "version": { "type": ["string", "null"] },
+        "expectedVersion": { "type": "string", "minLength": 1 },
+        "requiredForRendering": { "type": "boolean" },
+        "guidance": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "applicable": { "const": false } }, "required": ["applicable"] },
+          "then": {
+            "description": "An inapplicable component cannot be required, and reports neither availability nor a version.",
+            "properties": {
+              "requiredForRendering": { "const": false },
+              "available": { "const": false },
+              "version": { "type": "null" }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1162,7 +1162,7 @@ Later versions may package the Python render agent as a Tauri sidecar using PyIn
 
 On the ManimGX path, typesetting fonts arrive from the pinned `manimgx-fonts` and `manimgx-fonts-cjk` distributions and video encoding is built into the engine's native extension, so neither a LaTeX distribution nor a separate Cairo build belongs to that milestone. FFmpeg still does: the engine encodes its own renders but ships no FFmpeg binary, and export shells out to one. ManimCE packaging — Manim, FFmpeg, Cairo, fonts and LaTeX — remains a separate distribution milestone for the fallback path.
 
-Distribution also carries a licensing condition that is not a packaging detail: the ManimGX native wheels bundle x264 and are GPL-3.0-or-later as a whole, and after this migration the installer provisions that wheel on every machine. Decision 0036 records the question and the options and leaves it open. It is unresolved, and it blocks both ManimGX runtime implementation and any distribution of it.
+Distribution also carries a licensing condition that is not a packaging detail: the ManimGX native wheels bundle x264 and are GPL-3.0-or-later as a whole, and after this migration the installer provisions that wheel on every machine. Decision 0036 records the question and the options and leaves it open. It remains unresolved and it blocks distribution of any build that provisions ManimGX. Decision 0040 narrows it to distribution: the application owner decided to implement the managed ManimGX runtime of ENG-01 to ENG-11 while 0036 is open, so the implementation exists and no build carrying it is released until 0036 is answered.
 
 ---
 

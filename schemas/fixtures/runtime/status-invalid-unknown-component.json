@@ -1,0 +1,29 @@
+{
+  "ready": false,
+  "installing": false,
+  "source": "none",
+  "activeEngineId": null,
+  "activeEngineVersion": null,
+  "attemptedEngineId": null,
+  "deviceProbe": {
+    "outcome": "notRun",
+    "reason": null
+  },
+  "fallbackReason": null,
+  "version": null,
+  "missingModules": [],
+  "message": "Not ready.",
+  "components": [
+    {
+      "id": "manim",
+      "label": "Manim CE",
+      "detail": "The old flat row.",
+      "required": true,
+      "state": "missing",
+      "foundVersion": null,
+      "requiredVersion": null
+    }
+  ],
+  "checkedAt": "2026-10-20T18:00:00Z",
+  "hasLog": false
+}
