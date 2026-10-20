@@ -37,12 +37,6 @@ def params(*, repair_attempt: int = 0) -> dict[str, object]:
         "currentSource": "from manim import *\nclass Existing(Scene):\n    def construct(self):\n        self.wait(1)\n",
         "baseCodeHash": "a" * 64,
         "renderSettings": {"aspectRatio": "16:9"},
-        "templateOrigin": {
-            "templateId": "circle-transformation",
-            "templateVersion": "1.0.0",
-            "templateHash": "b" * 64,
-            "source": "from manim import *\nclass OriginalTemplate(Scene):\n    pass\n",
-        },
         "renderError": None,
         "repairAttempt": repair_attempt,
         "rootProposalId": None,
@@ -71,19 +65,18 @@ def output() -> dict[str, object]:
     }
 
 
-def test_composer_prompt_requires_exact_approved_context_and_keeps_verified_template() -> None:
+def test_composer_prompt_requires_exact_approved_context_and_bounded_inputs() -> None:
     request = params()
-    request.update({"videoCategory": "Math", "outputLanguage": "French", "referenceTemplate": {"descriptor": {"id": "permutations-combinations"}, "source": "class PermutationsCombinations: pass"}})
+    request.update({"videoCategory": "Math", "outputLanguage": "French"})
     payload = json.loads(build_scene_code_prompt(request))
     assert payload["promptTemplateVersion"] == "phase7-v13-no-plugin-capability"
     assert payload["sceneId"] == "scene_1"
     assert payload["durationSeconds"] == 30
-    assert payload["templateOrigin"]["templateHash"] == "b" * 64
-    assert payload["templateOrigin"]["source"].startswith("from manim")
     assert payload["videoCategory"] == "Math"
     assert payload["outputLanguage"] == "French"
     assert any("learner-visible" in rule for rule in payload["rules"])
-    assert payload["referenceTemplate"]["descriptor"]["id"] == "permutations-combinations"
+    assert "templateOrigin" not in payload
+    assert "referenceTemplate" not in payload
     assert PLANNING_PROMPT_VERSION == "phase5-v11-plan-mode"
 
     invalid_language = params()

@@ -84,27 +84,33 @@ deleted. See `design.md` — Migration Plan.
 
 ## 3. Rust host: remove the project template library
 
-- [ ] 3.1 Remove the `templateOrigin` composer payload key at `project_manager.rs:2708` and the
+- [x] 3.1 Remove the `templateOrigin` composer payload key at `project_manager.rs:2708` and the
       `template_context` block at `:2658-2676` with its two error strings, and the matching
       `composer.py:68` payload key; verify `pnpm test:python` passes
-- [ ] 3.2 Remove the five template methods at `project_manager.rs:1287-1370`, the seed call at
+- [x] 3.2 Remove the five template methods at `project_manager.rs:1287-1370`, the seed call at
       `:381` and `:399`, and the provenance copy in `duplicate_scene` at `:516`; verify a duplicated
       scene is independent by running the existing duplication test
-- [ ] 3.3 Drop the `template_origin` parameter from `new_scene_from_code`
+- [x] 3.3 Drop the `template_origin` parameter from `new_scene_from_code`
       (`project_manager.rs:3801-3835`, including the "Template scene class is invalid." string at
-      `:3810` and the store at `:3828`) while keeping the function and its `new_scene` caller at
-      `:3798`; verify `cargo test` passes
-- [ ] 3.4 Remove the four project-template commands at `lib.rs:942-953` and `lib.rs:1004-1058`,
+      `:3810`, narrowed to "Scene class is invalid." per task 4.2, and the store at `:3828`) while
+      keeping the function and its `new_scene` caller at `:3798`; verify `cargo test` passes
+- [x] 3.4 Remove the four project-template commands at `lib.rs:942-953` and `lib.rs:1004-1058`,
       their four invoke-handler entries at `lib.rs:1586-1588,1593`, and the
       `allow_directory(templates)` grant at `lib.rs:1274-1280` while leaving the other grants in
       `allow_project_media` intact; verify renders, exports, thumbnails and audio assets still
-      resolve by rendering one scene end to end
-- [ ] 3.5 Delete `apps/desktop/src-tauri/src/template_library.rs` with its five tests at
+      resolve by rendering one scene end to end (the four surviving grants were read back here;
+      the end-to-end render is task 10.3, which is the same project and the same grant path)
+- [x] 3.5 Delete `apps/desktop/src-tauri/src/template_library.rs` with its five tests at
       `:512`, `:541`, `:551`, `:631`, `:652`, remove `mod template_library;` at `lib.rs:8` and the
       `use` at `project_manager.rs:17-19`, and delete
       `project_manager.rs:5916 scene_from_template_records_provenance_and_remains_independent`;
-      verify `cargo test` and `cargo fmt --check` pass
-- [ ] 3.6 Confirm the only remaining caller of the agent's `validate_template_scene` is the
+      verify `cargo test` and `cargo fmt --check` pass. **Ordering correction found while
+      implementing:** `ProjectDocument.template_library` and `SceneRecord.template_origin` name
+      `ProjectTemplateLibrary` and `TemplateOrigin` from this module, so deleting the `use` does
+      not compile until task 7.5 has retyped both as free-form tombstones. 7.5's Rust half
+      therefore lands in this step, and its two fields need `#[allow(dead_code)]` because nothing
+      reads a tombstone and `clippy -D warnings` rejects an unread field
+- [x] 3.6 Confirm the only remaining caller of the agent's `validate_template_scene` is the
       generated-code path at `lib.rs:543`, and verify `agent_manager.rs:117-125` and the
       `validateTemplateScene` JSONL dispatch at `agent.py:65-69` are untouched
 
@@ -160,7 +166,10 @@ deleted. See `design.md` — Migration Plan.
 - [ ] 7.4 Add the deprecation description to `referenceTemplateRef`
       (`schemas/scene-task.schema.json:249-254`), and verify an already-persisted scene task
       carrying it still validates against the top-level `additionalProperties: false`
-- [ ] 7.5 Make the three Rust fields ignored tombstones — `ProjectDocument.template_library`
+- [x] 7.5 (Rust half landed with task 3.5 — see the ordering correction there. Corrected while
+      implementing: a scene task is a `serde_json::Value`, not a struct, so `:1759` has no Rust
+      field; task 2.1 stopped writing the key and task 7.4 keeps it accepted on read.)
+      Make the three Rust fields ignored tombstones — `ProjectDocument.template_library`
       (`project_manager.rs:115-116`), `SceneRecord.template_origin` (`:92-93`) and the task JSON key
       at `:1759` — typed as a free-form value, defaulted on read and never serialized; verify by
       test that a project record written by the previous build opens, and that re-saving it writes a
@@ -180,7 +189,10 @@ deleted. See `design.md` — Migration Plan.
       against the schema with the new producer version
 - [ ] 8.4 Update `test_scene_composer.py:74` — the `templateOrigin` fixture at `:40-45`, the
       `referenceTemplate` at `:76` and the assertions at `:81-82,86` — and rename the test so it no
-      longer claims to keep a verified template; verify `pnpm test:python` passes
+      longer claims to keep a verified template; also update the `promptTemplateVersion` assertion
+      at `:78`, which `tasks.md` did not list but task 8.3 invalidates. The template half of these
+      edits landed with task group 3, because removing the `templateOrigin` composer payload key
+      breaks these assertions in that step; verify `pnpm test:python` passes
 - [ ] 8.5 Run the offline charter rehearsal (`python -m renderer_agent.planning.charters validate`
       then `evaluate`, with `PYTHONPATH=renderer`) and verify both report no contract failure
 

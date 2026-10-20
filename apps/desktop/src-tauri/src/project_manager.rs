@@ -13,11 +13,6 @@ use crate::latex_source::{self, ApprovedLatexSourceRef};
 use crate::python_runtime;
 use crate::recent_projects;
 
-use crate::template_library::{
-    self, PreparedTemplate, ProjectTemplateLibrary, TemplateContent, TemplateLibrarySnapshot,
-    TemplateOrigin,
-};
-
 const ARTIFACT_TYPES: [&str; 8] = [
     "intent-brief",
     "source-pack",
@@ -88,8 +83,13 @@ pub struct SceneRecord {
     pub preview_path: Option<String>,
     pub final_path: Option<String>,
     pub thumbnail_path: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub template_origin: Option<TemplateOrigin>,
+    /// Deprecated tombstone. The template systems were removed in ladder step
+    /// C1, but shipped builds wrote this key, so a scene record from an earlier
+    /// build still has to deserialize. The value is free-form, never read and
+    /// never serialized, so the first ordinary save drops the key.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
+    pub template_origin: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style_charter_ref: Option<ArtifactRef>,
     pub current_code_hash: String,
@@ -111,8 +111,12 @@ pub struct ProjectDocument {
     pub updated_at: String,
     pub engine: Engine,
     pub render_settings: RenderSettings,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub template_library: Option<ProjectTemplateLibrary>,
+    /// Deprecated tombstone. Every project any shipped build created carries
+    /// this key, so it stays accepted on read; the value is free-form, never
+    /// read and never serialized, so the first ordinary save drops it.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
+    pub template_library: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_style_charter: Option<ArtifactRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -376,7 +380,6 @@ impl ProjectManager {
         let project_id = format!("project_{}", Uuid::new_v4().simple());
         let scene = new_scene(&root, "Opening Scene", 0)?;
         let initial_scene_id = scene.id.clone();
-        let template_library = template_library::initialize(&root)?;
         let document = ProjectDocument {
             schema_version: 1,
             id: project_id.clone(),
@@ -394,7 +397,7 @@ impl ProjectManager {
                 fps: 30,
                 background_color: "#000000".into(),
             },
-            template_library: Some(template_library),
+            template_library: None,
             active_style_charter: None,
             soundtrack: None,
             scene_order: vec![scene.id.clone()],
@@ -511,7 +514,6 @@ impl ProjectManager {
         fs::write(root.join(&duplicate.code_path), &code).map_err(io_error)?;
         duplicate.current_code_hash = sha256(code.as_bytes());
         duplicate.class_name = source.class_name;
-        duplicate.template_origin = source.template_origin;
         let doc = self.document_mut()?;
         doc.scene_order.push(duplicate.id.clone());
         doc.scenes.push(duplicate);
@@ -1280,89 +1282,6 @@ impl ProjectManager {
             return Err("Sequence preview escaped the project cache.".into());
         }
         Ok(path)
-    }
-
-    pub fn initialize_template_library(&mut self) -> Result<ProjectSnapshot, String> {
-        if self.document()?.template_library.is_some() {
-            return Err("This project already has an initialized template library.".into());
-        }
-        let root = self.root()?.to_owned();
-        let library = template_library::initialize(&root)?;
-        self.document_mut()?.template_library = Some(library);
-        self.persist()?;
-        self.snapshot()
-    }
-
-    pub fn template_library_snapshot(&self) -> Result<TemplateLibrarySnapshot, String> {
-        let doc = self.document()?;
-        Ok(template_library::snapshot(
-            self.root()?,
-            doc.template_library.as_ref(),
-            &doc.engine.version,
-            &doc.render_settings.aspect_ratio,
-        ))
-    }
-
-    pub fn read_project_template(&self, template_id: &str) -> Result<TemplateContent, String> {
-        let library = self
-            .document()?
-            .template_library
-            .as_ref()
-            .ok_or("This project has no initialized template library.")?;
-        template_library::read(self.root()?, library, template_id)
-    }
-
-    pub fn prepare_project_template(&self, template_id: &str) -> Result<PreparedTemplate, String> {
-        let doc = self.document()?;
-        let library = doc
-            .template_library
-            .as_ref()
-            .ok_or("This project has no initialized template library.")?;
-        template_library::prepare(
-            self.root()?,
-            library,
-            template_id,
-            &doc.engine.version,
-            &doc.render_settings.aspect_ratio,
-        )
-    }
-
-    pub fn create_scene_from_template(
-        &mut self,
-        template_id: &str,
-        title: &str,
-        expected_code_hash: &str,
-    ) -> Result<ProjectSnapshot, String> {
-        let root = self.root()?.to_owned();
-        let prepared = self.prepare_project_template(template_id)?;
-        if prepared.descriptor.code_hash != expected_code_hash {
-            return Err("Template changed after validation; reload the library and retry.".into());
-        }
-        let order = self.document()?.scenes.len();
-        let scene_title = if title.trim().is_empty() {
-            prepared.descriptor.title.as_str()
-        } else {
-            title.trim()
-        };
-        let origin = TemplateOrigin {
-            template_id: prepared.descriptor.id.clone(),
-            template_version: prepared.descriptor.version.clone(),
-            template_hash: prepared.descriptor.code_hash.clone(),
-        };
-        let scene = new_scene_from_code(
-            &root,
-            scene_title,
-            order,
-            &prepared.descriptor.scene_class,
-            &prepared.source,
-            Some(origin),
-        )?;
-        initialize_scene_spec(&root, &self.document()?.id, &scene.id)?;
-        let doc = self.document_mut()?;
-        doc.scene_order.push(scene.id.clone());
-        doc.scenes.push(scene);
-        self.persist()?;
-        self.snapshot()
     }
 
     pub fn read_artifact(
@@ -2638,25 +2557,6 @@ impl ProjectManager {
             .iter()
             .filter_map(|proposal| proposal["proposedCodeHash"].as_str())
             .collect();
-        let template_context = if let Some(origin) = scene.template_origin.as_ref() {
-            let library = self.document()?.template_library.as_ref().ok_or(
-                "The scene references a template, but the project template library is unavailable.",
-            )?;
-            let content = template_library::read(self.root()?, library, &origin.template_id)?;
-            if content.descriptor.version != origin.template_version
-                || content.descriptor.code_hash != origin.template_hash
-            {
-                return Err(
-                    "The originating template no longer matches its verified scene provenance."
-                        .into(),
-                );
-            }
-            Some(
-                json!({"templateId":origin.template_id,"templateVersion":origin.template_version,"templateHash":origin.template_hash,"source":content.source}),
-            )
-        } else {
-            None
-        };
         Ok(json!({
             "projectPath": self.root()?.to_string_lossy(),
             "projectId": self.document()?.id,
@@ -2680,7 +2580,6 @@ impl ProjectManager {
             "currentSource": source,
             "baseCodeHash": scene.current_code_hash,
             "renderSettings": self.document()?.render_settings,
-            "templateOrigin": template_context,
             "renderError": render_error,
             "repairAttempt": attempt,
             "repairHistory": task.get("repairHistory").cloned().unwrap_or_else(|| json!([])),
@@ -3770,7 +3669,7 @@ fn valid_hex_color(value: &str) -> bool {
 
 fn new_scene(root: &Path, title: &str, order: usize) -> Result<SceneRecord, String> {
     let code = "from manim import *\n\n\nclass GenScene(Scene):\n    def construct(self):\n        self.add(Text(\"New scene\"))\n        self.wait(1)\n";
-    new_scene_from_code(root, title, order, "GenScene", code, None)
+    new_scene_from_code(root, title, order, "GenScene", code)
 }
 
 fn new_scene_from_code(
@@ -3779,10 +3678,9 @@ fn new_scene_from_code(
     order: usize,
     class_name: &str,
     code: &str,
-    template_origin: Option<TemplateOrigin>,
 ) -> Result<SceneRecord, String> {
     if !valid_identifier(class_name) {
-        return Err("Template scene class is invalid.".into());
+        return Err("Scene class is invalid.".into());
     }
     let id = format!("scene_{}", Uuid::new_v4().simple());
     let code_path = format!("scenes/{id}.py");
@@ -3800,7 +3698,7 @@ fn new_scene_from_code(
         preview_path: None,
         final_path: None,
         thumbnail_path: None,
-        template_origin,
+        template_origin: None,
         style_charter_ref: None,
         current_code_hash: sha256(code.as_bytes()),
         last_render_hash: None,
@@ -5874,57 +5772,6 @@ mod tests {
         value["unexpected"] = Value::Bool(true);
         fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
         assert!(ProjectManager::default().open(&snapshot.root_path).is_err());
-    }
-    #[test]
-    fn scene_from_template_records_provenance_and_remains_independent() {
-        let temp = TestRoot::new();
-        let mut manager = ProjectManager::default();
-        let created = manager
-            .create(temp.0.to_str().unwrap(), "Templates")
-            .unwrap();
-        assert!(created.project.template_library.is_some());
-        let listed = manager.template_library_snapshot().unwrap();
-        assert_eq!(listed.templates.len(), 2);
-        let prepared = manager
-            .prepare_project_template("circle-transformation")
-            .unwrap();
-        let snapshot = manager
-            .create_scene_from_template(
-                "circle-transformation",
-                "My Circle",
-                &prepared.descriptor.code_hash,
-            )
-            .unwrap();
-        let scene = snapshot.project.scenes.last().unwrap();
-        let origin = scene.template_origin.as_ref().unwrap();
-        assert_eq!(origin.template_id, "circle-transformation");
-        assert_eq!(origin.template_hash, prepared.descriptor.code_hash);
-        assert_eq!(manager.read_scene_code(&scene.id).unwrap(), prepared.source);
-        assert!(PathBuf::from(&snapshot.root_path)
-            .join("planning/artifacts/scene-specs")
-            .join(format!("{}.json", scene.id))
-            .is_file());
-        manager
-            .write_scene_code(
-                &scene.id,
-                "from manim import Scene\nclass Changed(Scene):\n    pass\n",
-            )
-            .unwrap();
-        assert_eq!(
-            manager
-                .read_project_template("circle-transformation")
-                .unwrap()
-                .source,
-            prepared.source
-        );
-        manager.delete_scene(&scene.id).unwrap();
-        assert_eq!(
-            manager
-                .read_project_template("circle-transformation")
-                .unwrap()
-                .source,
-            prepared.source
-        );
     }
 
     #[test]

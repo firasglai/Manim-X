@@ -4,7 +4,6 @@ mod latex_source;
 mod project_manager;
 mod python_runtime;
 mod recent_projects;
-mod template_library;
 
 use agent_manager::{AgentManager, AgentStatus};
 use project_manager::{
@@ -939,75 +938,6 @@ fn create_scene(state: State<'_, ProjectState>, title: String) -> Result<Project
 }
 
 #[tauri::command]
-fn initialize_project_templates(
-    app: AppHandle,
-    state: State<'_, ProjectState>,
-) -> Result<ProjectSnapshot, String> {
-    let snapshot = state
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .initialize_template_library()?;
-    allow_project_media(&app, &snapshot)?;
-    Ok(snapshot)
-}
-
-#[tauri::command]
-fn list_project_templates(
-    state: State<'_, ProjectState>,
-) -> Result<template_library::TemplateLibrarySnapshot, String> {
-    state
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .template_library_snapshot()
-}
-
-#[tauri::command]
-fn read_project_template(
-    state: State<'_, ProjectState>,
-    template_id: String,
-) -> Result<template_library::TemplateContent, String> {
-    state
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .read_project_template(&template_id)
-}
-
-#[tauri::command]
-fn create_scene_from_template(
-    app: AppHandle,
-    agent: State<'_, AgentState>,
-    project: State<'_, ProjectState>,
-    template_id: String,
-    title: String,
-) -> Result<ProjectSnapshot, String> {
-    let prepared = project
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .prepare_project_template(&template_id)?;
-    let mut validator = agent
-        .lock()
-        .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
-    if !validator.is_running() {
-        validator.start(app)?;
-    }
-    let validation = validator.validate_template_scene(
-        prepared.source.clone(),
-        prepared.descriptor.scene_class.clone(),
-    )?;
-    if validation.get("valid").and_then(Value::as_bool) != Some(true) {
-        return Err(format!(
-            "Template source failed AST validation: {}",
-            validation.get("issues").unwrap_or(&Value::Null)
-        ));
-    }
-    drop(validator);
-    project
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .create_scene_from_template(&template_id, &title, &prepared.descriptor.code_hash)
-}
-
-#[tauri::command]
 fn update_scene(
     state: State<'_, ProjectState>,
     scene_id: String,
@@ -1184,12 +1114,6 @@ fn allow_project_media(app: &AppHandle, snapshot: &ProjectSnapshot) -> Result<()
     scope
         .allow_directory(root.join("thumbnails"), true)
         .map_err(|error| error.to_string())?;
-    let templates = root.join("templates");
-    if templates.is_dir() {
-        scope
-            .allow_directory(templates, true)
-            .map_err(|error| error.to_string())?;
-    }
     scope
         .allow_directory(root.join("assets").join("audio"), true)
         .map_err(|error| error.to_string())?;
@@ -1496,10 +1420,6 @@ pub fn run() {
             save_project,
             update_render_settings,
             create_scene,
-            initialize_project_templates,
-            list_project_templates,
-            read_project_template,
-            create_scene_from_template,
             update_scene,
             duplicate_scene,
             delete_scene,
