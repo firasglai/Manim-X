@@ -164,16 +164,16 @@ deleted. See `design.md` — Migration Plan.
 
 ## 7. Schemas: delete the descriptors, tombstone the persisted keys
 
-- [ ] 7.1 Delete `schemas/template.schema.json` and `schemas/template-library.schema.json`, and
+- [x] 7.1 Delete `schemas/template.schema.json` and `schemas/template-library.schema.json`, and
       verify no schema `$ref` and no Python or Rust loader names either file
-- [ ] 7.2 Reduce `templateLibrary` (`schemas/project.schema.json:102-130`) to a nullable value with
+- [x] 7.2 Reduce `templateLibrary` (`schemas/project.schema.json:102-130`) to a nullable value with
       a deprecation description and no inner `required` or `const`, and verify an existing
       `project.json` carrying a full `templateLibrary` object still validates under
       `Draft202012Validator`
-- [ ] 7.3 Reduce `templateOrigin` (`schemas/scene.schema.json:106-131`) the same way, and verify an
+- [x] 7.3 Reduce `templateOrigin` (`schemas/scene.schema.json:106-131`) the same way, and verify an
       existing scene record carrying `templateId` / `templateVersion` / `templateHash` still
       validates
-- [ ] 7.4 Add the deprecation description to `referenceTemplateRef`
+- [x] 7.4 Add the deprecation description to `referenceTemplateRef`
       (`schemas/scene-task.schema.json:249-254`), and verify an already-persisted scene task
       carrying it still validates against the top-level `additionalProperties: false`
 - [x] 7.5 (Rust half landed with task 3.5 — see the ordering correction there. Corrected while
@@ -184,7 +184,7 @@ deleted. See `design.md` — Migration Plan.
       at `:1759` — typed as a free-form value, defaulted on read and never serialized; verify by
       test that a project record written by the previous build opens, and that re-saving it writes a
       record with the key absent
-- [ ] 7.6 Verify `project_manager.rs:5903 project_open_rejects_unknown_schema_fields` still passes,
+- [x] 7.6 Verify `project_manager.rs:5903 project_open_rejects_unknown_schema_fields` still passes,
       so the tombstones did not weaken `deny_unknown_fields` for any other field
 
 ## 8. Charter 07 and the manifest cascade

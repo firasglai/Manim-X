@@ -5761,6 +5761,46 @@ mod tests {
     }
 
     #[test]
+    fn a_template_era_project_opens_and_the_next_save_drops_the_tombstoned_keys() {
+        // Ladder step C1 removed both template systems, but every project any
+        // shipped build created carries `templateLibrary`, and a scene created
+        // from a template carries `templateOrigin`. Both structs keep
+        // `deny_unknown_fields`, so the tombstones are what stand between this
+        // change and "my projects will not open".
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Template Era")
+            .unwrap();
+        let path = PathBuf::from(&snapshot.root_path).join("project.json");
+        let mut value: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        value["templateLibrary"] = json!({
+            "manifestPath": "templates/manifest.json",
+            "packId": "evs-default",
+            "packVersion": "1.0.0",
+            "manifestHash": "c".repeat(64),
+        });
+        value["scenes"][0]["templateOrigin"] = json!({
+            "templateId": "circle-transformation",
+            "templateVersion": "1.0.0",
+            "templateHash": "b".repeat(64),
+        });
+        fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+
+        let mut reopened = ProjectManager::default();
+        let opened = reopened.open(&snapshot.root_path).unwrap();
+        assert_eq!(opened.project.scenes.len(), 1);
+
+        let written: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(written.get("templateLibrary").is_some());
+
+        reopened.save().unwrap();
+        let resaved: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(resaved.get("templateLibrary").is_none());
+        assert!(resaved["scenes"][0].get("templateOrigin").is_none());
+    }
+
+    #[test]
     fn project_open_rejects_unknown_schema_fields() {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();

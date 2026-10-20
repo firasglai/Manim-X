@@ -250,7 +250,8 @@
                                                     "type":  [
                                                                  "object",
                                                                  "null"
-                                                             ]
+                                                             ],
+                                                    "description":  "Deprecated tombstone. Ladder step C1 removed the global reference catalog. A scene task persisted by an earlier build may carry this key, so it stays accepted under the top-level additionalProperties: false; new tasks never record it."
                                                 },
                        "sourceRefs": {
                            "type": "array",
