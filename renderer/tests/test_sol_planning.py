@@ -617,11 +617,10 @@ def test_materialized_scene_spec_uses_the_manim_pin_and_normalizes_focal_collisi
 
 def test_reuse_prompt_keeps_active_project_style_authoritative() -> None:
     request = params()
-    request.update({"taskId": "task_reuse", "runId": "task_reuse", "styleMode": "reuse", "videoCategory": "Math", "referenceTemplate": {"descriptor": {"id": "permutations-combinations"}, "source": "class PermutationsCombinations: pass"}, "activeStyleCharter": {"artifactType": "style-charter", "content": {"palette": {"tokens": []}}}})
+    request.update({"taskId": "task_reuse", "runId": "task_reuse", "styleMode": "reuse", "videoCategory": "Math", "activeStyleCharter": {"artifactType": "style-charter", "content": {"palette": {"tokens": []}}}})
     payload = json.loads(build_checkpoint_prompt(request, "production"))
     assert payload["styleMode"] == "reuse"
     assert payload["videoCategory"] == "Math"
-    assert payload["referenceTemplate"]["descriptor"]["id"] == "permutations-combinations"
     assert "style-charter.schema.json" not in payload["contentSchemas"]
 
 

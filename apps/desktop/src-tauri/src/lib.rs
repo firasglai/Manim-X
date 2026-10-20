@@ -4,7 +4,6 @@ mod latex_source;
 mod project_manager;
 mod python_runtime;
 mod recent_projects;
-mod reference_template_library;
 mod template_library;
 
 use agent_manager::{AgentManager, AgentStatus};
@@ -953,55 +952,6 @@ fn initialize_project_templates(
 }
 
 #[tauri::command]
-fn list_reference_templates() -> Vec<reference_template_library::ReferenceTemplateDescriptor> {
-    reference_template_library::list()
-}
-
-#[tauri::command]
-fn read_reference_template(
-    template_id: String,
-) -> Result<reference_template_library::ReferenceTemplateContent, String> {
-    reference_template_library::read(&template_id)
-}
-
-#[tauri::command]
-fn get_reference_template_preview(
-    app: AppHandle,
-    template_id: String,
-) -> Result<reference_template_library::ReferenceTemplatePreview, String> {
-    let preview =
-        reference_template_library::materialize(&reference_cache_dir(&app)?, &template_id)?;
-    allow_reference_preview_media(&app)?;
-    Ok(public_reference_preview(preview))
-}
-
-#[tauri::command]
-fn preview_reference_template(
-    app: AppHandle,
-    agent: State<'_, AgentState>,
-    template_id: String,
-) -> Result<reference_template_library::ReferenceTemplatePreview, String> {
-    let cache = reference_cache_dir(&app)?;
-    let mut preview = reference_template_library::materialize(&cache, &template_id)?;
-    allow_reference_preview_media(&app)?;
-    if preview.cached {
-        return Ok(public_reference_preview(preview));
-    }
-    let request = reference_template_library::render_request(&cache, &template_id)?;
-    let mut agent = agent
-        .lock()
-        .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
-    if !agent.is_running() {
-        agent.start(app.clone())?;
-    }
-    let queued = agent.render_scene(request)?;
-    preview.job_id = queued
-        .get("jobId")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    Ok(public_reference_preview(preview))
-}
-#[tauri::command]
 fn list_project_templates(
     state: State<'_, ProjectState>,
 ) -> Result<template_library::TemplateLibrarySnapshot, String> {
@@ -1128,9 +1078,6 @@ fn record_render_result(
     state: State<'_, ProjectState>,
     request: RenderRecordRequest,
 ) -> Result<ProjectSnapshot, String> {
-    if reference_template_library::is_preview_scene_id(&request.scene_id) {
-        return Err("Reference template previews are not recorded on the project.".into());
-    }
     let snapshot = state
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
@@ -1220,40 +1167,6 @@ fn export_scene_preview_to_project(
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .export_scene_preview_to_project(&scene_id)
-}
-
-fn reference_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_cache_dir()
-        .map_err(|error| error.to_string())
-}
-
-fn allow_reference_preview_media(app: &AppHandle) -> Result<(), String> {
-    let cache = non_verbatim_path(&reference_cache_dir(app)?.join("r"));
-    if cache.is_dir() {
-        app.asset_protocol_scope()
-            .allow_directory(&cache, true)
-            .map_err(|error| error.to_string())?;
-    }
-    Ok(())
-}
-
-fn public_reference_preview(
-    preview: reference_template_library::ReferenceTemplatePreview,
-) -> reference_template_library::ReferenceTemplatePreview {
-    reference_template_library::ReferenceTemplatePreview {
-        video_path: preview.video_path.map(|path| {
-            non_verbatim_path(Path::new(&path))
-                .to_string_lossy()
-                .into_owned()
-        }),
-        thumbnail_path: preview.thumbnail_path.map(|path| {
-            non_verbatim_path(Path::new(&path))
-                .to_string_lossy()
-                .into_owned()
-        }),
-        ..preview
-    }
 }
 
 fn allow_project_media(app: &AppHandle, snapshot: &ProjectSnapshot) -> Result<(), String> {
@@ -1586,10 +1499,6 @@ pub fn run() {
             initialize_project_templates,
             list_project_templates,
             read_project_template,
-            list_reference_templates,
-            read_reference_template,
-            get_reference_template_preview,
-            preview_reference_template,
             create_scene_from_template,
             update_scene,
             duplicate_scene,

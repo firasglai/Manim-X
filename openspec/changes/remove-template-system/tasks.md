@@ -57,22 +57,28 @@ deleted. See `design.md` — Migration Plan.
 
 ## 2. Rust host: remove the global reference catalog
 
-- [ ] 2.1 Remove the `referenceTemplate` planning and composer payload keys and their resolution:
-      `project_manager.rs:1544-1548`, `:1615-1617`, `:1759`, `:2230-2236`, `:2286`, `:2677-2684`,
-      `:2701`, and the `reference_template_id` field at `:169`; verify `cargo test` compiles with no
-      reference to `reference_template_library` left in `project_manager.rs`
-- [ ] 2.2 Remove the four reference commands at `lib.rs:955-1003` and their four invoke-handler
+- [x] 2.1 Remove the `referenceTemplate` planning and composer payload keys and their resolution:
+      `project_manager.rs:1544-1548`, `:1615-1617`, `:1632` (found while implementing: the
+      code-follow-up branch inherits `referenceTemplateRef` from its planning source, which
+      `tasks.md` did not list), `:1759`, `:2230-2236`, `:2286`, `:2677-2684`, `:2701`, and the
+      `reference_template_id` field at `:169`; verify `cargo test` compiles with no reference to
+      `reference_template_library` left in `project_manager.rs`
+- [x] 2.2 Remove the four reference commands at `lib.rs:955-1003` and their four invoke-handler
       entries at `lib.rs:1589-1592`, plus the three preview helpers at `lib.rs:1225-1257` and the
       preview asset-scope grant at `lib.rs:1232-1237`; verify `cargo clippy --all-targets
       --all-features -- -D warnings` is clean
-- [ ] 2.3 Delete `apps/desktop/src-tauri/src/reference_template_library.rs` with its three tests at
+- [x] 2.3 Delete `apps/desktop/src-tauri/src/reference_template_library.rs` with its three tests at
       `:263`, `:287`, `:316`, and remove `mod reference_template_library;` at `lib.rs:7` and the
       `use` at `project_manager.rs:15`; verify `cargo test` passes with the compile-time
       `include_str!`/`include_bytes!` of `templates/reference-pack/` gone
-- [ ] 2.4 Remove the GR rule string and payload key from `renderer/renderer_agent/planning/sol.py`
-      at `:549` and `:583`, and verify `pnpm test:python` passes and the planning prompt no longer
+- [x] 2.4 Remove the GR payload key from `renderer/renderer_agent/planning/sol.py` at `:549` and
+      narrow the rule string at `:583` (corrected while implementing: that one rule carries two
+      obligations, so only the reference-template sentence goes and "Treat videoCategory as
+      authoritative subject context; do not silently change the project theme." survives — the
+      same surgery FR-090 gets), and update `renderer/tests/test_sol_planning.py:620,624`, which
+      `tasks.md` did not list; verify `pnpm test:python` passes and the planning prompt no longer
       mentions a reference template
-- [ ] 2.5 Update `project_manager.rs:4777 scene_task_requests_are_exclusive_and_preserve_modify_identity`:
+- [x] 2.5 Update `project_manager.rs:4777 scene_task_requests_are_exclusive_and_preserve_modify_identity`:
       drop `reference_template_id` from the two struct literals at `:4748` and `:4850` and the GR
       assertions at `:4862-4876`; verify the test still asserts task exclusivity and Modify identity
 

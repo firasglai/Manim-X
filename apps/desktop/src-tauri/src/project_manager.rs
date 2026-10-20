@@ -12,7 +12,6 @@ use uuid::Uuid;
 use crate::latex_source::{self, ApprovedLatexSourceRef};
 use crate::python_runtime;
 use crate::recent_projects;
-use crate::reference_template_library;
 
 use crate::template_library::{
     self, PreparedTemplate, ProjectTemplateLibrary, TemplateContent, TemplateLibrarySnapshot,
@@ -166,7 +165,6 @@ pub struct StartSceneTaskRequest {
     pub target_scene_id: Option<String>,
     pub video_category: Option<String>,
     pub output_language: Option<String>,
-    pub reference_template_id: Option<String>,
     pub model: Option<String>,
     pub reasoning_effort: Option<String>,
     pub latex_source_ref: Option<ApprovedLatexSourceRef>,
@@ -1541,11 +1539,6 @@ impl ProjectManager {
         if !matches!(output_language.as_str(), "English" | "French") {
             return Err("Output language must be English or French.".into());
         }
-        let reference_template_ref = request
-            .reference_template_id
-            .as_deref()
-            .map(reference_template_library::reference)
-            .transpose()?;
         let task_id = format!("task_{}", Uuid::new_v4().simple());
         let (target_scene_id, duration_seconds) = if operation == "create" {
             let duration = request
@@ -1612,8 +1605,8 @@ impl ProjectManager {
                     .and_then(Value::as_str)
                     == Some("approved");
             if planning_is_complete {
-                if latex_source_ref.is_some() || reference_template_ref.is_some() {
-                    return Err("Code-only scene follow-ups cannot attach a new source or template reference; start a newly planned scene for that context.".into());
+                if latex_source_ref.is_some() {
+                    return Err("Code-only scene follow-ups cannot attach a new source; start a newly planned scene for that context.".into());
                 }
                 let mut task = json!({
                     "schemaVersion": 5,
@@ -1629,7 +1622,6 @@ impl ProjectManager {
                     "reasoningEffort": reasoning_effort,
                     "videoCategory": planning_source.get("videoCategory").cloned().unwrap_or(Value::String(video_category)),
                     "outputLanguage": planning_source.get("outputLanguage").cloned().unwrap_or(Value::String(output_language)),
-                    "referenceTemplateRef": planning_source.get("referenceTemplateRef").cloned().unwrap_or(Value::Null),
                     "durationSeconds": duration_seconds,
                     "targetSceneId": target_scene_id,
                     "styleMode": planning_source.get("styleMode").cloned().unwrap_or_else(|| Value::String("reuse".into())),
@@ -1756,7 +1748,6 @@ impl ProjectManager {
             "reasoningEffort": reasoning_effort,
             "videoCategory": video_category,
             "outputLanguage": output_language,
-            "referenceTemplateRef": reference_template_ref,
             "durationSeconds": duration_seconds,
             "targetSceneId": target_scene_id,
             "styleMode": style_mode,
@@ -2227,13 +2218,6 @@ impl ProjectManager {
         } else {
             Vec::new()
         };
-        let reference_template = if task["referenceTemplateRef"].is_object() {
-            let content =
-                reference_template_library::resolve_reference(&task["referenceTemplateRef"])?;
-            Some(json!({"descriptor":content.descriptor,"source":content.source}))
-        } else {
-            None
-        };
         let evidence_refs = task["retrievalEvidenceRefs"]
             .as_array()
             .cloned()
@@ -2283,7 +2267,6 @@ impl ProjectManager {
             "reasoningEffort": task.get("reasoningEffort").cloned().unwrap_or_else(|| Value::String(DEFAULT_REASONING_EFFORT.into())),
             "videoCategory": task["videoCategory"],
             "outputLanguage": task.get("outputLanguage").cloned().unwrap_or_else(|| Value::String("English".into())),
-            "referenceTemplate": reference_template,
             "notes": [],
             "sessionId": session_id,
             "renderSettings": self.document()?.render_settings,
@@ -2674,13 +2657,6 @@ impl ProjectManager {
         } else {
             None
         };
-        let reference_template = if task["referenceTemplateRef"].is_object() {
-            let content =
-                reference_template_library::resolve_reference(&task["referenceTemplateRef"])?;
-            Some(json!({"descriptor":content.descriptor,"source":content.source}))
-        } else {
-            None
-        };
         Ok(json!({
             "projectPath": self.root()?.to_string_lossy(),
             "projectId": self.document()?.id,
@@ -2698,7 +2674,6 @@ impl ProjectManager {
             "reasoningEffort": task.get("reasoningEffort").cloned().unwrap_or_else(|| Value::String(DEFAULT_REASONING_EFFORT.into())),
             "videoCategory": task["videoCategory"],
             "outputLanguage": planning_source.get("outputLanguage").cloned().unwrap_or_else(|| Value::String("English".into())),
-            "referenceTemplate": reference_template,
             "retrievalEvidenceRefs": task["retrievalEvidenceRefs"],
             "currentArtifacts": artifacts,
             "currentScenes": [{"id":scene.id,"title":scene.title,"className":scene.class_name,"order":scene.order}],
@@ -4745,7 +4720,6 @@ mod tests {
             target_scene_id,
             video_category: None,
             output_language: None,
-            reference_template_id: None,
             model: None,
             reasoning_effort: None,
             latex_source_ref: None,
@@ -4847,7 +4821,6 @@ mod tests {
                 target_scene_id: None,
                 video_category: Some("Math".into()),
                 output_language: Some("French".into()),
-                reference_template_id: Some("permutations-combinations".into()),
                 model: Some("gpt-5.6-terra".into()),
                 reasoning_effort: Some("high".into()),
                 latex_source_ref: None,
@@ -4859,21 +4832,11 @@ mod tests {
         assert_eq!(referenced_params["outputLanguage"], "French");
         assert_eq!(referenced_params["model"], "gpt-5.6-terra");
         assert_eq!(referenced_params["reasoningEffort"], "high");
-        assert_eq!(
-            referenced_params["referenceTemplate"]["descriptor"]["id"],
-            "permutations-combinations"
-        );
         let referenced_task = manager
             .read_scene_task(referenced_params["taskId"].as_str().unwrap())
             .unwrap();
-        assert_eq!(
-            referenced_task["referenceTemplateRef"]["templateId"],
-            "permutations-combinations"
-        );
         assert_eq!(referenced_task["outputLanguage"], "French");
-        assert!(referenced_task["referenceTemplateRef"]
-            .get("source")
-            .is_none());
+        assert!(referenced_task.get("referenceTemplateRef").is_none());
         let modify_params = manager
             .begin_scene_task(scene_task_request(
                 "modify",
