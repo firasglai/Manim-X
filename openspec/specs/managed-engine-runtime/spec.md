@@ -19,7 +19,7 @@ The application SHALL provision its default `manimgx` environment under a short 
 
 ### Requirement: Managed package versions are reproducible
 
-ManimGX setup SHALL install `manimgx==0.1.1` and the complete eighteen-distribution exact package set measured in `OPENSPEC_MANIMGX.md` §2.9, including `manimgx-fonts==2026.9.26.post1` and `manimgx-fonts-cjk==2026.9.26.post1`. It SHALL additionally install and verify `ty==0.0.89` as a separate dependency, plus the agent support libraries and wheel-provided FFmpeg. CE fallback SHALL retain the supported `manim==0.22.0` package set. An unsupported engine version or incomplete required package/tool set SHALL prevent readiness.
+ManimGX setup SHALL install `manimgx==0.1.1` and the complete eighteen-distribution exact package set measured in `OPENSPEC_MANIMGX.md` §2.9, including `manimgx-fonts==2026.9.26.post1` and `manimgx-fonts-cjk==2026.9.26.post1`. It SHALL additionally install and verify `ty==0.0.89` as a separate dependency, plus the agent support libraries and an FFmpeg executable. Neither the checker nor FFmpeg appears in those eighteen distributions, and the ManimGX wheel ships no FFmpeg binary: the engine encodes its own renders natively, while export invokes an `ffmpeg` executable, so readiness SHALL still require one. CE fallback SHALL retain the supported `manim==0.22.0` package set. An unsupported engine version or incomplete required package/tool set SHALL prevent readiness.
 
 #### Scenario: Clean ManimGX setup completes
 - **WHEN** ManimGX setup verifies its installed packages and tools

@@ -337,6 +337,43 @@ gate 5 is "assumed passed":
 Both are now load-bearing rather than belt-and-braces. §11 question 1 (which Mac) stays
 open, and gate 5 stays available to run the moment his machine is reachable.
 
+### 2.15 Render CLI flags and FFmpeg, measured — 2026-10-20
+
+Prompted by a review of the A1/A2 PRD absorption, which asserted two things §2 did not
+measure. A clean `manimgx==0.1.1` install into a short path (`C:\Users\Firas\gxv`) resolved
+**exactly the eighteen distributions of §2.9**, which re-confirms that list on a second
+machine-state.
+
+**The output flag exists.** `manimgx render --help` on 0.1.1:
+
+```
+-o, --output <path>      The video (.mp4). [default: <Scene>.mp4 beside the file]
+-r, --resolution WxH     Pixels, e.g. 1280x720. [default: the scene's config, 1920x1080]
+--fps <int range>        [default: the scene's config, 60 unless set]
+--preset <ultrafast|…|placebo>   [default: medium]
+--crf <float range>      [default: 23.0; 0<=x<=51]
+```
+
+The `<Scene>.mp4` default is why §2.4 produced `Reels.mp4` without naming an output. A2's
+argv — `-r WxH --fps N -o scene.mp4 --preset medium --crf 23` — is confirmed rather than
+assumed, and `--preset` / `--crf` existing as real inputs is what makes their presence in
+the RE-11 cache identity correct.
+
+**The engine encodes its own video, and ships no FFmpeg binary.** No file matching
+`*ffmpeg*` exists anywhere in that environment, and `imageio-ffmpeg` is not among the
+eighteen. With `ffmpeg` removed from `PATH` entirely, a 854x480 15 fps scene rendered
+**exit 0** to a valid 3.7 KB mp4 plus its storyboard, reporting `layout: no problems in 2
+samples`. The encoder is inside `_engine.pyd` (55.8 MB) — the same bundled x264 that creates
+the GPL-3 position of §3.6.
+
+So a ManimGX **render** needs no external FFmpeg, but the product still does: `exporting.py`
+invokes a bare `"ffmpeg"` executable for normalization and concatenation, and FR-108's
+soundtrack mux does the same. FFmpeg therefore remains a provisioned prerequisite on both
+engine paths — `imageio-ffmpeg` today — and is a separate package-set entry for the same
+reason `ty` is. A1's `design.md` already listed it correctly outside the eighteen; the
+"wheel-provided FFmpeg" phrasing that reached ENG-02, the `managed-engine-runtime` spec and
+§17.4 was wrong and has been corrected in all three.
+
 ---
 
 ## 3. Runtime environment layout
