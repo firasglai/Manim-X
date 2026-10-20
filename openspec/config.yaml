@@ -1,0 +1,90 @@
+schema: spec-driven
+
+context: |
+  Product: Educational Video Studio (EVS) - a local-first Tauri desktop app for
+  authoring Manim educational videos scene by scene. No cloud, auth, billing,
+  collaboration or multi-scene AI generation.
+
+  Active programme: the ManimGX migration. Its working plan, change ladder and
+  measured facts live in OPENSPEC_MANIMGX.md at the repository root. Read the
+  relevant section of that file plus docs/prd.md before drafting any artifact.
+
+  Architecture boundary (do not propose anything that violates it):
+    React + TS + Zustand + Monaco
+      -> bounded Tauri commands + render://job-event
+        -> Rust project_manager + agent_manager (owns canonical paths and IDs)
+          -> JSONL over one persistent stdin/stdout session (strict UTF-8)
+            -> local Python renderer_agent
+              -> offline schema + chain validation, charter rehearsal
+              -> one isolated Codex CLI child (planning OR composition)
+              -> FIFO render queue -> one isolated render subprocess
+
+  Hard rules:
+    - Frontend passes IDs only. Never expose shell, arbitrary FS, output roots,
+      template/source paths or Codex config to React.
+    - Scene code is AST-checked in the persistent agent and executed ONLY in the
+      isolated render subprocess. Never exec scene code in the persistent agent.
+    - Rust owns the active project root; native dialogs are the only user-mediated
+      path selection.
+    - The Codex child env is filtered - no API keys, tokens, secrets or
+      render-provider vars leak in. Auth is user-owned under CODEX_HOME.
+    - Preview cache identity includes code + class + mode/preset + engine identity
+      + asset metadata. A later failure never overwrites the last successful preview.
+    - Planning artifacts are immutable revisions; edits propagate staleness and
+      revoke gates. Approvals freeze exact revisions.
+      planning/tasks/<taskId>/task.json is the sole authoritative task manifest.
+    - Exactly one isolated model child at a time: planning OR composition, never both.
+
+  Repository layout:
+    apps/desktop/            React + TS + Vite frontend
+    apps/desktop/src-tauri/  Rust host (lib.rs commands, agent_manager.rs,
+                             project_manager.rs, python_runtime.rs)
+    renderer/renderer_agent/ Python agent (agent.py JSONL loop, jobs.py FIFO queue,
+                             rendering/engine.py, planning/, static_gate.py,
+                             scene_analysis.py)
+    schemas/                 Draft 2020-12 JSON Schemas - the cross-process contracts
+    charters/                specialist Markdown charters + hashed composer manifest
+    docs/                    prd.md (canonical spec), implementation-ledger.md
+                             (status + evidence), architecture.md, decisions/, likec4/
+
+  Authority split between OpenSpec and the repository's own increment workflow:
+    - An OpenSpec change owns the delta while it is in flight.
+    - On `openspec archive`, the delta is absorbed into docs/prd.md as
+      FR / RE / EX / NFR text.
+    - docs/implementation-ledger.md continues to hold status and verification evidence.
+    - Divergences from the PRD still get a record under docs/decisions/.
+
+  Checks: pnpm lint, pnpm typecheck, pnpm test (vitest), pnpm test:python (pytest),
+  pnpm check (all four). Rust: cargo fmt --check, cargo clippy --all-targets
+  --all-features -- -D warnings, cargo test (from apps/desktop/src-tauri).
+  pnpm check requires the repository .venv on PATH; a bare `python` is a system 3.11
+  that cannot run the renderer and the failure looks like a regression.
+
+rules:
+  proposal:
+    - Name the affected docs/prd.md identifiers (FR / RE / EX / NFR) explicitly.
+    - Name the OPENSPEC_MANIMGX.md change id (C1, A1, A2, A3, B0-B6, J1) this change implements.
+    - State which ladder changes block this one and which it unblocks.
+    - Call out any measured fact from OPENSPEC_MANIMGX.md section 2 the change depends on.
+  specs:
+    - Requirements are observable product behaviour, not implementation steps.
+    - Every requirement carries at least one WHEN/THEN scenario.
+    - Scenarios must state failure behaviour, not only the happy path.
+  tasks:
+    - "Group tasks by process boundary: Rust host, Python agent, schemas, frontend, docs."
+    - Every task that changes a cross-process contract names the schema file it touches.
+    - End with the verification commands that prove the change, and a task updating
+      docs/implementation-ledger.md with evidence.
+  design:
+    - Required where the how is contested; state the alternatives rejected and why.
+
+operations:
+  apply:
+    guidance:
+      - Keep the change inside its ladder step; do not pull later-phase work in.
+      - Run the repository checks before claiming a task complete.
+  archive:
+    guidance:
+      - Absorb the delta into docs/prd.md before archiving.
+      - Record status and verification evidence in docs/implementation-ledger.md.
+      - Add a docs/decisions/ record for any divergence from the PRD.

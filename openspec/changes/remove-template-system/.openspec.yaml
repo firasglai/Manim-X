@@ -1,0 +1,5 @@
+schema: spec-driven
+created: 2026-10-20
+goal: Retire the project template library and the global reference template
+  catalog, including their Manim-version-pinned descriptors, Tauri commands and
+  planning inputs
