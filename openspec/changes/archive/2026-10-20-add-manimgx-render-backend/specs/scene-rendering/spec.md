@@ -123,9 +123,12 @@ Render failures SHALL preserve RE-09's `SYNTAX_ERROR`, `SCENE_CLASS_NOT_FOUND`,
 `MANIM_RUNTIME_ERROR`, `PYTHON_RUNTIME_ERROR`, `TIMEOUT`, `CANCELLED`, `FFMPEG_ERROR`
 and `UNKNOWN_ERROR` vocabulary with useful job evidence. Engine-specific errors SHALL be
 mapped according to demonstrated causes; unfamiliar diagnostics SHALL retain their raw
-evidence without an invented cause. Preview and final deadlines SHALL retain their
-configurable 60-second and 300-second defaults. Cancellation and timeout SHALL terminate
-the child/process tree where possible and prevent partial outputs from becoming success.
+evidence without an invented cause. Preview and final deadlines SHALL retain their existing
+configurable model unchanged: a preview deadline scaled to the scene's known duration and
+clamped to a 60-second floor and a 300-second ceiling, 60 seconds when the duration is
+unknown, and a 300-second final-render default. A flat 60-second preview deadline SHALL NOT
+be reintroduced. Cancellation and timeout SHALL terminate the child/process tree where
+possible and prevent partial outputs from becoming success.
 
 #### Scenario: ManimGX cannot start or the scene references a missing asset
 
@@ -139,6 +142,14 @@ the child/process tree where possible and prevent partial outputs from becoming 
 - **WHEN** a measured GX math/typesetting failure occurs
 - **THEN** the application preserves the typesetting evidence in the compatible
   `LATEX_ERROR` category without claiming that installing system LaTeX is the remedy
+
+#### Scenario: A long scene previews under the duration-scaled deadline
+
+- **WHEN** a preview is requested for a scene whose recorded duration is 30 seconds, and
+  again for a scene whose duration is unknown
+- **THEN** the first receives the duration-scaled deadline rather than 60 seconds, the second
+  receives the 60-second unknown-duration default, and neither a valid long render nor a
+  retry of it is reported as `TIMEOUT` for using the larger budget
 
 #### Scenario: The user cancels or the deadline expires
 

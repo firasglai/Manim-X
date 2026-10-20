@@ -4,11 +4,11 @@
 
 **Document status:** Living canonical MVP specification
 **Implementation tracking:** See [`implementation-ledger.md`](implementation-ledger.md) for verified status, remaining acceptance work and deferred scope.
-**Last reconciled with the repository:** 2026-08-20
+**Last reconciled with the repository:** 2026-10-20
 **Platform:** Desktop application
 **Desktop framework:** Tauri v2
 **Frontend:** React and TypeScript
-**Render engine:** Python, Manim Community Edition and FFmpeg
+**Render engine:** Python, ManimGX as the specified default engine with Manim Community Edition as the provisioned fallback, and FFmpeg
 **Initial customer:** One known educational content creator
 **Deployment model:** Local-first, single-user desktop application
 
@@ -190,15 +190,17 @@ Phase 8 carves out a bounded soundtrack and sequence layout: one copied project 
 
 ### 8.1 First launch
 
-1. The application checks for required dependencies.
+1. The application checks for required dependencies and provisions the managed runtime for the engine it is about to activate.
 2. The user sees the status of:
 
    * Python.
-   * Manim.
+   * The active render engine and its exact supported version: ManimGX by default, ManimCE when the fallback is active.
+   * The result of the install-time ManimGX device probe.
    * FFmpeg.
-   * Optional LaTeX support.
-3. Missing dependencies are explained clearly.
-4. The user can repeat the system check after installing a dependency.
+   * Optional LaTeX support, which applies to the ManimCE fallback only. The ManimGX path requires no LaTeX distribution and is never probed for one.
+3. Missing dependencies are explained clearly. A failed device probe is reported during installation rather than at the user's first render, and its reason survives into the ordinary dependency view.
+4. When the ManimGX probe fails, the application provisions and verifies the ManimCE fallback and says which engine became active and why.
+5. The user can repeat the system check after installing a dependency.
 
 ### 8.2 Create a project
 
@@ -657,6 +659,8 @@ Local educational source paths stored in planning artifacts must be relative to 
 }
 ```
 
+`engine.name` and `engine.version` record the engine identity that was verified when the project was created: `manimgx` at its exact pin, or `manim-ce` 0.22.0 on the fallback path. The example above is a ManimCE project. Such projects stay readable and renderable through the verified fallback, and no saved project's source is converted to another engine automatically.
+
 ### 13.2 Scene
 
 ```json
@@ -737,22 +741,30 @@ Each line must contain one valid JSON object.
   "result": {
     "python": {
       "available": true,
-      "version": "3.12.4"
+      "version": "3.13.15"
     },
-    "manim": {
+    "engine": {
+      "id": "manimgx",
       "available": true,
-      "version": "0.22.0"
+      "version": "0.1.1",
+      "supportedVersion": "0.1.1"
+    },
+    "typeChecker": {
+      "available": true,
+      "version": "0.0.89"
     },
     "ffmpeg": {
       "available": true,
       "version": "7.0"
     },
     "latex": {
-      "available": false
+      "applicable": false
     }
   }
 }
 ```
+
+The result is keyed by engine identity rather than by a single `manim` module, and it carries the static type checker the validation gate depends on. `latex` is reported as not applicable on the ManimGX path and keeps its existing optional shape on the ManimCE fallback. Host and agent must agree on the engine identity; a disagreement leaves the runtime unready and is reported as such (ENG-07).
 
 ### 14.3 Render request
 
@@ -841,9 +853,9 @@ Each line must contain one valid JSON object.
 
 ### RE-01: Separate process
 
-Every Manim render must run in a separate subprocess.
+Every render must run in a separate subprocess, whichever engine is active.
 
-The render agent must never execute scene code with `exec`, `eval` or direct module imports inside the persistent agent process.
+The render agent must never execute scene code with `exec`, `eval` or direct module imports inside the persistent agent process. The same rule governs the install-time device probe of ENG-03: its content is application-owned and it runs only in an isolated child.
 
 ### RE-02: No shell execution
 
@@ -853,10 +865,13 @@ Allowed:
 
 ```python
 subprocess.Popen([
-    "manim",
+    engine_executable,
+    "render",
     scene_path,
     class_name,
-    "-ql"
+    "-r", "854x480",
+    "--fps", "15",
+    "-o", "scene.mp4",
 ])
 ```
 
@@ -864,10 +879,12 @@ Not allowed:
 
 ```python
 subprocess.Popen(
-    f"manim {scene_path} {class_name}",
+    f"{engine_executable} render {scene_path} {class_name}",
     shell=True
 )
 ```
+
+ManimGX takes an explicit resolution and frame rate (`-r WxH --fps N`) rather than ManimCE's quality flags, and an explicit `.mp4` output name inside the job directory. The ManimCE fallback keeps its own argument array. Neither engine's flags or source are sent to the other, and a failed job is never retried against the other engine.
 
 ### RE-03: Dedicated render directory
 
@@ -881,19 +898,20 @@ logs/render-jobs/job_123/
 └── temporary-media/
 ```
 
+Each job owns its copy of the scene source, its temporary output and its own stdout and stderr logs. Only that job's expected MP4 — present, non-empty, valid and inside its canonical job directory — may become its successful result. A child that exits zero without that file fails as `MANIM_RUNTIME_ERROR`, retains its output-validation evidence, and installs no other file and overwrites no previous successful output, even when a newer unrelated MP4 exists. The user's source directory is left untouched.
+
 ### RE-04: Timeout
 
 Preview renders must use a configurable timeout.
 
-Default preview timeout: 60 seconds.
-Default final-render timeout: 300 seconds.
+The preview deadline is scaled to the scene's known duration and clamped to a 60-second floor and a 300-second ceiling; where the duration is unknown it is 60 seconds (Decision 0021). The final-render default is 300 seconds. The engine migration leaves this model unchanged: a flat 60-second preview deadline is not reintroduced, and a valid long render — or a retry of one — is not reported as `TIMEOUT` for having used the larger budget.
 
 When the timeout is exceeded:
 
-* The Manim subprocess is terminated.
+* The render subprocess is terminated, with its relevant child processes where possible.
 * The job is marked as failed.
 * A timeout error is returned.
-* Temporary files are cleaned.
+* Temporary files are cleaned, and no partial output or hash becomes a success.
 
 ### RE-05: Cancellation
 
@@ -901,7 +919,7 @@ The user must be able to cancel an active render.
 
 Cancellation must:
 
-* Terminate the Manim process.
+* Terminate the render process, and its relevant child processes where possible.
 * Terminate relevant child processes where possible.
 * Mark the job as cancelled.
 * Preserve useful logs.
@@ -914,11 +932,12 @@ The render subprocess must receive a minimal environment.
 It should include only values required for:
 
 * Python.
-* Manim.
+* The active render engine.
 * FFmpeg.
-* LaTeX.
+* LaTeX, on the ManimCE fallback path only.
 * Temporary directories.
 * Font lookup.
+* Explicit UTF-8 operation. `PYTHONUTF8=1` is forced in every render child, retained even when the parent process configured another encoding, because ManimGX output was measured to arrive as mojibake without it.
 
 The subprocess must not receive:
 
@@ -926,6 +945,8 @@ The subprocess must not receive:
 * Application secrets.
 * Future SaaS authentication tokens.
 * Unrelated system configuration.
+
+Render stdout and stderr, and the evidence retained from them, must preserve UTF-8 text — accented labels, mathematical symbols and non-ASCII paths included. Child output is never copied unframed into the persistent agent's strict UTF-8 JSONL stream: it stays in the job's logs or travels as bounded framed evidence. A child that fails while printing Unicode, or that writes unexpected non-JSON console text, must leave every protocol line decodable as UTF-8 JSON and must not crash the persistent agent.
 
 ### RE-07: Basic code checks
 
@@ -978,6 +999,14 @@ The agent must classify common errors:
 * `FFMPEG_ERROR`
 * `UNKNOWN_ERROR`
 
+This vocabulary is fixed and survives the engine migration. Engine-specific diagnostics are mapped only according to demonstrated causes: an unfamiliar diagnostic keeps its raw bounded evidence instead of acquiring an invented cause, and reports `MANIM_RUNTIME_ERROR` for a known engine execution failure or `UNKNOWN_ERROR` where even the source of the failure is unknown. `UNSAFE_CODE` and `REMOTE_ASSET` remain RE-07 policy findings and are not engine failures.
+
+Three mappings are named because they are easy to get wrong:
+
+* An active engine identity that cannot be verified against the running agent runtime is `MISSING_DEPENDENCY`, with actionable readiness guidance. No scene subprocess starts, and no cache entry is reused as though that engine were verified.
+* A scene that cannot load a project-local asset is `MISSING_ASSET`.
+* A ManimGX typesetting failure keeps the compatible `LATEX_ERROR` category for its evidence but must not claim that installing a system LaTeX distribution is the remedy. ManimGX typesets through its pinned font packages and needs no LaTeX distribution.
+
 ### RE-10: Render modes
 
 The engine must support:
@@ -1001,20 +1030,28 @@ Suggested default:
 * Higher-quality encoding.
 * Intended for export.
 
+Both modes run on the host-verified active engine at its exact version. ManimGX preview is 854 × 480 at 15 frames per second; final rendering honours the project's validated resolution and its exact 24, 30 or 60 FPS selection. The engine never changes implicitly because a job failed. A verified ManimCE fallback retains its existing render and export behaviour for compatible ManimCE source, while source carrying ManimGX imports fails explicitly rather than switching engines, rewriting source or replacing retained media.
+
 ### RE-11: Render caching
 
 The application must calculate a render hash based on:
 
 * Scene code.
 * Referenced asset metadata.
-* Manim version.
+* The engine identifier **and** the engine version.
 * Render mode.
 * Width and height.
 * Frame rate.
 * Aspect ratio.
-* Renderer settings.
+* Renderer settings, including the encoding preset and CRF.
 
 When the hash matches the last successful render, the existing output may be reused.
+
+Entries written by different engines or different engine versions never compare equal, and a missing or unverified engine identity is never replaced by a shared placeholder that would permit reuse. Retained media whose hash predates engine identity, and so cannot prove the current engine and inputs, is a cache miss: the media is not deleted, and a ManimCE output is never served as a current ManimGX render.
+
+A cache hit requires all three of current applicable static validation under RE-12, an exact identity match, and an existing valid successful output. It must start no render or inspection child. Preview and final media stay distinct. Where a validation stage was unavailable, the hit reports that coverage limit instead of presenting itself as a complete check, and a matching entry whose MP4 is missing or invalid is treated as a miss without discarding another retained successful output.
+
+A new output and its successful hash become authoritative only once the new job succeeds and its expected output is validated and installed. Static rejection, runtime failure, timeout, cancellation, missing output and installation failure each retain the last successful preview or export under its original identity, and an old preview whose inputs no longer match stays visibly stale.
 
 ### RE-12: Pre-render static validation gate
 
@@ -1022,26 +1059,39 @@ Before a render is queued, and before the render cache in RE-11 is consulted, th
 
 The gate runs in the persistent agent on the AST. Nothing in the scene under test is imported or executed to produce its result, so scene code still executes only in the isolated Manim subprocess.
 
-The gate has three stages:
+On the ManimGX path the gate has two stages:
 
-* The RE-07 AST checks: syntax, scene class, class name and banned constructs.
-* A type-checker stage covering unknown names and missing required arguments, resolved against the pinned ManimCE surface.
-* A keyword stage covering constructor keyword arguments, resolved against the generated keyword surface in FR-128, plus the Manim-specific rules that no type checker can express — a bare mobject passed to `self.play`, a `MathTex` or `Tex` string literal whose backslash escapes are silently consumed by Python, a keyword that `Scene.play` accepts and ignores, a scene whose time never advances, and a mobject animated but never added.
+* The RE-07 AST checks: syntax, scene class, class name and banned constructs, together with the caller-scoped FR-086 import policy. A permitted `manimgx` import is not rejected for being the selected engine, and the composition-only allowlist is not newly imposed on a hand-edited scene that violates none of RE-07's banned constructs.
+* A static type stage, resolved against ManimGX's own shipped type declarations at the verified engine version and run by the pinned checker of FR-128. One pass covers unknown names, missing required arguments, unsupported constructor keywords, unknown mobject attributes and methods, and misspelled class names.
+
+The retired ManimCE arrangement — a type-checker stage over the pinned ManimCE surface plus a keyword stage over a runtime-generated keyword surface and the ManimCE-specific rules no type checker could express — remains the meaning of findings produced before the migration. ManimGX silently ignores constructor keywords it does not accept, so no runtime probe can generate a sound keyword surface for it; its shipped static types replace that stage rather than being added beside it.
 
 Every finding carries a rule identity from a closed set, a severity, a line number and, where the AST makes it recoverable, the scene's own identifier for the object concerned.
 
 Severity is fixed per rule:
 
-* `blocking` is reserved for defects measured to fail a real render. A blocking finding prevents the render from being queued.
+* `blocking` is reserved for defects measured to fail a real render. A blocking finding prevents the render from being queued and prevents a composed proposal from reaching enqueue.
 * `warning` is for defects measured to render successfully with wrong output. A warning never prevents a render; it travels to the composer as advisory evidence.
+
+Severity requires engine-specific evidence. Except for the RE-07 safety policy, a ManimGX rule is `blocking` only where the defect it represents was measured to fail a real ManimGX render, and `warning` where it was measured to render successfully with wrong output. The checker's own exit status is not evidence of a failed render: an unsupported constructor keyword is reported at checker exit 1 and still renders, so it is a warning and the render proceeds (Decision 0037). A rule migrated without a measured ManimGX outcome is not enabled with an invented severity; it stays unaccepted until its ManimGX fixture and known-good control are measured.
 
 Identical defects at several sites are reported once, with the remaining sites listed on the single finding.
 
-The gate must report its own coverage: how many constructor calls and keyword arguments it checked, and which classes it could not check. A clean result must not be presentable as a fully checked one when coverage was partial.
+The gate must report its own coverage: how many constructor calls and keyword arguments it checked, how many of them it could prove, and which classes or dynamic call forms it could not check. A clean result must not be presentable as a fully checked one when coverage was partial, and an empty diagnostic list is not full validation.
+
+A missing, mismatched, disabled, timed-out, unstartable or internally failing type checker leaves the available AST checks active and reports incomplete coverage with its reason. Unavailable tooling is never reported as a complete pass and never masquerades as a defect in the scene's own code: rendering proceeds unless an available check independently blocks it. Where diagnostics are produced but some output cannot be interpreted safely, the raw bounded UTF-8 evidence is retained, coverage is incomplete rather than clean, and any successfully parsed blocking finding still prevents execution. A ManimCE fallback render never claims ManimGX static-type coverage.
 
 The gate is not a security boundary. RE-07's statement that the checks are not a complete security sandbox continues to apply to the gate as a whole.
 
-The result is a `scene-code-findings` document and travels over JSONL like every other agent document.
+The result is a `scene-code-findings` document and travels over JSONL like every other agent document, on an existing lifecycle event so a pending render call is never resolved by a spurious event name.
+
+### RE-13: Layout diagnostics are post-render advisory evidence
+
+ManimGX prints its layout findings — intersecting or off-frame objects, with source locations and the author's own variable names where it provides them — from the same `render` invocation that produces the video, and writes a storyboard image beside it.
+
+Those findings are retained as advisory evidence with the job's logs. A layout problem alone never turns a successful valid video into a failed render, never blocks export and never erases a retained preview. Normal rendering must not spend a second invocation on a separate inspection pass. Layout text the application cannot interpret is kept as the original UTF-8 log rather than reported as a clean inspection, and the video is neither rejected nor re-rendered in order to interpret the report.
+
+An isolated inspection run exits 1 when layout problems exist, while the corresponding render exits 0 and produces a valid video. That exit code is layout evidence, not an RE-09 runtime failure. No layout-checker interface and no automatic layout repair loop is introduced.
 
 ---
 
@@ -1049,7 +1099,7 @@ The result is a `scene-code-findings` document and travels over JSONL like every
 
 ### EX-01: Scene validation
 
-Every scene must have a successful final render before export. Export uses saved source code in visible order. If editor buffers are dirty, the UI offers one confirmed Save All operation and aborts before rendering if any scene cannot be saved. A `modified` scene status means its preview is stale and does not by itself block final export.
+Every scene must have a successful final render, produced by the host-verified active engine, before export. Export uses saved source code in visible order. If editor buffers are dirty, the UI offers one confirmed Save All operation and aborts before rendering if any scene cannot be saved. A `modified` scene status means its preview is stale and does not by itself block final export.
 
 Final output presets are 1280 x 720 or 1920 x 1080 for 16:9, 720 x 1280 or 1080 x 1920 for 9:16, and 720 x 720 or 1080 x 1080 for 1:1, at exactly 24, 30 or 60 FPS. Existing valid custom resolutions with a short edge of at least 720 pixels remain valid; older lower-resolution settings are upgraded through confirmed export preflight. Preview quality remains independent and bounded to 854 x 480 at 15 FPS.
 
@@ -1094,7 +1144,9 @@ Successful results are appended atomically to `exports/export-history.json`; tim
 
 ### EX-06: Failure behavior
 
-A failed export must not delete the last successful project export.
+A failed export must not delete the last successful project export. A failure in any scene's final render, or in FFmpeg normalization or concatenation, stops the export with the relevant structured scene error or `FFMPEG_ERROR` and never records a partial project export as a success.
+
+Changing the render engine changes nothing else in this section. EX-01 to EX-05, EX-07 and EX-08 keep their behaviour exactly: the selected engine's final renders feed the same dirty-buffer preflight, the same normalization to consistent resolution, frame rate, codec and pixel format, the same visible ordering, the same recorded result and history, the same soundtrack mux and the same duration-neutral transitions.
 
 ### EX-07: Soundtrack mux
 
@@ -1113,9 +1165,11 @@ Joins between ordered scenes are Cut, Fade or Crossfade. Default is Cut. Fade an
 During development, the application may rely on system-installed:
 
 * Python.
-* Manim.
+* A render engine: ManimGX, or ManimCE on the fallback path.
 * FFmpeg.
-* LaTeX.
+* LaTeX, which only ManimCE needs.
+
+A development interpreter is subject to the same engine checks as the managed runtime (ENG-10). Being a development machine does not excuse an unverified interpreter.
 
 ### 17.2 Dependency checker
 
@@ -1125,7 +1179,8 @@ The application must show:
 * Availability.
 * Detected version.
 * Required version range.
-* Human-readable setup guidance.
+* The active engine identifier, and the reason a fallback is active where one is.
+* Human-readable setup guidance, sanitized and free of host paths.
 
 ### 17.3 Initial supported environment
 
@@ -1138,11 +1193,15 @@ Recommended first target:
 
 Supporting both operating systems at the beginning will increase packaging and testing effort.
 
+ManimGX 0.1.1 publishes a `win_amd64` wheel and no `win_arm64` wheel, and its Windows renderer requires a usable Direct3D 12 device: there is no Windows CPU renderer to fall back to, because the software renderer ships only in the Linux wheels. The supported Windows environment is therefore a compatible x64 interpreter on a machine with a usable Direct3D 12 device, established by the install-time probe of ENG-03 rather than assumed. Where that device is absent, the supported configuration is the provisioned ManimCE fallback.
+
 ### 17.4 Future packaging
 
 Later versions may package the Python render agent as a Tauri sidecar using PyInstaller.
 
-Manim, FFmpeg, Cairo, fonts and LaTeX packaging should be treated as a separate distribution milestone.
+On the ManimGX path, FFmpeg arrives with the wheel set and typesetting fonts arrive from the pinned `manimgx-fonts` and `manimgx-fonts-cjk` distributions, so neither a LaTeX distribution nor a separate Cairo build belongs to that milestone. ManimCE packaging — Manim, FFmpeg, Cairo, fonts and LaTeX — remains a separate distribution milestone for the fallback path.
+
+Distribution also carries a licensing condition that is not a packaging detail: the ManimGX native wheels bundle x264 and are GPL-3.0-or-later as a whole, and after this migration the installer provisions that wheel on every machine. Decision 0036 records the question and the options and leaves it open. It is unresolved, and it blocks both ManimGX runtime implementation and any distribution of it.
 
 ---
 
@@ -1329,9 +1388,33 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 ### Dependencies
 
-**FR-050** The application checks required dependencies.
-**FR-051** The user receives clear feedback about missing tools.
-**FR-052** Rendering is disabled when required dependencies are unavailable.
+**FR-050** The application checks the dependencies required by the engine it has selected, and the host and the agent report the engine identifier, the detected and required engine version, Python compatibility, FFmpeg availability, the static type checker and agent support readiness consistently.
+**FR-051** The user receives clear feedback about missing tools, including which engine is active and why a fallback was activated. Guidance is sanitized and exposes no host paths.
+**FR-052** Rendering is disabled when the active runtime is unready. The availability of one engine never satisfies a selection of the other, and a disagreement between the host's selection and the agent's detected engine identity leaves the runtime unready rather than enabling rendering from either result alone.
+
+### Per-engine managed runtime
+
+**ENG-01** The managed Python runtime is provisioned per engine under a short, application-owned `runtime/envs/<engineId>` root: `manimgx` by default, `manim-ce` when the device probe of ENG-03 fails. Each environment owns its interpreter and its engine package set. Provisioning leaves system Python, saved projects and any previously verified environment for the other engine unchanged, and a failure to create or complete one environment is identified as that engine's failure without being marked ready.
+
+**ENG-02** ManimGX setup installs `manimgx==0.1.1` and the complete eighteen-distribution exact package set measured for it, including `manimgx-fonts` and `manimgx-fonts-cjk`, which supply the typesetting fonts and are not optional. It additionally installs and verifies the static type checker `ty==0.0.89` as a separate entry, because ManimGX does not depend on it and installs no checker binary, together with the agent support libraries and the wheel-provided FFmpeg. The ManimCE fallback retains the supported `manim==0.22.0` package set. An unsupported engine or checker version, or an incomplete required package, font or tool set, prevents readiness: a successful import is not accepted as proof of a complete runtime.
+
+**ENG-03** Before ManimGX is activated, setup completes a bounded, isolated one-frame render of application-owned probe content in the candidate environment and verifies the resulting frame. An import, a version response or an assumption about the client's machine never substitutes for that test. On Windows, success requires a usable Direct3D 12 device, and the application does not promise a Windows CPU renderer. Probe output stays local and outside the user's project. A probe that crashes, reports no usable device, times out or exits without a valid frame fails ManimGX setup visibly, during installation, with an actionable device message, rather than deferring the discovery to the user's first render.
+
+**ENG-04** On device-probe failure the application provisions and verifies the `manim-ce` environment, records ManimCE 0.22.0 as active only after that verification, and retains the ManimGX failure reason, which stays available after a restart. The fallback is visible to the user. A failed download, an invalid package set or a user cancellation is never relabelled a successful device fallback. Where the fallback itself fails, both the device failure and the fallback failure are reported, readiness stays false, and retry or repair is offered without claiming an active usable engine.
+
+**ENG-05** Only a verified engine selection is recorded, and the selected environment is revalidated on restart: the presence of a directory is not a selection. A failed or cancelled replacement preserves the last verified selection while it remains usable; an interrupted setup or an invalid recorded selection leaves setup blocked with recovery guidance rather than reporting a partial runtime ready. Repair stays confined to application-owned runtime storage and never deletes saved scenes, previews, exports or approvals.
+
+**ENG-06** Installation failures are bounded and accurately explained. Package downloads use a 180-second HTTP timeout rather than the 30-second default, because a required distribution was measured to exceed it, and a response arriving inside the larger budget is allowed rather than failed at the old deadline. The runtime root stays short and its Windows path budget is checked: a path-length failure matching the measured temporary-file persistence error is explained as a Windows path-length problem, with short-location recovery guidance and retained logs, never as a missing directory the user should create. An unsupported Windows interpreter architecture is identified before an unavailable wheel is attempted, and ARM64 support is neither claimed, built from source nor assumed through emulation. Cancelling an in-progress probe terminates its process and relevant children, retains logs, activates no engine and does not start the fallback as though cancellation were a device incompatibility.
+
+**ENG-07** Dependency readiness follows the selected engine. ManimGX readiness requires its supported engine, checker and package set together with a successful install-time device result, and the availability of ManimCE alone never satisfies it. The managed Python 3.13 baseline is not silently raised to 3.14, and a Python below ManimGX's 3.13 requirement is rejected. Where the host's selection and the agent's detected engine identity or required dependencies disagree, the runtime is unready and the disagreement is reported.
+
+**ENG-08** On the ManimGX path, setup and dependency checking neither probe for a LaTeX executable nor require or install a LaTeX distribution: the pinned font packages supply the measured typesetting prerequisites, and no missing-LaTeX warning is shown. The ManimCE fallback retains its existing optional LaTeX check and guidance, identifying LaTeX as optional for ManimCE and explaining that ManimCE scenes needing it require an installation. The absence of that requirement on the ManimGX path is never presented as proof that every ManimCE mathematical scene can render.
+
+**ENG-09** The first-run stepper distinguishes engine installation, device probing, fallback provisioning, verification and terminal outcomes, and keeps probe failure, cancellation and fallback failure distinguishable from one another. It identifies the active engine and preserves the fallback explanation in the ordinary dependency and status view after setup closes. Completion means the activated runtime passed verification, not that packages downloaded: where downloads finished but verification has not succeeded and no fallback has completed, no ready outcome is shown, the failing or in-progress stage stays visible, and the user can retry, repair or cancel.
+
+**ENG-10** The persistent agent starts only with an interpreter verified for the host-selected engine at its supported version. Explicit overrides and managed, development and system candidates are all subject to the same engine checks, so an unverified candidate is rejected for that selection and its contents are left unchanged. A legacy managed ManimCE environment stays available without being relabelled ManimGX or destructively migrated, a recorded selection is not overridden silently by another interpreter that happens to exist, and a missing or invalid selection requires explicit setup recovery rather than an unverified fallback.
+
+**ENG-11** The frontend receives bounded engine identifiers, versions, component states and sanitized guidance, and never selects runtime roots, interpreters, probe source or output paths. Rust owns runtime and project path resolution, and no arbitrary shell or filesystem command is exposed. A caller that supplies a runtime root, interpreter path, unsupported engine identifier, output root, shell text or probe source is rejected without a process being launched or a caller-selected file being written. Probe scene code executes only in an isolated child invoked with an argument array, a filtered environment, a timeout and cancellation, never inside the persistent agent; a probe that crashes or writes arbitrary output has that output captured as local diagnostic evidence, leaves the JSONL transport intact and crashes neither the desktop nor the agent. Diagnostic logs are reachable through a bounded application-owned action that exposes no host paths.
 
 ### Typed planning and approval
 
@@ -1382,7 +1465,7 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 **FR-085** Every new scene-specification revision contains contiguous numbered phases, normalized spatial areas, phase-linked timeline actions and bounded assets/dependencies in addition to objects, constraints, citations and acceptance checks.
 
-**FR-086** Application-owned validation requires phase and timeline duration agreement, valid object/area references, safe-frame bounds, project-relative asset paths, approved theme tokens, the project Manim version and no third-party runtime package at all. There is no exception: `resources.runtimeCapabilities` must be empty, and both planning validation and composition reject a non-empty list (Decision 0033). A recoverable area edge overflow may be deterministically clamped to the approved safe frame before hashing and persistence and must be recorded as an application adjustment; inverted, empty or wholly off-frame areas remain rejected.
+**FR-086** Application-owned validation requires phase and timeline duration agreement, valid object/area references, safe-frame bounds, project-relative asset paths, approved theme tokens, the project engine identity and version and no third-party runtime package at all. There is no exception: `resources.runtimeCapabilities` must be empty, and both planning validation and composition reject a non-empty list (Decision 0033). A recoverable area edge overflow may be deterministically clamped to the approved safe frame before hashing and persistence and must be recorded as an application adjustment; inverted, empty or wholly off-frame areas remain rejected.
 
 **FR-087** Accepted AI-generated scenes record the exact style artifact ID, revision and hash. Activating a newer theme marks only older AI-managed lineage as theme-outdated and offers explicit single-scene Modify tasks; it never rewrites source or deletes media.
 
@@ -1470,9 +1553,9 @@ FR-100 to FR-106 defined the render-aware visual QA critic. They are retired: se
 
 **FR-126** Settings > Agent engine selects the default engine for new scene chats: Codex CLI (`gpt-5.6-sol`, `gpt-5.6-terra`) or Claude Code CLI (`claude-sonnet`, `claude-opus`), plus a default effort. The choice is a global application setting owned by Rust, validated so the model belongs to the engine, and defaults to Codex / `gpt-5.6-sol` / `medium`. The model ID selects the engine at run time; existing tasks keep their frozen model. Claude Code runs headless with no tools, safe mode, no MCP, a schema-bound structured response and the same credential-free child environment as Codex. Settings checks each CLI's version, required flags and login, and never starts login or accepts credentials (Decision 0029).
 
-**FR-127** Before a render is queued, application-owned validation runs the pre-render static validation gate of RE-12 over the scene code and produces a `scene-code-findings` document. A blocking finding prevents the render from being queued and is returned to the composer with its rule identity, line number, the scene's own identifier for the object concerned and, for a keyword defect, the nearest accepted spelling. A warning never prevents a render and is carried to the composer as advisory evidence. Severity is fixed per rule by measurement against real render outcomes and is not user-configurable. The gate reports its own coverage, so a clean result is never presentable as a fully checked one when the keyword surface did not cover the scene (Decision 0034).
+**FR-127** Before a render is queued, before the RE-11 cache is consulted and before a composed proposal is returned for enqueue, application-owned validation runs the pre-render static validation gate of RE-12 over the scene code and produces a `scene-code-findings` document. A blocking finding prevents the render from being queued and prevents the proposal from reaching enqueue; it is returned to the composer with its rule identity, line number, the scene's own identifier for the object concerned and, where the static surface makes it recoverable, the real signature or the accepted spelling. A warning never prevents a render and is carried to the composer as advisory evidence; a result whose only findings are warnings is `passed_with_warnings`. Severity is fixed per rule by measurement against real render outcomes and is not user-configurable. Every result records its source hash, selected class, engine identifier and version, the actual checker and its version where available, and the identity of the static surface checked against, together with total versus provably checked calls and keywords and the status and reason of any incomplete stage, so a clean result is never presentable as a fully checked one. Identical defects at several sites fold into one finding with the remaining sites listed. Findings documents produced before the migration keep their original identities and meaning: a ManimGX result never relabels itself as the retired runtime-generated surface, and results from different engines, static surfaces or checkers are not comparable (Decision 0034, Decision 0037).
 
-**FR-128** The keyword surface the gate checks against is generated from the pinned ManimCE build, never hard-coded. Generation walks each class's method resolution order, unions the named parameters of every `__init__`, and admits a class only once a bogus-keyword probe has proved that the class rejects unknown keywords. A class whose probe fails or cannot decide is excluded from checking and reported as unchecked rather than guessed at. The surface is content-hashed and carries the Manim version it was generated from; a findings document records that identity, and results generated against different surfaces are not comparable. Raising the Manim pin regenerates the surface (Decision 0034).
+**FR-128** The static surface the gate checks against is ManimGX's own shipped type declarations at the verified engine version, checked by `ty` at its exact pin. It is never hard-coded and never generated by probing the runtime. For ManimGX the stage must identify an unsupported constructor keyword, an unknown mobject attribute or method, and a misspelled class name, each with its source location and symbol where statically recoverable, retaining the supported signature or accepted spelling where the declarations provide it. A renderer that exits zero does not erase a static diagnostic about silently ignored API usage: ManimGX accepts and ignores constructor keywords it does not support, so `m.Circle(colour=m.BLUE)` renders successfully with the wrong appearance and a clean layout report, and the finding stands as a warning that permits the render. A call whose bindings or keyword expansion static analysis cannot prove against those declarations is recorded as unchecked or partially checked; no signature or spelling is invented for it. The retired ManimCE keyword surface — generated by walking each class's method resolution order, unioning the named parameters of every `__init__`, and admitting a class only once a bogus-keyword probe proved that it rejects unknown keywords — is not ported, because ManimGX rejects nothing and the probe would therefore admit no classes. Findings generated against that surface remain readable as historical ManimCE evidence with their original content hash and Manim version (Decision 0034, Decision 0037).
 
 **SEQ-09** Sequence timeline duration is computed from picture end plus a fixed tail. It is frozen for the duration of an audio drag gesture so the offset cannot alter the scale that measures its own drag.
 
@@ -1901,6 +1984,12 @@ Success criterion: with one soundtrack attached and a non-zero offset, the audio
 Deliverables: drag a scene block along the video track to change the picture order, with midpoint-based drop positioning and an insertion indicator; one press serving both reorder and seek through a movement threshold; the complete new id order submitted to the existing `reorder_scenes` command; sequential re-pinning of explicit slot starts so pinned absolute times cannot contradict the dropped order; the Increment 8.3 review fixes recorded in Decision 0027.
 
 Success criterion: the user drags a generated scene into a new position on the timeline, the picture order changes and persists, transitions follow their scenes, a short press still seeks, and Render preview and Export produce the new order with no other change to encoded output.
+
+### ManimGX engine migration A1 and A2 — specified, not implemented
+
+The archived OpenSpec changes `add-manimgx-runtime-environment` (A1) and `add-manimgx-render-backend` (A2) are absorbed into this document as the specified behaviour of the product: section 8.1, section 13.1, section 14.2, RE-01 to RE-13, section 16, sections 17.1 to 17.4, FR-050 to FR-052, ENG-01 to ENG-11, FR-086, FR-127 and FR-128.
+
+**No part of either change is implemented.** The managed runtime still provisions ManimCE 0.22.0 and requires the `manim` module, the renderer still invokes ManimCE, and the static gate still loads the runtime-generated keyword surface. A1's implementation checklist stands at 0 of 25 tasks and A2's at 0 of 29; both were archived over those incomplete tasks as specification-only deliveries. Status, verification evidence, the licensing block on A1 and the open sequencing question that C1 leaves behind are recorded in [`implementation-ledger.md`](implementation-ledger.md). Decision 0036 carries the unresolved licensing question, Decision 0037 the static-gate severity resolution and Decision 0038 the unmeasured client device assumption.
 
 ---
 

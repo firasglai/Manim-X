@@ -182,9 +182,10 @@ contradicted; keep the raised timeout.
 
 **`ty` is a separate install. This answers §11 question 6.** After `uv pip install
 manimgx==0.1.1` the venv holds no `ty.exe` and `ty` appears nowhere in the dependency tree.
-`uv pip install ty` gives `ty 0.0.89 (82b0fd431 2026-10-16)`. A2 pins it as its own
-dependency of the ManimGX package set, on its own release cadence — an `0.0.x` from Astral,
-so pin it exactly for the same reason ManimGX is pinned exactly.
+`uv pip install ty` gives `ty 0.0.89 (82b0fd431 2026-10-16)`. **A1 provisions and verifies it
+as its own entry in the ManimGX package set; A2 consumes it.** It rides its own release
+cadence — an `0.0.x` from Astral — so pin it exactly for the same reason ManimGX is pinned
+exactly.
 
 **New A1 constraint: `MAX_PATH`.** `uv pip install` **failed** into a 150-character
 scratchpad path, on `annotated_doc`'s `dist-info/REQUESTED`, reporting
@@ -1024,8 +1025,8 @@ before J1.
    and does it change what the composer may emit? Decide in A1.
 5. **`inspect` placement.** Pre-render gate, post-render warning, or both? Decide in A2.
 6. ~~**`ty` as a dependency.**~~ **Answered 2026-10-20 (§2.9):** separate. `manimgx==0.1.1`
-   does not depend on `ty` and installs no `ty` binary. A2 pins `ty==0.0.89` as its own
-   entry in the ManimGX package set.
+   does not depend on `ty` and installs no `ty` binary. `ty==0.0.89` is pinned as its own
+   entry in the ManimGX package set: **A1 provisions and verifies it, A2 consumes it.**
 7. **Migration.** Do existing projects with task-scoped artifacts get migrated, or do the
    two shapes coexist? Decide in B2.
 8. **Project gate granularity.** All-or-nothing, or per-act approval?

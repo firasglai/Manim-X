@@ -1,6 +1,6 @@
 # Decision records
 
-Create a dated Markdown file here only when implementation intentionally diverges from the canonical PRD. Include context, decision, consequences, and affected requirement IDs, then link it from `docs/implementation-ledger.md`.
+Create a dated Markdown file here when implementation intentionally diverges from the canonical PRD, and when a decision or an open question the PRD depends on is not settled by the PRD itself. Include context, decision, consequences, and affected requirement IDs, then link it from `docs/implementation-ledger.md`.
 
 ## Accepted records
 
@@ -31,6 +31,11 @@ Create a dated Markdown file here only when implementation intentionally diverge
 - [0031: ManimCE 0.22.0 and a Python 3.13 floor](0031-manim-0-22-and-python-3-13-floor.md)
 - [0032: Retire the visual QA critic, keep pin-current-frame](0032-retire-the-visual-qa-critic.md)
 - [0033: Retire the manim-physics capability; Physics scenes compute their own motion](0033-retire-the-manim-physics-capability.md)
+- [0038: A0 gate 5 is assumed, not measured; the install probe and the ManimCE fallback carry the risk](0038-gate-5-client-device-assumption.md)
+
+## Open — awaiting a decision
+
+- [0036: The licensing position of the provisioned ManimGX wheel](0036-manimgx-wheel-licensing-position.md) — decides nothing; blocks A1 implementation and distribution until the application owner answers it
 
 ## Superseded
 
@@ -41,3 +46,4 @@ Create a dated Markdown file here only when implementation intentionally diverge
 - [0024: Project soundtrack and sequence layout](0024-project-soundtrack-and-sequence-layout.md)
 - [0034: A pre-render static validation gate, generated per pinned Manim version](0034-pre-render-static-validation-gate.md)
 - [0035: Project-scoped educational planning, amending Decision 0003 on stage ownership and gate placement](0035-project-scoped-educational-planning.md)
+- [0037: An unsupported ManimGX constructor keyword is a warning, not a blocker](0037-manimgx-unknown-keyword-severity.md)

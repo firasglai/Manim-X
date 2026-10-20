@@ -1393,3 +1393,147 @@ Unabridged console output, the probe sources and the port are in the session not
 Boundary note: nothing here crosses the architecture boundary, because nothing here is wired into the application. Every ManimGX and `ty` invocation was a manual CLI call in a scratchpad venv — no Tauri command, no agent session, no JSONL traffic, and no scene code executed inside a persistent agent.
 
 Known limitation, stated rather than hidden: **gate 2's 100% is a floor, not a coverage measurement of ManimGX.** The five scenes use none of the CE spellings ManimGX renamed — no `ShowCreation`, `ApplyMethod`, `ScaleInPlace`, `FadeToColor`, `MovingCameraScene`, `Group`, `arrange_submobjects`, `get_edge_center`, `rotate_about_origin`, `add_foreground_mobjects`, `tex_template`, TikZ, `\def`, manim-voiceover or manim-slides — so the port exercised the rename surface not at all. And C1 deletes four of the five sources, leaving a 10-line example as the whole denominator. The construct surface that actually decides this migration is whatever the Phase 7 composer emits, which stays unmeasurable until A3's retrieval index exists. The §10 risk row "No published list of unsupported ManimGX classes" is therefore **not** retired by this gate, and A3 remains the mitigation for it.
+
+## A1 per-engine runtime environment — specification only (ManimGX migration A1)
+
+Status: **Specification complete, strictly validated and archived; no code.** The OpenSpec change `add-manimgx-runtime-environment` was written, validated and archived as a specification-only delivery. Its delta is now absorbed into `docs/prd.md`. **Nothing is implemented.** `apps/desktop/src-tauri/src/python_runtime.rs` still declares `MANIM_VERSION = "0.22.0"`, still provisions `manim==0.22.0` and still lists `"manim"` in `REQUIRED_MODULES`; there is no `runtime/envs/<engineId>` layout, no install-time device probe, no ManimCE fallback activation and no engine identity recorded anywhere. Nothing under `renderer/` mentions ManimGX.
+
+**Its task list stands at 0 of 25.** The change was archived over those twenty-five unchecked tasks deliberately: A1 was commissioned as a specification, not as an implementation, and the archive records the contract rather than a delivery. A later reader must not read the archive directory as evidence that any of this runs.
+
+What landed:
+
+- `openspec/changes/archive/2026-10-20-add-manimgx-runtime-environment/` — proposal, design, two capability deltas and the unchecked 25-task implementation checklist.
+- Two capabilities synced into `openspec/specs/`: `managed-engine-runtime` (6 requirements) and `engine-dependency-readiness` (5 requirements).
+- PRD absorption, this increment: section 8.1 (first launch reports engine identity, the device probe and fallback), section 13.1 (recorded engine identity; ManimCE projects stay renderable), section 14.2 (health check keyed by engine identity plus the static type checker; `latex` not applicable on the ManimGX path), RE-01 (the probe is an isolated child), RE-06 (engine-scoped minimal environment), sections 17.1 to 17.4 (development engines, the dependency checker's engine fields, the `win_amd64`/Direct3D 12 supported environment, and packaging without LaTeX or Cairo on the ManimGX path), FR-050 to FR-052 (engine-aware readiness) and the new **ENG-01 to ENG-11** block carrying the eleven synced requirements.
+
+Affected identifiers: FR-050, FR-051, FR-052 (amended); **ENG-01 to ENG-11 (new)**; sections 8.1, 13.1, 14.2, 17.1, 17.2, 17.3, 17.4 (amended); RE-01, RE-02, RE-04, RE-05, RE-06 (amended, shared with A2); NFR-01, NFR-03, NFR-05, NFR-06, NFR-07, NFR-08 (preserved, unchanged in substance). No EX requirement changes in A1.
+
+Checklist:
+
+- [x] Delta absorbed into `docs/prd.md` as the PRD's own requirement text, amending the existing blocks rather than appending a parallel ManimGX section.
+- [x] The PRD now describes the per-engine runtime, the install-time GPU probe, the provisioned ManimCE fallback and the absence of a LaTeX prerequisite on the ManimGX path, and states in section 23 that none of it is implemented.
+- [x] Decision 0036 records the GPL-3.0-or-later wheel question without deciding it; Decision 0038 records the gate-5 assumption that makes the probe and the fallback load-bearing.
+- [ ] Implementation: all 25 tasks. `python_runtime.rs`, `dependency_check.py`, `agent_manager.rs` interpreter resolution and the setup stepper are untouched.
+- [ ] **Licensing is unresolved and blocks implementation and distribution.** The ManimGX native wheels bundle x264 and are GPL-3.0-or-later as a whole while ManimGX's own code is MIT, and after this migration the installer provisions that wheel on every machine (`OPENSPEC_MANIMGX.md` §3.6, §10, §11 question 3). Decision 0036 states the question, the facts, the options and the consequences, and leaves the decision with the application owner. Until it is answered, no A1 implementation and no distribution of it may proceed.
+- [ ] **Open sequencing question: C1 is postponed while A1's proposal names it a prerequisite.** A1's Impact section states that C1 (`remove-template-system`) must finish removing the template engine-version pins before A1 implementation lands, because template descriptors pin the engine version; C1's task list is unchecked and its removal is postponed by the owner. A1 implementation therefore either waits for C1 or absorbs the removal of those pins itself. This is recorded as an open question, not resolved here.
+- [ ] A0 gate 5 (one frame rendering inside the client's Windows guest on a Mac) remains unmeasured and assumed — see Decision 0038. The install-time probe and the provisioned fallback carry that risk instead.
+- [ ] Python 3.13 versus the documented 3.14 recommendation (`OPENSPEC_MANIMGX.md` §11 question 9) remains the owner's decision. The existing 3.13 pin is the baseline, not a resolution.
+
+Verification evidence — specification evidence only, because this increment produced no code:
+
+- `npx openspec validate --all --strict` -> `Totals: 7 passed, 0 failed (7 items)`, including `spec/managed-engine-runtime` and `spec/engine-dependency-readiness`. Informational long-requirement notices only; no warnings, no failures.
+- `npx openspec list --specs` -> `managed-engine-runtime  requirements 6` and `engine-dependency-readiness  requirements 5`, alongside A2's three capabilities.
+- `grep -c '^- \[' openspec/changes/archive/2026-10-20-add-manimgx-runtime-environment/tasks.md` -> 25; `grep -c '^- \[x\]'` -> 0.
+- Current-state confirmation that nothing is implemented: `python_runtime.rs:49` -> `pub const MANIM_VERSION: &str = "0.22.0";`, `python_runtime.rs:73` -> `REQUIRED_MODULES` contains `"manim"`, and `grep -ril manimgx renderer/ schemas/` -> no matches.
+- **No render, no device probe, no provisioning run, no test suite and no native acceptance.** `pnpm check`, `cargo test` and `renderer/tests` were not run: this increment changes only `docs/`. Verification of the specified behaviour is impossible before the code exists, and none is claimed.
+
+## A2 ManimGX render backend and static gate — specification only (ManimGX migration A2)
+
+Status: **Specification complete, strictly validated and archived; no code.** The OpenSpec change `add-manimgx-render-backend` was written, validated and archived as a specification-only delivery, and its delta is now absorbed into `docs/prd.md`. **Nothing is implemented.** `renderer/renderer_agent/rendering/engine.py` remains the ManimCE render adapter, its cache identity still feeds a Manim version rather than an engine identity, `static_gate.py` still imports and loads `keyword_surface`, and `renderer/renderer_agent/keyword_surface.py` and its tests are still present. A2 is also blocked by A1, which is itself unimplemented and licensing-blocked.
+
+**Its task list stands at 0 of 29.** As with A1, the change was archived over those twenty-nine unchecked tasks deliberately, as a specification-only delivery. The archive directory is a contract to implement against, not a record of delivered behaviour.
+
+What landed:
+
+- `openspec/changes/archive/2026-10-20-add-manimgx-render-backend/` — proposal, design, three capability deltas and the unchecked 29-task implementation checklist.
+- Three capabilities synced into `openspec/specs/`: `scene-rendering` (6 requirements), `render-cache` (3 requirements) and `static-scene-validation` (5 requirements).
+- PRD absorption, this increment: RE-02 (the ManimGX argument array, `-r WxH --fps N` and an explicit `.mp4` name, with no cross-engine flags or retries), RE-03 (per-job source copy, output ownership and output validation), RE-04 (the duration-scaled preview deadline retained explicitly), RE-06 (`PYTHONUTF8=1` forced, and child output never copied unframed into the JSONL stream), RE-09 (the category vocabulary retained, with the `MISSING_DEPENDENCY`, `MISSING_ASSET` and ManimGX-typesetting `LATEX_ERROR` mappings named), RE-10 (engine-verified preview and final modes), RE-11 (engine identity and every effective render input in the cache key, hit preconditions, and failed replacements that cannot overwrite successful media), RE-12 (the two-stage ManimGX gate, evidence-based severity, coverage reporting and visible checker degradation), the new **RE-13** (layout diagnostics as post-render advisory evidence), EX-01 and EX-06 (the export contract preserved unchanged), FR-086 (engine identity and version in application-owned validation), FR-127 (findings provenance and honest coverage) and FR-128 (ManimGX's shipped static types checked by `ty`, replacing the retired generated keyword surface).
+
+Affected identifiers: RE-02, RE-03, RE-04, RE-05, RE-06, RE-09, RE-10, RE-11, RE-12 (amended); **RE-13 (new)**; FR-086, FR-127, FR-128 (amended); FR-030 to FR-038 and FR-040 to FR-043 (behaviour preserved through the amended RE block); EX-01 to EX-06 (preserved, with the failure wording made explicit); NFR-01, NFR-02, NFR-05, NFR-06, NFR-07, NFR-08 (preserved). RE-07 and RE-08 keep their meaning unchanged.
+
+Checklist:
+
+- [x] Delta absorbed into `docs/prd.md`, amending RE-02 to RE-12, adding RE-13, and rewriting FR-127 and FR-128 in the PRD's own voice rather than appending an engine-specific annex.
+- [x] The PRD now describes engine identity in the preview cache key and the `ty` static stage, and states in section 23 that neither is implemented.
+- [x] Decision 0037 records the severity conflict between the ladder's A2 done-when text and the measured warning classification, and resolves it in favour of the measurement.
+- [ ] Implementation: all 29 tasks. `rendering/engine.py`, `static_gate.py`, `jobs.py`, `schemas/scene-code-findings.schema.json` and the retirement of `keyword_surface.py` are untouched.
+- [ ] Blocked by A1. A1's archived specification is a contract to consume, not evidence that its runtime, its device probe or its separately provisioned `ty==0.0.89` exist. A1 is in turn blocked by the licensing question of Decision 0036 and by the C1 sequencing question recorded in the A1 entry above.
+- [ ] **A2 acceptance cannot verify keyword blocking.** The ladder's own A2 done-when text in `OPENSPEC_MANIMGX.md` §8 says `ty` blocks a misspelled keyword before the render queue is reached. The measurement says otherwise, so acceptance verifies detection and warning propagation instead (Decision 0037).
+- [ ] Existing ManimCE projects rendering through the verified fallback is specified but unverified; `OPENSPEC_MANIMGX.md` §10 keeps that row open.
+
+Verification evidence — specification evidence only, because this increment produced no code:
+
+- `npx openspec validate --all --strict` -> `Totals: 7 passed, 0 failed (7 items)`, including `spec/scene-rendering`, `spec/render-cache` and `spec/static-scene-validation`. Informational long-requirement notices only.
+- `npx openspec list --specs` -> `scene-rendering  requirements 6`, `render-cache  requirements 3`, `static-scene-validation  requirements 5`.
+- `grep -c '^- \[' openspec/changes/archive/2026-10-20-add-manimgx-render-backend/tasks.md` -> 29; `grep -c '^- \[x\]'` -> 0.
+- Current-state confirmation that nothing is implemented: `renderer/renderer_agent/keyword_surface.py` still exists, `static_gate.py` still loads it, and `grep -ril manimgx renderer/ schemas/` -> no matches.
+- **No render at 480p or export resolution, no `ty` stage run inside the application, no JSONL round trip and no test suite.** The measurements the specification rests on come from the A0 spike's scratchpad venv (`OPENSPEC_MANIMGX.md` §§2.4, 2.6, 2.7, 2.9 to 2.12), recorded in the A0 entry above; they are not evidence about this application's code, which has not changed.
+
+## A3 specification and feat/editor migration review — 2026-10-20
+
+Status: **Planning artifacts complete and strictly validated; not implemented.** Reviewed
+`feat/editor` at `29400e4` against `OPENSPEC_MANIMGX.md` §§2.10–2.14, 5.4, 7–9 and PRD
+§22.5. Completed the existing `add-manimgx-api-retrieval-index` scaffold with a proposal,
+design, two capability deltas and an unchecked implementation checklist. No product code,
+runtime dependency, schema, charter or canonical PRD requirement changed in this increment.
+
+Planned traceability: FR-062, FR-064, FR-068–074, FR-086, FR-127; RE-01, RE-02, RE-06,
+RE-07, RE-12; NFR-02, NFR-05–11; RAG-03–06, RAG-08–10; LTX-09, LTX-10, LTX-13,
+LTX-15. The proposal explains the RAG-02 educational-source boundary; implementation
+task 1.3 requires a decision record for the narrow Phase 7 API-evidence extension before
+production changes. Existing educational source approval and citation rules remain intact.
+
+Review findings and gates:
+
+- C1 remains open with unchecked tasks. A1/A2 are archived specifications with unchecked
+  implementation backlogs. Current native provisioning still pins CE 0.22.0; the composer
+  still requests CE 0.22.0 and the keyword-surface probe remains. A3 planning has a green
+  light; production integration needs actual C1/A1/A2 implementation and verification.
+- This entry qualifies the historical A0 paragraph above: client gate 5 was subsequently
+  assumed/unmeasured by the working-plan §2.14 decision. It is not a measured pass. The
+  working plan's opening status paragraph also predates that decision and the A1/A2 archives.
+- A2's recorded owner resolution preserves unknown-keyword warnings and permits rendering.
+  A3 does not revive the original ladder's incompatible keyword-blocking done-when.
+- The live documentation URL could not be accessed by the web tool; native
+  `Invoke-WebRequest` reported an unknown host. No snapshot bytes, checksum, format,
+  redistribution basis or association with GX 0.1.1 was verified. A3 tasks explicitly gate
+  acquisition/version verification before activation and prohibit scene-job fetching.
+- API citations will be technical provenance, separate from educational source-pack
+  citations. Proposed historical-v1 readers, v2 API bundles/proposals and exact bounded
+  prompt provenance require implementation tests. J1's charter rewrite and B-track work
+  remain separate migration gates.
+
+Verification performed for this documentation increment:
+
+- `openspec status --change add-manimgx-api-retrieval-index`: 4/4 artifact groups complete.
+- `openspec validate add-manimgx-api-retrieval-index --strict`: passed.
+- `openspec validate --all --strict`: 2 passed, 0 failed (A3 and C1).
+- `openspec show add-manimgx-api-retrieval-index --json`: 10 requirement deltas.
+- `git diff --check`: passed for tracked changes; newly authored artifact files also checked
+  separately with `git diff --no-index --check` against the null file.
+- No application tests, model calls, scene renders or installer/native acceptance runs:
+  this increment supplies planning evidence only. All A3 implementation tasks remain pending.
+
+## A3 implementation prerequisite audit — 2026-10-20
+
+Status: **Prerequisite audit complete (task 1.1); implementation paused at task 1.2.**
+Work remains directly on `feat/editor`. Existing specification and ledger edits were
+preserved. No product code, schema, bundled resource or runtime dependency changed.
+
+Affected planned identifiers: FR-062/064/068–074/086/127; RE-01/02/06/07/12;
+NFR-02/05–11; RAG-03–06/08–10; LTX-09/10/13/15. This audit introduces no PRD divergence.
+
+Current source evidence confirms production integration prerequisites remain unmet:
+
+- C1's `remove-template-system/tasks.md` remains unchecked; the template libraries and
+  template sources remain present.
+- A1/A2 directories are archived specifications, not proof of implementation.
+  `apps/desktop/src-tauri/src/python_runtime.rs` still exposes `MANIM_VERSION = "0.22.0"`
+  and provisions `manim==0.22.0`, without a selected host-owned GX engine identity.
+- `renderer/renderer_agent/planning/composer.py` still requests Manim 0.22.0 and permits
+  `MovingCameraScene`. `static_gate.py` still imports and loads `keyword_surface`;
+  `rendering/engine.py` remains the CE render adapter. Integrated GX composition and
+  A2 static/render acceptance therefore cannot be claimed on this branch.
+
+Acquisition was retried against the exact specified source,
+`https://manimgx.academa.ai/llms-full.txt`: the web tool reported it inaccessible and native
+`Invoke-WebRequest -TimeoutSec 25 -UseBasicParsing` failed with
+`Hôte inconnu. (manimgx.academa.ai:443)`. No snapshot bytes were downloaded. Exact hash,
+document structure, redistribution basis and association with GX 0.1.1 remain unverified.
+Task 1.2 explicitly requires stopping on acquisition/association failure; no substitute
+source, invented metadata or runtime network fallback was introduced. Tasks 1.2–8.5 remain
+unchecked. Independent offline schema work is possible but has not been claimed complete.
+
+Verification for this audit consists of source inspection and OpenSpec strict validation;
+no model invocation, application test, build or render was needed for this tracking-only
+change. Client gate 5 remains assumed/unmeasured; J1 remains outside A3.
