@@ -30,10 +30,10 @@ FIXTURES = ROOT / "renderer" / "tests" / "fixtures" / "static_gate"
 # The five real scene sources: 160 constructor calls and 118 keyword arguments
 # between them, and the corpus the keyword surface was measured against.
 REAL_SCENES = (
-    "templates/default-pack/circle-transformation/scene.py",
-    "templates/default-pack/equation-reveal/scene.py",
-    "templates/reference-pack/logarithms/scene.py",
-    "templates/reference-pack/permutations-combinations/scene.py",
+    "renderer/tests/fixtures/static_gate/corpus/circle_transformation.py",
+    "renderer/tests/fixtures/static_gate/corpus/equation_reveal.py",
+    "renderer/tests/fixtures/static_gate/corpus/logarithms.py",
+    "renderer/tests/fixtures/static_gate/corpus/permutations_combinations.py",
     "examples/basic-circle/scene.py",
 )
 
@@ -133,7 +133,7 @@ def test_each_fixture_produces_its_own_rule_and_no_other(name: str, expected: se
 
 def test_the_import_policy_rule_fires_only_where_the_allowlist_is_in_scope() -> None:
     source = fixture("import_policy.py")
-    # The allowlist is FR-086's and applies to composed and template code.
+    # The allowlist is FR-086's and applies to composed scene code.
     scoped = run_gate(source, import_allowlist=TEMPLATE_IMPORT_ALLOWLIST, type_check=False)
     policy = [item for item in scoped.findings if item["ruleId"] == "CODE_IMPORT_POLICY"]
     assert policy and policy[0]["symbol"] == "manim_physics"

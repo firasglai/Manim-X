@@ -233,7 +233,7 @@ def test_the_gate_enforces_the_flat_import_allowlist_on_composed_code() -> None:
         "    def construct(self):\n"
         "        self.wait(float(np.pi))\n"
     )
-    # The existing RE-07 template check rejects this first; the point is that
+    # The existing RE-07 AST safety check rejects this first; the point is that
     # composed code is bound by the allowlist, not that the gate is the only
     # thing that says so.
     with pytest.raises(ComposerFailure) as failure:

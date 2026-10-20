@@ -12,7 +12,7 @@ _ALLOWED_TEMPLATE_MODULES = {"manim", "math", "random", "itertools", "functools"
 
 def validate_template_scene(code: Any, class_name: Any) -> dict[str, Any]:
     if not isinstance(code, str) or not isinstance(class_name, str):
-        raise ValueError("Template validation requires code and className strings.")
+        raise ValueError("Scene validation requires code and className strings.")
     allowed_modules = _ALLOWED_TEMPLATE_MODULES
     detection = detect_scene_classes(code)
     issues = validate_scene_code(code, class_name)
@@ -28,7 +28,7 @@ def validate_template_scene(code: Any, class_name: Any) -> dict[str, Any]:
                     issues.append(
                         ValidationIssue(
                             "FORBIDDEN_TEMPLATE_IMPORT",
-                            f"Template scenes cannot import {root!r}.",
+                            f"Scene code cannot import {root!r}.",
                             node.lineno,
                         )
                     )

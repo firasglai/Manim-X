@@ -116,11 +116,11 @@ deleted. See `design.md` — Migration Plan.
 
 ## 4. Keep the shared AST gate, retire only its template framing
 
-- [ ] 4.1 Confirm `renderer/renderer_agent/template_validation.py`,
+- [x] 4.1 Confirm `renderer/renderer_agent/template_validation.py`,
       `static_gate.py:70-72 TEMPLATE_IMPORT_ALLOWLIST` and the `validateTemplateScene` method all
       survive, and verify by test that a composed proposal importing a disallowed module still fails
       with `CODE_SAFETY_INVALID` (`planning/composer.py:119-121`)
-- [ ] 4.2 Narrow the user-facing text that names templates while the identifiers stay: the issue
+- [x] 4.2 Narrow the user-facing text that names templates while the identifiers stay: the issue
       message behind `FORBIDDEN_TEMPLATE_IMPORT` in `template_validation.py`, the Rust strings at
       `lib.rs:545-549` and `lib.rs:1049`, and the docstring at `jobs.py:752-754`; verify the message
       a user sees on a disallowed import in generated code no longer calls it a template scene
@@ -130,27 +130,37 @@ deleted. See `design.md` — Migration Plan.
 
 ## 5. Move the static-gate measurement corpus
 
-- [ ] 5.1 Copy the four scene sources named at `test_static_gate.py:33-36` into
+- [x] 5.1 Copy the four scene sources named at `test_static_gate.py:33-36` into
       `renderer/tests/fixtures/static_gate/corpus/` and repoint `REAL_SCENES` at them, keeping five
       real sources; verify `test_the_real_scene_sources_produce_no_findings` still passes
-- [ ] 5.2 Re-measure and update the exact totals asserted by
+- [x] 5.2 Re-measure and update the exact totals asserted by
       `test_the_real_corpus_is_covered_completely` (160 constructor calls / 118 keyword arguments
       today) in a Manim-capable environment, since `test_static_gate.py:25` does
       `importorskip("manim")`; verify the test passes and record the measured numbers in the task
-      notes for the ledger
-- [ ] 5.3 Update the import-policy test at `test_static_gate.py:134` and its comment at `:136`, and
+      notes for the ledger. **Measured** with ManimCE 0.22.0 in the repository `.venv`: the four
+      moved files are byte-identical copies, so the totals are unchanged at 160 constructor calls
+      and 118 keyword arguments — circle_transformation 11/11, equation_reveal 13/5, logarithms
+      69/59, permutations_combinations 63/41, examples/basic-circle 4/2
+- [x] 5.3 Update the import-policy test at `test_static_gate.py:134` and its comment at `:136`, and
       the comment at `test_scene_composer.py:243`, so neither claims a template origin; verify
       `pnpm test:python` passes
 
 ## 6. Delete the bundled packs
 
-- [ ] 6.1 Delete `templates/default-pack/` and `templates/reference-pack/`, and verify
+- [x] 6.1 Delete `templates/default-pack/` and `templates/reference-pack/`, and verify
       `cargo build` succeeds — which it can only do once tasks 2.3 and 3.5 removed the compile-time
       embeds
-- [ ] 6.2 Remove the byte-exactness rules for the pack from `.gitattributes:2,4,6` and verify
+- [x] 6.2 Remove the byte-exactness rules for the pack from `.gitattributes:2,4,6` and verify
       `git check-attr -a` reports no `-text` rule for a path that no longer exists
-- [ ] 6.3 Delete `renderer/tests/test_template_library.py` and
-      `renderer/tests/test_template_schemas.py` and verify `pnpm test:python` passes
+- [x] 6.3 Delete `renderer/tests/test_template_library.py` and
+      `renderer/tests/test_template_schemas.py` and verify `pnpm test:python` passes.
+      **Corrected while implementing:** two of their cases are not about templates and move
+      instead of dying — `test_template_validation_rejects_external_or_process_imports` and
+      `test_template_validation_rejects_invalid_or_missing_scene_class` are the only unit tests of
+      the surviving AST safety check, so they move to `renderer/tests/test_scene_code_safety.py`;
+      and `test_project_and_scene_schemas_keep_template_metadata_optional` is exactly the
+      tombstone-compatibility test tasks 7.2-7.4 ask for, so it moves to
+      `renderer/tests/test_schema_tombstones.py` and is extended to cover `referenceTemplateRef`
 
 ## 7. Schemas: delete the descriptors, tombstone the persisted keys
 

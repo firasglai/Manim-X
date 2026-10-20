@@ -750,8 +750,8 @@ def static_validation(job: QueuedRender) -> GateResult | None:
     """Run the pre-render static validation gate over a queued render.
 
     The FR-086 import allowlist is deliberately left unset here: it is in scope
-    where composed and template scene code is produced, and applying it to a
-    hand-edited project scene would newly reject an import that renders fine.
+    where composed scene code is produced, and applying it to a hand-edited
+    project scene would newly reject an import that renders fine.
     RE-07's banned-construct set still applies, as it did before the gate.
 
     A gate that cannot run at all must not stop a render, so a failure to read
