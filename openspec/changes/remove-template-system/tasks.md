@@ -253,26 +253,39 @@ deleted. See `design.md` — Migration Plan.
       and the deliberate non-rename from task 4.3, and marking Decisions 0004, 0009 and 0023 as
       superseded by it; verify each of those three records carries a line pointing at 0039 and that
       `docs/decisions/README.md` lists it
-- [ ] 9.9 Add the `docs/implementation-ledger.md` entry with the retired identifier list, the
+- [x] 9.9 Add the `docs/implementation-ledger.md` entry with the retired identifier list, the
       re-measured corpus numbers from task 5.2 and the verification commands run; verify the entry
       follows the shape of the surrounding increment entries
 
 ## 10. Integration verification
 
-- [ ] 10.1 Run `pnpm check` with the repository `.venv` on PATH and verify lint, typecheck, vitest
+- [x] 10.1 Run `pnpm check` with the repository `.venv` on PATH and verify lint, typecheck, vitest
       and pytest all pass — a bare `python` here is a system 3.11 that cannot run the renderer and
       its failure reads as a regression
-- [ ] 10.2 From `apps/desktop/src-tauri`, run `cargo fmt --check`, `cargo clippy --all-targets
+- [x] 10.2 From `apps/desktop/src-tauri`, run `cargo fmt --check`, `cargo clippy --all-targets
       --all-features -- -D warnings` and `cargo test`, and verify all three are clean
-- [ ] 10.3 Open a project created by the previous build that carries `templateLibrary` and at least
+- [x] 10.3 Open a project created by the previous build that carries `templateLibrary` and at least
       one scene with `templateOrigin`, and verify it opens, every scene is editable, one renders at
-      preview resolution and one exports
-- [ ] 10.4 Re-save that project and verify the written record no longer contains `templateLibrary`
+      preview resolution and one exports. **Two pre-existing defects found here, both outside C1's
+      scope and both reproduced against commit 6b4d8e6:** driving a render through the persistent
+      agent over JSONL never yields a terminal event (Manim writes the MP4 and the agent keeps
+      emitting `progress`; `test_persistent_agent_e2e.py` reproduces it under
+      `EVS_RUN_MANIM_E2E=1`, which is why it is unnoticed), and a project root long enough to push
+      Manim's `partial_movie_files` path past MAX_PATH fails with `WinError 206`. The open/edit/
+      re-save half is covered by `cargo test
+      a_template_era_project_opens_and_the_next_save_drops_the_tombstoned_keys`; the render and
+      export half is driven through the isolated render controller and the FFmpeg export helpers
+      the agent delegates to — preview 4.5s, final 4.5s, export 1280x720 h264 yuv420p
+- [x] 10.4 Re-save that project and verify the written record no longer contains `templateLibrary`
       or `templateOrigin`, and that it still validates against `schemas/project.schema.json`
-- [ ] 10.5 Verify no module reaches `MANIM_VERSION` through a template descriptor any more:
+- [x] 10.5 Verify no module reaches `MANIM_VERSION` through a template descriptor any more:
       `grep -rn "MANIM_VERSION"` over `apps` and `renderer` returns only `python_runtime.rs` and the
-      `project_manager.rs` engine-version site, which is what A1 then changes
-- [ ] 10.6 Run one AI composition end to end and verify the composer prompt contains no
+      `project_manager.rs` engine-version site, which is what A1 then changes. **Corrected while
+      implementing:** the same grep also matches `PINNED_MANIM_VERSION` and
+      `MANIM_VERSION_MISMATCH` in `renderer/renderer_agent/planning/sol.py` and one assertion in
+      `test_sol_planning.py`. That is the renderer-side pin, not a template descriptor; it is
+      likewise A1's to change and C1 never claimed it
+- [x] 10.6 Run one AI composition end to end and verify the composer prompt contains no
       `templateOrigin` or `referenceTemplate` key and that a proposal with a disallowed import is
       still refused
-- [ ] 10.7 Run `openspec validate remove-template-system --strict` and verify it passes
+- [x] 10.7 Run `openspec validate remove-template-system --strict` and verify it passes

@@ -1546,3 +1546,127 @@ unchecked. Independent offline schema work is possible but has not been claimed 
 Verification for this audit consists of source inspection and OpenSpec strict validation;
 no model invocation, application test, build or render was needed for this tracking-only
 change. Client gate 5 remains assumed/unmeasured; J1 remains outside A3.
+
+## C1 — Remove the template system — 2026-10-20
+
+Status: **Implemented on `feat/editor`; all 57 tasks of `remove-template-system` complete.**
+First implementation step of the ManimGX ladder (`OPENSPEC_MANIMGX.md` section 8). Unblocks A1,
+which could not change the engine-version constant while fourteen template descriptor sites
+pinned it.
+
+Retired identifiers: **FR-089**, **FR-091**, **TPL-01 to TPL-09**, **GRT-01 to GRT-06**.
+Amended: **FR-090** (keeps the video category; loses the reference-template ID, version and
+hash), **FR-092** (keeps the planning-options panel, Plan mode defaults, Create/Modify
+inference, code-only follow-up labelling, LaTeX source-attachment refusal and scene-history
+navigation; loses the Templates action, the preview modal, the Copy reference control and the
+`@reference:<templateId>` resolution), **NFR-04** (portability no longer rests on a project-local
+template library). PRD Phase 4.2 is retired and Phase 7 / Phase 7.4 deliverables are amended.
+Unchanged: **FR-086**, whose flat import allowlist is what `TEMPLATE_IMPORT_ALLOWLIST` and
+`validate_template_scene` actually enforce. Divergence recorded in
+[Decision 0039](decisions/0039-retire-the-template-systems.md), which supersedes Decisions 0004,
+0009 and 0023. New OpenSpec capabilities: `scene-creation`, `project-initialization`,
+`planning-inputs`.
+
+What changed:
+
+- Both template systems are gone: `template_library.rs` (665 lines) and
+  `reference_template_library.rs` (352 lines) with their compile-time embeds, the eight Tauri
+  commands and their invoke-handler entries, the five `ProjectManager` template methods, the
+  three reference-preview helpers, the preview asset-scope grant, the
+  `allow_directory(templates)` grant, the `record_render_result` preview-scene-id guard,
+  `TemplatesWorkspace.tsx`, the eleven frontend invoke wrappers, the template types, the
+  template CSS, `schemas/template.schema.json`, `schemas/template-library.schema.json` and
+  `templates/` itself with its `.gitattributes` byte-exactness rule.
+- Creating a scene has exactly one path: a title. `StartSceneTaskRequest` keeps
+  `deny_unknown_fields`, so a caller that still sends `referenceTemplateId` is rejected as an
+  unknown argument.
+- `@reference:<id>` is ordinary prose. It is submitted verbatim, neither resolved nor stripped,
+  and no reference-shaped input is rejected.
+- Three persisted keys are ignored, never-serialized tombstones (`templateLibrary`,
+  `templateOrigin`, `referenceTemplateRef`) with their schemas reduced to a nullable value with
+  no inner constraints. An existing project opens unchanged and the first ordinary save drops the
+  keys.
+- `template_validation.py`, the `validateTemplateScene` JSONL method and
+  `TEMPLATE_IMPORT_ALLOWLIST` survive untouched; only the user-facing wording is narrowed.
+  Renaming them is a named follow-up in Decision 0039, not an oversight.
+- The static-gate measurement corpus moved to `renderer/tests/fixtures/static_gate/corpus/` as
+  byte-identical fixtures.
+- Charter 07 version 13 to 14, `documentHash`
+  `c7a4b69e681a2b9b39d51b7e3612f43a74eee4313c0efba96c47974e29150722`, `promptTemplateVersion`
+  `phase7-v14-no-template-systems`, matched in `composer.py` and the `scene-code-proposal` enum.
+
+Re-measured static-gate corpus (ManimCE 0.22.0 in the repository `.venv`): **160 constructor
+calls, 118 keyword arguments** — unchanged, because the four moved files are byte-identical.
+Per file: circle_transformation 11/11, equation_reveal 13/5, logarithms 69/59,
+permutations_combinations 63/41, `examples/basic-circle/scene.py` 4/2.
+
+Verification performed:
+
+- `pnpm check` with the repository `.venv` on PATH: lint 0 errors (1 pre-existing
+  `react-refresh` warning in `SequenceWorkspace.tsx`), `tsc --noEmit` clean, vitest 17 files
+  / 95 tests passed, pytest 224 passed and 1 skipped (the opt-in Manim end-to-end smoke test).
+- From `apps/desktop/src-tauri`: `cargo fmt --check` clean, `cargo clippy --all-targets
+  --all-features -- -D warnings` clean, `cargo test` 64 passed.
+- `npx likec4@1.53.0 validate --json --no-layout docs/likec4`: valid, 0 errors.
+- Offline charter rehearsal with `PYTHONPATH=renderer`:
+  `python -m renderer_agent.planning.charters validate` reports valid over 6 stages with 0 model
+  calls; `evaluate` reports passed over all 12 cases with 0 model calls.
+- Charter manifest read-back: version 14, `documentHash` equal to the SHA-256 of the edited
+  charter file, `promptTemplateVersion` equal to `composer.py` `PROMPT_VERSION` and present in
+  the closed enum of `schemas/scene-code-proposal.schema.json`.
+- Template-era project walkthrough (task 10.3/10.4): a project record in the exact shape the
+  previous build wrote — `templateLibrary` on the project, `templateOrigin` on its scene, and a
+  leftover `templates/` directory in the project root — validates against
+  `schemas/project.schema.json`, its scene renders at preview resolution through the isolated
+  render controller in 4.5s, renders again at final quality, and exports to a 1280x720 h264
+  yuv420p MP4 through the real FFmpeg normalize/concat/install/probe path
+  (`ffprobe`: 1280x720, 30fps, h264, yuv420p, 6209 bytes). The leftover `templates/` directory
+  in the project root is neither read nor deleted. `cargo test
+  a_template_era_project_opens_and_the_next_save_drops_the_tombstoned_keys` covers the Rust half:
+  the record opens, its scene code is readable and writable, and the first ordinary save writes
+  neither `templateLibrary` nor `templateOrigin`.
+  `project_open_rejects_unknown_schema_fields` still passes, so the tombstones did not weaken
+  `deny_unknown_fields` for any other field.
+- One AI composition end to end through the real Codex CLI (task 10.6): the composer prompt
+  carries no `templateOrigin`, no `referenceTemplate` and no occurrence of the word template
+  outside the `promptTemplateVersion` key; the proposal materialized with producer
+  `{adapter: codex-cli, model: gpt-5.6-sol, promptTemplateVersion: phase7-v14-no-template-systems}`
+  and the pre-render gate reported `passed`; the same proposal with `import socket` substituted
+  was refused with `CODE_SAFETY_INVALID`.
+- `grep -rn "MANIM_VERSION" apps renderer` returns `python_runtime.rs` (the constant and its four
+  readers) and the one `project_manager.rs:391` engine-version site, which is what A1 changes.
+  The renderer-side `PINNED_MANIM_VERSION` in `planning/sol.py` also matches that grep; it is a
+  renderer pin rather than a template descriptor and is likewise A1's to change. No template
+  descriptor path reaches the constant any more.
+- `openspec validate remove-template-system --strict`: valid. `openspec validate --all --strict`:
+  7 passed, 0 failed before the archive.
+
+Notes and limitations:
+
+- The user loses the only non-AI way to start a scene from working Manim code. The blank starter
+  scene and the AI path remain; nothing replaces the catalog, and a replacement would be a new
+  change.
+- An old task manifest that records `referenceTemplateRef` still validates and opens, but its
+  reference is not resolved, so regenerating that task composes without the template context it
+  originally had.
+- `FORBIDDEN_TEMPLATE_IMPORT` still reaches the interface as an issue category on generated code,
+  and the composer manifest still declares `templateMutation: false`. Both are stale names kept on
+  purpose; the rename is the named follow-up in Decision 0039.
+- **Pre-existing defect found while verifying, outside C1's scope.** Driving the same render
+  through the persistent agent over JSONL never produces a terminal event: Manim writes the MP4
+  and logs `Rendered GenScene`, and the agent keeps emitting `progress` until the caller gives up
+  (observed past 20 minutes on a 1-second scene). The same probe against the renderer extracted
+  from commit 6b4d8e6 — the commit before this change — hangs identically, so it is not a C1
+  regression. `renderer/tests/test_persistent_agent_e2e.py` reproduces it when run with
+  `EVS_RUN_MANIM_E2E=1`, which is why no suite has caught it: that test is opt-in and skipped by
+  default. The walkthrough above therefore drives the isolated render controller and the FFmpeg
+  export helpers the agent delegates to, rather than the agent loop. **This needs its own
+  change**; it blocks the native acceptance of any render path, C1 or not.
+- A second pre-existing path-length defect: with a project root long enough that Manim's
+  `media/videos/<scene>/480p15/partial_movie_files/<Class>` exceeds MAX_PATH, the render fails
+  with `WinError 206` rather than a bounded error. Reproduced at a 140-character root and
+  resolved by shortening it; also outside C1's scope.
+- The Tauri desktop window itself was not driven by hand in this increment, so the native
+  click-through of Templates-free navigation is still worth one manual pass.
+- `MANIM_VERSION` is deliberately untouched. C1's scope ended at removing every template
+  descriptor path into it.

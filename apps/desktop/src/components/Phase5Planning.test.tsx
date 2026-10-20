@@ -49,7 +49,7 @@ describe("project AI chat", () => {
     expect(screen.queryByText(/unknown template reference/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({prompt}));
-    expect(onStart.mock.calls[0][0]).not.toHaveProperty("referenceTemplateId");
+    expect(onStart).toHaveBeenCalledWith(expect.not.objectContaining({referenceTemplateId:expect.anything()}));
   });
 
   it("starts from the saved Claude Code default and cycles only that engine's models", async () => {
