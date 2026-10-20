@@ -69,7 +69,7 @@ def test_composer_prompt_requires_exact_approved_context_and_bounded_inputs() ->
     request = params()
     request.update({"videoCategory": "Math", "outputLanguage": "French"})
     payload = json.loads(build_scene_code_prompt(request))
-    assert payload["promptTemplateVersion"] == "phase7-v13-no-plugin-capability"
+    assert payload["promptTemplateVersion"] == "phase7-v14-no-template-systems"
     assert payload["sceneId"] == "scene_1"
     assert payload["durationSeconds"] == 30
     assert payload["videoCategory"] == "Math"

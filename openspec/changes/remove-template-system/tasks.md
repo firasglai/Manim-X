@@ -189,21 +189,21 @@ deleted. See `design.md` — Migration Plan.
 
 ## 8. Charter 07 and the manifest cascade
 
-- [ ] 8.1 Remove the template language from `charters/07-manim-scene-composer.md` at `:12`, `:22`
+- [x] 8.1 Remove the template language from `charters/07-manim-scene-composer.md` at `:12`, `:22`
       and `:32`, and verify the charter no longer mentions a template or a global reference
-- [ ] 8.2 Bump `charters/scene-composer-manifest.json`: recompute `documentHash` (`:7`), set
+- [x] 8.2 Bump `charters/scene-composer-manifest.json`: recompute `documentHash` (`:7`), set
       `version` 13 → 14 (`:6`), bump `promptTemplateVersion` (`:8`), and verify the recomputed hash
       equals the SHA-256 of the edited charter file
-- [ ] 8.3 Bump `PROMPT_VERSION` at `planning/composer.py:18` to the same value and add it to the
+- [x] 8.3 Bump `PROMPT_VERSION` at `planning/composer.py:18` to the same value and add it to the
       enum at `schemas/scene-code-proposal.schema.json:21`; verify a composed proposal validates
       against the schema with the new producer version
-- [ ] 8.4 Update `test_scene_composer.py:74` — the `templateOrigin` fixture at `:40-45`, the
+- [x] 8.4 Update `test_scene_composer.py:74` — the `templateOrigin` fixture at `:40-45`, the
       `referenceTemplate` at `:76` and the assertions at `:81-82,86` — and rename the test so it no
       longer claims to keep a verified template; also update the `promptTemplateVersion` assertion
       at `:78`, which `tasks.md` did not list but task 8.3 invalidates. The template half of these
       edits landed with task group 3, because removing the `templateOrigin` composer payload key
       breaks these assertions in that step; verify `pnpm test:python` passes
-- [ ] 8.5 Run the offline charter rehearsal (`python -m renderer_agent.planning.charters validate`
+- [x] 8.5 Run the offline charter rehearsal (`python -m renderer_agent.planning.charters validate`
       then `evaluate`, with `PYTHONPATH=renderer`) and verify both report no contract failure
 
 ## 9. Documentation and the decision record

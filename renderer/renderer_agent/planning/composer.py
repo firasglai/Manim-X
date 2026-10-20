@@ -15,7 +15,7 @@ from renderer_agent.template_validation import validate_template_scene
 
 MODEL = "gpt-5.6-sol"
 DEFAULT_REASONING_EFFORT = "medium"
-PROMPT_VERSION = "phase7-v13-no-plugin-capability"
+PROMPT_VERSION = "phase7-v14-no-template-systems"
 SCHEMA_ROOT = ROOT / "schemas"
 CHARTER = ROOT / "charters" / "07-manim-scene-composer.md"
 
