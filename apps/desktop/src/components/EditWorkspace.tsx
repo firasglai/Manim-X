@@ -4,7 +4,7 @@ import { ArrowUp, BrainCircuit, Check, ChevronLeft, ChevronRight, ClipboardList,
 import { ENGINE_MODELS, engineForModel } from "../types/agent";
 import type { AiModel, ApprovedLatexSourceRef, LatexAttachmentInspection, OutputLanguage, PlanningInterview, PlanningInterviewTopic, ReasoningEffort, RetrievalEvidence, SceneTask, StartSceneTaskRequest } from "../types/agent";
 import type { SceneSummary } from "../state/studioStore";
-import type { ProjectSoundtrack, ReferenceTemplateDescriptor, SceneRecord, VideoCategory } from "../types/project";
+import type { ProjectSoundtrack, SceneRecord, VideoCategory } from "../types/project";
 import { CoverageRing } from "./CoverageRing";
 import { PlanningArtifactDetails } from "./PlanningArtifactDetails";
 import { approveLatexAttachment, inspectLatexAttachment, readTaskRetrievalEvidence } from "../services/tauriCommands";
@@ -68,7 +68,7 @@ interface Props {
   projectOpen: boolean; scenes: SceneSummary[]; activeTask: SceneTask | null; sceneTaskHistory?: SceneTask[]; legacyOpen: boolean; legacyPlanning: LegacyPlanning | null;
   sidebarOpen?: boolean; previewOpen?: boolean; onToggleSidebar?: () => void; onTogglePreview?: () => void;
   defaultModel?: AiModel; defaultReasoningEffort?: ReasoningEffort;
-  seedPrompt?: string; sceneSessionId?: string | null; referenceTemplates?: ReferenceTemplateDescriptor[]; runningTaskId: string | null; status: string; reasoningTrace?: string[]; renderActive: boolean; renderPercentage: number | null; renderElapsedMs: number; currentPreviewTimeSeconds?:number;
+  seedPrompt?: string; sceneSessionId?: string | null; runningTaskId: string | null; status: string; reasoningTrace?: string[]; renderActive: boolean; renderPercentage: number | null; renderElapsedMs: number; currentPreviewTimeSeconds?:number;
   onStart: (request: StartSceneTaskRequest) => Promise<void>;
   onAnswerInterview?: (taskId: string, text: string, questionId?: string) => Promise<void>;
   onFinishInterview?: (taskId: string, skip: boolean) => Promise<void>;
@@ -108,25 +108,13 @@ export function EditWorkspace(props: Props) {
   const task = props.activeTask;
   const taskId = task?.taskId;
   const retrievalBundleId = task?.retrievalEvidenceRefs?.[0]?.bundleId;
-  const referenceTemplates = props.referenceTemplates ?? [];
   const taskSceneId = task && props.scenes.some((scene) => scene.id === task.targetSceneId) ? task.targetSceneId : "";
   const targetSceneId = props.sceneSessionId && props.scenes.some((scene) => scene.id === props.sceneSessionId) ? props.sceneSessionId : taskSceneId;
   const operation = targetSceneId ? "modify" : "create";
   const taskTerminal = task ? ["completed", "failed", "cancelled", "rejected"].includes(task.status) : false;
   const codeOnlyComposer = Boolean(targetSceneId && taskTerminal && task?.approvalGates.production === "approved");
   const codeFollowUp = task?.workflowMode === "code-follow-up";
-  const referenceIds = useMemo(() => Array.from(new Set(Array.from(prompt.matchAll(/@reference:([A-Za-z0-9_-]+)/g), (match) => match[1]))), [prompt]);
-  const selectedReference = !codeOnlyComposer && referenceIds.length === 1 ? referenceTemplates.find((item) => item.id === referenceIds[0]) ?? null : null;
-  const unknownReferenceIds = referenceIds.filter((id) => !referenceTemplates.some((item) => item.id === id));
-  const referenceIssue = codeOnlyComposer && referenceIds.length > 0
-    ? "Template references require educational and visual planning; use a new scene chat for that context."
-    : unknownReferenceIds.length > 0
-    ? `Unknown template reference: ${unknownReferenceIds.join(", ")}. Copy a reference from Templates.`
-    : referenceIds.length > 1
-      ? "Use only one template reference per scene task."
-      : null;
-  const referenceToken = selectedReference ? `@reference:${selectedReference.id}` : "";
-  const promptForTask = referenceToken ? prompt.replaceAll(referenceToken, "").trim() : prompt.trim();
+  const promptForTask = prompt.trim();
   useEffect(() => { if (!props.seedPrompt) return; setDuration(30); setPrompt(props.seedPrompt); }, [props.seedPrompt]);
   useEffect(() => { setPinnedTimestampsMs([]); }, [props.sceneSessionId, taskId]);
   const interviewFingerprint = `${taskId ?? ""}:${task?.interview?.round ?? 0}:${(task?.interview?.questions ?? []).map((question) => question.id).join(",")}`;
@@ -148,7 +136,7 @@ export function EditWorkspace(props: Props) {
   const currentInterviewQuestion = interviewWaiting && !props.runningTaskId ? pendingInterviewQuestions[0] : undefined;
   const interviewAnswerText = (promptForTask || selectedChoice || "").trim();
   const planRevisionWaiting = Boolean(task && !codeFollowUp && task.planMode && (task.status === "waitingEducationalApproval" || task.status === "waitingProductionApproval"));
-  const canSubmit = Boolean(props.projectOpen && !props.runningTaskId && !pendingLatex && !referenceIssue && (interviewWaiting ? Boolean(currentInterviewQuestion && interviewAnswerText) : Boolean(promptForTask) && (planRevisionWaiting || operation === "create" || targetSceneId)));
+  const canSubmit = Boolean(props.projectOpen && !props.runningTaskId && !pendingLatex && (interviewWaiting ? Boolean(currentInterviewQuestion && interviewAnswerText) : Boolean(promptForTask) && (planRevisionWaiting || operation === "create" || targetSceneId)));
   const completedPreviewAwaitingTaskRefresh = Boolean(task?.status === "rendering" && targetScene?.status === "ready" && !props.renderActive && props.runningTaskId !== task.taskId);
   const composerVisible = !props.legacyOpen && (!task || interviewWaiting || planRevisionWaiting || ((taskTerminal || completedPreviewAwaitingTaskRefresh) && Boolean(targetSceneId)));
   const intent = codeFollowUp ? undefined : task?.artifacts["intent-brief"]?.content;
@@ -201,7 +189,7 @@ export function EditWorkspace(props: Props) {
       setPrompt("");
       return;
     }
-    await props.onStart(operation === "create" ? {operation,prompt:promptForTask,durationSeconds:duration,videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,referenceTemplateId:selectedReference?.id,model,reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{})} : {operation,prompt:promptForTask,targetSceneId,videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,referenceTemplateId:selectedReference?.id,model,reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{}),...(pinnedTimestampsMs.length?{visualFocusTimestampsMs:pinnedTimestampsMs}:{})});
+    await props.onStart(operation === "create" ? {operation,prompt:promptForTask,durationSeconds:duration,videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,model,reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{})} : {operation,prompt:promptForTask,targetSceneId,videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,model,reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{}),...(pinnedTimestampsMs.length?{visualFocusTimestampsMs:pinnedTimestampsMs}:{})});
     setPrompt(""); setLatexSourceRef(null); setPendingLatex(null); setPinnedTimestampsMs([]);
   });
   const cycleModel = () => setModel((current) => {
@@ -256,7 +244,7 @@ export function EditWorkspace(props: Props) {
         <div>{suggestedPrompts.slice(suggestionPage * suggestionPageSize, suggestionPage * suggestionPageSize + suggestionPageSize).map((suggestion) => <button type="button" key={suggestion} onClick={() => setPrompt(suggestion)}>{suggestion}</button>)}</div>
       </div>}
       {task && <div className="task-cards">
-        <article className="chat-message user-message"><span>You / {task.operation === "create" ? "Create" : "Modify"} / {task.videoCategory ?? "General"} / {task.outputLanguage ?? "English"}</span><p>{task.prompt}</p><div className="message-chips"><span className="generation-chip">{task.model ?? "legacy model"} / {task.reasoningEffort ?? "effort not recorded"}</span>{targetScene && <span className="scene-chip">@{targetScene.title}</span>}{task.visualFocus?.map((focus)=><span className="visual-focus-chip" key={focus.timestampMs}><Crosshair size={12}/>{timestampLabel(focus.timestampMs)}</span>)}{task.referenceTemplateRef && <span className="reference-chip">Reference: {task.referenceTemplateRef.title}</span>}{task.sourceRefs?.map((source)=><span className="latex-chip" key={source.sourceId}><FileText size={12}/>{source.title} / {source.lineCount} lines</span>)}</div></article>
+        <article className="chat-message user-message"><span>You / {task.operation === "create" ? "Create" : "Modify"} / {task.videoCategory ?? "General"} / {task.outputLanguage ?? "English"}</span><p>{task.prompt}</p><div className="message-chips"><span className="generation-chip">{task.model ?? "legacy model"} / {task.reasoningEffort ?? "effort not recorded"}</span>{targetScene && <span className="scene-chip">@{targetScene.title}</span>}{task.visualFocus?.map((focus)=><span className="visual-focus-chip" key={focus.timestampMs}><Crosshair size={12}/>{timestampLabel(focus.timestampMs)}</span>)}{task.sourceRefs?.map((source)=><span className="latex-chip" key={source.sourceId}><FileText size={12}/>{source.title} / {source.lineCount} lines</span>)}</div></article>
         <InterviewTranscript interview={{
           schemaVersion: 1,
           round: task.interview?.round ?? 1,
@@ -304,7 +292,6 @@ export function EditWorkspace(props: Props) {
         <div className="option-group"><span>Language</span>{codeOnlyComposer ? <strong>{effectiveOutputLanguage} (kept)</strong> : <div className="duration-presets" aria-label="Output language"><button type="button" className={outputLanguage === "English" ? "is-active" : ""} aria-pressed={outputLanguage === "English"} onClick={()=>setOutputLanguage("English")}>English</button><button type="button" className={outputLanguage === "French" ? "is-active" : ""} aria-pressed={outputLanguage === "French"} onClick={()=>setOutputLanguage("French")}>French</button></div>}</div>
         <div className="option-group duration-option"><span>Timer</span>{operation === "create" ? <div className="duration-presets" aria-label="Scene duration">{durations.map((value) => <button key={value} className={duration === value ? "is-active" : ""} onClick={() => setDuration(value)}>{value}s</button>)}</div> : <div className="duration-preserved"><strong>{targetScene?.durationSeconds || 30}s</strong><small>kept from this scene</small></div>}</div>
       </div>}
-      {selectedReference && <div className="selected-reference"><span>Template reference</span><strong>{selectedReference.title}</strong><button aria-label="Remove reference template" onClick={()=>setPrompt((current)=>current.replaceAll(referenceToken, "").trimStart())}><X size={12}/></button></div>}
       {pendingLatex && <div className={`latex-inspection ${pendingLatex.inspection.valid?"is-valid":"is-invalid"}`}><header><span><FileText size={14}/><strong>{pendingLatex.inspection.title}</strong></span><button aria-label="Remove LaTeX attachment" onClick={()=>setPendingLatex(null)}><X size={12}/></button></header><p>{pendingLatex.inspection.byteSize.toLocaleString()} bytes / {pendingLatex.inspection.lineCount} lines</p>{pendingLatex.inspection.diagnostics.map((item)=><p className="inspection-error" key={`${item.code}-${item.line}`}>{item.code}{item.line?` / line ${item.line}`:""}: {item.message}</p>)}{pendingLatex.inspection.valid && <button type="button" onClick={()=>void approveLatex()}>Confirm immutable LaTeX attachment</button>}</div>}
       {latexSourceRef && <div className="selected-reference latex-attachment"><span>Approved LaTeX source</span><strong><FileText size={13}/>{latexSourceRef.title} / {latexSourceRef.lineCount} lines</strong><button aria-label="Remove LaTeX attachment" onClick={()=>setLatexSourceRef(null)}><X size={12}/></button></div>}
       {codeOnlyComposer && <div className="code-follow-up-note">Updates the accepted Manim source for {targetScene?.title ?? "this scene"}; the approved educational and visual plan stays unchanged.</div>}
@@ -324,6 +311,6 @@ export function EditWorkspace(props: Props) {
         {props.soundtrack && operation === "create" && <CoverageRing soundtrack={props.soundtrack} scenes={props.projectScenes ?? []} pendingCreateSeconds={duration} />}
         <button className="send-button" aria-label={interviewWaiting ? "Send interview answer" : planRevisionWaiting ? "Revise scene plan" : "Start scene task"} disabled={!canSubmit} onClick={() => void submit()}><ArrowUp size={18}/></button>
       </div>
-      {(referenceIssue || error) && <div className="planning-status is-error">{referenceIssue ?? error}</div>}
+      {error && <div className="planning-status is-error">{error}</div>}
     </div>}  </section>;
 }

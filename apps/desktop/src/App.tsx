@@ -13,7 +13,6 @@ import { PreviewPanel } from "./components/PreviewPanel";
 import { ProjectSidebar } from "./components/ProjectSidebar";
 import { SequenceWorkspace } from "./components/SequenceWorkspace";
 import { SettingsWorkspace } from "./components/SettingsWorkspace";
-import { TemplatesWorkspace } from "./components/TemplatesWorkspace";
 import { useDependencyCheck } from "./hooks/useDependencyCheck";
 import { useRuntimeSetup } from "./hooks/useRuntimeSetup";
 import { RuntimeSetupGate } from "./components/RuntimeSetupGate";
@@ -25,23 +24,17 @@ import { usePlaybackStore } from "./state/playbackStore";
 import { useRenderStore } from "./state/renderStore";
 import { useStudioStore } from "./state/studioStore";
 import { resolveSceneConversation } from "./sceneConversation";
-import type { ProjectSnapshot, ProjectStyleState, ReferenceTemplateDescriptor, ReferenceTemplateMedia } from "./types/project";
+import type { ProjectSnapshot, ProjectStyleState } from "./types/project";
 import type { AiModel, AppSettings, CodexDoctor, EngineDoctor, PlanningExecution, SceneTask, StartSceneTaskRequest } from "./types/agent";
 import {
   acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, attachProjectSoundtrack, cancelExport, cancelPlanningJob, cancelRender, checkClaudeCode, checkCodex, getAppSettings, updateAppSettings, clearProjectSoundtrack, createProject, deleteScene, exportScenePreviewToProject, exportProject, getPlanningExecution, getPlanningRun, probeModelHealth, revealProjectPath,
-  getProjectStyle, isDesktopRuntime, isReferencePreviewSceneId, listenToExportEvents, listenToRenderEvents, listenToSequencePreviewEvents, listExportHistory, listRecentProjects, listReferenceTemplates, getReferenceTemplatePreview, previewReferenceTemplate, readReferenceTemplate, referencePreviewTemplateId, removeProjectFromRecents, renderScene, renderSequencePreview,
+  getProjectStyle, isDesktopRuntime, listenToExportEvents, listenToRenderEvents, listenToSequencePreviewEvents, listExportHistory, listRecentProjects, removeProjectFromRecents, renderScene, renderSequencePreview,
   deleteSceneTask, listSceneTasks, listenToPlanningEvents, localMediaUrl, openProject, readPlanningArtifact, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, repairSceneCode, retrySceneTaskRender, 
   reorderScenes, saveProject, setCoveragePolicy, setSceneSlotStart, setSceneTransition, setSoundtrackOffset, startSceneTask, answerSceneTaskInterview, finishSceneTaskInterview, reviseSceneTaskPlan, updateRenderSettings, updateScene, writeSceneCode, revealExport,
 } from "./services/tauriCommands";
 
 const RECENT_KEY = "evs.recent-projects.v1";
 const projectMediaPath = (root: string, relative: string | null | undefined) => relative ? `${root}\\${relative.replaceAll("/", "\\")}` : null;
-const referencePreviewFailure = (error: { message?: string; details?: string | null } | undefined) => {
-  const message = error?.message?.trim() || "Template preview failed.";
-  const lines = error?.details?.split(/\r?\n/).map((line) => line.trim()).filter(Boolean) ?? [];
-  const lastLine = lines[lines.length - 1];
-  return lastLine && lastLine !== message ? `${message} ${lastLine}` : message;
-};
 const jobFailureNotice = (prefix: string, error: { message?: string; details?: string | null } | undefined) => {
   const message = error?.message?.trim() || "Unknown error";
   const collapsed = error?.details?.replace(/\s+/g, " ").trim() ?? "";
@@ -83,17 +76,10 @@ export default function App() {
   const appUpdate = useAppUpdate();
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
   const [projectStyle, setProjectStyle] = useState<ProjectStyleState | null>(null);
-  const [referenceTemplates, setReferenceTemplates] = useState<ReferenceTemplateDescriptor[]>([]);
-  const [referenceMedia, setReferenceMedia] = useState<Record<string, ReferenceTemplateMedia>>({});
-  const [referencePlayback, setReferencePlayback] = useState<{templateId:string; title:string; category:string; manimVersion:string; description:string; videoUrl:string; source:string|null} | null>(null);
-  const [referenceRender, setReferenceRender] = useState<{templateId:string; jobId:string|null; elapsedMs:number} | null>(null);
-  const [referenceRenderError, setReferenceRenderError] = useState<string | null>(null);
-  const [referenceTemplatesLoading, setReferenceTemplatesLoading] = useState(false);
   const [sidebarOpen,setSidebarOpen] = useState(true);
   const [finalVideoOpen, setFinalVideoOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(true);
   const [parametersOpen, setParametersOpen] = useState(false);
-  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [sequenceOpen, setSequenceOpen] = useState(false);
   const [sequencePreviewUrl, setSequencePreviewUrl] = useState<string | null>(null);
   const [sequencePreviewJob, setSequencePreviewJob] = useState<{jobId:string;elapsedMs:number;stage:string|null;sceneIndex:number;totalScenes:number;percentage:number}|null>(null);
@@ -137,42 +123,6 @@ export default function App() {
     let dispose: (() => void) | undefined;
     void listenToRenderEvents((event) => {
       const result = event.result;
-      if (isReferencePreviewSceneId(result?.sceneId)) {
-        const templateId = referencePreviewTemplateId(result!.sceneId!);
-        if (event.event === "queued" || event.event === "started" || event.event === "progress") {
-          setReferenceRender((current) => current && current.templateId === templateId
-            ? { templateId, jobId: result?.jobId ?? current.jobId, elapsedMs: result?.elapsedMs ?? current.elapsedMs }
-            : current);
-          return;
-        }
-        if (event.event === "completed") {
-          void Promise.all([getReferenceTemplatePreview(templateId), readReferenceTemplate(templateId)]).then(([preview, content]) => {
-            const videoPath = preview.videoPath ?? result?.videoPath ?? null;
-            setReferenceMedia((current) => ({ ...current, [templateId]: { thumbnailPath: preview.thumbnailPath, videoPath } }));
-            if (videoPath) {
-              setReferencePlayback({
-                templateId,
-                title: content.descriptor.title,
-                category: content.descriptor.category,
-                manimVersion: content.descriptor.manimVersion,
-                description: content.descriptor.description,
-                videoUrl: localMediaUrl(videoPath, result?.renderHash ?? content.descriptor.sourceHash),
-                source: content.source,
-              });
-              setNotice("Template preview rendered.", "success");
-            }
-            setReferenceRender(null);
-            setReferenceRenderError(null);
-          }).catch((error) => {
-            setReferenceRender(null);
-            setReferenceRenderError(`Template preview rendered, but its video could not be opened: ${String(error)}`);
-          });
-          return;
-        }
-        setReferenceRender(null);
-        setReferenceRenderError(event.error?.category === "CANCELLED" ? null : referencePreviewFailure(event.error));
-        return;
-      }
       useRenderStore.getState().applyEvent(event);
       if (event.event === "completed" && result?.jobId && result.sceneId && result.videoPath && result.renderHash) {
         setNotice("Preview rendered successfully.", "success");
@@ -648,82 +598,6 @@ export default function App() {
   };
   const probeSelectedModel = async (model: AiModel) => probeModelHealth(model);
 
-  const loadReferenceMedia = async (items: ReferenceTemplateDescriptor[]) => {
-    const entries = await Promise.all(items.map(async (item) => {
-      try {
-        const preview = await getReferenceTemplatePreview(item.id);
-        return [item.id, { thumbnailPath: preview.thumbnailPath, videoPath: preview.videoPath }] as const;
-      } catch {
-        return [item.id, { thumbnailPath: null, videoPath: null }] as const;
-      }
-    }));
-    setReferenceMedia(Object.fromEntries(entries));
-  };
-  const refreshReferenceTemplates = async () => {
-    if (!isDesktopRuntime()) return;
-    setReferenceTemplatesLoading(true);
-    try {
-      const items = await listReferenceTemplates();
-      setReferenceTemplates(items);
-      await loadReferenceMedia(items);
-    }
-    catch (error) { setNotice(`Templates could not be loaded: ${String(error)}`, "error"); }
-    finally { setReferenceTemplatesLoading(false); }
-  };
-  const playReferenceTemplate = async (templateId: string) => {
-    if (!isDesktopRuntime()) return;
-    setReferenceRenderError(null);
-    setReferencePlayback(null);
-    setReferenceRender({ templateId, jobId: null, elapsedMs: 0 });
-    try {
-      const preview = await previewReferenceTemplate(templateId);
-      setReferenceMedia((current) => ({ ...current, [templateId]: { thumbnailPath: preview.thumbnailPath, videoPath: preview.videoPath } }));
-      if (preview.cached && preview.videoPath) {
-        const content = await readReferenceTemplate(templateId);
-        setReferencePlayback({
-          templateId,
-          title: content.descriptor.title,
-          category: content.descriptor.category,
-          manimVersion: content.descriptor.manimVersion,
-          description: content.descriptor.description,
-          videoUrl: localMediaUrl(preview.videoPath, content.descriptor.sourceHash),
-          source: content.source,
-        });
-        setReferenceRender(null);
-        return;
-      }
-      setReferenceRender({ templateId, jobId: preview.jobId, elapsedMs: 0 });
-    } catch (error) {
-      setReferenceRender(null);
-      setReferenceRenderError(`Template preview could not start: ${String(error)}`);
-    }
-  };
-  const cancelReferencePreview = async () => {
-    const jobId = referenceRender?.jobId;
-    if (!jobId) return;
-    try { await cancelRender(jobId); }
-    catch (error) { setReferenceRenderError(`Template preview could not be cancelled: ${String(error)}`); }
-  };
-  const copyReferenceCode = async (templateId: string) => {
-    const descriptor = referenceTemplates.find((item) => item.id === templateId);
-    if (!descriptor) { setNotice("Unknown template reference."); return; }
-    const code = `@reference:${descriptor.id}`;
-    if (!navigator.clipboard?.writeText) { setNotice(`Clipboard access is unavailable. Copy ${code} manually.`); return; }
-    try { await navigator.clipboard.writeText(code); setNotice(`${code} copied. Paste it into AI Chat.`); }
-    catch { setNotice(`Clipboard access is unavailable. Copy ${code} manually.`); }
-  };
-
-  useEffect(() => {
-    if (!isDesktopRuntime()) return;
-    let mounted = true;
-    setReferenceTemplatesLoading(true);
-    void listReferenceTemplates().then(async (items) => {
-      if (!mounted) return;
-      setReferenceTemplates(items);
-      await loadReferenceMedia(items);
-    }).catch(() => undefined).finally(() => { if (mounted) setReferenceTemplatesLoading(false); });
-    return () => { mounted = false; };
-  }, []);
 
   useEffect(() => {
     if (!isDesktopRuntime()) return;
@@ -803,7 +677,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", handleSidebarShortcut);
   }, []);
   function openNewChat(seed = "") {
-    setActiveTaskId(null); setSceneSessionId(null); setLegacyOpen(false); setLegacyPromptSeed(seed); setNewChatKey((value) => value + 1); setTemplatesOpen(false); setSequenceOpen(false);
+    setActiveTaskId(null); setSceneSessionId(null); setLegacyOpen(false); setLegacyPromptSeed(seed); setNewChatKey((value) => value + 1); setSequenceOpen(false);
     studio.setActiveTab("chat");
   }
   const openTaskHistory = (taskId: string) => {
@@ -812,15 +686,15 @@ export default function App() {
       if (active?.id !== task.targetSceneId) setSceneSwitching(true);
       selectScene(task.targetSceneId);
     }
-    setActiveTaskId(taskId); setSceneSessionId(task && studio.scenes.some((scene) => scene.id === task.targetSceneId) ? task.targetSceneId : null); setLegacyOpen(false); setTemplatesOpen(false); setSequenceOpen(false); studio.setActiveTab("chat");
+    setActiveTaskId(taskId); setSceneSessionId(task && studio.scenes.some((scene) => scene.id === task.targetSceneId) ? task.targetSceneId : null); setLegacyOpen(false); setSequenceOpen(false); studio.setActiveTab("chat");
   };
   const openSceneChat = (sceneId: string, taskId: string | null) => {
     if (active?.id !== sceneId) setSceneSwitching(true);
     selectScene(sceneId);
-    setActiveTaskId(taskId); setSceneSessionId(sceneId); setLegacyOpen(false); setTemplatesOpen(false); setSequenceOpen(false); studio.setActiveTab("chat");
+    setActiveTaskId(taskId); setSceneSessionId(sceneId); setLegacyOpen(false); setSequenceOpen(false); studio.setActiveTab("chat");
   };
   const openLegacyHistory = () => {
-    setActiveTaskId(null); setSceneSessionId(null); setLegacyOpen(true); setTemplatesOpen(false); setSequenceOpen(false); studio.setActiveTab("chat");
+    setActiveTaskId(null); setSceneSessionId(null); setLegacyOpen(true); setSequenceOpen(false); studio.setActiveTab("chat");
   };
   const applyProjectSnapshot = (snapshot: ProjectSnapshot) => {
     setProject(snapshot);
@@ -918,7 +792,7 @@ export default function App() {
       setNotice(moveToOsTrash ? `"${name}" was moved to the Recycle Bin.` : `"${name}" was removed from Studio. The folder is still on disk.`, "success");
     } catch (error) { setNotice(String(error), "error"); }
   };
-  const rendererBusy = exportActive || render.status === "rendering" || render.status === "queued" || Boolean(referenceRender) || Boolean(sequencePreviewJob);
+  const rendererBusy = exportActive || render.status === "rendering" || render.status === "queued" || Boolean(sequencePreviewJob);
   const renderTaskId = render.activeJobId ? sceneTasks.find((task) => task.renderJobId === render.activeJobId
     || (task.status === "rendering" && task.targetSceneId === render.sceneId))?.taskId ?? null : null;
   const activeWorkTaskIds = [activePlanningTaskId, renderTaskId].filter((value): value is string => Boolean(value));
@@ -958,7 +832,6 @@ export default function App() {
       rendererReady={Boolean(dependencies.report?.readyForRendering)}
       rendererBusy={rendererBusy}
       projectOpen={Boolean(project)}
-      templatesActive={templatesOpen}
       sequenceActive={sequenceOpen}
       recentPaths={recentPaths}
       scenes={studio.scenes}
@@ -976,10 +849,9 @@ export default function App() {
       onSelectTask={openTaskHistory}
       onSelectLegacy={openLegacyHistory}
       onToggleSidebar={toggleSidebar}
-      onOpenTemplates={() => { setParametersOpen(false); setReferencePlayback(null); setSequenceOpen(false); setTemplatesOpen(true); }}
-      onOpenSequence={() => { setParametersOpen(false); setTemplatesOpen(false); setSequenceOpen(true); }}
+      onOpenSequence={() => { setParametersOpen(false); setSequenceOpen(true); }}
       onRemoveProject={(path) => setPendingDelete({ kind: "project", path, name: path.split(/[\\/]/).filter(Boolean).slice(-1)[0] || path })}
-      onOpenSettings={() => { setTemplatesOpen(false); setSequenceOpen(false); setParametersOpen(true); }}
+      onOpenSettings={() => { setSequenceOpen(false); setParametersOpen(true); }}
     />}
 
     <section className="studio-shell">
@@ -1007,22 +879,6 @@ export default function App() {
         onExport={() => void requestExport()}
         onRenderScene={(sceneId) => void renderGapScene(sceneId)}
         onClose={() => setSequenceOpen(false)}
-      /> : templatesOpen ? <TemplatesWorkspace
-        templates={referenceTemplates}
-        mediaById={referenceMedia}
-        playback={referencePlayback}
-        renderingTemplateId={referenceRender?.templateId ?? null}
-        renderElapsedMs={referenceRender?.elapsedMs ?? 0}
-        renderError={referenceRenderError}
-        rendererReady={Boolean(dependencies.report?.readyForRendering)}
-        rendererBusy={rendererBusy}
-        loading={referenceTemplatesLoading}
-        onRefresh={() => void refreshReferenceTemplates()}
-        onPlay={(templateId) => void playReferenceTemplate(templateId)}
-        onCancelRender={() => void cancelReferencePreview()}
-        onClosePlayback={() => setReferencePlayback(null)}
-        onCopyReference={copyReferenceCode}
-        onClose={() => setTemplatesOpen(false)}
       /> : <><div className={`studio-top${finalVideoOpen ? " final-video-open" : ""}${!previewOpen ? " preview-hidden" : ""}`}>
         <div className="workbench-panel">
           <EditWorkspace
@@ -1041,7 +897,6 @@ export default function App() {
             onTogglePreview={togglePreview}
             seedPrompt={legacyPromptSeed}
             sceneSessionId={activeSceneConversation.sceneId}
-            referenceTemplates={referenceTemplates}
             runningTaskId={activePlanningTaskId}
             status={planningStatus}
             reasoningTrace={planningTrace}

@@ -8,47 +8,52 @@ deleted. See `design.md` — Migration Plan.
 
 ## 1. Frontend: remove the Templates surface
 
-- [ ] 1.1 Delete `apps/desktop/src/components/TemplatesWorkspace.tsx` and
+- [x] 1.1 Delete `apps/desktop/src/components/TemplatesWorkspace.tsx` and
       `apps/desktop/src/components/TemplatesWorkspace.test.tsx`, and verify `pnpm typecheck` names
       only the expected `App.tsx` import error and nothing else
-- [ ] 1.2 Remove the Templates page from `App.tsx`: the import at `:16`, the type imports at `:28`,
+- [x] 1.2 Remove the Templates page from `App.tsx`: the import at `:16`, the type imports at `:28`,
       the six reference invoke imports at `:32`, the `referencePreviewFailure` helper at `:39-44`,
       the six reference state hooks at `:86-91`, `templatesOpen` at `:96`, the five helpers at
       `:651-715`, the mount effect at `:717-727`, the four `setTemplatesOpen(false)` calls at
       `:806-823`, the two sidebar props at `:961,979`, the two more at `:980,982`, the shell ternary
       branch at `:1010-1026` and the `referenceTemplates` prop at `:1044`; verify no `reference` or
       `template` identifier remains in `App.tsx` except unrelated `grid-template` usage
-- [ ] 1.3 Remove the preview render-event branch at `App.tsx:140-174` and the preview-scene-id
+- [x] 1.3 Remove the preview render-event branch at `App.tsx:140-174` and the preview-scene-id
       guard at `apps/desktop/src-tauri/src/lib.rs:1131-1133` in the same task, and verify an
       ordinary scene render still reaches the project-scene handler by running the existing
       render-event vitest cases
-- [ ] 1.4 Remove the Templates nav button at `components/ProjectSidebar.tsx:158`, the
+- [x] 1.4 Remove the Templates nav button at `components/ProjectSidebar.tsx:158`, the
       `templatesActive` prop at `:13`, the `onOpenTemplates` prop at `:22` and the now-unused
       `LayoutTemplate` icon import at `:2`; verify `pnpm lint` reports no unused import
-- [ ] 1.5 Remove the `@reference:` token path from `components/EditWorkspace.tsx`: the type import
+- [x] 1.5 Remove the `@reference:` token path from `components/EditWorkspace.tsx`: the type import
       at `:7`, the `referenceTemplates` prop at `:71`, its default at `:111`, the token regex and
       derived values at `:118-120`, the three validation messages at `:122-127`, `referenceToken` at
       `:128`, the `referenceTemplateId` field in `onStart` at `:204`, the reference chip at `:259`
       and the selected-reference block at `:307`; verify a planning submission containing the text
       `@reference:anything` is sent with that text intact and no `referenceTemplateId` field
-- [ ] 1.6 Remove the eleven invoke wrappers at `services/tauriCommands.ts:87-96` and the template
+- [x] 1.6 Remove the eleven invoke wrappers at `services/tauriCommands.ts:87-96` and the template
       type import at `:4`, and verify no remaining file in `apps/desktop/src` references any of
       them (`grep -rn` returns nothing)
-- [ ] 1.7 Remove the fourteen template type exports at `types/project.ts:2-6,28-34`, the two
+- [x] 1.7 Remove the fourteen template type exports at `types/project.ts:2-6,28-34`, the two
       persisted-field mirrors at `:38-39`, and the agent types at `types/agent.ts:1,52,57`; verify
       `pnpm typecheck` is clean
-- [ ] 1.8 Remove the dead `"templates"` member of `WorkspaceTab` at `state/studioStore.ts:5` and
+- [x] 1.8 Remove the dead `"templates"` member of `WorkspaceTab` at `state/studioStore.ts:5` and
       verify no call site passes it
-- [ ] 1.9 Delete the template CSS blocks in `App.css` (`:317`, `:325-384`, the dying selectors on
+- [x] 1.9 Delete the template CSS blocks in `App.css` (`:317`, `:325-384`, `.reference-chip` on
       `:550`, and `:555`) while keeping `.templates-heading` and `.templates-heading-actions`
       (`:318-324`, reused by `SequenceWorkspace.tsx:385,387`), `.is-spinning` and
       `@keyframes template-spin` (`:385-386`, used by four surviving components and by
-      `.loading-spinner` at `:722`) and `.message-chips` (`:550`); verify by opening the Sequence
-      workspace and a scene chat that headings, spinners and chips still render
-- [ ] 1.10 Update the surviving frontend tests: delete
-      `components/App.test.tsx:103-111` and `components/Phase5Planning.test.tsx:45-58`, drop the
-      reference assertion at `Phase5Planning.test.tsx:37` and the two sidebar props at `:219` and
-      `:244`; verify `pnpm test` passes
+      `.loading-spinner` at `:722`), `.message-chips` and `.selected-reference` (`:550`, `:676` —
+      corrected while implementing: `EditWorkspace.tsx:309` reuses `.selected-reference` for the
+      approved-LaTeX attachment chip, so only `.reference-chip` dies on that line); verify by
+      opening the Sequence workspace and a scene chat that headings, spinners and chips still
+      render
+- [x] 1.10 Update the surviving frontend tests: delete `App.test.tsx:103-111` (corrected while
+      implementing: the file is `apps/desktop/src/App.test.tsx`, not under `components/`) and
+      `components/Phase5Planning.test.tsx:45-58`, drop the reference assertion at
+      `Phase5Planning.test.tsx:37` and the two sidebar props at `:219` and `:244`, and add a case
+      asserting a reference-shaped token is submitted verbatim with no `referenceTemplateId`
+      (`planning-inputs` — Reference tokens are not resolved); verify `pnpm test` passes
 
 ## 2. Rust host: remove the global reference catalog
 

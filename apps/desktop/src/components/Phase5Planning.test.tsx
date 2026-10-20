@@ -34,7 +34,6 @@ describe("project AI chat", () => {
     expect(screen.getByRole("button",{name:"English"})).toHaveAttribute("aria-pressed","false");
     expect(screen.queryByRole("button",{name:"Create"})).not.toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Modify"})).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Reference template")).not.toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Start scene task"})).toBeDisabled();
     expect(screen.queryByLabelText(/notes/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Toggle plan mode"})).toHaveAttribute("aria-pressed","true");
@@ -42,19 +41,15 @@ describe("project AI chat", () => {
     expect(screen.getByRole("button",{name:"Reasoning effort: Medium"})).toBeInTheDocument();
   });
 
-  it("resolves a copied template reference code into the bounded task request", async () => {
+  it("submits a reference-shaped token as ordinary prose without resolving it", async () => {
     const onStart=vi.fn(async()=>{});
-    const reference={id:"permutations-combinations",version:"1.0.0",title:"Permutations vs combinations",description:"Phased tree",category:"Math" as const,tags:["phases"],sceneClass:"PermutationsCombinations",manimVersion:"0.22.0",sourceHash:"a".repeat(64)};
-    render(<EditWorkspace {...baseProps} onStart={onStart} referenceTemplates={[reference]}/>);
-    fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
-    fireEvent.change(screen.getByLabelText("Video category"),{target:{value:"Math"}});
-    fireEvent.click(screen.getByRole("button",{name:"French"}));
-    fireEvent.click(screen.getByRole("button",{name:"Model: GPT-5.6 Sol"}));
-    fireEvent.click(screen.getByRole("button",{name:"Reasoning effort: Medium"}));
-    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:`@reference:${reference.id}\nExplain combinations`}});
-    expect(screen.getByText(reference.title)).toBeInTheDocument();
+    render(<EditWorkspace {...baseProps} onStart={onStart}/>);
+    const prompt="@reference:permutations-combinations and @reference:never-existed explain combinations";
+    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:prompt}});
+    expect(screen.queryByText(/unknown template reference/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
-    expect(onStart).toHaveBeenCalledWith({operation:"create",prompt:"Explain combinations",durationSeconds:30,videoCategory:"Math",outputLanguage:"French",referenceTemplateId:reference.id,model:"gpt-5.6-terra",reasoningEffort:"high",planMode:true});
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({prompt}));
+    expect(onStart.mock.calls[0][0]).not.toHaveProperty("referenceTemplateId");
   });
 
   it("starts from the saved Claude Code default and cycles only that engine's models", async () => {
@@ -216,7 +211,7 @@ describe("project AI chat", () => {
     const onDeleteTask=vi.fn();
     const sceneTask:SceneTask={...task,operation:"modify",targetSceneId:"scene_1",status:"completed"};
     const olderTask:SceneTask={...sceneTask,taskId:"task_older",runId:"task_older",createdAt:"2026-08-04T00:00:00Z",updatedAt:"2026-08-04T00:00:00Z"};
-    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen templatesActive={false} recentPaths={["C:\\Projects\\Physics","C:\\Projects\\Biology"]} scenes={[scene]} tasks={[sceneTask,olderTask]} activeWorkTaskIds={[]} legacyAvailable legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenTemplates={vi.fn()} onOpenRecent={onOpenRecent} onNewChat={onNewChat} onSelectScene={onSelectScene} onDeleteScene={onDeleteScene} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
+    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen recentPaths={["C:\\Projects\\Physics","C:\\Projects\\Biology"]} scenes={[scene]} tasks={[sceneTask,olderTask]} activeWorkTaskIds={[]} legacyAvailable legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={onOpenRecent} onNewChat={onNewChat} onSelectScene={onSelectScene} onDeleteScene={onDeleteScene} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
 
     const physics=screen.getByRole("button",{name:"Physics"});
     expect(physics).toHaveAttribute("aria-expanded","true");
@@ -241,7 +236,7 @@ describe("project AI chat", () => {
   it("opens Sequence from Play without collapsing the folder and names Trash as recents removal", () => {
     const onOpenSequence=vi.fn();
     const onRemoveProject=vi.fn();
-    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen templatesActive={false} recentPaths={["C:\\Projects\\Physics"]} scenes={[scene]} tasks={[]} activeWorkTaskIds={[]} legacyAvailable={false} legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenTemplates={vi.fn()} onOpenSequence={onOpenSequence} onRemoveProject={onRemoveProject} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
+    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen recentPaths={["C:\\Projects\\Physics"]} scenes={[scene]} tasks={[]} activeWorkTaskIds={[]} legacyAvailable={false} legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenSequence={onOpenSequence} onRemoveProject={onRemoveProject} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
     const physics=screen.getByRole("button",{name:"Physics"});
     expect(physics).toHaveAttribute("aria-expanded","true");
     fireEvent.click(screen.getByRole("button",{name:"Open sequence layout"}));

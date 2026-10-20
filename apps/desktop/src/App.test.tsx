@@ -100,16 +100,6 @@ describe("Academia Studio workflow", () => {
     expect(screen.queryByRole("dialog",{name:"Parameters"})).not.toBeInTheDocument();
   });
 
-  it("opens Templates next to Parameters as a dedicated page", () => {
-    render(<App/>);
-    expect(screen.getByRole("button",{name:"Open Templates"})).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button",{name:"Open Templates"}));
-    expect(screen.getByLabelText("Templates page")).toBeInTheDocument();
-    expect(screen.getByRole("button",{name:"Open Templates"})).toHaveAttribute("aria-pressed","true");
-    fireEvent.click(screen.getByRole("button",{name:"Close Templates"}));
-    expect(screen.queryByLabelText("Templates page")).not.toBeInTheDocument();
-  });
-
   it("opens Sequence from project-row Play and leaves it when a scene chat is selected", () => {
     render(<App/>);
     expect(screen.getByRole("button",{name:"Open sequence layout"})).toBeEnabled();
