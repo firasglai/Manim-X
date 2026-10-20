@@ -50,7 +50,6 @@ Manim X turns that loop into an application:
 - **Fast local previews.** One FIFO render queue drives an isolated Manim subprocess at 480p with live progress, cancellation, preserved logs and exact-identity caching — a failed render never overwrites your last good preview.
 - **Sequence timeline.** Drag scenes to reorder, scrub a shared time axis, pin slot starts, choose cuts or crossfades, and attach one project soundtrack.
 - **Final export.** Ordered multi-scene H.264 export at 720p or 1080p, 24/30/60 FPS, with the soundtrack muxed in, plus progress, cancellation and retained export history.
-- **Template packs.** A bundled starter pack is copied into each project on creation, so templates you edit stay yours.
 
 ### AI-assisted authoring
 
@@ -154,7 +153,7 @@ Planning and code generation run through a locally installed AI CLI using **your
 ## Using the app
 
 1. **Create a project** and optionally attach a soundtrack.
-2. **Add a scene** — from a template, from the reference library, or by describing it to the AI.
+2. **Add a scene** — give it a title, then write its Manim code yourself or describe the scene to the AI.
 3. **Review the plan.** In AI mode you answer a short interview, then approve the educational and production artifact sets at two gates.
 4. **Review the code.** The composer proposes Manim source; you see the diff before anything runs.
 5. **Render a preview** at 480p and watch it in the synchronized player.
@@ -196,8 +195,8 @@ Manim X is **pre-1.0 and in active development for a single pilot client.**
 
 **Working and covered by automated tests:**
 
-- The full manual production path: projects, scenes, code editing, rendering, playback, templates, sequence timeline, soundtrack, export.
-- The AI path: charters, conversational planning, two approval gates, code composition, diff review, bounded repair, follow-ups, LaTeX retrieval, reference library.
+- The full manual production path: projects, scenes, code editing, rendering, playback, sequence timeline, soundtrack, export.
+- The AI path: charters, conversational planning, two approval gates, code composition, diff review, bounded repair, follow-ups, LaTeX retrieval.
 
 **Known gaps before a 1.0 release:**
 
@@ -223,7 +222,6 @@ apps/desktop/       React + TypeScript frontend; Tauri Rust host in src-tauri/
 renderer/           Python agent, isolated Manim engine, planning and export
 schemas/            Draft 2020-12 JSON Schemas — the cross-process contracts
 charters/           Six specialist charters + the scene-composer manifest
-templates/          Default project pack and bundled global reference scenes
 examples/           Smoke scene, typed-planning fixtures, frozen charter reports
 evals/              Prompt suite and retained evaluation results
 docs/               PRD, architecture, LikeC4, decisions, implementation ledger

@@ -124,7 +124,7 @@ deleted. See `design.md` — Migration Plan.
       message behind `FORBIDDEN_TEMPLATE_IMPORT` in `template_validation.py`, the Rust strings at
       `lib.rs:545-549` and `lib.rs:1049`, and the docstring at `jobs.py:752-754`; verify the message
       a user sees on a disallowed import in generated code no longer calls it a template scene
-- [ ] 4.3 Record in the change's decision record that renaming `validate_template_scene` and
+- [x] 4.3 Record in the change's decision record that renaming `validate_template_scene` and
       `TEMPLATE_IMPORT_ALLOWLIST` is deliberately out of scope and why, and verify the record states
       it as a named follow-up rather than an oversight
 
@@ -208,39 +208,51 @@ deleted. See `design.md` — Migration Plan.
 
 ## 9. Documentation and the decision record
 
-- [ ] 9.1 Delete `TPL-01`–`TPL-09` (`docs/prd.md:1296-1306`), `GRT-01`–`GRT-06` (`:1419-1431`),
+- [x] 9.1 Delete `TPL-01`–`TPL-09` (`docs/prd.md:1296-1306`), `GRT-01`–`GRT-06` (`:1419-1431`),
       FR-089 (`:1391`) and FR-091 (`:1395`), the two command blocks at `:1189-1198` and
       `:1204-1210`, the Phase 4.2 section at `:1775-1779` and the Phase 7.4 deliverables at
-      `:1841-1843`; verify no retired identifier remains referenced anywhere in `docs/prd.md`
-- [ ] 9.2 Rewrite FR-090 (`docs/prd.md:1393`) to keep the video-category obligation and drop the
+      `:1841-1843`; verify no retired identifier remains referenced anywhere in `docs/prd.md`.
+      **Deviation taken deliberately:** the PRD's own convention for a retired requirement is a
+      one-line retirement note that names the identifiers and cites the decision (see FR-098 and
+      the FR-100-FR-106 note), not a silent deletion, because the ledger and the decision records
+      reference these IDs. Each deleted block is therefore replaced by such a note citing
+      Decision 0039, and the normative text is gone
+- [x] 9.2 Rewrite FR-090 (`docs/prd.md:1393`) to keep the video-category obligation and drop the
       reference-template ID, version and hash; verify the surviving sentence still requires one
       category from General, Math, Physics or Chemistry
-- [ ] 9.3 Rewrite FR-092 (`docs/prd.md:1397`) to drop the Templates action, the preview modal, the
+- [x] 9.3 Rewrite FR-092 (`docs/prd.md:1397`) to drop the Templates action, the preview modal, the
       Copy reference control and the `@reference:` resolution while keeping the planning-options
       panel, the Plan mode defaults, the Create/Modify inference, the code-only follow-up labelling,
       the LaTeX source-attachment refusal and the scene-history navigation; verify each of those six
       survivors is still present in the rewritten paragraph
-- [ ] 9.4 Update the remaining PRD prose: the source tree at `:503-504`, the `templates/` tree and
+- [x] 9.4 Update the remaining PRD prose: the source tree at `:503-504`, the `templates/` tree and
       pack description at `:520,574-595`, the record examples at `:647-648,673-676,685-686`, the
       presentation prose at `:387,418,488`, the portability rule at `:1521`, the template-origin
       sentence at `:1620`, the Phase 7 deliverable at `:1811`, and the attribution lines at
       `:2020,2031`; leave `:49` (long-term vision) and `:180` (explicit non-goal) untouched and
       verify both still read as written
-- [ ] 9.5 Delete the two whole sections in `docs/architecture.md` (`:28-30` project-template
+- [x] 9.5 Delete the two whole sections in `docs/architecture.md` (`:28-30` project-template
       boundary, `:78-80` global AI reference templates) and edit `:20`, `:40`, `:44` and `:76`,
       keeping the import-allowlist sentence in `:76`; verify the document no longer describes a
       template boundary
-- [ ] 9.6 Delete the six LikeC4 components (`docs/likec4/model.c4:103-112,195-204,206-215,365-370,
-      372-381,417-419`) together with the five relations at `:484,499,528,537` and the edit at
-      `:510`, and the descriptions at `:50,163-164,270,304,336,389`, plus `views.c4:54`; verify
-      `npx likec4@1.53.0 validate --json --no-layout docs/likec4` passes
-- [ ] 9.7 Update `README.md:53,157,199,226` and the template mentions in `CLAUDE.md:34,40,45,50` and
+- [x] 9.6 Delete the six LikeC4 components (`docs/likec4/model.c4:103-112,195-204,206-215,365-370,
+      372-381,417-419`) together with the relations that target them and the descriptions at
+      `:50,163-164,270,304,336,389`, plus `views.c4:54`; verify
+      `npx likec4@1.53.0 validate --json --no-layout docs/likec4` passes. **Corrected while
+      implementing:** there are seven such relations, not five — `:484`, `:499`, `:500`, `:528`,
+      `:529`, `:530` and `:537`; `:510` is the `validateTemplateScene` dispatch label, which stays
+      because the method stays. Deleting `reference-pack` also takes the `contracts` container's
+      closing brace with it, which LikeC4 reports as 79 cascading resolution errors rather than one
+      parse error; the closer has to be put back
+- [x] 9.7 Update `README.md:53,157,199,226` and the template mentions in `CLAUDE.md:34,40,45,50` and
       `ENHANCEMENTS.md:198,218`; verify no document instructs a user to create a scene from a
       template and that `README.md:278` (`pull_request_template.md`) is untouched
-- [ ] 9.8 Add `docs/decisions/0036-retire-the-template-systems.md` recording the removal, naming the
-      tombstone strategy, the corpus move and the deliberate non-rename from task 4.3, and marking
-      Decisions 0004, 0009 and 0023 as superseded by it; verify each of those three records carries
-      a line pointing at 0036 and that `docs/decisions/README.md` lists it
+- [x] 9.8 Add `docs/decisions/0039-retire-the-template-systems.md` (corrected while implementing:
+      `tasks.md` said 0036, but 0036, 0037 and 0038 were taken by the time C1 started, so 0039 is
+      the next free number) recording the removal, naming the tombstone strategy, the corpus move
+      and the deliberate non-rename from task 4.3, and marking Decisions 0004, 0009 and 0023 as
+      superseded by it; verify each of those three records carries a line pointing at 0039 and that
+      `docs/decisions/README.md` lists it
 - [ ] 9.9 Add the `docs/implementation-ledger.md` entry with the retired identifier list, the
       re-measured corpus numbers from task 5.2 and the verification commands run; verify the entry
       follows the shape of the surrounding increment entries

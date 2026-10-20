@@ -5790,10 +5790,26 @@ mod tests {
         let mut reopened = ProjectManager::default();
         let opened = reopened.open(&snapshot.root_path).unwrap();
         assert_eq!(opened.project.scenes.len(), 1);
+        let scene_id = opened.project.scene_order[0].clone();
+        assert!(!reopened.read_scene_code(&scene_id).unwrap().is_empty());
 
         let written: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert!(written.get("templateLibrary").is_some());
 
+        // The scene is editable, and the edit is itself an ordinary save.
+        reopened
+            .write_scene_code(
+                &scene_id,
+                "from manim import *
+
+
+class GenScene(Scene):
+    def construct(self):
+        self.add(Text(\"Edited\"))
+        self.wait(1)
+",
+            )
+            .unwrap();
         reopened.save().unwrap();
         let resaved: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert!(resaved.get("templateLibrary").is_none());

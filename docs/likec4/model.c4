@@ -47,8 +47,8 @@ model {
         shell = component "App shell" {
           summary "Page routing, sidebar toggle and Preview visibility."
           description """
-            `App.tsx` coordinates Chat, Code, Templates, Settings, Preview and
-            the project sidebar. Ctrl+B toggles the sidebar independently from
+            `App.tsx` coordinates Chat, Code, Settings, Preview and the project
+            sidebar. Ctrl+B toggles the sidebar independently from
             Preview.
           """
           technology "React"
@@ -100,17 +100,6 @@ model {
           link ../../apps/desktop/src/components/PreviewPanel.tsx
         }
 
-        templates-page = component "Templates workspace" {
-          summary "Global AI references with stills and explicit Play preview."
-          description """
-            Lists immutable bundled references. Play materializes source into
-            an application cache leaf and queues the existing isolated Manim
-            preview. Listing never executes Python.
-          """
-          technology "React"
-          link ../../apps/desktop/src/components/TemplatesWorkspace.tsx
-        }
-
         settings = component "Settings workspace" {
           summary "Dependencies, model health and theme."
           description """
@@ -159,10 +148,9 @@ model {
           #trusted-boundary
           summary "Typed Tauri commands in `lib.rs`."
           description """
-            Project CRUD, render/export, task planning, LaTeX inspect/approve,
-            templates and style commands. Never accepts a frontend
-            project path, template source, render diagnostic or arbitrary Codex
-            configuration.
+            Project CRUD, render/export, task planning, LaTeX inspect/approve
+            and style commands. Never accepts a frontend project path, render
+            diagnostic or arbitrary Codex configuration.
           """
           technology "Tauri commands"
           link ../../apps/desktop/src-tauri/src/lib.rs
@@ -190,28 +178,6 @@ model {
           """
           technology "Rust child process"
           link ../../apps/desktop/src-tauri/src/agent_manager.rs
-        }
-
-        project-templates = component "Project template library" {
-          summary "ID-only project-local templates copied into each project."
-          description """
-            Default pack is embedded in the binary and copied atomically.
-            Listing and source preview never execute Python. Scene creation
-            re-verifies hashes and records provenance.
-          """
-          technology "Rust"
-          link ../../apps/desktop/src-tauri/src/template_library.rs
-        }
-
-        global-refs = component "Reference template library" {
-          summary "Compile-time global AI references, not project files."
-          description """
-            `list_reference_templates` returns immutable descriptors.
-            `read_reference_template` resolves an application-owned ID. Play
-            caches a short hash leaf so Windows media paths stay under MAX_PATH.
-          """
-          technology "Rust"
-          link ../../apps/desktop/src-tauri/src/reference_template_library.rs
         }
 
         latex-guard = component "LaTeX source inspector" {
@@ -267,9 +233,9 @@ model {
       composer = component "Phase 7 scene composer" {
         summary "Consumes the approved eight-artifact chain and proposes code."
         description """
-          Returns a proposal only. Optional Rust-verified originating-template
-          context. Code-only Modify follow-ups start here with accepted source
-          plus one change request. Repairs never install themselves.
+          Returns a proposal only. Code-only Modify follow-ups start here with
+          accepted source plus one change request. Repairs never install
+          themselves.
         """
         technology "Python, Codex CLI"
         link ../../renderer/renderer_agent/planning/composer.py
@@ -301,9 +267,9 @@ model {
         #never-executes-code
         summary "Scene class, import and safety checks without execution."
         description """
-          Detects scene classes and validates template/proposal source. No
-          third-party plugin import is allowed, in any category. Execution
-          remains in the Manim child.
+          Detects scene classes and validates proposal source. No third-party
+          plugin import is allowed, in any category. Execution remains in the
+          Manim child.
         """
         technology "Python AST"
         link ../../renderer/renderer_agent/scene_analysis.py
@@ -333,12 +299,11 @@ model {
 
     contracts = container "Application-owned contracts" {
       #bundled
-      summary "Schemas, charters and bundled template packs shipped with the app."
+      summary "Schemas and charters shipped with the app."
       description """
-        Provider-neutral JSON schemas and Markdown charters. Default pack is
-        copied into each project. Global references stay compile-time Rust
-        resources. Generative Manim remains a commit-pinned methodology
-        reference, not a runtime dependency.
+        Provider-neutral JSON schemas and Markdown charters. Generative Manim
+        remains a commit-pinned methodology reference, not a runtime
+        dependency.
       """
 
       schemas = component "JSON schemas" {
@@ -361,24 +326,6 @@ model {
         technology "Markdown"
         link ../../charters/README.md
       }
-
-      default-pack = component "Default template pack" {
-        #bundled
-        summary "Original EVS templates copied into new projects."
-        technology "ManimCE 0.22.0"
-        link ../../templates/default-pack/manifest.json
-      }
-
-      reference-pack = component "Global reference pack" {
-        #bundled
-        summary "Immutable permutations and logarithms references with stills."
-        description """
-          Guide phased visual production. The approved project theme, AST checks
-          and isolated Manim subprocess remain authoritative.
-        """
-        technology "ManimCE 0.22.0"
-        link ../../templates/reference-pack/permutations-combinations/scene.py
-      }
     }
   }
 
@@ -386,9 +333,9 @@ model {
     #user-owned
     summary "Ordinary local files the user can move and reopen."
     description """
-      PRD section 12. `project.json`, scene sources, templates, planning
-      artifacts, assets, render caches, logs and media. Rust confines every
-      resolved path to this root.
+      PRD section 12. `project.json`, scene sources, planning artifacts,
+      assets, render caches, logs and media. Rust confines every resolved path
+      to this root.
     """
     technology "Local filesystem"
     icon bootstrap:folder
@@ -412,10 +359,6 @@ model {
 
     media = component "Renders, thumbnails and exports" {
       summary "Preview MP4s, final scene videos, thumbnails and concatenated export."
-    }
-
-    templates-dir = component "Project templates/" {
-      summary "Copied default pack with frozen manifest and source hashes."
     }
 
     rag-cache = component "Lexical RAG cache" {
@@ -481,7 +424,6 @@ model {
   evs.desktop.ui.shell -> evs.desktop.ui.chat "opens AI Chat"
   evs.desktop.ui.shell -> evs.desktop.ui.editor "opens the selected scene"
   evs.desktop.ui.shell -> evs.desktop.ui.preview "toggles Preview"
-  evs.desktop.ui.shell -> evs.desktop.ui.templates-page "opens Templates"
   evs.desktop.ui.shell -> evs.desktop.ui.settings "opens Settings"
   evs.desktop.ui.sidebar -> evs.desktop.ui.stores "selects scene and task"
   evs.desktop.ui.chat -> evs.desktop.ui.stores "updates planning UI state"
@@ -496,8 +438,6 @@ model {
   // Rust internals.
   evs.desktop.rust.commands -> evs.desktop.rust.projects "reads and writes the active project"
   evs.desktop.rust.commands -> evs.desktop.rust.agent-bridge "starts, queries and cancels agent jobs"
-  evs.desktop.rust.commands -> evs.desktop.rust.project-templates "resolves project template IDs"
-  evs.desktop.rust.commands -> evs.desktop.rust.global-refs "resolves bundled reference IDs"
   evs.desktop.rust.commands -> evs.desktop.rust.latex-guard "inspects and approves one .tex file"
 
   // Persistent agent transport.
@@ -525,16 +465,12 @@ model {
   evs.python.composer -> evs.contracts.charters "rehearses composer charter"
   evs.python.retrieval -> evs.contracts.schemas "returns schema-valid evidence"
   evs.python.ast-check -> evs.contracts.schemas "checks proposal and scene-task contracts"
-  evs.desktop.rust.project-templates -> evs.contracts.default-pack "embeds and copies the default pack"
-  evs.desktop.rust.global-refs -> evs.contracts.reference-pack "serves compile-time references"
-  evs.python.planning -> evs.contracts.reference-pack "Rust-verified reference metadata in Phase 5 input"
 
   // Project filesystem — Rust owns the root.
   evs.desktop.rust.projects -[files]-> workspace.manifest "create, open, save, schema-validate"
   evs.desktop.rust.projects -[files]-> workspace.scenes "CRUD scene files and order"
   evs.desktop.rust.projects -[files]-> workspace.planning-store "immutable task writes and gate records"
   evs.desktop.rust.projects -[files]-> workspace.media "record preview, final and export paths"
-  evs.desktop.rust.project-templates -[files]-> workspace.templates-dir "atomic copy into the project"
   evs.desktop.rust.latex-guard -[files]-> workspace.planning-store "imports exact approved .tex bytes"
   evs.python.retrieval -[files]-> workspace.rag-cache "rebuildable BM25 arrays"
   evs.python.retrieval -[files]-> workspace.planning-store "returns evidence for Rust to persist"

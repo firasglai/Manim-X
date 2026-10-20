@@ -386,7 +386,7 @@ The panel includes:
 
 ### 9.7 Sequence layout
 
-The sequence layout is a dedicated project page, the same presentation pattern as Templates, not a panel inside AI Chat and not a restoration of `TimelinePanel` under the edit shell.
+The sequence layout is a dedicated project page, not a panel inside AI Chat and not a restoration of `TimelinePanel` under the edit shell.
 
 The page is four stacked regions: header, stage, transport, timeline.
 
@@ -417,7 +417,7 @@ It includes:
 * Timeline zoom: a `pxPerSecond` control with modifier-wheel adjustment and a fit-to-width action.
 * Render preview, Final video and Export actions in the header. Render preview encodes a 480p/15 sequence with transitions and audio. Export uses the project 720p or 1080p preset, the same joins and the muxed soundtrack. Playback controls stay in the transport and are not mixed into the header.
 
-Selecting any scene chat, Code, or Templates leaves this page.
+Selecting any scene chat or Code leaves this page.
 
 ---
 
@@ -487,7 +487,7 @@ educational-video-studio/
 ├── apps/desktop/
 │   ├── src/
 │   │   ├── App.tsx
-│   │   ├── components/           # AI Chat, Code, Templates, Settings, Preview and timeline
+│   │   ├── components/           # AI Chat, Code, Settings, Preview and timeline
 │   │   ├── hooks/                # dependency lifecycle
 │   │   ├── playback/             # global/local timeline mapping
 │   │   ├── services/             # bounded Tauri command wrappers
@@ -501,9 +501,7 @@ educational-video-studio/
 │           ├── main.rs
 │           ├── lib.rs            # approved command and event surface
 │           ├── agent_manager.rs  # persistent Python JSONL bridge
-│           ├── project_manager.rs
-│           ├── template_library.rs
-│           └── reference_template_library.rs
+│           └── project_manager.rs
 │
 ├── renderer/
 │   ├── pyproject.toml            # ManimCE 0.22.0 render extra
@@ -519,9 +517,6 @@ educational-video-studio/
 │
 ├── schemas/                       # 25 application-owned JSON schemas
 ├── charters/                      # six planning charters plus the separate composer
-├── templates/
-│   ├── default-pack/              # copied into portable projects
-│   └── reference-pack/            # immutable global AI references
 ├── evals/                         # frozen prompt suites, baselines and retained results
 ├── examples/                      # sample projects and typed-planning fixtures
 └── docs/
@@ -573,29 +568,6 @@ my-educational-video/
     └── render-hashes.json
 ```
 
-Phase 4.2 adds a project-owned template library to the portable folder:
-
-```text
-project-folder/
-├── project.json
-├── templates/
-│   ├── manifest.json
-│   ├── circle-transformation/
-│   │   ├── template.json
-│   │   ├── scene.py
-│   │   └── thumbnail.png
-│   └── equation-reveal/
-│       ├── template.json
-│       ├── scene.py
-│       └── thumbnail.png
-├── scenes/
-├── assets/
-├── planning/
-└── renders/
-```
-
-New projects receive a complete copy of the EVS default pack. After creation, `templates/manifest.json` is authoritative for that project: moving the complete folder preserves the pack, and application upgrades do not mutate it. Existing projects initialize only through an explicit non-destructive action. Version 1 templates use Manim, Python standard-library modules and generated Manim primitives; external assets and third-party Python dependencies are excluded.
-
 The unified Phase 5/7 workflow adds task-scoped and project-style state without removing the readable legacy planning files:
 
 ```text
@@ -646,12 +618,6 @@ Local educational source paths stored in planning artifacts must be relative to 
     "fps": 30,
     "backgroundColor": "#000000"
   },
-  "templateLibrary": {
-    "manifestPath": "templates/manifest.json",
-    "packId": "evs-default",
-    "packVersion": "1.0.0",
-    "manifestHash": "sha256-value"
-  },
   "sceneOrder": [
     "scene_001",
     "scene_002"
@@ -674,11 +640,6 @@ Local educational source paths stored in planning artifacts must be relative to 
   "previewPath": "renders/previews/scene-001.mp4",
   "finalPath": "renders/final/scene-001.mp4",
   "thumbnailPath": "thumbnails/scene-001.png",
-  "templateOrigin": {
-    "templateId": "circle-transformation",
-    "templateVersion": "1.0.0",
-    "templateHash": "sha256-value"
-  },
   "lastRenderHash": "sha256-value",
   "status": "ready",
   "createdAt": "2026-07-29T12:00:00Z",
@@ -686,8 +647,8 @@ Local educational source paths stored in planning artifacts must be relative to 
 }
 ```
 
-Both `templateLibrary` and `templateOrigin` are optional so schema-version-1 projects created before Phase 4.2 continue to reopen. Editing or deleting a created scene never alters its source template.
-Artifact schema version 3 distinguishes `scope: project | task`. Project-scoped immutable style-charter revisions live under `planning/project-style/` and are referenced from optional `activeStyleCharter` project metadata. AI-managed scene records may retain the exact accepted `styleCharterRef`; legacy and manual scenes remain valid without it. Scene-task schema version 3 additionally records one `videoCategory`, an optional bounded `outputLanguage` for backward-compatible task reads, and an optional immutable global `referenceTemplateRef` containing ID, version and hash rather than copied source. Every newly created task persists `outputLanguage`.
+`templateLibrary` and `templateOrigin` are retired tombstones. Ladder step C1 removed both template systems; because every project a shipped build created carries `templateLibrary` and both records forbid unknown fields, the two keys stay permitted with no inner constraints so an existing project still opens, and the first ordinary save drops them.
+Artifact schema version 3 distinguishes `scope: project | task`. Project-scoped immutable style-charter revisions live under `planning/project-style/` and are referenced from optional `activeStyleCharter` project metadata. AI-managed scene records may retain the exact accepted `styleCharterRef`; legacy and manual scenes remain valid without it. Scene-task schema version 3 additionally records one `videoCategory` and an optional bounded `outputLanguage` for backward-compatible task reads. `referenceTemplateRef` is a retired tombstone on the same terms as the two project keys. Every newly created task persists `outputLanguage`.
 
 ### 13.3 Scene status values
 
@@ -1245,28 +1206,14 @@ remove_project_from_recents
 
 `export_project` in Phase 8 additionally records the soundtrack content hash, stored offset and the ordered Cut/Fade/Crossfade list. Soundtrack commands accept no frontend filesystem path after native selection: Rust copies into `assets/audio/` and subsequent reads use the project-owned identity. `set_scene_transition` accepts a scene ID and an allowlisted type only. `render_sequence_preview` concatenates retained preview MP4s through the isolated FFmpeg path and never executes scene code in the persistent agent. `delete_scene` sends that scene's source, specification, preview, thumbnail and final render to the operating-system trash. `remove_project_from_recents` does not delete draft-task `.trash` entries; moving the project folder uses the operating-system trash after confirmation.
 
-Phase 4.2 project-template commands:
-
-```text
-initialize_project_templates
-list_project_templates
-read_project_template(templateId)
-create_scene_from_template(templateId, title)
-```
-
-These commands accept template IDs, never frontend-supplied template paths. Rust resolves and canonicalizes all template files under the active project's `templates/` directory. Listing and source preview validate metadata and hashes without executing template code. Scene creation re-verifies the manifest and source hash, uses the local Python agent for AST-only class/import validation, copies independent source to `scenes/<scene-id>.py`, initializes its scene specification and records template provenance.
-Project-theme and global-reference commands:
+Project-theme commands:
 
 ```text
 get_project_style
 activate_project_style(content, baseRevision)
-list_reference_templates
-read_reference_template(templateId)
-get_reference_template_preview(templateId)
-preview_reference_template(templateId)
 ```
 
-Theme activation accepts typed content and revision IDs only. Global reference commands are application-owned and project-independent; they accept a bounded template ID and never a frontend path or shell input. Rust hashes and revalidates the bundled source before it enters planning or composition. Play materializes that source into an application cache and queues the existing isolated preview; listing still does not execute Python. See [Decision 0023](decisions/0023-reference-template-video-preview.md).
+Theme activation accepts typed content and revision IDs only. The global reference commands that sat beside it were removed with the catalog; see [Decision 0039](decisions/0039-retire-the-template-systems.md).
 
 Task-scoped planning and generation commands:
 
@@ -1352,17 +1299,9 @@ Zustand is recommended for the MVP because the state model is local and moderate
 **FR-024** The application detects candidate Manim scene classes.
 **FR-025** The user can select the scene class to render.
 
-### Portable project template library
+### Portable project template library — retired
 
-**TPL-01** Every new project copies the complete versioned EVS default template pack into its own `templates/` directory.
-**TPL-02** The project-local `templates/manifest.json` is authoritative after creation and is recorded by optional pack ID, pack version and manifest hash metadata.
-**TPL-03** Existing projects expose an explicit Initialize Template Library action that never overwrites an existing `templates/` directory or its files.
-**TPL-04** The Templates sidebar is available only for an open project and provides pack identity, search, tag filtering, thumbnails, Manim/aspect compatibility, source preview and manual scene creation.
-**TPL-05** Template commands accept IDs only; every resolved descriptor, source and thumbnail path must remain inside the active project's `templates/` directory.
-**TPL-06** Listing and preview validate schema versions, duplicate IDs, canonical paths, descriptor/source hashes, PNG thumbnails, Manim compatibility and aspect compatibility without importing or executing template source.
-**TPL-07** Creating a scene re-verifies the selected template and performs AST-only scene-class and import validation before copying complete source, initializing a scene specification and recording template ID, version and hash provenance.
-**TPL-08** Scene source is independent after creation: editing, rendering or deleting the scene never mutates the project template, and application upgrades never mutate project libraries automatically.
-**TPL-09** Phase 4.2 starts no Codex process, performs no network access and exposes no AI selection or generation; a later composer may receive only the exact verified originating template as optional context.
+TPL-01 to TPL-09 defined the project-local copy-on-creation template library. They are retired: see [Decision 0039](decisions/0039-retire-the-template-systems.md). No project owns a `templates/` directory, no command initializes or inventories one, and creating a scene has exactly one path — a title.
 
 ### Rendering
 
@@ -1471,13 +1410,13 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 **FR-088** Final export remains available for manual scenes. If AI-managed scenes reference an older style, the user must confirm the exact active style hash and affected scene IDs, which Rust revalidates before export begins.
 
-**FR-089** The application exposes a bundled global Manim reference catalog independent of the active project. Reference source is immutable, content-addressed and resolved by an application-owned template ID; it is never copied into project metadata merely by browsing or selecting it.
+FR-089 defined the bundled global Manim reference catalog. It is retired: see [Decision 0039](decisions/0039-retire-the-template-systems.md).
 
-**FR-090** Every new scene task records one authoritative video category from General, Math, Physics or Chemistry and may record one exact global reference-template ID, version and source hash. Rust resolves and revalidates the source before supplying it to planning or composition.
+**FR-090** Every new scene task records one authoritative video category from General, Math, Physics or Chemistry. *Amended by Decision 0039: the reference-template ID, version and source hash this requirement also carried are retired with the catalog; the category obligation is unchanged.*
 
-**FR-091** A reference template guides phase structure, spatial composition, motion grammar and Manim technique only. It cannot override approved educational content, the active project theme, safety validation or the one-scene boundary.
+FR-091 bounded what a reference template could influence. It is retired: see [Decision 0039](decisions/0039-retire-the-template-systems.md).
 
-**FR-092** AI Chat exposes a toggleable planning-options panel containing only video category, output language and timer context, plus a Plan mode control. Plan mode defaults on for Create and planning-required Modify, asks clarifying questions before artifact generation, and is ignored for code-only follow-ups. New scene chat implies Create; composing from a materialized scene history implies Modify for that exact scene and preserves its recorded duration, so action and target-scene selectors are not shown. When the scene has completed approved AI planning, the composer labels the submission as a code-only follow-up, preserves the scene category, output language and duration and does not accept a new source attachment or global reference because those require planning. A Templates action beside Parameters opens the global catalog, each template has a simple immutable-source preview modal, and Copy reference provides an application-owned `@reference:<templateId>` code. Pasting exactly one valid code into a planning composer resolves the bounded template ID into task metadata; the control token is removed from the educational prompt before submission. Scene histories remain navigated from the main project tree.
+**FR-092** AI Chat exposes a toggleable planning-options panel containing only video category, output language and timer context, plus a Plan mode control. Plan mode defaults on for Create and planning-required Modify, asks clarifying questions before artifact generation, and is ignored for code-only follow-ups. New scene chat implies Create; composing from a materialized scene history implies Modify for that exact scene and preserves its recorded duration, so action and target-scene selectors are not shown. When the scene has completed approved AI planning, the composer labels the submission as a code-only follow-up, preserves the scene category, output language and duration and does not accept a new source attachment because that requires planning. Scene histories remain navigated from the main project tree. *Amended by Decision 0039: the Templates action, the immutable-source preview modal, the Copy reference control and the `@reference:<templateId>` resolution are retired. Text of that shape is now submitted verbatim as part of the educational prompt; it is neither resolved nor stripped, and no reference-shaped input is rejected.*
 
 **FR-093** Before a new task starts, AI Chat exposes application-owned Model and Reasoning effort selectors. Model IDs are limited to `gpt-5.6-sol` and `gpt-5.6-terra`; effort is limited to `low`, `medium` or `high`, defaulting to `gpt-5.6-sol` and `medium`. Rust freezes both values in the task, every continuation/repair inherits them, and execution/proposal provenance records them. Natural-language prompt text cannot override these controls. *Amended by FR-126 and Decision 0029: `claude-sonnet` and `claude-opus` are also allowed and run through Claude Code CLI; the default comes from the saved agent engine setting.*
 
@@ -1499,19 +1438,9 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 FR-100 to FR-106 defined the render-aware visual QA critic. They are retired: see Decision 0032. No component sends rendered frames to a remote model, and `pin-current-frame` survives as the timestamp-only control FR-107 describes.
 
-### Global reference templates
+### Global reference templates — retired
 
-**GRT-01** Global reference templates are bundled application resources and remain available for browsing without an open project.
-
-**GRT-02** Listing and reading accept no frontend path, filesystem location or shell input; commands accept an application-owned ID only.
-
-**GRT-03** Each descriptor records an immutable version, source hash, category, Manim version, scene class and discovery tags.
-
-**GRT-04** Selected task manifests store reference metadata and hash, not a copied source file. Planning and composition receive source only after Rust re-resolves the bundled ID and hash.
-
-**GRT-05** The initial catalog contains the user-supplied Permutations vs combinations and Logarithms examples, pinned as references for ManimCE 0.22.0.
-
-**GRT-06** Global references do not install packages, fetch remote assets, mutate the project theme, execute during browsing or autonomously generate multiple scenes.
+GRT-01 to GRT-06 defined the bundled global reference catalog. They are retired: see [Decision 0039](decisions/0039-retire-the-template-systems.md). No bundled catalog, descriptor, preview cache or `@reference:` token survives, and no task manifest records reference metadata.
 
 ### Project soundtrack and sequence layout
 
@@ -1601,7 +1530,7 @@ When the application restarts, the user can reopen the project without losing sa
 
 ### NFR-04: Portability
 
-Project folders must not depend on database storage, hidden cloud data, machine-global template files or application-installation template paths. Copying a complete project folder preserves its project-local template library.
+Project folders must not depend on database storage, hidden cloud data or application-installation paths. Copying a complete project folder preserves its source, planning artifacts, media and metadata.
 
 ### NFR-05: Maintainability
 
@@ -1700,7 +1629,7 @@ The Phase 7 composer is registered separately as `07-manim-scene-composer.md`; i
 
 Each task batch precomputes new revisions and exact downstream references, validates every artifact plus the complete resulting chain, writes immutable revision files, then atomically replaces `task.json`. A retry may reuse an immutable path only when its complete JSON content matches. Every planning failure, cancellation, rejection, render-start failure, render failure and completion is persisted with a structured code and expandable diagnostics.
 
-Production approval reserves or reuses exactly one scene and starts composition immediately. Proposal acceptance rechecks the accepted-source base hash and proposal hash, repeats AST/import/class validation, backs up the prior source, atomically installs the proposal, selects the scene and starts the existing isolated 480p preview render. Template-origin scenes receive only the Rust-verified original project-local template ID, version, hash and source; the frontend supplies none of them.
+Production approval reserves or reuses exactly one scene and starts composition immediately. Proposal acceptance rechecks the accepted-source base hash and proposal hash, repeats AST/import/class validation, backs up the prior source, atomically installs the proposal, selects the scene and starts the existing isolated 480p preview render.
 
 Repair reads only the stored failed-render record. Syntax, scene-class, safety, missing-asset, Python, Manim, LaTeX and timeout categories may create a reviewed repair proposal. Dependency, FFmpeg, cancellation and agent-infrastructure failures are diagnostic-only. Two repair proposals are permitted per root proposal, and neither is installed automatically.
 
@@ -1855,11 +1784,9 @@ Deliverables: one selected-scene playback coordinator, global-to-local timeline 
 
 Success criterion: selecting or scrubbing to a scene positions the project playhead correctly, and either Play control drives the same Preview video without automatic scene advancement.
 
-### Phase 4.2: Portable Template Library — implemented
+### Phase 4.2: Portable Template Library — retired
 
-Deliverables: an original bundled EVS default pack, project-local copy-on-creation initialization, optional schema-version-1 metadata and scene provenance, ID-bounded Tauri commands, manifest/hash/path and AST validation, bounded thumbnail access, sidebar discovery/filtering/source preview and independent scene creation.
-
-Success criterion: a project moved to another absolute path retains the exact pack, metadata, thumbnails and source; tampering and compatibility failures are structured; creating a scene stores provenance without changing the template; no Phase 4.2 path starts Codex, accesses a network or executes template source for display.
+Phase 4.2 delivered the project-local template library. It is retired by ladder step C1: see [Decision 0039](decisions/0039-retire-the-template-systems.md). Its persisted keys survive only as tombstones so an existing project still opens.
 
 ### Phase 4C: Offline specialist charter rehearsal — implemented
 
@@ -1891,7 +1818,7 @@ Success criterion: the user exports one valid MP4 containing all ordered scenes 
 
 ### Phase 7: AI code generation and repair - implemented locally; live acceptance pending
 
-Deliverables: a seventh Manim Scene Composer charter, approved scene-specification code generation, optional exact originating-template context, complete `SceneCodeProposal` diff review, acceptance/rejection, bounded error repair, version restoration and deterministic benchmark evaluation. Template context includes its project-local ID, version, original source and verified hash; the composer cannot choose another template, mutate the library, execute Manim or replace accepted code. Rejection preserves the scene, acceptance passes AST validation and isolated rendering, and user-triggered repair is limited to two proposals per root proposal.
+Deliverables: a seventh Manim Scene Composer charter, approved scene-specification code generation, complete `SceneCodeProposal` diff review, acceptance/rejection, bounded error repair, version restoration and deterministic benchmark evaluation. The composer cannot execute Manim or replace accepted code. *Amended by Decision 0039: the optional originating-template context this phase also delivered is retired with the template library.* Rejection preserves the scene, acceptance passes AST validation and isolated rendering, and user-triggered repair is limited to two proposals per root proposal.
 
 Success criterion: the user generates or modifies one scene from approved artifacts, reviews the diff, accepts or rejects it, receives an automatic isolated preview, and can review at most two eligible repair proposals while retaining full control over source code and rendering. Phase 7 is not considered acceptance-complete until the six live desktop scenarios pass.
 
@@ -1921,9 +1848,9 @@ Success criterion: a model-selected Manim version cannot cause a valid productio
 
 ### Phase 7.4: Global references, category context and modern chat - implemented locally; native acceptance pending
 
-Deliverables: a bundled global reference catalog containing the supplied permutations/combinations and logarithms Manim scenes; ID/hash-bounded Rust list/read and task-resolution contracts; General, Math, Physics and Chemistry task categories; authoritative English/French output-language selection; reference-aware educational and composer prompts; a Templates page beside Parameters with simple source-preview modals and copyable `@reference:<templateId>` codes; scene-session-inferred Modify behavior; and planning options limited to category, language and timer context. The existing project-local Phase 4.2 template storage remains readable for compatibility but is distinct from the global AI reference catalog.
+Deliverables: General, Math, Physics and Chemistry task categories; authoritative English/French output-language selection; scene-session-inferred Modify behavior; and planning options limited to category, language and timer context. *Amended by Decision 0039: the bundled global reference catalog, its ID/hash-bounded list/read and task-resolution contracts, the reference-aware prompt clauses, the Templates page and the `@reference:<templateId>` codes are retired; the category, language and planning-option deliverables are unchanged.*
 
-Success criterion: a user can browse and preview both supplied references without a project, copy either bounded reference code into a new-scene or materialized-scene chat, select a video category, English or French output, and timer context, approve a correctly phased one-scene plan, and verify the selected immutable reference, category and language reach planning and composition without copying the template into the project or overriding its theme.
+Success criterion: a user can select a video category, English or French output, and timer context, approve a correctly phased one-scene plan, and verify that the category and language reach planning and composition without overriding the project theme.
 
 ### Phase 7.5: Task model/effort controls and scene-grouped navigation - implemented locally; live/native acceptance pending
 
@@ -2106,7 +2033,7 @@ Must not be inherited:
 
 The source pack, project-level style charter, two approval gates, immutable revision semantics, stale propagation and portable artifact folder are product-owned additions that combine project requirements with lessons from community research.
 
-The Phase 4.2 template pack is original EVS work. Generative Manim, Math-To-Manim and `SOL_5_6_SILO.md` influence methodology, prompt design, isolation and evaluation only; no upstream template or runtime source file is copied. Any later direct reuse must preserve applicable copyright, license, attribution and modification notices.
+Generative Manim, Math-To-Manim and `SOL_5_6_SILO.md` influence methodology, prompt design, isolation and evaluation only; no upstream source file is copied. Any later direct reuse must preserve applicable copyright, license, attribution and modification notices.
 
 ---
 
@@ -2117,7 +2044,7 @@ The Phase 4.2 template pack is original EVS work. Generative Manim, Math-To-Mani
 * Projects are portable local folders and require no cloud backend.
 * Level 1 local process protection remains the first-client boundary; generated code is still treated as untrusted.
 * The code-to-preview loop remains the first essential runtime capability.
-* Phases 2A-4C, including Phase 4.2, deliver the offline artifact workspace, portable template library and charter rehearsal but no live AI provider, Codex process, provider credential, network ingestion or code-generation command.
+* Phases 2A-4C deliver the offline artifact workspace and charter rehearsal but no live AI provider, Codex process, provider credential, network ingestion or code-generation command.
 * Planning artifacts and approvals are provider-neutral product contracts.
 * The full eight-artifact chain is retained rather than collapsed into direct prompt-to-code generation.
 * Two mandatory approval gates separate educational correctness from production readiness.
