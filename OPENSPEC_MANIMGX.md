@@ -308,12 +308,33 @@ KeywordSurface warm   1920x1080   60   6.792 s   4.7 s   178861  10.80 s
 
 ### 2.13 Not yet measured
 
-- **A0 gate 5: anything at all on the client's machine.** Still the blocker for A1. Three
-  gates passing on a native RTX 3050 says nothing about a virtualized guest with no D3D12
-  device, and §11 question 1 is still unanswered.
+- **A0 gate 5: anything at all on the client's machine.** Not measured, and now **assumed**
+  rather than blocking — see §2.14. Three gates passing on a native RTX 3050 says nothing
+  about a virtualized guest with no D3D12 device, and §11 question 1 is still unanswered.
 - ManimGX's own class surface beyond the 82 constructs of §2.10, and therefore what the
   Phase 7 composer will emit against it.
 - Render cost for a scene of real lesson weight and bitrate.
+
+### 2.14 Gate 5 is assumed, not measured — decision 2026-10-20
+
+A0 gate 5 was **deliberately skipped** and A1 proceeds on the assumption that ManimGX
+renders inside the client's Windows guest. This is a decision, not a measurement, and it is
+recorded here so that nothing downstream reads gate 5 as passed.
+
+Why the assumption is cheap: if the guest turns out to have no usable D3D12 device, the
+remedy was always going to be the macOS build of §4, which is the agreed direction anyway.
+Measuring the gate first would therefore change *when* that is discovered, not *what is
+done about it*.
+
+What carries the risk in its place, and must not be dropped from A1 on the grounds that
+gate 5 is "assumed passed":
+
+- the **install-time GPU probe** in A1 — a machine with no usable device fails at install,
+  with a clear message, never silently at first render; and
+- the **provisioned `manim-ce` fallback** the probe falls back to.
+
+Both are now load-bearing rather than belt-and-braces. §11 question 1 (which Mac) stays
+open, and gate 5 stays available to run the moment his machine is reachable.
 
 ---
 
@@ -646,12 +667,14 @@ cannot handle the content.
 | 2 | Port `examples/basic-circle/scene.py`, record construct coverage | **PASSED** 2026-10-20 — 82/82 constructs, 100%, no unsupported construct (§2.10) |
 | 3 | `manimgx inspect` catches overlap/off-frame, exit code confirmed | **PASSED** 2026-10-19 (§2.6), exit codes re-confirmed 2026-10-20 (§2.11) |
 | 4 | `ty` catches a misspelled keyword statically | **PASSED** 2026-10-20 — all three defect classes, exit 1, 0.57 s (§2.11) |
-| 5 | One frame renders **on the client's machine**, inside his VM | not run — **blocking for A1** |
+| 5 | One frame renders **on the client's machine**, inside his VM | **not run. ASSUMED to pass** by decision 2026-10-20 — no longer blocking A1 (§2.14) |
 | 6 | Export-resolution (720p/1080p) render completes | **PASSED** 2026-10-20 — 1080p60 at 0.44x realtime (§2.12) |
 
-**Five of six passed. Gate 5 is the one left, and it is still what blocks A1.** The
-development machine is native Windows with a discrete GPU and proves nothing about a
-virtualized guest on a Mac (§4). Ask which Mac before scheduling it.
+**Five of six passed. Gate 5 was not run and is assumed to pass by decision (§2.14), so A1
+is unblocked.** The development machine is native Windows with a discrete GPU and proves
+nothing about a virtualized guest on a Mac (§4); that remains true, and the assumption does
+not make it false. What carries the risk instead is the ManimCE device-probe fallback in A1
+and the macOS build in §4.
 
 Two results change what A1 and A2 must specify, beyond confirming the track: `ty` is a
 **separate** pinned install rather than part of the ManimGX package set (§2.9, closing §11

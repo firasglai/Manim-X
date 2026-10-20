@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-10-20
+goal: Index the pinned ManimGX API documentation with the existing BM25S
+  retrieval and serve the composer per-scene API slices as citable evidence
