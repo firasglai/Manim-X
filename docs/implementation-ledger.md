@@ -1670,3 +1670,90 @@ Notes and limitations:
   click-through of Templates-free navigation is still worth one manual pass.
 - `MANIM_VERSION` is deliberately untouched. C1's scope ended at removing every template
   descriptor path into it.
+
+## Fix: a render driven through the persistent agent never completed — 2026-10-21
+
+Status: **Implemented on `feat/editor`.** Bug fix against existing requirements; no PRD divergence.
+Recorded in [Decision 0041](decisions/0041-the-gate-never-imports-manim-in-the-agent.md), which
+amends Decision 0034.
+
+Affected identifiers: **RE-12**, **FR-127** (the pre-render static validation gate — what it checks
+is unchanged; two facts now come from the keyword surface and from distribution metadata instead of
+from an in-process ManimCE import), RE-01, RE-09, NFR-01. Found while verifying ladder step C1 and
+recorded there as pre-existing: it reproduces on commit `6b4d8e6`, before C1.
+
+The symptom: a `renderScene` request produced `queued`, `started`, then `progress` indefinitely —
+observed past 20 minutes on a one-second scene — while the same scene rendered in 4.5 s through
+`render_cli`, which does not go through the agent. Two independent causes, both in `static_gate.py`,
+both measured on the render-worker thread inside a real agent over JSONL:
+
+| step | before | after |
+| --- | --- | --- |
+| the gate's type-checker stage | 45.0 s — its entire budget, every render | 1.4 s |
+| the gate's Mobject check (`_mobject_variables`) | 98.3 s | 0.0 s |
+| fresh agent, first render, warm caches | never completed | **8.0 s** |
+| fresh agent, first render, cold keyword surface | never completed | **24.6 s** |
+| second render in the same agent | 50.3 s | 5.9 s |
+
+1. **The type-checker stage captured mypy through pipes.** `subprocess.run(capture_output=True)`
+   drains the child on reader threads and waits for end-of-file; `sys.executable` in a virtual
+   environment is a launcher, so the process the gate can kill is not the one holding the pipe. A
+   run that crossed the budget never returned at all, because CPython collects a timed-out Windows
+   child with a second, unbounded `communicate()` after a `kill()` that reaches only the launcher.
+   That is the endless-`progress` path. The stage now writes to files and tree-kills on timeout.
+2. **`_mobject_variables` imported ManimCE** to ask which classes are Mobjects, and the same import
+   sat behind `installed_manim_version()` (so every surface *cache hit* paid for it first) and
+   `type_checker_version()`. `KeywordSurface` now records `mobject_classes` (`SURFACE_VERSION`
+   3 → 4), a cold surface is generated in a child interpreter through the module's existing
+   operator entry point, and both version strings come from `importlib.metadata`. The agent's own
+   process no longer imports ManimCE at any point.
+
+Also fixed: `warm()` raised the module-global type-checker budget from 45 s to 180 s on a background
+thread for the duration of its own probe, silently giving any concurrent render the warmup's budget.
+The budget is now a parameter.
+
+Changed files: `renderer/renderer_agent/static_gate.py`,
+`renderer/renderer_agent/keyword_surface.py`, `renderer/tests/test_static_gate.py`,
+`renderer/tests/test_keyword_surface.py`, `renderer/tests/test_persistent_agent_e2e.py`.
+
+Verification performed:
+
+- `renderer/tests/test_persistent_agent_e2e.py` — the one test that drives a render through the
+  agent — **now passes, and now runs by default**. It was opt-in behind `EVS_RUN_MANIM_E2E=1`, which
+  is exactly where this defect hid: no suite that ran by default could see it. It runs wherever the
+  renderer extra and FFmpeg are present, with `EVS_SKIP_MANIM_E2E=1` as the opt-out. Before the fix
+  it failed its own 90-second deadline with `{'event': 'progress'}`.
+- New `test_a_cold_surface_is_generated_without_importing_manim_here`: a child interpreter loads a
+  cold surface into a fresh cache directory and reports `"manim" in sys.modules` as false, 212
+  checkable classes and 134 Mobject classes.
+- New `test_the_gate_imports_no_manim_in_this_process` and
+  `test_the_type_checker_never_captures_through_pipes`: the two mechanisms that caused this are
+  asserted against the source, so a reintroduction fails a default test run.
+- `test_a_type_checker_that_times_out_is_skipped_rather_than_fatal` rewritten against `Popen` and
+  extended to assert the tree kill; `test_an_internal_type_checker_failure_is_skipped_rather_than_fatal`
+  rewritten the same way. The degradation contract is unchanged.
+- `pnpm check` with the repository `.venv` on PATH: lint 0 errors (1 pre-existing `react-refresh`
+  warning in `SequenceWorkspace.tsx`), `tsc --noEmit` clean, vitest 17 files / 95 tests, pytest 228 passed,
+  0 skipped (up from 224 passed and 1 skipped: the smoke test now runs, plus three new cases).
+- `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test`
+  from `apps/desktop/src-tauri`: all clean, 64 tests passed. No Rust changed in this increment.
+- End-to-end timings in the table above come from a probe that starts the agent exactly as
+  `agent_manager.rs` does — one JSONL request over stdin, stdout read continuously, stderr to null —
+  against a scene of `Text` plus `wait(1)`.
+
+Notes and limitations:
+
+- Why an in-process import is about 50× slower *inside the agent* than in an ordinary process is not
+  explained. Established: it is specific to work on a non-main thread while the agent serves
+  requests, and it is not CPU starvation — a CPU-bound worker thread runs at full speed under the
+  same conditions (measured: identical iteration counts with the main thread sleeping, blocked in
+  `os.read`, and blocked in a text `readline`). Removing the import removes the symptom; the next
+  in-process import on that path should be measured before it is added.
+- Still open, found in the same investigation and deliberately not fixed here: a project root long
+  enough to push Manim's `media/videos/<scene>/480p15/partial_movie_files/<Class>` past MAX_PATH
+  fails with an unbounded `WinError 206` instead of a structured RE-09 error.
+- `agent_manager.rs` sends the agent's stderr to `Stdio::null()`, so anything the agent writes there
+  — including a Python traceback from a thread the protocol cannot report on — is discarded. Worth
+  revisiting when the host's diagnostics are next touched.
+- The desktop window was not driven by hand for this fix; the verification drives the same agent
+  over the same protocol the host uses.

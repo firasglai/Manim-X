@@ -426,27 +426,90 @@ def test_a_type_checker_that_times_out_is_skipped_rather_than_fatal(monkeypatch)
 
     import renderer_agent.static_gate as gate_module
 
-    def timeout(*args, **kwargs):
-        raise subprocess.TimeoutExpired(cmd="mypy", timeout=1)
+    killed: list[object] = []
 
-    monkeypatch.setattr(gate_module.subprocess, "run", timeout)
+    class NeverExits:
+        pid = 4242
+
+        def wait(self, timeout=None):
+            raise subprocess.TimeoutExpired(cmd="mypy", timeout=timeout)
+
+        def poll(self):
+            return None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exception):
+            return False
+
+    monkeypatch.setattr(gate_module.subprocess, "Popen", lambda *args, **kwargs: NeverExits())
+    monkeypatch.setattr(gate_module, "_terminate_process_tree", killed.append)
     result = run_gate(fixture("good_control.py"))
     assert "typeCheckerVersion" not in result.document["engine"]
     assert result.status == "passed"
+    # The whole tree is killed, not just the immediate child: in a virtual
+    # environment `sys.executable` is a launcher, and the interpreter doing the
+    # work is its child.
+    assert len(killed) == 1
 
 
 def test_an_internal_type_checker_failure_is_skipped_rather_than_fatal(monkeypatch) -> None:
     import renderer_agent.static_gate as gate_module
 
     class Crashed:
-        returncode = 2
-        stdout = ""
-        stderr = "internal error"
+        pid = 4243
 
-    monkeypatch.setattr(gate_module.subprocess, "run", lambda *args, **kwargs: Crashed())
+        def wait(self, timeout=None):
+            return 2
+
+        def poll(self):
+            return 2
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exception):
+            return False
+
+    monkeypatch.setattr(gate_module.subprocess, "Popen", lambda *args, **kwargs: Crashed())
     result = run_gate(fixture("good_control.py"))
     assert "typeCheckerVersion" not in result.document["engine"]
     assert result.findings == []
+
+
+def test_the_type_checker_never_captures_through_pipes() -> None:
+    """RE-12: the checker's output goes to files, never to pipes.
+
+    `capture_output` drains pipes on reader threads and waits for end-of-file,
+    which the launcher's child keeps open. On the render-worker thread that cost
+    the gate its whole budget on every render, and a run that crossed the budget
+    never returned at all.
+    """
+    import inspect
+
+    import renderer_agent.static_gate as gate_module
+
+    lines = inspect.getsource(gate_module._type_checker_stage).splitlines()
+    code = chr(10).join(line for line in lines if not line.lstrip().startswith("#"))
+    assert "capture_output" not in code
+    assert "stdout=stdout" in code and "stderr=stderr" in code
+    assert "stdin=subprocess.DEVNULL" in code
+
+
+def test_the_gate_imports_no_manim_in_this_process() -> None:
+    """The gate runs inside the persistent agent, where importing ManimCE is ruinous.
+
+    Measured on the render-worker thread: about 98 seconds for the import the
+    Mobject check used to do, against under 2 seconds in an ordinary process.
+    Which names are Mobjects now comes from the keyword surface, which is
+    generated out of process.
+    """
+    import inspect
+
+    import renderer_agent.static_gate as gate_module
+
+    assert "import manim" not in inspect.getsource(gate_module)
 
 
 def test_the_type_checker_carries_only_the_codes_it_was_measured_to_be_good_at() -> None:

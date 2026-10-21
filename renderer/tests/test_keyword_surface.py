@@ -38,6 +38,7 @@ def test_the_surface_carries_the_pinned_manim_version_and_a_content_hash(surface
         classes=dict(surface.classes),
         excluded=dict(surface.excluded),
         method_keywords=dict(surface.method_keywords),
+        mobject_classes=surface.mobject_classes,
     )
     assert twin.surface_hash == surface.surface_hash
     changed = KeywordSurface(
@@ -46,8 +47,20 @@ def test_the_surface_carries_the_pinned_manim_version_and_a_content_hash(surface
         classes={**surface.classes, "Circle": frozenset({"radius"})},
         excluded=dict(surface.excluded),
         method_keywords=dict(surface.method_keywords),
+        mobject_classes=surface.mobject_classes,
     )
     assert changed.surface_hash != surface.surface_hash
+    # Mobject membership is part of the surface, so it is part of its hash: the
+    # gate reads it instead of importing ManimCE to ask.
+    fewer_mobjects = KeywordSurface(
+        manim_version=surface.manim_version,
+        python_version=surface.python_version,
+        classes=dict(surface.classes),
+        excluded=dict(surface.excluded),
+        method_keywords=dict(surface.method_keywords),
+        mobject_classes=frozenset(sorted(surface.mobject_classes)[:-1]),
+    )
+    assert fewer_mobjects.surface_hash != surface.surface_hash
 
 
 def test_the_mro_union_sees_a_keyword_a_single_signature_does_not() -> None:
@@ -174,13 +187,54 @@ def test_a_transiently_degraded_surface_is_not_cached(tmp_path, monkeypatch) -> 
         classes={name: value for name, value in list(healthy.classes.items())[:10]},
         excluded={"Variable": "probe could not decide: FileNotFoundError: the media directory vanished"},
         method_keywords=dict(healthy.method_keywords),
+        mobject_classes=healthy.mobject_classes,
     )
     assert degraded.degraded
 
     monkeypatch.setenv("EVS_SURFACE_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(keyword_surface, "_CACHED", None)
+    # A cold surface is normally generated in a child interpreter; this test is
+    # about what the generator returns, so the child is taken out of the way.
+    monkeypatch.setattr(keyword_surface, "_generate_out_of_process", lambda path, version: None)
     monkeypatch.setattr(keyword_surface, "generate", lambda **kwargs: degraded)
     returned = keyword_surface.load(refresh=True)
     # Still returned, because a degraded surface is usable.
     assert returned is degraded
     assert list(tmp_path.glob("surface-*.json")) == []
+
+def test_a_cold_surface_is_generated_without_importing_manim_here(tmp_path) -> None:
+    """The persistent agent must never import ManimCE in its own process.
+
+    Generation is the one step that has to, so it runs in a child interpreter
+    and the caller reads the file it leaves behind. Measured on the render
+    worker, the import this replaces cost about 98 seconds per render and
+    could stall a render indefinitely.
+    """
+    import json
+    import os
+    import subprocess
+    import sys
+
+    probe = """
+import json, sys
+from renderer_agent import keyword_surface
+surface = keyword_surface.load()
+print(json.dumps({
+    "manim_imported": "manim" in sys.modules,
+    "classes": len(surface.classes),
+    "mobjects": len(surface.mobject_classes),
+    "degraded": surface.degraded,
+}))
+"""
+    environment = dict(os.environ)
+    environment["EVS_SURFACE_CACHE_DIR"] = str(tmp_path)
+    completed = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True, text=True, check=True, timeout=600, env=environment,
+    )
+    report = json.loads(completed.stdout.strip().splitlines()[-1])
+    assert report["manim_imported"] is False
+    assert report["classes"] > 100
+    assert report["mobjects"] > 50
+    assert report["degraded"] is False
+    assert list(tmp_path.glob("surface-*.json")), "the child wrote no cache file"

@@ -23,15 +23,17 @@ import logging
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
 from dataclasses import dataclass, field
+from importlib.metadata import PackageNotFoundError, version as _distribution_version
 from pathlib import Path
 from typing import Any, Callable
 
 PROBE_KEYWORD = "_evs_probe_unknown_keyword"
-SURFACE_VERSION = 3
+SURFACE_VERSION = 4
 
 # Parameters whose names are never author-facing keywords.
 _SELF_NAMES = {"self", "cls"}
@@ -46,6 +48,11 @@ class KeywordSurface:
     classes: dict[str, frozenset[str]]
     excluded: dict[str, str]
     method_keywords: dict[str, frozenset[str]] = field(default_factory=dict)
+    # Which of the surveyed names are Mobject subclasses. Recorded here because
+    # the only other way to know is to import ManimCE, and the gate runs inside
+    # the persistent agent, where that import is ruinous (see the comment on
+    # `installed_manim_version`).
+    mobject_classes: frozenset[str] = frozenset()
 
     @property
     def surface_hash(self) -> str:
@@ -56,6 +63,7 @@ class KeywordSurface:
                 "classes": {name: sorted(keywords) for name, keywords in sorted(self.classes.items())},
                 "methods": {name: sorted(keywords) for name, keywords in sorted(self.method_keywords.items())},
                 "excluded": sorted(self.excluded),
+                "mobjects": sorted(self.mobject_classes),
             },
             ensure_ascii=False,
             sort_keys=True,
@@ -83,6 +91,7 @@ class KeywordSurface:
             "classes": {name: sorted(keywords) for name, keywords in sorted(self.classes.items())},
             "methods": {name: sorted(keywords) for name, keywords in sorted(self.method_keywords.items())},
             "excluded": dict(sorted(self.excluded.items())),
+            "mobjects": sorted(self.mobject_classes),
         }
 
     @classmethod
@@ -92,9 +101,12 @@ class KeywordSurface:
         classes = payload.get("classes")
         methods = payload.get("methods")
         excluded = payload.get("excluded")
+        mobjects = payload.get("mobjects")
         manim_version = payload.get("manimVersion")
         python_version = payload.get("pythonVersion")
         if not isinstance(classes, dict) or not isinstance(excluded, dict):
+            return None
+        if not isinstance(mobjects, list):
             return None
         if not isinstance(manim_version, str) or not isinstance(python_version, str):
             return None
@@ -103,6 +115,7 @@ class KeywordSurface:
             python_version=python_version,
             classes={str(name): frozenset(map(str, keywords)) for name, keywords in classes.items()},
             excluded={str(name): str(reason) for name, reason in excluded.items()},
+            mobject_classes=frozenset(str(name) for name in mobjects),
             method_keywords=(
                 {str(name): frozenset(map(str, keywords)) for name, keywords in methods.items()}
                 if isinstance(methods, dict)
@@ -462,6 +475,7 @@ def _generate_inner(*, include: set[str] | None = None) -> KeywordSurface:
         manim.config.media_dir = str(probe_media)
     except Exception:  # pragma: no cover - defensive
         pass
+    mobjects: set[str] = set()
     for name in sorted(dir(manim)):
         if name.startswith("_"):
             continue
@@ -470,6 +484,8 @@ def _generate_inner(*, include: set[str] | None = None) -> KeywordSurface:
         candidate = getattr(manim, name, None)
         if not inspect.isclass(candidate) or not issubclass(candidate, (Mobject, Animation)):
             continue
+        if issubclass(candidate, Mobject):
+            mobjects.add(name)
         keywords = union_init_keywords(candidate)
         try:
             positional, named = _probe_arguments(candidate, by_name, overrides)
@@ -500,11 +516,14 @@ def _generate_inner(*, include: set[str] | None = None) -> KeywordSurface:
             pass
     shutil.rmtree(probe_media, ignore_errors=True)
     return KeywordSurface(
-        manim_version=str(getattr(manim, "__version__", "unknown")),
+        # The same string the cache key is built from, so a generated surface
+        # always matches the file it is written to.
+        manim_version=installed_manim_version() or str(getattr(manim, "__version__", "unknown")),
         python_version=_python_version(),
         classes=classes,
         excluded=excluded,
         method_keywords=_method_keywords(),
+        mobject_classes=frozenset(mobjects),
     )
 
 
@@ -591,6 +610,24 @@ def _cache_path(manim_version: str) -> Path:
 
 
 def installed_manim_version() -> str | None:
+    """The installed ManimCE version, without importing ManimCE.
+
+    The version decides the cache key, so it is read before the cache is
+    consulted. Reading it by importing ManimCE made every cache *hit* pay for
+    the import first, and in the persistent agent that import is the single
+    most expensive thing the gate does: ManimCE pulls in scipy and friends on a
+    background thread while the host waits, which is why a render could sit in
+    pre-render validation for minutes. Distribution metadata answers the same
+    question in about a quarter of a second and imports nothing. The import
+    stays as a fallback for an installation with no metadata, such as a source
+    tree on `PYTHONPATH`.
+    """
+    try:
+        return str(_distribution_version("manim"))
+    except PackageNotFoundError:
+        pass
+    except Exception:
+        pass
     try:
         import manim
     except Exception:
@@ -618,6 +655,49 @@ def load(*, refresh: bool = False) -> KeywordSurface:
         return _load_locked(refresh=refresh)
 
 
+_CHILD_MARKER = "EVS_SURFACE_CHILD"
+_CHILD_TIMEOUT_SECONDS = 300.0
+
+
+def _generate_out_of_process(path: Path, version: str) -> KeywordSurface | None:
+    """Generate a cold surface in a child interpreter, not in this one.
+
+    Generation is the one part of the gate that has to import ManimCE, and the
+    persistent agent is the worst place to do it: the import is slow, it pulls
+    scipy and friends in behind it, and Manim's logger writes through a console
+    attached to stdout, which in the agent is the JSONL protocol stream. The
+    operator entry point of this module already generates and writes the cache,
+    so a cold surface is built by running it and reading the file it leaves
+    behind. `None` means the child could not produce one, and the caller
+    generates in-process as before.
+    """
+    if os.environ.get(_CHILD_MARKER) == "1":
+        return None  # this *is* the child; generating here is the point
+    environment = dict(os.environ)
+    environment[_CHILD_MARKER] = "1"
+    environment["EVS_SURFACE_CACHE_DIR"] = str(cache_directory())
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-m", "renderer_agent.keyword_surface"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=environment,
+            shell=False,
+            check=False,
+            timeout=_CHILD_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    try:
+        written = KeywordSurface.from_json(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return None
+    return written if written.manim_version == version else None
+
+
 def _load_locked(*, refresh: bool) -> KeywordSurface:
     global _CACHED
     version = installed_manim_version()
@@ -632,7 +712,7 @@ def _load_locked(*, refresh: bool) -> KeywordSurface:
         if cached is not None and cached.manim_version == version:
             _CACHED = cached
             return cached
-    surface = generate()
+    surface = _generate_out_of_process(path, version) or generate()
     if surface.degraded:
         # Usable now, but not written: the next process generates it again
         # rather than inheriting this run's bad luck.

@@ -32,6 +32,7 @@ import tempfile
 import warnings
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError, version as _distribution_version
 from pathlib import Path
 from typing import Any, Iterable
 from uuid import uuid4
@@ -479,6 +480,20 @@ class TypeCheckerOutcome:
 
 
 def type_checker_version() -> str | None:
+    """The installed mypy version, without importing mypy.
+
+    Importing it in the persistent agent is expensive on the render-worker
+    thread for the same reason importing ManimCE is, and the checker itself runs
+    as a subprocess, so the agent has no other use for the module. Distribution
+    metadata answers the question and imports nothing; the import stays as a
+    fallback for an installation with no metadata.
+    """
+    try:
+        return str(_distribution_version("mypy"))
+    except PackageNotFoundError:
+        pass
+    except Exception:
+        pass
     try:
         from mypy.version import __version__
     except Exception:
@@ -486,7 +501,37 @@ def type_checker_version() -> str | None:
     return str(__version__)
 
 
-def _type_checker_stage(code: str, *, enabled: bool = True) -> TypeCheckerOutcome:
+def _terminate_process_tree(process: subprocess.Popen[Any]) -> None:
+    """Kill a timed-out checker and anything it started.
+
+    `process.kill()` reaches only the immediate child, which in a virtual
+    environment is the launcher rather than the interpreter doing the work.
+    """
+    if process.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+            capture_output=True,
+            text=True,
+            check=False,
+            shell=False,
+        )
+    else:
+        process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def _type_checker_stage(
+    code: str, *, enabled: bool = True, timeout_seconds: float | None = None
+) -> TypeCheckerOutcome:
     """Run mypy for unknown names and missing arguments.
 
     Degradation (decided in this increment): when mypy is absent, errors
@@ -494,9 +539,14 @@ def _type_checker_stage(code: str, *, enabled: bool = True) -> TypeCheckerOutcom
     runs the AST and keyword stages and still returns a status, so a missing
     checker never refuses a render. `engine.typeCheckerVersion` is then omitted,
     which is how a result records that it was produced without this stage.
+
+    `timeout_seconds` is a parameter rather than module state so a warmup can
+    give itself a longer budget without changing the budget of a render that
+    happens to run at the same time.
     """
     if not enabled:
         return TypeCheckerOutcome([], None, "disabled by the caller")
+    budget = _TYPE_CHECKER_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
     version = type_checker_version()
     if version is None:
         return TypeCheckerOutcome([], None, "mypy is not installed in the agent interpreter")
@@ -525,25 +575,46 @@ def _type_checker_stage(code: str, *, enabled: bool = True) -> TypeCheckerOutcom
         ]
         environment = dict(os.environ)
         environment["MYPY_FORCE_COLOR"] = "0"
+        # The checker's output goes to files rather than pipes. `capture_output`
+        # drains pipes on reader threads and waits for end-of-file, which a
+        # grandchild of this process keeps open: `sys.executable` in a virtual
+        # environment is a launcher that re-executes the real interpreter, so the
+        # process this one can see and kill is not the process holding the pipe.
+        # On the render-worker thread that cost the gate its whole budget on every
+        # render, and a run that crossed the budget never returned at all,
+        # because CPython collects a timed-out Windows child with a second,
+        # unbounded `communicate()`. Files have no reader threads and no
+        # end-of-file to wait for.
+        stdout_path = root / "mypy-stdout.txt"
+        stderr_path = root / "mypy-stderr.txt"
         try:
-            process = subprocess.run(
-                command,
-                capture_output=True,
-                text=True,
-                timeout=_TYPE_CHECKER_TIMEOUT_SECONDS,
-                check=False,
-                shell=False,
-                cwd=str(root),
-                env=environment,
-            )
-        except subprocess.TimeoutExpired:
-            return TypeCheckerOutcome([], None, "the type checker exceeded its timeout")
+            with stdout_path.open("w", encoding="utf-8") as stdout, stderr_path.open(
+                "w", encoding="utf-8"
+            ) as stderr:
+                process = subprocess.Popen(
+                    command,
+                    stdin=subprocess.DEVNULL,
+                    stdout=stdout,
+                    stderr=stderr,
+                    shell=False,
+                    cwd=str(root),
+                    env=environment,
+                )
+                try:
+                    returncode = process.wait(timeout=budget)
+                except subprocess.TimeoutExpired:
+                    _terminate_process_tree(process)
+                    return TypeCheckerOutcome([], None, "the type checker exceeded its timeout")
         except OSError as exc:
             return TypeCheckerOutcome([], None, f"the type checker could not be started: {exc}")
         # mypy exits 1 when it reports errors and 2 on an internal failure.
-        if process.returncode not in (0, 1):
-            return TypeCheckerOutcome([], None, f"the type checker failed internally (exit {process.returncode})")
-        return TypeCheckerOutcome(_parse_mypy(process.stdout, target.name), version, None)
+        if returncode not in (0, 1):
+            return TypeCheckerOutcome([], None, f"the type checker failed internally (exit {returncode})")
+        try:
+            output = stdout_path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            return TypeCheckerOutcome([], None, f"the type checker output could not be read: {exc}")
+        return TypeCheckerOutcome(_parse_mypy(output, target.name), version, None)
 
 
 def _type_checker_cache_directory() -> Path:
@@ -715,13 +786,15 @@ def _self_calls(node: ast.AST, method: str) -> list[ast.Call]:
 
 
 def _mobject_variables(tree: ast.Module, surface: KeywordSurface, shadowed: set[str]) -> dict[str, int]:
-    """Variables bound to a Mobject construction, with the binding's line."""
-    try:
-        import manim
-        from manim import Mobject
-    except Exception:
-        manim = None  # type: ignore[assignment]
-        Mobject = None  # type: ignore[assignment]
+    """Variables bound to a Mobject construction, with the binding's line.
+
+    Which names are Mobjects comes from the surface. It used to come from
+    importing ManimCE here, which made every render pay for that import inside
+    the persistent agent: measured at about 98 seconds on the render-worker
+    thread, against under 2 seconds in an ordinary process. The surface is
+    generated out of process, where the import is harmless.
+    """
+    mobjects = surface.mobject_classes
     known = set(surface.classes) | set(surface.excluded)
     variables: dict[str, int] = {}
     for node in ast.walk(tree):
@@ -738,10 +811,10 @@ def _mobject_variables(tree: ast.Module, surface: KeywordSurface, shadowed: set[
         class_name = _call_class_name(value, shadowed)
         if class_name is None or class_name not in known:
             continue
-        if manim is not None and Mobject is not None:
-            candidate = getattr(manim, class_name, None)
-            if not (isinstance(candidate, type) and issubclass(candidate, Mobject)):
-                continue
+        # An empty set means a surface generated before this was recorded; the
+        # old behaviour of accepting every known class is kept for it.
+        if mobjects and class_name not in mobjects:
+            continue
         variables[target] = node.lineno
     return variables
 
@@ -1157,15 +1230,10 @@ def warm(timeout_seconds: float = 180.0) -> None:
         keyword_surface.load()
     except Exception:
         pass
-    global _TYPE_CHECKER_TIMEOUT_SECONDS
-    previous = _TYPE_CHECKER_TIMEOUT_SECONDS
-    _TYPE_CHECKER_TIMEOUT_SECONDS = timeout_seconds
     try:
-        _type_checker_stage(probe)
+        _type_checker_stage(probe, timeout_seconds=timeout_seconds)
     except Exception:
         pass
-    finally:
-        _TYPE_CHECKER_TIMEOUT_SECONDS = previous
 
 
 def validate_scene_code_statically(params: Any) -> dict[str, Any]:

@@ -31,6 +31,7 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 - [0038: A0 gate 5 is assumed, not measured; the install probe and the ManimCE fallback carry the risk](0038-gate-5-client-device-assumption.md)
 - [0039: Retire both template systems; tombstone their persisted keys](0039-retire-the-template-systems.md)
 - [0040: A1 implementation proceeds on the owner's decision; the recorded gates it does not close](0040-a1-implementation-gates.md)
+- [0041: The pre-render gate never imports ManimCE in the agent's process](0041-the-gate-never-imports-manim-in-the-agent.md)
 
 ## Open — awaiting a decision
 
