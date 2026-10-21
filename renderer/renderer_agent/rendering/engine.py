@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -113,7 +114,26 @@ class RenderController:
 
         command = build_manim_command(request, scene_copy, media_dir)
         environment = build_render_environment()
-        media_dir.mkdir()
+        # The probe runs before the media directory is created, because it
+        # creates that whole chain itself on the way to the deepest file.
+        too_long = _output_path_refused(job_root, request)
+        if too_long is not None:
+            stdout_path.touch()
+            stderr_path.write_text(too_long + chr(10), encoding="utf-8")
+            _cleanup_temporary_media(media_dir)
+            return _failure(
+                request,
+                started_at,
+                stdout_path,
+                stderr_path,
+                RenderError(
+                    "OUTPUT_PATH_TOO_LONG",
+                    "The render output path is too long for this system.",
+                    too_long,
+                    build_render_evidence("OUTPUT_PATH_TOO_LONG", too_long, phase="output-path"),
+                ),
+            )
+        media_dir.mkdir(exist_ok=True)
         self._cancel_requested.clear()
 
         try:
@@ -236,6 +256,69 @@ class RenderController:
         return "completed"
 
 
+# MAX_PATH, including the terminating NUL that Windows counts.
+_WINDOWS_PATH_LIMIT = 260
+
+
+def _refused_for_length(path: Path, exc: OSError) -> bool:
+    """Whether a refusal is about the path's length rather than its contents.
+
+    Windows reports an over-long path as `WinError 206`, but as `WinError 3`
+    when the component it could not create is an intermediate one, so the error
+    number alone is not enough. The length is consulted only after the system
+    has already refused the exact file the render needs, which is why a system
+    that accepts long paths is never refused a render it could have completed.
+    """
+    if getattr(exc, "winerror", None) == 206 or exc.errno == errno.ENAMETOOLONG:
+        return True
+    return os.name == "nt" and len(str(path)) >= _WINDOWS_PATH_LIMIT
+
+
+def _output_path_refused(job_root: Path, request: RenderRequest) -> str | None:
+    """Whether this system refuses the path the engine is about to write to.
+
+    Manim writes each animation to
+    ``media/videos/scene/<height>p<fps>/partial_movie_files/<Class>/uncached_00000.mp4``
+    under the job root. On Windows a project folder deep enough to push that
+    past MAX_PATH fails inside Manim's file writer, which reported it as an
+    unbounded `FileNotFoundError` that was then classified as a missing asset.
+    The length is not guessed: the exact file is created and removed, so a
+    system that accepts long paths is never refused a render it could have
+    completed.
+
+    Returns the bounded detail text for the failure, or ``None`` when the path
+    is usable.
+    """
+    preset = request.preset
+    # The path as Manim resolves it: the child runs with the extended-length
+    # prefix stripped from its working directory.
+    probe = (
+        _manim_working_directory(job_root)
+        / "media"
+        / "videos"
+        / "scene"
+        / f"{preset.height}p{preset.frame_rate}"
+        / "partial_movie_files"
+        / request.class_name
+        / "uncached_00000.mp4"
+    )
+    try:
+        probe.parent.mkdir(parents=True, exist_ok=True)
+        probe.write_bytes(b"")
+    except OSError as exc:
+        if _refused_for_length(probe, exc):
+            return (
+                f"Manim writes each animation to {probe}, which is "
+                f"{len(str(probe))} characters and longer than this system accepts "
+                f"({type(exc).__name__}: {exc.strerror or exc}). Move the project to a "
+                "shorter path and render again."
+            )
+        # Any other refusal is not this failure; let the render report it.
+        return None
+    else:
+        probe.unlink(missing_ok=True)
+    return None
+
 def build_manim_command(request: RenderRequest, scene_path: Path, media_dir: Path) -> list[str]:
     preset = request.preset
     # Manim 0.22.0 turns the supplied scene path into a regular-expression
@@ -297,6 +380,10 @@ def classify_render_error(stderr: str) -> str:
         return "MISSING_DEPENDENCY"
     if "syntaxerror" in lowered:
         return "SYNTAX_ERROR"
+    # Before the missing-asset rule, and by error number rather than by message:
+    # the operating system's description of it is localized.
+    if "winerror 206" in lowered or "enametoolong" in lowered or "errno 36" in lowered:
+        return "OUTPUT_PATH_TOO_LONG"
     if "filenotfounderror" in lowered or "no such file or directory" in lowered:
         return "MISSING_ASSET"
     if "ffmpeg" in lowered:
@@ -335,6 +422,7 @@ def build_render_evidence(
         "SYNTAX_ERROR": "import",
         "MISSING_ASSET": "asset-load",
         "MISSING_DEPENDENCY": "startup",
+        "OUTPUT_PATH_TOO_LONG": "output-path",
         "TIMEOUT": "render",
     }.get(category, "scene-execution")
     normalized = re.sub(r'File "[^"]+"', 'File "<path>"', details)

@@ -5313,6 +5313,9 @@ mod tests {
         assert!(repairable_render_category("TIMEOUT"));
         assert!(!repairable_render_category("FFMPEG_ERROR"));
         assert!(!repairable_render_category("AGENT_INFRASTRUCTURE"));
+        // No change to scene code can shorten the project's own location, so a
+        // refused output path is diagnostic-only (RE-09, Decision 0042).
+        assert!(!repairable_render_category("OUTPUT_PATH_TOO_LONG"));
     }
 
     #[test]

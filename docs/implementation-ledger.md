@@ -1757,3 +1757,81 @@ Notes and limitations:
   revisiting when the host's diagnostics are next touched.
 - The desktop window was not driven by hand for this fix; the verification drives the same agent
   over the same protocol the host uses.
+
+## Fix: a render output path the system refuses is now a structured RE-09 failure — 2026-10-21
+
+Status: **Implemented on `feat/editor`.** Recorded in
+[Decision 0042](decisions/0042-a-refused-output-path-is-its-own-render-error.md), which amends
+RE-09's fixed vocabulary with one category.
+
+Affected identifiers: **RE-09 (amended — `OUTPUT_PATH_TOO_LONG` added, with a named mapping rule)**,
+RE-01 (the failure is reported before a scene subprocess starts), the Phase 7 repair boundary
+(§19 — the new category is diagnostic-only), NFR-04. The second of the two findings left open by
+the agent-render-hang fix earlier today.
+
+Manim writes each animation to
+`media/videos/scene/<height>p<fps>/partial_movie_files/<Class>/uncached_00000.mp4` under the job
+root, about sixty characters below `<project>/logs/render-jobs/<jobId>`. A project folder deep
+enough to push that past MAX_PATH failed inside Manim's own file writer, and the user was told:
+
+| | before | after |
+| --- | --- | --- |
+| category | `MISSING_ASSET` | `OUTPUT_PATH_TOO_LONG` |
+| evidence phase | `asset-load` | `output-path` |
+| message | "Manim could not render the scene." | "The render output path is too long for this system." |
+| details | a 40-line Manim traceback ending in a localized `[WinError 206]` | the path, its length, the system's refusal, and "Move the project to a shorter path and render again." |
+| eligible for AI repair | **yes** — a model was offered an unfixable cause, consuming one of two attempts | no, diagnostic-only |
+| time to the failure | ~5 s, after a render was paid for | **29 ms**, before Manim starts |
+
+What changed, all in `renderer/renderer_agent/rendering/engine.py`:
+
+- A pre-flight probe creates the exact deepest file Manim is about to need — at the path Manim
+  resolves, with the extended-length prefix stripped the way the child sees it — and removes it
+  again. A system that accepts long paths creates it and the render proceeds untouched, so no
+  render is refused that would have worked. The probe runs before the media directory is created,
+  because it creates that chain itself.
+- A refusal counts as a length problem when the error number says so (`WinError 206`, or POSIX
+  `ENAMETOOLONG`) or when the refused path is at least MAX_PATH. Windows reports an over-long path
+  as `WinError 206` but as `WinError 3` when the component it could not create is an intermediate
+  one, so the number alone cannot decide; the length is consulted only *after* the system has
+  refused the exact file, which is why it never pre-judges a path.
+- `classify_render_error` learns the same cause before its missing-asset rule, by error number
+  rather than by message, because the system's description of it is localized.
+- `repairable_render_category` in `project_manager.rs` does not list the new category, which is now
+  asserted by test.
+
+Verification performed:
+
+- The original real-world failure, reproduced through `render_cli` with the same long output root
+  that produced it: `status failed`, `category OUTPUT_PATH_TOO_LONG`, `phase output-path`,
+  `duration_ms 19-29`, details naming the 280-character path and the remedy. The same scene into
+  `C:\evs-c1\cli2` still renders: `completed` in 5426 ms.
+- New `test_a_refused_output_path_is_reported_before_manim_runs`: a refused path injected into the
+  engine (a fixture long enough to trigger it cannot be built through the API that refuses it)
+  produces the category, message, phase and remedy text, in under 5 s. Windows-only, because only
+  Windows refuses a path for its total length.
+- New `test_a_usable_output_path_is_not_refused`: the probe returns `None` for an ordinary path,
+  leaves the directory chain Manim needs, and leaves no probe file behind. Platform-independent.
+- `test_classifies_common_render_failures` extended with both error numbers, including the French
+  `[WinError 206]` text, so the rule is proved not to depend on the message.
+- `cargo test` 64 passed, including the new non-repairable assertion; `cargo fmt --check` and
+  `cargo clippy --all-targets --all-features -- -D warnings` clean.
+- `pnpm check` with the repository `.venv` on PATH: lint 0 errors (1 pre-existing `react-refresh`
+  warning), `tsc --noEmit` clean, vitest 17 files / 95 tests, pytest 230 passed
+  (228 plus the two new engine cases).
+
+Notes and limitations:
+
+- A project root so long that even `<project>/logs/render-jobs/<jobId>` cannot be created still
+  surfaces as the job wrapper's `AGENT_ERROR`. The probe covers every root that can create a job
+  directory at all, and the media path is strictly deeper, so it always fails first as a root grows.
+  Reporting that outer case through the same category would require `RenderResult`'s required
+  stdout and stderr paths to become optional.
+- `OUTPUT_PATH_TOO_LONG` is a new string on the wire. Nothing validates render-error categories
+  against a closed enum — the frontend types `category` as `string` and no JSON schema carries the
+  list — so an older build shows it as an unrecognised, non-repairable failure with its message
+  intact.
+- Shortening the engine's own path layout (hashing the job id, dropping a level) would buy about
+  forty characters. It was rejected here because it moves the paths RE-11's cache identity is built
+  on; Decision 0042 records it as the option to take if the limit is ever hit at ordinary project
+  depths.

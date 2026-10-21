@@ -958,6 +958,7 @@ The agent must classify common errors:
 * `TIMEOUT`
 * `CANCELLED`
 * `FFMPEG_ERROR`
+* `OUTPUT_PATH_TOO_LONG`
 * `UNKNOWN_ERROR`
 
 This vocabulary is fixed and survives the engine migration. Engine-specific diagnostics are mapped only according to demonstrated causes: an unfamiliar diagnostic keeps its raw bounded evidence instead of acquiring an invented cause, and reports `MANIM_RUNTIME_ERROR` for a known engine execution failure or `UNKNOWN_ERROR` where even the source of the failure is unknown. `UNSAFE_CODE` and `REMOTE_ASSET` remain RE-07 policy findings and are not engine failures.
@@ -967,6 +968,7 @@ Three mappings are named because they are easy to get wrong:
 * An active engine identity that cannot be verified against the running agent runtime is `MISSING_DEPENDENCY`, with actionable readiness guidance. No scene subprocess starts, and no cache entry is reused as though that engine were verified.
 * A scene that cannot load a project-local asset is `MISSING_ASSET`.
 * A ManimGX typesetting failure keeps the compatible `LATEX_ERROR` category for its evidence but must not claim that installing a system LaTeX distribution is the remedy. ManimGX typesets through its pinned font packages and needs no LaTeX distribution.
+* A render output path the operating system refuses for its length is `OUTPUT_PATH_TOO_LONG`, naming the path, its length and the remedy of moving the project somewhere shorter. The engine proves the refusal by creating the exact file it is about to need and removing it again, so no render is refused on a system that accepts long paths, and the failure is reported before a scene subprocess starts. It is not `MISSING_ASSET`: no project asset is missing. It is diagnostic-only and never eligible for AI repair, because no change to scene code can shorten the project's location. Added by [Decision 0042](decisions/0042-a-refused-output-path-is-its-own-render-error.md).
 
 ### RE-10: Render modes
 
@@ -1631,7 +1633,7 @@ Each task batch precomputes new revisions and exact downstream references, valid
 
 Production approval reserves or reuses exactly one scene and starts composition immediately. Proposal acceptance rechecks the accepted-source base hash and proposal hash, repeats AST/import/class validation, backs up the prior source, atomically installs the proposal, selects the scene and starts the existing isolated 480p preview render.
 
-Repair reads only the stored failed-render record. Syntax, scene-class, safety, missing-asset, Python, Manim, LaTeX and timeout categories may create a reviewed repair proposal. Dependency, FFmpeg, cancellation and agent-infrastructure failures are diagnostic-only. Two repair proposals are permitted per root proposal, and neither is installed automatically.
+Repair reads only the stored failed-render record. Syntax, scene-class, safety, missing-asset, Python, Manim, LaTeX and timeout categories may create a reviewed repair proposal. Dependency, FFmpeg, cancellation, refused-output-path and agent-infrastructure failures are diagnostic-only. Two repair proposals are permitted per root proposal, and neither is installed automatically.
 
 The two-proposal quota advances only after a valid repair proposal is committed; cancellation, provider failure and invalid or duplicate output do not consume it. Each failure record carries a stable fingerprint and bounded phase, exception, source-line, source-excerpt or timeout evidence when available. Later repairs receive the root proposal's ordered failure history and must not repeat a previously reviewed source hash. If the desktop or renderer process exits before a render reaches a terminal event, reopening the project reconciles the orphaned job as diagnostic-only and offers a user-triggered retry of the same accepted source without spending an AI repair.
 
