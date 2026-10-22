@@ -38,13 +38,13 @@ def complete_manimgx(monkeypatch):
     """A machine where the selected ManimGX runtime is complete."""
     monkeypatch.setenv(dependency_check.ENGINE_ID_ENV, "manimgx")
     monkeypatch.setenv(dependency_check.ENGINE_VERSION_ENV, "0.1.1")
-    monkeypatch.setattr(dependency_check, "_module_present", lambda name: True)
+    monkeypatch.setattr(dependency_check, "module_present", lambda name: True)
     monkeypatch.setattr(
         dependency_check,
-        "_distribution_version",
+        "distribution_version",
         lambda distribution: {"manimgx": "0.1.1", "ty": "0.0.89"}.get(distribution),
     )
-    monkeypatch.setattr(dependency_check, "_checker_executable", lambda: "/rt/Scripts/ty.exe")
+    monkeypatch.setattr(dependency_check, "checker_executable", lambda: "/rt/Scripts/ty.exe")
     monkeypatch.setattr(dependency_check.shutil, "which", lambda name: "/tools/ffmpeg" if name == "ffmpeg" else None)
     monkeypatch.setattr(
         dependency_check.subprocess,
@@ -58,10 +58,10 @@ def complete_manim_ce(monkeypatch):
     """A machine running the verified Manim CE fallback."""
     monkeypatch.setenv(dependency_check.ENGINE_ID_ENV, "manim-ce")
     monkeypatch.setenv(dependency_check.ENGINE_VERSION_ENV, "0.22.0")
-    monkeypatch.setattr(dependency_check, "_module_present", lambda name: True)
+    monkeypatch.setattr(dependency_check, "module_present", lambda name: True)
     monkeypatch.setattr(
         dependency_check,
-        "_distribution_version",
+        "distribution_version",
         lambda distribution: {"manim": "0.22.0"}.get(distribution),
     )
     monkeypatch.setattr(dependency_check.shutil, "which", lambda name: "/tools/ffmpeg" if name == "ffmpeg" else None)
@@ -136,7 +136,7 @@ def test_the_manimgx_path_never_asks_for_the_manim_module(complete_manimgx, monk
         asked.append(name)
         return name != "manim"
 
-    monkeypatch.setattr(dependency_check, "_module_present", record)
+    monkeypatch.setattr(dependency_check, "module_present", record)
     report = dependency_check.check_dependencies()
     validate(report)
     assert "manim" not in asked, f"the ManimGX path asked for {asked}"
@@ -158,10 +158,10 @@ def test_manim_ce_fallback_reports_itself_without_a_checker(complete_manim_ce):
 def test_having_manim_ce_installed_cannot_satisfy_a_manimgx_selection(monkeypatch):
     monkeypatch.setenv(dependency_check.ENGINE_ID_ENV, "manimgx")
     monkeypatch.setenv(dependency_check.ENGINE_VERSION_ENV, "0.1.1")
-    monkeypatch.setattr(dependency_check, "_module_present", lambda name: name != "manimgx")
+    monkeypatch.setattr(dependency_check, "module_present", lambda name: name != "manimgx")
     monkeypatch.setattr(
         dependency_check,
-        "_distribution_version",
+        "distribution_version",
         lambda distribution: {"manim": "0.22.0"}.get(distribution),
     )
     monkeypatch.setattr(dependency_check.shutil, "which", lambda _name: None)
@@ -187,8 +187,8 @@ def test_a_missing_or_unsupported_selection_is_unready_not_guessed(
     if engine_version is not None:
         monkeypatch.setenv(dependency_check.ENGINE_VERSION_ENV, engine_version)
     # Even on a machine where everything is installed.
-    monkeypatch.setattr(dependency_check, "_module_present", lambda _name: True)
-    monkeypatch.setattr(dependency_check, "_distribution_version", lambda _d: "0.1.1")
+    monkeypatch.setattr(dependency_check, "module_present", lambda _name: True)
+    monkeypatch.setattr(dependency_check, "distribution_version", lambda _d: "0.1.1")
 
     report = dependency_check.check_dependencies()
     validate(report)
@@ -202,7 +202,7 @@ def test_a_missing_or_unsupported_selection_is_unready_not_guessed(
 def test_a_wrong_engine_version_is_a_mismatch(complete_manimgx, monkeypatch):
     monkeypatch.setattr(
         dependency_check,
-        "_distribution_version",
+        "distribution_version",
         lambda distribution: {"manimgx": "0.1.0", "ty": "0.0.89"}.get(distribution),
     )
     report = dependency_check.check_dependencies()
@@ -215,7 +215,7 @@ def test_a_wrong_engine_version_is_a_mismatch(complete_manimgx, monkeypatch):
 def test_a_pre_release_of_the_pinned_engine_still_agrees(complete_manimgx, monkeypatch):
     monkeypatch.setattr(
         dependency_check,
-        "_distribution_version",
+        "distribution_version",
         lambda distribution: {"manimgx": "0.1.1.dev0", "ty": "0.0.89"}.get(distribution),
     )
     report = dependency_check.check_dependencies()
@@ -225,13 +225,13 @@ def test_a_pre_release_of_the_pinned_engine_still_agrees(complete_manimgx, monke
 
 
 def test_release_comparison_rejects_a_different_release():
-    assert dependency_check._same_release("0.1.1", "0.1.1")
-    assert dependency_check._same_release("0.1.1rc1", "0.1.1")
-    assert dependency_check._same_release("2026.9.26.post1", "2026.9.26")
-    assert not dependency_check._same_release("0.1.0", "0.1.1")
-    assert not dependency_check._same_release("0.22", "0.22.0")
-    assert not dependency_check._same_release("", "0.1.1")
-    assert not dependency_check._same_release("nonsense", "0.1.1")
+    assert dependency_check.same_release("0.1.1", "0.1.1")
+    assert dependency_check.same_release("0.1.1rc1", "0.1.1")
+    assert dependency_check.same_release("2026.9.26.post1", "2026.9.26")
+    assert not dependency_check.same_release("0.1.0", "0.1.1")
+    assert not dependency_check.same_release("0.22", "0.22.0")
+    assert not dependency_check.same_release("", "0.1.1")
+    assert not dependency_check.same_release("nonsense", "0.1.1")
 
 
 # ------------------------------------------------------------------- the rows
@@ -255,7 +255,7 @@ def test_the_managed_python_baseline_is_not_silently_raised(complete_manimgx):
 
 
 def test_a_missing_checker_keeps_the_manimgx_runtime_unready(complete_manimgx, monkeypatch):
-    monkeypatch.setattr(dependency_check, "_checker_executable", lambda: None)
+    monkeypatch.setattr(dependency_check, "checker_executable", lambda: None)
     report = dependency_check.check_dependencies()
     validate(report)
     assert row(report, "checker")["available"] is False
@@ -275,7 +275,7 @@ def test_a_missing_ffmpeg_keeps_both_engines_unready(monkeypatch, request):
 
 
 def test_missing_support_packages_keep_the_runtime_unready(complete_manimgx, monkeypatch):
-    monkeypatch.setattr(dependency_check, "_module_present", lambda name: name != "yaml")
+    monkeypatch.setattr(dependency_check, "module_present", lambda name: name != "yaml")
     report = dependency_check.check_dependencies()
     validate(report)
     assert row(report, "support")["available"] is False

@@ -34,75 +34,30 @@ import re
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
 from datetime import datetime, timezone
-from importlib import metadata, util
-from pathlib import Path
 from typing import Iterable
+
+from renderer_agent.engine_selection import (
+    CHECKER_NAME,
+    CHECKER_VERSION,
+    ENGINE_ID_ENV,
+    ENGINE_VERSION_ENV,
+    ENGINES,
+    SUPPORT_MODULES,
+    Engine,
+    checker_executable,
+    distribution_version,
+    module_present,
+    same_release,
+    selected_engine,
+)
 
 REPORT_SCHEMA_VERSION = 1
 
-#: The managed Python baseline. Decision 0040 keeps this at 3.13: ManimGX
-#: requires ``>=3.13`` and recommends 3.14, but raising it is the application
-#: owner's decision and would have to move the host pins, the setup text and the
-#: acceptance evidence together.
+#: The managed Python baseline. Decision 0040 keeps this at 3.13: ManimGX requires
+#: ``>=3.13`` and recommends 3.14, but raising it is the application owner's decision and
+#: would have to move the host pins, the setup text and the acceptance evidence together.
 MINIMUM_PYTHON = (3, 13)
-
-ENGINE_ID_ENV = "EVS_RENDER_ENGINE_ID"
-ENGINE_VERSION_ENV = "EVS_RENDER_ENGINE_VERSION"
-
-#: What the agent imports on startup besides the engine itself. They install and
-#: fail together, so they are one row rather than three.
-SUPPORT_MODULES = ("bm25s", "jsonschema", "yaml")
-
-#: The static checker the pre-render validation gate depends on. It is not part
-#: of the ManimGX dependency tree and ManimGX installs no binary for it, so the
-#: host provisions it separately and it is checked as its own row.
-CHECKER_NAME = "ty"
-CHECKER_VERSION = "0.0.89"
-
-
-@dataclass(frozen=True)
-class Engine:
-    """One supported engine, mirroring the host's own two definitions.
-
-    Kept deliberately small and duplicated rather than shared: the host owns the
-    selection, and this is the agent's side of the same contract. Two engines
-    exist and no more.
-    """
-
-    identifier: str
-    version: str
-    display_name: str
-    #: The module the agent imports for this engine.
-    module: str
-    #: The distribution whose version proves the engine.
-    distribution: str
-    needs_checker: bool
-    latex_applicable: bool
-
-
-ENGINES: dict[str, Engine] = {
-    "manimgx": Engine(
-        identifier="manimgx",
-        version="0.1.1",
-        display_name="ManimGX",
-        module="manimgx",
-        distribution="manimgx",
-        needs_checker=True,
-        latex_applicable=False,
-    ),
-    "manim-ce": Engine(
-        identifier="manim-ce",
-        version="0.22.0",
-        display_name="Manim CE",
-        module="manim",
-        distribution="manim",
-        needs_checker=False,
-        latex_applicable=True,
-    ),
-}
-
 
 def _first_line(value: str) -> str:
     return next((line.strip() for line in value.splitlines() if line.strip()), "")
@@ -210,21 +165,6 @@ def selected_engine() -> tuple[Engine | None, str | None, str | None]:
     return engine, raw_id, raw_version
 
 
-def _distribution_version(distribution: str) -> str | None:
-    try:
-        return metadata.version(distribution)
-    except Exception:
-        return None
-
-
-def _module_present(module_name: str) -> bool:
-    try:
-        return util.find_spec(module_name) is not None
-    except Exception:
-        # A package whose import machinery raises is not usable either.
-        return False
-
-
 def _python_dependency() -> dict[str, object]:
     minimum = ".".join(str(part) for part in MINIMUM_PYTHON)
     return _dependency(
@@ -243,9 +183,9 @@ def _python_dependency() -> dict[str, object]:
 
 def _engine_dependency(engine: Engine) -> tuple[dict[str, object], str | None]:
     """The engine row, and the version actually detected."""
-    present = _module_present(engine.module)
-    detected = _distribution_version(engine.distribution) if present else None
-    matches = detected is not None and _same_release(detected, engine.version)
+    present = module_present(engine.module)
+    detected = distribution_version(engine.distribution) if present else None
+    matches = detected is not None and same_release(detected, engine.version)
     return (
         _dependency(
             "engine",
@@ -264,7 +204,7 @@ def _engine_dependency(engine: Engine) -> tuple[dict[str, object], str | None]:
 
 
 def _support_dependency() -> dict[str, object]:
-    missing = [name for name in SUPPORT_MODULES if not _module_present(name)]
+    missing = [name for name in SUPPORT_MODULES if not module_present(name)]
     return _dependency(
         "support",
         "Renderer packages",
@@ -287,10 +227,10 @@ def _checker_dependency() -> dict[str, object]:
     environment is not activated for the agent's child processes, so ``PATH``
     would answer for whatever the machine happens to have installed globally.
     """
-    detected = _distribution_version(CHECKER_NAME)
-    binary = _checker_executable()
+    detected = distribution_version(CHECKER_NAME)
+    binary = checker_executable()
     available = (
-        binary is not None and detected is not None and _same_release(detected, CHECKER_VERSION)
+        binary is not None and detected is not None and same_release(detected, CHECKER_VERSION)
     )
     return _dependency(
         "checker",
@@ -307,13 +247,6 @@ def _checker_dependency() -> dict[str, object]:
     )
 
 
-def _checker_executable() -> str | None:
-    directory = Path(sys.executable).resolve().parent
-    for candidate in (f"{CHECKER_NAME}.exe", CHECKER_NAME):
-        path = directory / candidate
-        if path.is_file():
-            return str(path)
-    return None
 
 
 def _latex_dependency(engine: Engine) -> dict[str, object]:
@@ -350,31 +283,6 @@ def _latex_dependency(engine: Engine) -> dict[str, object]:
             "that all mathematical content works."
         ),
     )
-
-
-def _same_release(found: str, expected: str) -> bool:
-    """Compares numeric release components only.
-
-    ``0.1.1rc1`` and ``0.1.1.dev0`` are the pinned ``0.1.1``; ``0.1.0`` is not.
-    A developer running a locally built pinned environment must not be locked
-    out by a suffix. Mirrors the host's own comparison.
-    """
-
-    def release(version: str) -> list[int]:
-        parts: list[int] = []
-        for chunk in version.split("."):
-            digits = ""
-            for character in chunk:
-                if not character.isdigit():
-                    break
-                digits += character
-            if not digits:
-                break
-            parts.append(int(digits))
-        return parts
-
-    wanted = release(expected)
-    return bool(wanted) and release(found)[: len(wanted)] == wanted
 
 
 def _unknown_selection_report(raw_id: str | None, raw_version: str | None) -> dict[str, object]:
