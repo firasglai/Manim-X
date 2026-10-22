@@ -54,8 +54,13 @@ async fn get_python_runtime_status(
 ) -> Result<python_runtime::RuntimeStatus, String> {
     let installing = installer.is_running();
     let stage = installer.stage();
+    // Which engine the live stage belongs to, so a status call made during
+    // fallback provisioning describes Manim CE rather than the ManimGX attempt
+    // that failed. The frontend supplies nothing here: it has no engine
+    // parameter and cannot choose one.
+    let attempted = installer.engine();
     tauri::async_runtime::spawn_blocking(move || {
-        python_runtime::status_with_stage(&app, installing, stage.as_deref())
+        python_runtime::status_with_stage(&app, installing, stage.as_deref(), attempted)
     })
     .await
     .map_err(|error| format!("The runtime check did not complete: {error}"))
@@ -108,13 +113,18 @@ fn start_render_agent(app: AppHandle, state: State<'_, AgentState>) -> Result<Ag
 
 #[tauri::command]
 fn check_dependencies(app: AppHandle, state: State<'_, AgentState>) -> Result<Value, String> {
+    // The host's own verified selection, read before the agent is asked
+    // anything. The report is checked against it: a disagreement about the
+    // engine is reported rather than resolved in either side's favour.
+    let selection =
+        python_runtime::recorded_selection(&app).map(|(_, spec)| (spec.id, spec.version));
     let mut agent = state
         .lock()
         .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
     if !agent.is_running() {
         agent.start(app)?;
     }
-    agent.check_dependencies()
+    agent.check_dependencies(selection)
 }
 
 #[tauri::command]
@@ -877,10 +887,17 @@ fn create_project(
     parent_path: String,
     title: String,
 ) -> Result<ProjectSnapshot, String> {
-    let snapshot = state
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .create(&parent_path, &title)?;
+    let (engine_id, engine_version) = python_runtime::active_engine_identity(&app);
+    let snapshot = {
+        let mut manager = state
+            .lock()
+            .map_err(|_| "Project state is unavailable.".to_owned())?;
+        // Read fresh for each creation: a machine that fell back to Manim CE
+        // between launches must stamp Manim CE, not the engine this build
+        // prefers.
+        manager.set_active_engine(engine_id, engine_version);
+        manager.create(&parent_path, &title)?
+    };
     allow_project_media(&app, &snapshot)?;
     remember_recent(&app, &snapshot)?;
     Ok(snapshot)

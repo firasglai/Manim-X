@@ -72,6 +72,14 @@ impl AgentManager {
                 .env("PYTHONPATH", &renderer_dir)
                 .env("PYTHONIOENCODING", "utf-8:strict")
                 .env("PYTHONUTF8", "1")
+                // The host's verified engine selection, and the only two
+                // bootstrap values that carry it. They are host-validated
+                // bounded identifiers, never frontend parameters and never a
+                // path: the agent validates them on startup and reports an
+                // unready dependency result if they are missing or unknown
+                // rather than guessing an engine.
+                .env("EVS_RENDER_ENGINE_ID", candidate.engine_id)
+                .env("EVS_RENDER_ENGINE_VERSION", candidate.engine_version)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 // Piped and drained, never discarded: stdout carries the JSONL
@@ -118,15 +126,50 @@ impl AgentManager {
                 Err(error) => failures.push(format!("{}: {error}", candidate.program)),
             }
         }
+        // No verified interpreter means setup is owed, not that another
+        // interpreter should be tried. Saying so is the recovery path; starting
+        // something unverified is not.
+        if failures.is_empty() {
+            return Err(
+                "No verified rendering runtime is available. Complete first-run setup, or repair                  the runtime, before starting the renderer."
+                    .to_owned(),
+            );
+        }
         Err(format!(
-            "Could not start Python 3.11+. Set EVS_PYTHON_BIN to a valid executable. Attempts: {}",
+            "The verified rendering runtime could not be started. Repair the runtime from setup.              Attempts: {}",
             failures.join("; ")
         ))
     }
 
-    pub fn check_dependencies(&mut self) -> Result<Value, String> {
+    /// The agent's engine-aware dependency report.
+    ///
+    /// The request carries no parameters: the agent checks the engine the host
+    /// selected, which it was told through its bootstrap, and the frontend has
+    /// no way to ask for a different one. A report whose engine identity does
+    /// not match the host's selection closes readiness here rather than being
+    /// passed on as a ready result — the two processes disagreeing about what is
+    /// installed is itself the failure.
+    pub fn check_dependencies(&mut self, expected: Option<(&str, &str)>) -> Result<Value, String> {
         let response = self.request("checkDependencies", json!({}), Duration::from_secs(30))?;
-        completed_result(response)
+        let report = completed_result(response)?;
+        if let Some((engine_id, engine_version)) = expected {
+            let reported_id = report.get("engineId").and_then(Value::as_str);
+            let reported_version = report.get("engineVersion").and_then(Value::as_str);
+            if reported_id != Some(engine_id) || reported_version != Some(engine_version) {
+                return Err(format!(
+                    "The renderer reported engine {} {} but the host selected {engine_id}                      {engine_version}. Rendering stays disabled until they agree; repair the                      runtime from setup.",
+                    reported_id.unwrap_or("none"),
+                    reported_version.unwrap_or("none")
+                ));
+            }
+            if report.get("hostAgreement").and_then(Value::as_str) != Some("agreed") {
+                return Err(
+                    "The renderer could not confirm the selected engine. Rendering stays disabled                      until the runtime is repaired from setup."
+                        .to_owned(),
+                );
+            }
+        }
+        Ok(report)
     }
 
     pub fn active_render_job_ids(&self) -> Vec<String> {
@@ -723,6 +766,10 @@ struct PythonCandidate {
     program: String,
     leading_args: Vec<String>,
     ffmpeg_dir: Option<PathBuf>,
+    /// The engine this interpreter was verified for. Passed to the agent so
+    /// host and agent cannot disagree about what is running.
+    engine_id: &'static str,
+    engine_version: &'static str,
 }
 
 /// Prepend `directory` to this process's `PATH` for a child command.
@@ -738,68 +785,30 @@ fn prepend_path(directory: &Path) -> std::ffi::OsString {
     value
 }
 
+/// The one interpreter the agent may start.
+///
+/// There is exactly one candidate, and it comes from the host's verified
+/// runtime selection. The unprobed retries that used to follow it are gone on
+/// purpose: each of them could start a different interpreter — a different
+/// *engine*, after this migration — behind a status screen that had already
+/// reported ready. An explicit `EVS_PYTHON_BIN` override is still honoured, but
+/// only by passing the same engine verification as every other candidate, which
+/// `python_runtime::resolve` applies before returning it.
+///
+/// A missing or invalid selection yields nothing, and the caller reports that
+/// setup is needed rather than guessing an interpreter.
 fn python_candidates(app: &AppHandle, renderer_dir: &Path) -> Vec<PythonCandidate> {
-    let mut candidates = Vec::new();
-    // An interpreter that passed the runtime probe is the only one *known* to
-    // satisfy the agent's imports, and it is the one that carries FFmpeg.
-    if let Some(resolved) = python_runtime::resolve(app) {
-        candidates.push(PythonCandidate {
+    let _ = renderer_dir;
+    python_runtime::resolve(app)
+        .map(|resolved| PythonCandidate {
             program: resolved.program,
             leading_args: resolved.leading_args,
             ffmpeg_dir: resolved.ffmpeg_dir,
-        });
-    }
-    if let Ok(program) = env::var("EVS_PYTHON_BIN") {
-        if !program.trim().is_empty() {
-            return vec![PythonCandidate {
-                program,
-                leading_args: Vec::new(),
-                ffmpeg_dir: None,
-            }];
-        }
-    }
-    // Unprobed fallbacks: the probe can fail for reasons that do not stop the
-    // agent (a slow import, an antivirus hiccup), so still try the obvious
-    // interpreters before giving up.
-    let project_root = renderer_dir.parent().unwrap_or(renderer_dir);
-    #[cfg(target_os = "windows")]
-    let local_python = project_root.join(".venv/Scripts/python.exe");
-    #[cfg(not(target_os = "windows"))]
-    let local_python = project_root.join(".venv/bin/python");
-    if local_python.is_file() {
-        candidates.push(PythonCandidate {
-            program: local_python.to_string_lossy().into_owned(),
-            leading_args: Vec::new(),
-            ffmpeg_dir: None,
-        });
-    }
-    #[cfg(target_os = "windows")]
-    candidates.extend([
-        PythonCandidate {
-            program: "python".into(),
-            leading_args: Vec::new(),
-            ffmpeg_dir: None,
-        },
-        PythonCandidate {
-            program: "py".into(),
-            leading_args: vec!["-3".into()],
-            ffmpeg_dir: None,
-        },
-    ]);
-    #[cfg(not(target_os = "windows"))]
-    candidates.extend([
-        PythonCandidate {
-            program: "python3".into(),
-            leading_args: Vec::new(),
-            ffmpeg_dir: None,
-        },
-        PythonCandidate {
-            program: "python".into(),
-            leading_args: Vec::new(),
-            ffmpeg_dir: None,
-        },
-    ]);
-    candidates
+            engine_id: resolved.engine_id,
+            engine_version: resolved.engine_version,
+        })
+        .into_iter()
+        .collect()
 }
 
 fn renderer_directory(app: &AppHandle) -> Result<PathBuf, String> {

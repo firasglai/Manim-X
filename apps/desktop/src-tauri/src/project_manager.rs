@@ -331,9 +331,32 @@ pub struct ExportHistory {
 pub struct ProjectManager {
     active_root: Option<PathBuf>,
     project: Option<ProjectDocument>,
+    /// The engine identity stamped into a new project record. Set from the
+    /// host's verified runtime selection before each creation, so a project made
+    /// on a machine running the ManimCE fallback records ManimCE rather than the
+    /// engine this build prefers. Defaults to that preferred engine, which is
+    /// what an unprovisioned machine would get anyway.
+    active_engine: Option<Engine>,
 }
 
 impl ProjectManager {
+    /// Hands the manager the host-resolved engine identity. Rust owns this:
+    /// nothing from the frontend reaches it, and the identifiers are the bounded
+    /// ones the runtime module defines.
+    pub fn set_active_engine(&mut self, id: &str, version: &str) {
+        self.active_engine = Some(Engine {
+            name: id.to_owned(),
+            version: version.to_owned(),
+        });
+    }
+
+    fn engine_for_new_project(&self) -> Engine {
+        self.active_engine.clone().unwrap_or_else(|| Engine {
+            name: python_runtime::DEFAULT_ENGINE.id.to_owned(),
+            version: python_runtime::DEFAULT_ENGINE.version.to_owned(),
+        })
+    }
+
     pub fn active_path(&self) -> Result<String, String> {
         Ok(self.root()?.to_string_lossy().into_owned())
     }
@@ -386,10 +409,7 @@ impl ProjectManager {
             title: title.trim().to_owned(),
             created_at: now.clone(),
             updated_at: now,
-            engine: Engine {
-                name: "manim-ce".into(),
-                version: python_runtime::MANIM_VERSION.into(),
-            },
+            engine: self.engine_for_new_project(),
             render_settings: RenderSettings {
                 aspect_ratio: "16:9".into(),
                 width: 1920,
@@ -4278,7 +4298,14 @@ fn min_dimension(settings: &RenderSettings) -> u32 {
 }
 
 fn validate_project(root: &Path, doc: &ProjectDocument) -> Result<(), String> {
-    if doc.schema_version != 1 || doc.engine.name != "manim-ce" {
+    if doc.schema_version != 1 {
+        return Err("Unsupported project schema or engine.".into());
+    }
+    // Either supported engine opens. A project recorded against one engine while
+    // the other is the active runtime still opens, because whether its scenes
+    // can be *rendered* is the runtime's readiness question and not a reason to
+    // refuse the user their own saved work. An unknown engine is still refused.
+    if python_runtime::engine(&doc.engine.name).is_none() {
         return Err("Unsupported project schema or engine.".into());
     }
     if doc.scene_order.len() != doc.scenes.len() {
