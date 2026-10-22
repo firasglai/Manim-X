@@ -1396,7 +1396,7 @@ Known limitation, stated rather than hidden: **gate 2's 100% is a floor, not a c
 
 ## A1 per-engine runtime environment — specification only (ManimGX migration A1)
 
-Status: **Specification complete, strictly validated and archived; no code.** The OpenSpec change `add-manimgx-runtime-environment` was written, validated and archived as a specification-only delivery. Its delta is now absorbed into `docs/prd.md`. **Nothing is implemented.** `apps/desktop/src-tauri/src/python_runtime.rs` still declares `MANIM_VERSION = "0.22.0"`, still provisions `manim==0.22.0` and still lists `"manim"` in `REQUIRED_MODULES`; there is no `runtime/envs/<engineId>` layout, no install-time device probe, no ManimCE fallback activation and no engine identity recorded anywhere. Nothing under `renderer/` mentions ManimGX.
+Status: **Superseded — implemented on 2026-10-22; see "Implementation, 2026-10-22" at the end of this section.** What follows describes the 2026-10-20 specification-only increment and is kept as the record of what was specified, not of what runs today. The OpenSpec change `add-manimgx-runtime-environment` was written, validated and archived as a specification-only delivery. Its delta is now absorbed into `docs/prd.md`. **Nothing is implemented.** `apps/desktop/src-tauri/src/python_runtime.rs` still declares `MANIM_VERSION = "0.22.0"`, still provisions `manim==0.22.0` and still lists `"manim"` in `REQUIRED_MODULES`; there is no `runtime/envs/<engineId>` layout, no install-time device probe, no ManimCE fallback activation and no engine identity recorded anywhere. Nothing under `renderer/` mentions ManimGX.
 
 **Its task list stands at 0 of 25.** The change was archived over those twenty-five unchecked tasks deliberately: A1 was commissioned as a specification, not as an implementation, and the archive records the contract rather than a delivery. A later reader must not read the archive directory as evidence that any of this runs.
 
@@ -1435,6 +1435,87 @@ A review of the absorption found two assertions that no measurement in `OPENSPEC
 - **"Wheel-provided FFmpeg" was wrong and is corrected.** A clean install resolves exactly the eighteen distributions of §2.9, contains no `imageio-ffmpeg`, and holds no file matching `*ffmpeg*`. With `ffmpeg` removed from `PATH`, a scene still rendered exit 0 to a valid mp4: the engine encodes natively through the x264 bundled in `_engine.pyd`, which is the same bundling that creates the GPL-3 position of Decision 0036. But no ManimGX distribution supplies an `ffmpeg` *executable*, and `exporting.py` invokes a bare `"ffmpeg"` for normalization and concatenation, as does the FR-108 soundtrack mux. FFmpeg stays a provisioned prerequisite on both engine paths, a separate package-set entry for the same reason `ty` is. A1's `design.md` had already listed `imageio-ffmpeg==0.6.0` correctly outside the eighteen; only the prose was wrong.
 
 Corrected in `docs/prd.md` ENG-02 and §17.4, and in `openspec/specs/managed-engine-runtime/spec.md`. The archived delta under `openspec/changes/archive/2026-10-20-add-manimgx-runtime-environment/` keeps its original wording as the record of what was approved; the living spec and the PRD are the corrected statements. Section 8.1's listing of FFmpeg as a checked dependency is correct as written and was left unchanged.
+
+### Implementation, 2026-10-22 (ManimGX migration A1)
+
+Status: **Implemented on `feat/editor`; automated suites pass; the ManimGX provisioning path, its device probe and the ManimCE fallback were exercised for real on this development machine.** Not natively accepted through the packaged installer, and not accepted on the client's machine. The specification-only status above describes the 2026-10-20 increment and is superseded by this subsection, not deleted.
+
+Implemented over five commits: `8d4c7cb` (the four bounded contracts, their 31 shared fixtures, Decision 0040 and the PRD §17.4 narrowing), `0c68379` (the Rust host), `300a0f5` (the Python agent), `815e9ed` (the frontend) and `c3a5fcf` (the two corrections a real provisioning run forced, plus the runtime documentation).
+
+**Its task list stands at 25 of 25.** Group 7's boxes are ticked against the evidence below rather than against the suites alone.
+
+Gates, as cleared:
+
+- **Licensing (task 1.2).** Decision [0040](decisions/0040-a1-implementation-gates.md) records that the application owner decided to implement A1 while Decision [0036](decisions/0036-manimgx-wheel-licensing-position.md) stays open, narrowing 0036 from "blocks implementation and distribution" to "blocks distribution". 0036 is **still open** and still blocks releasing any build that provisions ManimGX. PRD §17.4 is amended to say so and to cite 0040. Nothing here chooses among 0036's four options.
+- **C1 (task 1.1).** Complete and archived at `cf6e643`. Verified by source search rather than by the archive's existence: before this increment `MANIM_VERSION` was reachable from `python_runtime.rs` and one `project_manager.rs:391` site only, which is what C1 existed to achieve.
+- **Python 3.13 versus 3.14 (task 1.3).** Unchanged at 3.13, recorded in 0040 and asserted by tests on both sides (`the_managed_python_baseline_is_not_silently_raised` in Rust and in `test_dependency_check.py`). No pin, setup string or guidance mentions 3.14.
+
+What landed, against the requirements:
+
+- **ENG-01, ENG-02.** `python_runtime.rs` replaces `MANIM_VERSION` with two `EngineSpec` statics — `manimgx` 0.1.1 and `manim-ce` 0.22.0 — each carrying its module, pin set, package set and whether it needs a device probe, a checker or LaTeX. `managed_python(root, engine_id)` resolves `runtime/envs/<engineId>`, and `engine(id)` is the only way to name one. The ManimGX set is the eighteen measured distributions pinned exactly, both font distributions included; `ty==0.0.89` is a separate package-set entry and a separate stepper row, and FFmpeg is a shared entry on both paths. A successful import is not accepted as proof: a missing font distribution, a mismatched pin, a missing checker or a missing FFmpeg each keep the runtime unready.
+- **ENG-03.** Before activation the host materializes a fixed, application-owned probe scene under the runtime root and renders one frame with `python -m manimgx inspect -t 0`, in an isolated child with an argument array, a cleared environment, forced UTF-8, a 60-second deadline and a `taskkill /T /F` tree kill. Activation requires a clean exit **and** a PNG with a valid signature and content. A crash, a nonzero exit, a timeout and an exit-zero-without-a-frame are all device failures; only cancellation is separate, so cancelling setup never reads as a device incompatibility and never starts the fallback. The probe scene is never evaluated in the host process or in the persistent agent.
+- **ENG-04.** On a device failure the host provisions ManimCE, verifies its package set, smoke-checks that its interpreter can construct a primitive, and activates it with the ManimGX reason retained. A download, package or path failure is not a device verdict and ends the attempt with its own error instead. Where the fallback also fails, both failures are reported and nothing is activated.
+- **ENG-05.** `runtime/active-engine.json` is written atomically and only after verification, carrying engine identity, selection source, device result, fallback reason and a fingerprint over interpreter, platform, architecture and a digest of the verified distributions. It is validated as strictly as its schema on every read, and a record failing any rule is treated as absent rather than as a passed probe. Repair canonicalizes its target and refuses anything resolving outside the owned runtime root.
+- **ENG-06.** `UV_HTTP_TIMEOUT=180` is set explicitly on uv children, since the cleared environment means the parent shell cannot supply it. The Windows path budget is checked before anything downloads, derived from the measured longest relative path inside a real environment. The measured MAX_PATH signature — `failed to persist temporary file` together with `os error 3` — is explained as path length with short-location guidance, while an ordinary error 3 is not. An ARM64 interpreter is identified before an unavailable wheel is attempted.
+- **ENG-07, ENG-10.** `resolve` follows the recorded selection and shares one `verify` predicate with the status screen, closing a pre-existing divergence in which `resolve` applied no version test and so could launch an interpreter the status screen had already called unready. `agent_manager::python_candidates` loses its unprobed override, workspace and system retries; `EVS_PYTHON_BIN` is still honoured but only through the same verification. The host passes `EVS_RENDER_ENGINE_ID` and `EVS_RENDER_ENGINE_VERSION` through the bootstrap allowlist, and `check_dependencies` closes readiness when the agent's reported identity disagrees. The agent is restarted when the verified selection changes, because it validates its bootstrap only at startup.
+- **ENG-08.** `dependency_check.py` performs **no** LaTeX lookup on the ManimGX path — not a lookup whose miss is optional — and the row is `applicable: false`. ManimCE keeps its optional check, with guidance saying that scenes needing LaTeX cannot render without it.
+- **ENG-09, ENG-11.** The stepper distinguishes installation, `probingDevice`, `provisioningFallback`, verification and the three terminal outcomes, which it now names. Frontend payloads lose `pythonPath`, `ffmpegPath`, `managedRoot`, `logPath`, the per-component `path` and the dependency `executablePath` in favour of bounded identifiers and a `hasLog` flag; messages are redacted by known root. `PYTHONUTF8=1` is forced on every child.
+
+Two corrections a real run forced, which no test would have caught:
+
+- **The runtime root cannot live under `%LOCALAPPDATA%`.** `uv python install` with `UV_PYTHON_INSTALL_DIR` anywhere beneath it fails on uv 0.12.10 with `Missing expected target directory for Python minor version link at …\cpython-3.13.15-windows-x86_64-none`, while the interpreter is in fact fully extracted (3,564 files, DLLs, Lib and Scripts present) and the minor-version junction exists at exactly the path the error names. The fault is in discovering the installation rather than writing it, so every later `uv venv --python 3.13` fails identically and setup can never reach the package stage. Reproducible on a fresh root, from both Git Bash and PowerShell, unaffected by `--no-bin --no-registry`, and absent under `%USERPROFILE%` and outside the profile. The root is now `%USERPROFILE%\.mx\runtime`, which measures clean and is 26 characters rather than 39 — the location that works is also the one with more path budget.
+- **uv was writing outside the runtime root.** `uv python install` is now given `--no-bin --no-registry`. Without them uv installs a `python3.13.exe` into the user's `~/.local/bin` and writes Windows registry entries for the interpreter; both are changes outside anything the application owns, both survive uninstalling the app, and ENG-01 requires provisioning to leave the user's system unchanged.
+
+Affected identifiers: ENG-01 to ENG-11 (implemented); FR-050, FR-051, FR-052 (implemented); RE-01, RE-06 (the probe child and the engine-scoped minimal environment); NFR-02, NFR-04. PRD §17.4 amended by Decision 0040. No EX requirement changes. **Render argv, preview cache identity, the `ty` static stage and `keyword_surface.py` are untouched: those are A2.**
+
+Checklist:
+
+- [x] Tasks 1.1 to 6.2 implemented; task list 25 of 25.
+- [x] Automated suites pass (commands and results below).
+- [x] A clean ManimGX provisioning run produced `runtime/envs/manimgx` with all eighteen exact pins, both font distributions, a verified `ty`, a provisioned FFmpeg and no LaTeX distribution.
+- [x] The install-time device probe rendered and verified a real frame, and gates activation.
+- [x] A ManimCE fallback was provisioned, verified and smoke-checked beside the ManimGX environment without touching it.
+- [x] The legacy single-environment runtime was left byte-for-byte alone.
+- [ ] **Decision 0036 is still open and still blocks distribution** of any build that provisions ManimGX. Implementation proceeded under Decision 0040; this is not a resolution.
+- [ ] **A0 gate 5 remains unmeasured.** Nobody has rendered ManimGX inside the client's Windows guest on a Mac (Decision 0038). The device probe and the provisioned fallback carry that risk; the probe passing on *this* machine is not evidence about the client's.
+- [ ] **Native acceptance through the packaged installer was not run.** `pnpm package:local` was not built, so the setup stepper, the Open log action, retry/repair/cancel and the fallback states were verified by component tests and by replaying the host's own command sequence — not by driving the real wizard.
+- [ ] **A2 release gates stand.** Production render, export and cache compatibility under a ManimGX selection are unproven, and composition policy while the fallback is active belongs to A3/J1. A1 proves runtime provisioning only.
+- [ ] Windows ARM64 unsupported; the engine-selection setting is J2 and deliberately absent.
+
+Verification evidence:
+
+Automated suites, with the repository `.venv` on `PATH` (a bare `python` here is a system 3.11 and its failure reads as a regression):
+
+- `pnpm check` -> lint (1 pre-existing `react-refresh` warning in an untouched file, 0 errors), `tsc --noEmit` clean, **124 frontend tests passed**, **296 Python tests passed**.
+- From `apps/desktop/src-tauri`: `cargo fmt --check` clean, `cargo clippy --all-targets --all-features -- -D warnings` clean, `cargo test` -> **125 passed, 0 failed**.
+- `npx openspec validate --all --strict` -> `Totals: 9 passed, 0 failed (9 items)`; informational long-requirement notices only.
+- `git diff --check` clean.
+
+Clean ManimGX provisioning, by replaying `python_runtime.rs::install`'s own command sequence with the bundled checksum-pinned `uv`, the same cleared environment and the same pins, into a root that did not previously exist (2026-10-22, Windows 11 26200, AMD64):
+
+- Root `C:\Users\Firas\.mx\runtime`, 26 characters. `uv python install --no-bin --no-registry 3.13` -> `Installed Python 3.13.15 in 42.98s`. `uv venv` -> created. `uv pip install` -> `Prepared 27 packages in 19m 32s` (a slow link, not a timeout), `Installed 27 packages in 1.89s`.
+- **All eighteen pins exact: `18 checked, 0 mismatched`**, `manimgx-fonts==2026.9.26.post1` and `manimgx-fonts-cjk==2026.9.26.post1` among them.
+- Checker verified by running it: `ty 0.0.89 (82b0fd431 2026-10-16)`.
+- Support imports `bm25s`, `jsonschema`, `yaml` and `manimgx` all resolve; FFmpeg present as `imageio_ffmpeg/binaries/ffmpeg-win-x86_64-v7.1.exe` inside the environment; interpreter `3.13.15`, `AMD64`, 64-bit.
+- **No LaTeX distribution and no LaTeX executable.** The only matches for `latex` in the environment are the Python modules `networkx/drawing/nx_latex.py`, its test, and `pygments/formatters/latex.py`. The environment's executables are `python`, `pythonw`, `manimgx`, `ty`, `bm25`, `jsonschema`, `markdown-it`, `numpy-config`, `f2py` and `pygmentize`.
+- **Device probe passed on real hardware:** `python -m manimgx inspect probe_scene.py EvsDeviceProbe -t 0 -o probe.png` -> exit 0 in **6s**, `layout: no problems in 1 sample`, frame **11,615 bytes** with signature `89504e470d0a1a0a`. Well inside the 60-second deadline.
+- Environment 311 MB over 2,737 files. Longest absolute path **145 characters** against the 260 budget, the deepest `networkx` test module — consistent with the 105-character relative measurement the budget constant is derived from.
+
+Forced fallback, by replaying the post-device-failure branch into the same root while the ManimGX environment stood:
+
+- `uv venv` plus `manim==0.22.0` and the shared support/FFmpeg entries -> `Prepared 22 packages in 15.52s`, `Installed 42 packages in 3.61s`.
+- Verified `manim == 0.22.0`, all support imports, FFmpeg present, `3.13.15 AMD64`, and **no `ty`** — the checker belongs to ManimGX and the fallback correctly has none.
+- Fallback smoke check printed `manim-ce-smoke-ok`. Note it is reached past unrelated `SyntaxWarning` lines from a ManimCE dependency's import, which is why the host matches the marker at the end of trimmed output rather than comparing the whole stream.
+- **The ManimGX environment was untouched: 2,737 files before and after**, and both `envs/manimgx` and `envs/manim-ce` now coexist.
+- **The legacy runtime was untouched:** `%APPDATA%\com.educationalvideostudio.desktop\runtime\venv` still holds 5,649 files and `manim 0.20.1`, unread and unmodified. It is also a useful negative case: 0.20.1 is not the supported 0.22.0, so it would be retained as a candidate and refused as a verified selection rather than relabelled.
+
+What these runs do **not** establish, stated plainly:
+
+- They replay the host's command sequence; they are not the packaged wizard. The stepper's stage labelling, the device-failure and fallback-failure screens, cancellation mid-probe, the Open log action and repair are covered by the Rust and component suites, not by a native walkthrough.
+- A device *failure* was not produced on hardware — this machine's device works. The failure path is covered by the frame-validation, timeout, cancellation and process-failure tests, by the `EVS_FORCE_DEVICE_PROBE_FAILURE` injection point, and by provisioning and verifying the fallback for real; but no real GPU-less machine was tested.
+- **No render was driven through the persistent agent.** Decision 0040 recorded that defect as A1's verification boundary; it was then fixed independently in `5449856` while this work was in progress, so the boundary is narrower than 0040 states — but A1 still changes no render path and claims no end-to-end render. That remains A2's to prove.
+
+Known deviation, recorded rather than silently chosen: `provision` replaces an engine's environment **in place**. A replacement that fails therefore loses that engine's environment, and the recorded selection then resolves to nothing usable until setup is re-run — readiness is correctly false, and no partial runtime is reported ready. The cross-engine guarantee is intact: the *other* engine's environment, the legacy runtime and all saved project data are untouched by a failed repair. Building into a temporary directory and swapping would preserve the previous environment too, at roughly double peak disk for a 311 MB environment; that trade-off is left open rather than decided here.
 
 ## A2 ManimGX render backend and static gate — specification only (ManimGX migration A2)
 
