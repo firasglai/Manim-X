@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 2,
+  "checkRunId": "check_abc123",
+  "codeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "className": "Demo",
+  "engine": {
+    "engineId": "manimgx",
+    "engineVersion": "0.1.1",
+    "pythonVersion": "3.13.15",
+    "typeCheckerName": "ty"
+  },
+  "status": "passed_with_warnings",
+  "stages": {
+    "ast": {
+      "state": "completed",
+      "durationMs": 12
+    },
+    "typeCheck": {
+      "state": "degraded",
+      "reason": "the static checker exceeded its 45-second budget",
+      "durationMs": 45000
+    }
+  },
+  "coverage": {
+    "constructorCallsTotal": 5,
+    "constructorCallsChecked": 2,
+    "unresolvedCalls": 3,
+    "droppedDiagnostics": 1
+  },
+  "findings": [],
+  "createdAt": "2026-10-22T10:00:00Z"
+}

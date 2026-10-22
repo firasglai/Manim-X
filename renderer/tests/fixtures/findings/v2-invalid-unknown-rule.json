@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 2,
+  "checkRunId": "check_abc123",
+  "codeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "className": "Demo",
+  "engine": {
+    "engineId": "manimgx",
+    "engineVersion": "0.1.1",
+    "pythonVersion": "3.13.15",
+    "typeCheckerName": "ty",
+    "typeCheckerVersion": "0.0.89",
+    "typeCheckHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "status": "passed",
+  "stages": {
+    "ast": {
+      "state": "completed"
+    },
+    "typeCheck": {
+      "state": "completed"
+    }
+  },
+  "coverage": {
+    "constructorCallsTotal": 3,
+    "constructorCallsChecked": 3
+  },
+  "findings": [
+    {
+      "ruleId": "CODE_INVENTED_RULE",
+      "severity": "blocking",
+      "message": "CODE_INVENTED_RULE occurred.",
+      "line": 7
+    }
+  ],
+  "createdAt": "2026-10-22T10:00:00Z"
+}
