@@ -1835,3 +1835,72 @@ Notes and limitations:
   forty characters. It was rejected here because it moves the paths RE-11's cache identity is built
   on; Decision 0042 records it as the option to take if the limit is ever hit at ordinary project
   depths.
+
+## Fix: the renderer agent's stderr is drained instead of discarded — 2026-10-22
+
+Status: **Implemented on `feat/editor`.** Recorded in
+[Decision 0043](decisions/0043-the-agent-s-stderr-is-drained-not-discarded.md), which settles
+something the PRD does not specify. No PRD requirement changes.
+
+Affected identifiers: RE-09 (vocabulary unchanged; a failure the protocol could not carry now
+quotes what the agent said), NFR-05 (boundary unchanged — stderr is host-owned and no path or
+handle reaches React), NFR-06. The last of the three findings opened by the C1 verification and the
+agent-render-hang investigation.
+
+`agent_manager.rs` started the agent with `.stderr(Stdio::null())`, so everything the agent wrote
+there was discarded by the operating system: a traceback from a worker thread no request was waiting
+on, an interpreter dying on `MemoryError`, a Manim logger line that escaped a redirect. The user got
+"Renderer agent timed out waiting for renderScene." with no cause, and an investigation got nothing
+— the Decision 0041 hang had to be diagnosed by attaching a probe to the agent for exactly this
+reason.
+
+The reason it was null is real: stdout is the JSONL protocol, and a *piped* stream with no reader
+fills its 64 KiB buffer and blocks the writer. An undrained stderr pipe does not lose output, it
+stops the agent. That was demonstrated accidentally yesterday — a probe that piped stderr without
+draining it made a one-second render appear to take five minutes, because the agent blocked on a
+full pipe.
+
+What changed, all in `apps/desktop/src-tauri/src/agent_manager.rs`:
+
+- Stderr is piped and drained on its own thread, which is what keeps the pipe from filling. The
+  handle is taken unconditionally: a missing stderr handle fails the start rather than leaving an
+  undrained pipe.
+- Two best-effort sinks. The last 200 lines stay in memory, each bounded to 2 000 bytes, oldest
+  dropped first; everything is appended to `<app data>/runtime/logs/renderer-agent.log`, truncated
+  once per agent run, in the folder the existing `reveal_runtime_log` action already opens. A log
+  that cannot be written does not stop the agent.
+- Two failures now quote the tail — a request that timed out, and a request made when the agent is
+  not running — as "… Its last output was:" plus the final 24 lines, bounded to 4 000 bytes. A
+  silent agent adds nothing, and whitespace is not an explanation.
+- The tail is cleared when a new agent starts, not when handles are cleared: `is_running` clears
+  handles the moment the child is gone, which is precisely when the dead agent's last words are the
+  only evidence there is.
+
+Verification performed:
+
+- Eight new Rust tests in `agent_manager`: the tail is bounded and drops oldest first; the log file
+  receives the lines; an over-long line is bounded without splitting a character; more than a pipe
+  buffer's worth (over 64 KiB, 20 000 lines) is drained with memory still bounded to the ring; the
+  quote keeps the last lines in order and returns nothing for an empty or whitespace-only tail; a
+  protocol-less failure quotes the agent and a silent agent adds nothing; byte bounds cut on
+  character boundaries; and the drain keeps going past bytes that are not UTF-8, because a drain that stops is a pipe that fills. `cargo test` 72 passed, up from 64 (eight new cases).
+- `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings` clean.
+- A render driven through the real agent with stderr **piped and drained in a thread**, mirroring
+  the new host design, completes in 11.6 s. The same probe with stderr piped and *undrained* is what
+  produced the five-minute stall yesterday, so this is the regression the drain prevents, measured
+  on both sides.
+- `pnpm check` with the repository `.venv` on PATH: lint 0 errors (1 pre-existing `react-refresh`
+  warning), `tsc --noEmit` clean, vitest 17 files / 95 tests, pytest 230 passed.
+
+Notes and limitations:
+
+- Quoted stderr can contain absolute paths from a Python traceback. Render failures already carry
+  paths in their RE-09 details and in `stdoutPath`/`stderrPath`, so this is not a new class of
+  disclosure; nothing is passed *to* React as a handle and nothing in the quoted text is
+  interpreted.
+- The agent's stderr is no longer free: anything written there is kept for the run. The ring buffer
+  bounds what a failure can quote, and the file is bounded by being truncated per run, but a
+  component that wrote to stderr in a loop would fill that file.
+- The host path was exercised through unit tests and through an equivalent Python harness, not by
+  driving the Tauri window by hand. `agent_log_file` needs an `AppHandle`, so the log's location is
+  covered by reading the code rather than by a test.

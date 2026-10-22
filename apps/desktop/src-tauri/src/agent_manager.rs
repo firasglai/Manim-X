@@ -1,9 +1,10 @@
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     env,
-    io::{BufRead, BufReader, Write},
+    fs::{File, OpenOptions},
+    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::{mpsc, Arc, Mutex},
@@ -30,6 +31,16 @@ pub struct AgentStatus {
 
 type PendingRequests = Arc<Mutex<HashMap<String, mpsc::Sender<Value>>>>;
 type ActiveRenderJobs = Arc<Mutex<HashSet<String>>>;
+/// The agent's most recent stderr lines, oldest first.
+type StderrTail = Arc<Mutex<VecDeque<String>>>;
+
+/// How much of the agent's stderr is kept in memory, and how much of it is
+/// quoted into a failure. A Python traceback is tens of lines; the quota is the
+/// deepest frames plus the exception, which is the part that names the cause.
+const STDERR_LINES_KEPT: usize = 200;
+const STDERR_LINES_QUOTED: usize = 24;
+const STDERR_LINE_LIMIT: usize = 2_000;
+const STDERR_QUOTE_LIMIT: usize = 4_000;
 
 #[derive(Default)]
 pub struct AgentManager {
@@ -37,6 +48,7 @@ pub struct AgentManager {
     stdin: Option<ChildStdin>,
     pending: PendingRequests,
     active_render_jobs: ActiveRenderJobs,
+    stderr_tail: StderrTail,
     next_request_id: u64,
 }
 
@@ -46,6 +58,9 @@ impl AgentManager {
             return Ok(self.status("Renderer agent is already running."));
         }
         self.clear_handles();
+        if let Ok(mut tail) = self.stderr_tail.lock() {
+            tail.clear();
+        }
         let renderer_dir = renderer_directory(&app)?;
         let mut failures = Vec::new();
         for candidate in python_candidates(&app, &renderer_dir) {
@@ -59,7 +74,13 @@ impl AgentManager {
                 .env("PYTHONUTF8", "1")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
-                .stderr(Stdio::null());
+                // Piped and drained, never discarded: stdout carries the JSONL
+                // protocol, so anything the agent cannot report through it —
+                // a traceback from a worker thread, a dying interpreter —
+                // leaves by stderr or not at all. A piped stream nobody reads
+                // fills its buffer and blocks the agent, so the drain thread
+                // below is what makes piping it safe.
+                .stderr(Stdio::piped());
             // Manim shells out to FFmpeg by name. When the runtime was
             // provisioned by this app, FFmpeg came from the `imageio-ffmpeg`
             // wheel and is not on the machine's PATH, so hand it down.
@@ -76,6 +97,14 @@ impl AgentManager {
                         .stdout
                         .take()
                         .ok_or("Python agent stdout was not available.")?;
+                    // Taken and drained unconditionally. A piped stream with
+                    // no reader fills and blocks the agent, so a missing handle
+                    // is a failure to start, not something to carry on without.
+                    let stderr = child
+                        .stderr
+                        .take()
+                        .ok_or("Python agent stderr was not available.")?;
+                    spawn_stderr_drain(stderr, self.stderr_tail.clone(), agent_log_file(&app));
                     spawn_reader(
                         stdout,
                         self.pending.clone(),
@@ -297,7 +326,7 @@ impl AgentManager {
 
     fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
         if !self.is_running() {
-            return Err("Renderer agent is not running.".into());
+            return Err(self.with_stderr_tail("Renderer agent is not running."));
         }
         self.next_request_id += 1;
         let request_id = format!("request_{}", self.next_request_id);
@@ -322,10 +351,28 @@ impl AgentManager {
             let _ = self.pending.lock().map(|mut map| map.remove(&request_id));
             return Err(error);
         }
-        receiver.recv_timeout(timeout).map_err(|_| {
+        let answer = receiver.recv_timeout(timeout);
+        if answer.is_err() {
             let _ = self.pending.lock().map(|mut map| map.remove(&request_id));
-            format!("Renderer agent timed out waiting for {method}.")
-        })
+            return Err(
+                self.with_stderr_tail(&format!("Renderer agent timed out waiting for {method}."))
+            );
+        }
+        answer.map_err(|_| unreachable!("the error was handled above"))
+    }
+
+    /// A failure the agent could not report through the protocol, with whatever
+    /// it managed to say on stderr. An agent that died mid-request, or whose
+    /// worker thread raised where no request was waiting, explains itself here
+    /// or nowhere.
+    fn with_stderr_tail(&self, message: &str) -> String {
+        match quote_stderr_tail(&self.stderr_tail) {
+            Some(tail) => format!(
+                "{message} Its last output was:
+{tail}"
+            ),
+            None => message.to_owned(),
+        }
     }
 
     fn status(&self, message: &str) -> AgentStatus {
@@ -349,6 +396,107 @@ impl Drop for AgentManager {
     fn drop(&mut self) {
         let _ = self.stop();
     }
+}
+
+/// At most `limit` bytes from the start, cut on a character boundary.
+fn head_bytes(value: &str, limit: usize) -> String {
+    if value.len() <= limit {
+        return value.to_owned();
+    }
+    let end = value
+        .char_indices()
+        .map(|(index, _)| index)
+        .take_while(|index| *index <= limit)
+        .last()
+        .unwrap_or(0);
+    value[..end].to_owned()
+}
+
+/// At most `limit` bytes from the end, cut on a character boundary.
+fn tail_bytes(value: &str, limit: usize) -> String {
+    if value.len() <= limit {
+        return value.to_owned();
+    }
+    let start = value
+        .char_indices()
+        .map(|(index, _)| index)
+        .find(|index| value.len() - *index <= limit)
+        .unwrap_or(0);
+    value[start..].to_owned()
+}
+
+/// Drain the agent's stderr: keep the tail in memory and append it to a log.
+///
+/// Reading continuously is what keeps the pipe from filling, so this thread is
+/// not optional once stderr is piped. Both sinks are best-effort: a log that
+/// cannot be written must not stop the agent, and neither must a poisoned lock.
+fn spawn_stderr_drain(stderr: impl Read + Send + 'static, tail: StderrTail, log: Option<File>) {
+    thread::spawn(move || drain_stderr(stderr, &tail, log));
+}
+
+fn drain_stderr(stderr: impl Read, tail: &StderrTail, mut log: Option<File>) {
+    let mut reader = BufReader::new(stderr);
+    let mut raw = Vec::new();
+    loop {
+        raw.clear();
+        // Bytes rather than `lines()`, decoded lossily: a `lines()` iterator
+        // stops on invalid UTF-8, and a drain that stops is a pipe that fills.
+        // A C library writing in the machine's code page must not be able to
+        // wedge the agent.
+        match reader.read_until(b'\n', &mut raw) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        let line = String::from_utf8_lossy(&raw);
+        let line = line.trim_end_matches(['\n', '\r']);
+        if let Some(file) = log.as_mut() {
+            let _ = writeln!(file, "{line}");
+        }
+        if let Ok(mut tail) = tail.lock() {
+            if tail.len() == STDERR_LINES_KEPT {
+                tail.pop_front();
+            }
+            tail.push_back(head_bytes(line, STDERR_LINE_LIMIT));
+        }
+    }
+}
+
+/// `<app data>/runtime/logs/renderer-agent.log`, truncated for each agent run.
+///
+/// Beside the provisioning logs, so the folder `reveal_runtime_log` opens is
+/// the one place to look. One run per file keeps it from growing without bound;
+/// the in-memory tail is what survives into a failure message.
+fn agent_log_file(app: &AppHandle) -> Option<File> {
+    let dir = python_runtime::log_dir(app).ok()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(dir.join("renderer-agent.log"))
+        .ok()
+}
+
+/// The agent's last words, quoted into a failure, or `None` when it said nothing.
+fn quote_stderr_tail(tail: &StderrTail) -> Option<String> {
+    let lines: Vec<String> = tail
+        .lock()
+        .ok()?
+        .iter()
+        .rev()
+        .take(STDERR_LINES_QUOTED)
+        .rev()
+        .cloned()
+        .collect();
+    let quoted = lines.iter().map(String::as_str).collect::<Vec<_>>().join(
+        "
+",
+    );
+    let quoted = quoted.trim();
+    if quoted.is_empty() {
+        return None;
+    }
+    Some(tail_bytes(quoted, STDERR_QUOTE_LIMIT))
 }
 
 fn spawn_reader(
@@ -774,5 +922,167 @@ mod tests {
             resolve_renderer_directory(Some(PathBuf::from("missing-resources")), None, true)
                 .unwrap_err();
         assert!(error.contains("missing-resources"), "{error}");
+    }
+
+    #[test]
+    fn drains_stderr_into_a_bounded_tail() {
+        // More lines than the tail keeps, so the oldest have to fall off.
+        let written: String = (0..STDERR_LINES_KEPT + 50)
+            .map(|index| {
+                format!(
+                    "line {index}
+"
+                )
+            })
+            .collect();
+        let tail: StderrTail = Arc::new(Mutex::new(VecDeque::new()));
+        drain_stderr(std::io::Cursor::new(written.into_bytes()), &tail, None);
+        let kept = tail.lock().unwrap();
+        assert_eq!(kept.len(), STDERR_LINES_KEPT);
+        assert_eq!(kept.front().unwrap(), "line 50");
+        assert_eq!(
+            kept.back().unwrap(),
+            &format!("line {}", STDERR_LINES_KEPT + 49)
+        );
+    }
+
+    #[test]
+    fn drains_stderr_to_the_log_file_as_well() {
+        let directory = std::env::temp_dir().join(format!("evs-agent-log-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("renderer-agent.log");
+        let file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&path)
+            .unwrap();
+        let tail: StderrTail = Arc::new(Mutex::new(VecDeque::new()));
+        drain_stderr(
+            std::io::Cursor::new(
+                b"Traceback (most recent call last):
+  File \"x\"
+"
+                .to_vec(),
+            ),
+            &tail,
+            Some(file),
+        );
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            written.contains("Traceback (most recent call last):"),
+            "{written}"
+        );
+        assert!(written.contains("File"), "{written}");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_long_stderr_line_is_bounded_without_splitting_a_character() {
+        let line = format!(
+            "{}
+",
+            "é".repeat(STDERR_LINE_LIMIT)
+        );
+        let tail: StderrTail = Arc::new(Mutex::new(VecDeque::new()));
+        drain_stderr(std::io::Cursor::new(line.into_bytes()), &tail, None);
+        let kept = tail.lock().unwrap();
+        let only = kept.front().unwrap();
+        assert!(only.len() <= STDERR_LINE_LIMIT, "{}", only.len());
+        // Truncating mid-character would have produced invalid UTF-8, which a
+        // `String` cannot hold: the assertion is that every character survived
+        // whole.
+        assert!(only.chars().all(|character| character == 'é'));
+    }
+
+    #[test]
+    fn keeps_draining_past_bytes_that_are_not_utf8() {
+        // A C library writing in the machine's code page must not be able to
+        // stop the drain, because a drain that stops is a pipe that fills.
+        let mut written = b"first\n".to_vec();
+        written.extend_from_slice(&[0xff, 0xfe, b'\n']);
+        written.extend_from_slice(b"last\n");
+        let tail: StderrTail = Arc::new(Mutex::new(VecDeque::new()));
+        drain_stderr(std::io::Cursor::new(written), &tail, None);
+        let kept = tail.lock().unwrap();
+        assert_eq!(kept.len(), 3, "{kept:?}");
+        assert_eq!(kept.front().unwrap(), "first");
+        assert_eq!(kept.back().unwrap(), "last");
+    }
+
+    #[test]
+    fn drains_more_than_a_pipe_buffer_without_growing() {
+        // Far more than the 64 KiB a pipe holds: an undrained stream of this
+        // size is what wedges the agent, which is the regression this drain
+        // exists to prevent.
+        let written: String = (0..20_000)
+            .map(|index| {
+                format!(
+                    "noise {index}
+"
+                )
+            })
+            .collect();
+        assert!(written.len() > 64 * 1024, "{}", written.len());
+        let tail: StderrTail = Arc::new(Mutex::new(VecDeque::new()));
+        drain_stderr(std::io::Cursor::new(written.into_bytes()), &tail, None);
+        assert_eq!(tail.lock().unwrap().len(), STDERR_LINES_KEPT);
+    }
+
+    #[test]
+    fn quotes_the_last_lines_in_order_and_nothing_when_silent() {
+        let tail: StderrTail = Arc::new(Mutex::new(VecDeque::new()));
+        assert!(quote_stderr_tail(&tail).is_none());
+        if let Ok(mut lines) = tail.lock() {
+            lines.push_back("   ".to_owned());
+        }
+        assert!(
+            quote_stderr_tail(&tail).is_none(),
+            "whitespace is not an explanation"
+        );
+        if let Ok(mut lines) = tail.lock() {
+            lines.clear();
+            for index in 0..STDERR_LINES_QUOTED + 10 {
+                lines.push_back(format!("line {index}"));
+            }
+        }
+        let quoted = quote_stderr_tail(&tail).unwrap();
+        let quoted_lines: Vec<&str> = quoted.lines().collect();
+        assert_eq!(quoted_lines.len(), STDERR_LINES_QUOTED);
+        assert_eq!(quoted_lines[0], "line 10");
+        assert_eq!(
+            *quoted_lines.last().unwrap(),
+            format!("line {}", STDERR_LINES_QUOTED + 9)
+        );
+    }
+
+    #[test]
+    fn a_failure_the_protocol_could_not_carry_quotes_the_agent() {
+        let manager = AgentManager::default();
+        assert_eq!(
+            manager.with_stderr_tail("Renderer agent is not running."),
+            "Renderer agent is not running.",
+            "a silent agent adds nothing"
+        );
+        if let Ok(mut lines) = manager.stderr_tail.lock() {
+            lines.push_back("Traceback (most recent call last):".to_owned());
+            lines.push_back("MemoryError".to_owned());
+        }
+        let message = manager.with_stderr_tail("Renderer agent is not running.");
+        assert!(
+            message.starts_with("Renderer agent is not running."),
+            "{message}"
+        );
+        assert!(message.contains("Its last output was:"), "{message}");
+        assert!(message.contains("MemoryError"), "{message}");
+    }
+
+    #[test]
+    fn bounds_text_on_character_boundaries() {
+        assert_eq!(head_bytes("abc", 10), "abc");
+        assert_eq!(tail_bytes("abc", 10), "abc");
+        // "é" is two bytes, so a four-byte window must keep two characters.
+        assert_eq!(head_bytes("ééé", 4), "éé");
+        assert_eq!(tail_bytes("ééé", 4), "éé");
     }
 }

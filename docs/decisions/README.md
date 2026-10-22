@@ -33,6 +33,7 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 - [0040: A1 implementation proceeds on the owner's decision; the recorded gates it does not close](0040-a1-implementation-gates.md)
 - [0041: The pre-render gate never imports ManimCE in the agent's process](0041-the-gate-never-imports-manim-in-the-agent.md)
 - [0042: A refused output path is its own render error, proved before the render](0042-a-refused-output-path-is-its-own-render-error.md)
+- [0043: The renderer agent's stderr is drained, not discarded](0043-the-agent-s-stderr-is-drained-not-discarded.md)
 
 ## Open — awaiting a decision
 
