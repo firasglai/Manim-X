@@ -663,24 +663,35 @@ pub fn active_engine_identity(app: &AppHandle) -> (&'static str, &'static str) {
 
 // ------------------------------------------------------------------ host paths
 
-/// The short application-owned runtime root.
+/// The short application-owned runtime root, `%USERPROFILE%\.mx\runtime`.
 ///
 /// Deliberately *not* the Tauri app-data directory: that sits under a long
 /// application identifier, and the measured MAX_PATH failure leaves no room for
-/// one. `%LOCALAPPDATA%\mx\runtime` is 38 characters on a normal profile, which
-/// clears the budget with room to spare.
+/// one. This is 27 characters on a normal profile, which clears the budget with
+/// room to spare.
+///
+/// Deliberately not `%LOCALAPPDATA%` either, which was the first choice and is
+/// measurably worse. Installing a managed CPython with
+/// `UV_PYTHON_INSTALL_DIR` anywhere under `%LOCALAPPDATA%` fails on uv 0.12.10
+/// with `Missing expected target directory for Python minor version link`, even
+/// though the interpreter is fully extracted and the minor-version junction
+/// exists; every later `uv venv` then fails the same way, because the fault is
+/// in discovering the installation rather than writing it. Measured 2026-10-22:
+/// reproducible on a fresh root, unaffected by `--no-bin --no-registry`, and
+/// absent from this location and from outside the profile entirely. So the
+/// shorter path is also the one that works.
 pub fn managed_root(app: &AppHandle) -> Result<PathBuf, String> {
     #[cfg(windows)]
     {
-        if let Some(local) = env::var_os("LOCALAPPDATA") {
-            let local = PathBuf::from(local);
-            if local.is_absolute() {
-                return Ok(local.join("mx").join("runtime"));
+        if let Some(profile) = env::var_os("USERPROFILE") {
+            let profile = PathBuf::from(profile);
+            if profile.is_absolute() {
+                return Ok(profile.join(".mx").join("runtime"));
             }
         }
     }
     // Non-Windows has no MAX_PATH to clear, and a Windows profile without
-    // LOCALAPPDATA is broken enough that the app-data directory is the better
+    // USERPROFILE is broken enough that the app-data directory is the better
     // guess than a fabricated path.
     legacy_root(app)
 }
@@ -796,7 +807,7 @@ fn remove_owned_dir(root: &Path, target: &Path) -> Result<(), String> {
 fn sanitize(text: &str, roots: &[PathBuf]) -> String {
     let mut sanitized = text.to_owned();
     // Longest first, so the runtime root is replaced before the profile that
-    // contains it and the result does not read `<home>/mx/runtime`.
+    // contains it and the result does not read `<home>/.mx/runtime`.
     let mut owned: Vec<String> = roots
         .iter()
         .map(|root| root.display().to_string())
@@ -1954,7 +1965,19 @@ fn install(
     run_tool(
         app,
         cancel,
-        uv_command(&uv, &root).args(["python", "install", PYTHON_VERSION]),
+        // `--no-bin` and `--no-registry` keep provisioning inside the runtime
+        // root. Without them uv installs a `python3.13.exe` into the user's
+        // `~/.local/bin` and writes Windows registry entries for the
+        // interpreter — both changes to the user's machine outside anything
+        // this application owns, and both things uninstalling the app would
+        // leave behind.
+        uv_command(&uv, &root).args([
+            "python",
+            "install",
+            "--no-bin",
+            "--no-registry",
+            PYTHON_VERSION,
+        ]),
         "installingPython",
         15,
         None,
@@ -3156,7 +3179,8 @@ mod tests {
 
     #[test]
     fn a_short_runtime_root_clears_the_windows_path_budget() {
-        assert!(path_budget_error(Path::new("C:/Users/Firas/AppData/Local/mx/runtime")).is_none());
+        // The real root on a normal profile, 27 characters.
+        assert!(path_budget_error(Path::new("C:/Users/Firas/.mx/runtime")).is_none());
     }
 
     #[test]
@@ -4117,7 +4141,7 @@ mod tests {
 
     #[test]
     fn host_paths_are_redacted_from_frontend_text() {
-        let root = PathBuf::from("C:/Users/someone/AppData/Local/mx/runtime");
+        let root = PathBuf::from("C:/Users/someone/.mx/runtime");
         let message = format!(
             "Could not create {}: access denied. See {}.",
             root.display(),

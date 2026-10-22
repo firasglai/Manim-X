@@ -49,13 +49,37 @@ pub struct AgentManager {
     pending: PendingRequests,
     active_render_jobs: ActiveRenderJobs,
     stderr_tail: StderrTail,
+    /// The engine identity this process was started for. The agent validates
+    /// its bootstrap once, at startup, so a selection that changes underneath a
+    /// running agent leaves it answering for the previous engine.
+    engine: Option<(String, String)>,
     next_request_id: u64,
 }
 
 impl AgentManager {
     pub fn start(&mut self, app: AppHandle) -> Result<AgentStatus, String> {
         if self.is_running() {
-            return Ok(self.status("Renderer agent is already running."));
+            // A setup run that activated a different engine — a ManimGX probe
+            // failure falling back to Manim CE, most likely — leaves this
+            // process bootstrapped for the engine that is no longer selected.
+            // It cannot be told; it reads its selection once, at startup. So it
+            // is replaced rather than left to answer for the wrong engine.
+            match python_runtime::resolve(&app) {
+                Some(resolved) => {
+                    let selected = (
+                        resolved.engine_id.to_owned(),
+                        resolved.engine_version.to_owned(),
+                    );
+                    if self.engine.as_ref() == Some(&selected) {
+                        return Ok(self.status("Renderer agent is already running."));
+                    }
+                    let _ = self.stop();
+                }
+                // Nothing verified resolves any more. Keep the running agent
+                // rather than killing a working process over a transient read;
+                // the dependency check is what closes readiness.
+                None => return Ok(self.status("Renderer agent is already running.")),
+            }
         }
         self.clear_handles();
         if let Ok(mut tail) = self.stderr_tail.lock() {
@@ -121,6 +145,10 @@ impl AgentManager {
                     );
                     self.stdin = Some(stdin);
                     self.child = Some(child);
+                    self.engine = Some((
+                        candidate.engine_id.to_owned(),
+                        candidate.engine_version.to_owned(),
+                    ));
                     return Ok(self.status("Renderer agent started."));
                 }
                 Err(error) => failures.push(format!("{}: {error}", candidate.program)),
@@ -429,6 +457,7 @@ impl AgentManager {
     fn clear_handles(&mut self) {
         self.stdin = None;
         self.child = None;
+        self.engine = None;
         if let Ok(mut pending) = self.pending.lock() {
             pending.clear();
         }
