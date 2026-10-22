@@ -1,18 +1,43 @@
 import type { ExportResult, VideoCategory } from "./project";
 
-export type DependencyName = "python" | "manim" | "ffmpeg" | "latex";
-export interface DependencyStatus { name: DependencyName; displayName: string; available: boolean; version: string | null; executablePath: string | null; expectedVersion: string; requiredForRendering: boolean; guidance: string; }
-export interface DependencyReport { platform: string; checkedAt: string; readyForRendering: boolean; dependencies: DependencyStatus[]; }
+/** The two supported engine identifiers. The frontend never chooses one: the host provisions, verifies and records the selection, and this type exists to read it. */
+export type EngineId = "manimgx" | "manim-ce";
+export type EngineVersion = "0.1.1" | "0.22.0";
+/** Bounded component identifiers, shared with the host and the agent. `engine` is whichever engine the host selected. */
+export type RuntimeComponentId = "python" | "engine" | "support" | "checker" | "ffmpeg" | "latex" | "agentCli";
+export type DependencyName = Exclude<RuntimeComponentId, "agentCli">;
+/**
+ * One row of the dependency report. Carries no `executablePath`: the host owns every
+ * location. `applicable` is false for a component the selected engine does not use at
+ * all — LaTeX on the ManimGX path — which is shown as not applicable rather than missing.
+ */
+export interface DependencyStatus { name: DependencyName; displayName: string; available: boolean; applicable: boolean; version: string | null; expectedVersion: string; requiredForRendering: boolean; guidance: string; }
+/** `schemas/dependency-report.schema.json`. Keyed by the engine the host selected; `hostAgreement` is the host/agent agreement, and only `agreed` can be ready. */
+export interface DependencyReport { schemaVersion: 1; platform: string; architecture: string; checkedAt: string; engineId: EngineId | null; engineVersion: EngineVersion | null; detectedEngineVersion: string | null; hostAgreement: "agreed" | "mismatch" | "unknown"; readyForRendering: boolean; dependencies: DependencyStatus[]; }
 export interface AgentStatus { running: boolean; processId: number | null; message: string; }
 export type DependencyCheckState = "idle" | "checking" | "ready" | "error";
 export type RuntimeSource = "override" | "managed" | "workspace" | "system" | "none";
-export type RuntimeComponentState = "satisfied" | "missing" | "unsupported" | "installing";
-export type RuntimeComponentId = "python" | "manim" | "support" | "ffmpeg" | "latex" | "agentCli";
-/** One row of the first-run setup stepper. Required rows gate the studio; optional ones never do. */
-export interface RuntimeComponent { id: RuntimeComponentId; label: string; detail: string; required: boolean; state: RuntimeComponentState; foundVersion: string | null; requiredVersion: string | null; path: string | null; }
-export interface PythonRuntimeStatus { ready: boolean; installing: boolean; source: RuntimeSource; pythonPath: string | null; version: string | null; missingModules: string[]; ffmpegPath: string | null; managedRoot: string | null; message: string; components: RuntimeComponent[]; checkedAt: string; logPath: string | null; }
-export type RuntimeSetupStage = "downloadingTools" | "installingPython" | "creatingEnvironment" | "installingPackages" | "verifying" | "completed" | "failed" | "cancelled";
-export interface RuntimeSetupEvent { stage: RuntimeSetupStage; percentage: number; message: string; error: string | null; components: RuntimeComponentId[]; }
+export type RuntimeComponentState = "satisfied" | "missing" | "unsupported" | "installing" | "notApplicable";
+/** One row of the first-run setup stepper. Required rows gate the studio; optional ones never do. No path: the host owns runtime, interpreter, FFmpeg and log locations. */
+export interface RuntimeComponent { id: RuntimeComponentId; label: string; detail: string; required: boolean; state: RuntimeComponentState; foundVersion: string | null; requiredVersion: string | null; }
+/** The install-time device result. `notRun` is the honest state before a probe has happened and never reads as success. */
+export interface DeviceProbeStatus { outcome: "passed" | "failed" | "notRun" | "notApplicable"; reason: string | null; }
+/**
+ * `schemas/runtime-status.schema.json`. Deliberately path-free — the frontend selects no
+ * runtime root, interpreter, probe source or output path, so it is given none of them, and
+ * a provisioning log is a `hasLog` flag opened through a parameterless native action.
+ *
+ * `activeEngineId` is what was verified and activated; null means no verified selection,
+ * which is not the same as a probe that passed. `attemptedEngineId` is what setup was last
+ * working towards, so a failed ManimGX attempt stays visible beside an active ManimCE
+ * fallback, whose reason is kept in `fallbackReason` across restarts.
+ */
+export interface PythonRuntimeStatus { ready: boolean; installing: boolean; source: RuntimeSource; activeEngineId: EngineId | null; activeEngineVersion: EngineVersion | null; attemptedEngineId: EngineId | null; deviceProbe: DeviceProbeStatus; fallbackReason: string | null; version: string | null; missingModules: string[]; message: string; components: RuntimeComponent[]; checkedAt: string; hasLog: boolean; }
+/** `probingDevice` runs the install-time one-frame render; `provisioningFallback` is entered only after a device-probe failure. `completed` means a verified selection was persisted, not that packages downloaded. */
+export type RuntimeSetupStage = "downloadingTools" | "installingPython" | "creatingEnvironment" | "installingPackages" | "verifying" | "probingDevice" | "provisioningFallback" | "completed" | "failed" | "cancelled";
+export interface RuntimeSetupEvent { stage: RuntimeSetupStage; percentage: number; message: string; error: string | null; engineId?: EngineId | null; components: RuntimeComponentId[]; }
+/** Display names for the engines, so the UI never prints a bare identifier. */
+export const ENGINE_LABELS: Record<EngineId, string> = { manimgx: "ManimGX", "manim-ce": "Manim CE" };
 export interface RenderRequest { sceneId: string; codePath: string; className: string; mode: "preview" | "final"; timeoutSeconds?: number; jobId?: string; }
 export interface RenderEvidence { schemaVersion: number; phase: string; fingerprint: string; exceptionType?: string; exceptionMessage?: string; sourceLine?: number; sourceExcerpt?: string; timeoutSeconds?: number; }
 export interface RenderError { category: string; message: string; details?: string | null; file?: string | null; line?: number | null; stdout?: string | null; stderr?: string | null; evidence?: RenderEvidence | null; }

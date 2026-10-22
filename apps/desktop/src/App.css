@@ -861,6 +861,36 @@ body { min-width: 1024px; min-height: 680px; color: var(--academia-text); backgr
   overflow-wrap: anywhere;
   min-height: 15px;
 }
+/* The device verdict and the terminal outcome. Both are informational rather than
+   alarming: a provisioned Manim CE fallback is a working runtime, not a failure, and the
+   user is told which engine they have rather than shown a red error for it. */
+.runtime-gate-fallback {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 176, 46, 0.32);
+  border-radius: 9px;
+  background: rgba(255, 176, 46, 0.08);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.runtime-gate-fallback svg { flex: 0 0 auto; margin-top: 1px; }
+.runtime-gate-reason { display: block; margin-top: 4px; color: var(--muted-2); }
+.runtime-gate-outcome { display: flex; flex-direction: column; gap: 3px; margin: 0; font-size: 12px; line-height: 1.5; }
+.runtime-gate-outcome strong { font-size: 13px; font-weight: 600; }
+.runtime-gate-outcome span { color: var(--muted-2); overflow-wrap: anywhere; }
+.runtime-gate-outcome-failed strong { color: var(--danger); }
+
+/* The active engine, kept visible in the ordinary dependency view so a fallback does not
+   disappear once the setup gate is dismissed. */
+.dependency-engine { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 12px; line-height: 1.5; }
+.dependency-engine p { margin: 0; }
+.dependency-fallback { display: flex; gap: 8px; align-items: flex-start; color: var(--muted-2); }
+.dependency-fallback svg { flex: 0 0 auto; margin-top: 2px; }
+.dependency-card.is-not-applicable { opacity: 0.62; }
+
 .runtime-gate-error {
   display: flex;
   gap: 8px;
