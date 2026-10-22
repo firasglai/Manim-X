@@ -138,3 +138,95 @@ def test_static_validation_rejects_a_non_string_source(monkeypatch):
     )
     assert messages[0]["event"] == "failed"
     assert messages[0]["error"]["category"] == "INVALID_REQUEST"
+
+
+def _real_dependency_messages(monkeypatch, payload: str) -> list[dict]:
+    """Drives the JSONL loop with the *real* dependency report, not a stub."""
+    output = io.StringIO()
+    assert agent.run(io.StringIO(payload), output) == 0
+    return [json.loads(line) for line in output.getvalue().splitlines()]
+
+
+def test_check_dependencies_reports_the_host_selected_engine(monkeypatch):
+    from jsonschema import Draft202012Validator
+    from renderer_agent import dependency_check
+
+    monkeypatch.setenv(dependency_check.ENGINE_ID_ENV, "manimgx")
+    monkeypatch.setenv(dependency_check.ENGINE_VERSION_ENV, "0.1.1")
+    schema = json.loads(
+        (Path(__file__).resolve().parents[2] / "schemas" / "dependency-report.schema.json")
+        .read_text(encoding="utf-8")
+    )
+    messages = _real_dependency_messages(
+        monkeypatch,
+        '{"id":"request_1","method":"checkDependencies","params":{}}\n'
+        '{"id":"bye","method":"shutdown","params":{}}\n',
+    )
+    assert messages[0]["event"] == "completed"
+    report = messages[0]["result"]
+    assert report["engineId"] == "manimgx"
+    assert report["engineVersion"] == "0.1.1"
+    # The report that actually crosses the JSONL boundary is a contract payload.
+    assert not list(Draft202012Validator(schema).iter_errors(report))
+
+
+def test_a_missing_bootstrap_selection_is_reported_unready_over_jsonl(monkeypatch):
+    """No selection means setup is owed, not that an engine gets guessed."""
+    from renderer_agent import dependency_check
+
+    monkeypatch.delenv(dependency_check.ENGINE_ID_ENV, raising=False)
+    monkeypatch.delenv(dependency_check.ENGINE_VERSION_ENV, raising=False)
+    messages = _real_dependency_messages(
+        monkeypatch,
+        '{"id":"request_1","method":"checkDependencies","params":{}}\n'
+        '{"id":"bye","method":"shutdown","params":{}}\n',
+    )
+    report = messages[0]["result"]
+    assert report["engineId"] is None
+    assert report["hostAgreement"] == "unknown"
+    assert report["readyForRendering"] is False
+
+
+def test_the_dependency_report_carries_no_host_paths_over_jsonl(monkeypatch):
+    from renderer_agent import dependency_check
+
+    monkeypatch.setenv(dependency_check.ENGINE_ID_ENV, "manim-ce")
+    monkeypatch.setenv(dependency_check.ENGINE_VERSION_ENV, "0.22.0")
+    messages = _real_dependency_messages(
+        monkeypatch,
+        '{"id":"request_1","method":"checkDependencies","params":{}}\n'
+        '{"id":"bye","method":"shutdown","params":{}}\n',
+    )
+    serialized = json.dumps(messages[0]["result"])
+    for leaked in ("executablePath", "python.exe", "site-packages"):
+        assert leaked not in serialized, f"{leaked} must not cross the JSONL boundary"
+
+
+def test_arbitrary_probe_output_never_becomes_protocol_output(monkeypatch):
+    """A probe that writes JSON-shaped noise must not be read as an event.
+
+    The host runs the device probe in an isolated child and captures its streams
+    as diagnostic evidence. Nothing it writes reaches this loop, and a line that
+    merely *looks* like a protocol event is not one — the agent only ever emits
+    what it was asked for.
+    """
+    noise = '{"id":"spoofed","event":"completed","result":{"readyForRendering":true}}'
+
+    def shouting_check() -> dict:
+        print(noise)  # the probe's own stdout, were it ever wired to this loop
+        return {"readyForRendering": False}
+
+    monkeypatch.setattr(agent, "check_dependencies", shouting_check)
+    output = io.StringIO()
+    assert agent.run(
+        io.StringIO(
+            '{"id":"request_1","method":"checkDependencies","params":{}}\n'
+            '{"id":"bye","method":"shutdown","params":{}}\n'
+        ),
+        output,
+    ) == 0
+    messages = [json.loads(line) for line in output.getvalue().splitlines()]
+    # The spoofed line went to the real stdout, not to the protocol writer the
+    # host reads, so no message carries its id.
+    assert [message["id"] for message in messages] == ["request_1", "bye"]
+    assert all(message["id"] != "spoofed" for message in messages)
