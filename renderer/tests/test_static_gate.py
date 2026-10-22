@@ -53,8 +53,12 @@ def rules(result) -> set[str]:
 
 def test_severity_is_fixed_per_rule_and_covers_the_closed_enum() -> None:
     schema = json.loads((ROOT / "schemas" / "scene-code-findings.schema.json").read_text(encoding="utf-8"))
-    enumerated = set(schema["properties"]["findings"]["items"]["properties"]["ruleId"]["enum"])
+    # The gate still produces v1 documents, so v1's rule set is the one its severity
+    # tables must partition. v2 adds `CODE_UNKNOWN_ATTRIBUTE`, which arrives with the
+    # static-checker stage that replaces the keyword surface.
+    enumerated = set(schema["$defs"]["v1RuleId"]["enum"])
     assert len(enumerated) == 12
+    assert set(schema["$defs"]["v2RuleId"]["enum"]) - enumerated == {"CODE_UNKNOWN_ATTRIBUTE"}
     # Every rule identity has exactly one severity, and the two sets partition
     # the enum: there is no rule whose severity is a matter of configuration.
     assert BLOCKING_RULES | WARNING_RULES == enumerated
