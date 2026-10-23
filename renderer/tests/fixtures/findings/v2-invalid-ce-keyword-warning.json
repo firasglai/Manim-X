@@ -15,6 +15,10 @@
     },
     "typeCheck": {
       "state": "completed"
+    },
+    "keywordCheck": {
+      "state": "degraded",
+      "reason": "Manim CE types its constructors with **kwargs, so an unknown keyword cannot be detected statically"
     }
   },
   "coverage": {

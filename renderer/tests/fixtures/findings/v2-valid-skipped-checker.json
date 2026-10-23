@@ -16,6 +16,9 @@
     "typeCheck": {
       "state": "skipped",
       "reason": "disabled by the caller"
+    },
+    "keywordCheck": {
+      "state": "completed"
     }
   },
   "coverage": {

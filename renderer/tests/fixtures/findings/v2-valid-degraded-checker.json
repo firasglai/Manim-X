@@ -19,6 +19,9 @@
       "state": "degraded",
       "reason": "the static checker exceeded its 45-second budget",
       "durationMs": 45000
+    },
+    "keywordCheck": {
+      "state": "completed"
     }
   },
   "coverage": {

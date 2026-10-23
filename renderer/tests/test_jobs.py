@@ -176,7 +176,7 @@ def test_static_validation_blocks_a_keyword_typo_before_the_render_cache(tmp_pat
         "from manim import *\n\n"
         "class Demo(Scene):\n"
         "    def construct(self):\n"
-        "        circle = Circle(fill_colour=BLUE)\n"
+        "        circle = Circle(radius=undefined_radius)\n"
         "        self.add(circle)\n"
         "        self.play(Create(circle))\n"
         "        self.wait(1)\n",
@@ -185,8 +185,12 @@ def test_static_validation_blocks_a_keyword_typo_before_the_render_cache(tmp_pat
     gate = static_validation(queued(project, scene))
     assert gate is not None and gate.blocked
     finding = gate.blocking_findings()[0]
-    assert finding["ruleId"] == "CODE_UNKNOWN_KEYWORD"
-    assert finding["suggestion"] == "fill_color"
+    # An undefined name rather than a keyword typo: Manim CE types its
+    # constructors with `**kwargs`, so no checker can see an unaccepted keyword
+    # there. Both defects are blocking and both carry the same RE-09 category,
+    # so what this test is about is unchanged.
+    assert finding["ruleId"] == "CODE_UNKNOWN_NAME"
+    assert finding["symbol"] == "undefined_radius"
     # The failure is reported with the RE-09 category the render itself would
     # have produced, so the host's existing repair path still recognises it.
     assert gate.render_error_category() == "PYTHON_RUNTIME_ERROR"
@@ -239,7 +243,7 @@ def test_a_blocked_scene_never_reaches_the_renderer(tmp_path, monkeypatch):
         "from manim import *\n\n"
         "class Demo(Scene):\n"
         "    def construct(self):\n"
-        "        circle = Circle(fill_colour=BLUE)\n"
+        "        circle = Circle(radius=undefined_radius)\n"
         "        self.add(circle)\n"
         "        self.play(Create(circle))\n"
         "        self.wait(1)\n",
@@ -280,5 +284,5 @@ def test_a_blocked_scene_never_reaches_the_renderer(tmp_path, monkeypatch):
     assert rendered == []
     failure = next(message for message in messages if message.get("event") == "failed")
     assert failure["error"]["category"] == "PYTHON_RUNTIME_ERROR"
-    assert "fill_colour" in failure["error"]["message"]
+    assert "undefined_radius" in failure["error"]["message"]
     assert failure["error"]["evidence"]["status"] == "blocked"

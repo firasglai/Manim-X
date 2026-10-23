@@ -19,6 +19,9 @@
     "typeCheck": {
       "state": "degraded",
       "reason": "the checker is not installed"
+    },
+    "keywordCheck": {
+      "state": "completed"
     }
   },
   "coverage": {

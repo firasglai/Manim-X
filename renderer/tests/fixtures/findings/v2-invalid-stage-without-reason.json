@@ -18,6 +18,9 @@
     },
     "typeCheck": {
       "state": "degraded"
+    },
+    "keywordCheck": {
+      "state": "completed"
     }
   },
   "coverage": {

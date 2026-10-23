@@ -58,6 +58,17 @@ class Engine:
     cli_name: str | None
     needs_checker: bool
     latex_applicable: bool
+    #: Whether a static checker can see this engine's accepted constructor
+    #: keywords.
+    #:
+    #: Measured 2026-10-22. ManimGX types its constructors precisely, so the
+    #: checker reports an unknown keyword as `unknown-argument`. Manim CE types
+    #: them as `(self, radius, color, **kwargs: Any)`, and `**kwargs: Any`
+    #: accepts anything, so **no** checker can detect an unknown keyword there.
+    #: That is why a generated keyword surface existed at all, and why removing
+    #: it costs the CE path a check the ManimGX path keeps. The gate reports the
+    #: gap rather than returning silence that looks like a clean result.
+    keywords_statically_typed: bool
 
 
 ENGINES: dict[str, Engine] = {
@@ -70,6 +81,7 @@ ENGINES: dict[str, Engine] = {
         cli_name="manimgx",
         needs_checker=True,
         latex_applicable=False,
+        keywords_statically_typed=True,
     ),
     "manim-ce": Engine(
         identifier="manim-ce",
@@ -82,6 +94,7 @@ ENGINES: dict[str, Engine] = {
         cli_name=None,
         needs_checker=False,
         latex_applicable=True,
+        keywords_statically_typed=False,
     ),
 }
 

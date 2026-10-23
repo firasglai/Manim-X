@@ -6,8 +6,13 @@ from typing import Any
 
 from renderer_agent.rendering.validation import ValidationIssue, validate_scene_code
 from renderer_agent.scene_analysis import detect_scene_classes
+from renderer_agent.static_gate import TEMPLATE_IMPORT_ALLOWLIST
 
-_ALLOWED_TEMPLATE_MODULES = {"manim", "math", "random", "itertools", "functools", "statistics"}
+# The same FR-086 allowlist the static gate applies, kept in step with it rather
+# than duplicated by hand: this module is the AST safety check every composed
+# proposal passes through, so a composed `import manimgx` must not be rejected
+# here after the gate accepted it.
+_ALLOWED_TEMPLATE_MODULES = set(TEMPLATE_IMPORT_ALLOWLIST)
 
 
 def validate_template_scene(code: Any, class_name: Any) -> dict[str, Any]:

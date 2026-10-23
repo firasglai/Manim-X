@@ -206,7 +206,7 @@ def test_the_gate_blocks_a_keyword_typo_before_a_render_is_queued() -> None:
         "from manim import *\n\n"
         "class Generated(Scene):\n"
         "    def construct(self):\n"
-        "        circle = Circle(fill_colour=BLUE)\n"
+        "        circle = Circle(radius=undefined_radius)\n"
         "        self.add(circle)\n"
         "        self.play(Create(circle))\n"
         "        self.wait(30)\n"
@@ -216,11 +216,9 @@ def test_the_gate_blocks_a_keyword_typo_before_a_render_is_queued() -> None:
     assert failure.value.code == "CODE_STATIC_VALIDATION_BLOCKED"
     document = failure.value.findings
     assert document is not None and document["status"] == "blocked"
-    finding = next(item for item in document["findings"] if item["ruleId"] == "CODE_UNKNOWN_KEYWORD")
+    finding = next(item for item in document["findings"] if item["ruleId"] == "CODE_UNKNOWN_NAME")
     assert finding["severity"] == "blocking"
-    assert finding["keyword"] == "fill_colour"
-    assert finding["suggestion"] == "fill_color"
-    assert finding["symbol"] == "circle"
+    assert finding["symbol"] == "undefined_radius"
 
 
 def test_the_gate_enforces_the_flat_import_allowlist_on_composed_code() -> None:
@@ -242,19 +240,28 @@ def test_the_gate_enforces_the_flat_import_allowlist_on_composed_code() -> None:
 
 
 def test_a_warning_never_blocks_and_travels_to_the_composer() -> None:
+    """A warning informs the composer without rejecting working code.
+
+    The defect used to be an ignored `self.play` keyword. That identity is no
+    longer produced: the checker reports an unaccepted keyword on a method call
+    under `CODE_UNKNOWN_KEYWORD` like any other, and on Manim CE it cannot see
+    one at all. A mobject animated but never added is still a measured warning —
+    it renders exit-0 and shows nothing — so what this test is about is intact.
+    """
     request = params()
     advisory = output()
     advisory["sourceCode"] = (
         "from manim import *\n\n"
         "class Generated(Scene):\n"
         "    def construct(self):\n"
-        "        self.play(Wait(), duration=2.0)\n"
-        "        self.wait(28)\n"
+        "        circle = Circle()\n"
+        "        self.play(circle.animate.shift(UP))\n"
+        "        self.wait(1)\n"
     )
     proposal, findings = materialize_scene_code(request, advisory)
     assert proposal["className"] == "Generated"
     assert findings["status"] == "passed_with_warnings"
-    assert {item["ruleId"] for item in findings["findings"]} == {"CODE_KEYWORD_IGNORED"}
+    assert {item["ruleId"] for item in findings["findings"]} == {"SCENE_MOBJECT_NEVER_ADDED"}
     assert all(item["severity"] == "warning" for item in findings["findings"])
 
 

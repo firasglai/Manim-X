@@ -18,6 +18,9 @@
     },
     "typeCheck": {
       "state": "completed"
+    },
+    "keywordCheck": {
+      "state": "completed"
     }
   },
   "coverage": {

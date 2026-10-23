@@ -100,16 +100,24 @@ def test_subprocess_jsonl_is_utf8_on_windows():
 
 
 def test_static_validation_travels_over_jsonl(monkeypatch):
-    """RE-12: the findings document is an ordinary agent document."""
+    """RE-12: the findings document is an ordinary agent document.
+
+    The defect is a corrupted TeX escape rather than a keyword typo. This request
+    disables the checker, and with it disabled only the AST rules run — and on
+    Manim CE a keyword typo is invisible to the checker anyway. A blocking AST
+    defect is what makes this test about the transport rather than the stage.
+    """
     import pytest
 
     pytest.importorskip("manim")
+    monkeypatch.setenv("EVS_RENDER_ENGINE_ID", "manim-ce")
+    monkeypatch.setenv("EVS_RENDER_ENGINE_VERSION", "0.22.0")
     source = (
         "from manim import *\n\n"
         "class Demo(Scene):\n"
         "    def construct(self):\n"
-        "        circle = Circle(fill_colour=BLUE)\n"
-        "        self.add(circle)\n"
+        '        label = MathTex("\\frac{1}{2}")\n'
+        "        self.add(label)\n"
         "        self.wait(1)\n"
     )
     request = json.dumps({
@@ -123,11 +131,14 @@ def test_static_validation_travels_over_jsonl(monkeypatch):
     )
     assert messages[0]["event"] == "completed"
     document = messages[0]["result"]
-    assert document["schemaVersion"] == 1
+    assert document["schemaVersion"] == 2
+    assert document["engine"]["engineId"] == "manim-ce"
     assert document["status"] == "blocked"
     assert document["sceneId"] == "scene-1"
-    assert [item["ruleId"] for item in document["findings"]] == ["CODE_UNKNOWN_KEYWORD"]
-    assert document["coverage"]["constructorCallsChecked"] == 1
+    assert [item["ruleId"] for item in document["findings"]] == ["CODE_TEX_ESCAPE_CORRUPT"]
+    # The checker was disabled, so nothing may be claimed as checked by it.
+    assert document["stages"]["typeCheck"]["state"] == "skipped"
+    assert document["coverage"]["constructorCallsChecked"] == 0
 
 
 def test_static_validation_rejects_a_non_string_source(monkeypatch):

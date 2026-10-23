@@ -10,7 +10,8 @@ from uuid import uuid4
 from renderer_agent.planning.engines import adapter_for_model
 from renderer_agent.planning.validation import ROOT, validate
 from renderer_agent.scene_analysis import detect_scene_classes
-from renderer_agent.static_gate import TEMPLATE_IMPORT_ALLOWLIST, gate_summary, run_gate
+from renderer_agent.engine_selection import require_engine
+from renderer_agent.static_gate import gate_summary, import_allowlist_for, run_gate
 from renderer_agent.template_validation import validate_template_scene
 
 MODEL = "gpt-5.6-sol"
@@ -119,11 +120,13 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> tu
         raise ComposerFailure("CODE_SAFETY_INVALID", json.dumps(template_validation.get("issues", []), ensure_ascii=False))
     # RE-12 / FR-127: the gate runs here, before a render is ever queued, so a
     # blocking defect never costs a render. Composed scene code is bound by
-    # FR-086's flat import allowlist, so the allowlist is in scope.
+    # FR-086's flat import allowlist, so the allowlist is in scope — narrowed to
+    # the selected engine, because composed code for one engine importing the
+    # other would be checked against one API surface and rendered by another.
     gate = run_gate(
         source,
         classes[0],
-        import_allowlist=TEMPLATE_IMPORT_ALLOWLIST,
+        import_allowlist=import_allowlist_for(require_engine()),
         task_id=str(params["taskId"]),
         project_id=str(params["projectId"]),
         scene_id=str(params["targetSceneId"]),

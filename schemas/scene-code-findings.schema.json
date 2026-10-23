@@ -128,10 +128,14 @@
         "stages": {
           "description": "What actually ran. A stage that did not complete says so and says why, so a document with no findings is distinguishable from a document whose checks never ran — the failure mode a single boolean would hide.",
           "type": "object",
-          "required": ["ast", "typeCheck"],
+          "required": ["ast", "typeCheck", "keywordCheck"],
           "properties": {
             "ast": { "$ref": "#/$defs/stage" },
-            "typeCheck": { "$ref": "#/$defs/stage" }
+            "typeCheck": { "$ref": "#/$defs/stage" },
+            "keywordCheck": {
+              "description": "Whether an unknown constructor keyword could be detected at all. It is `degraded` on an engine that types its constructors with `**kwargs`, because no static checker can see an unaccepted keyword there — measured true of Manim CE and false of ManimGX. Separate from `typeCheck` on purpose: the checker can run perfectly and still be blind to this one defect class, and a reader must be able to tell that apart from a scene that simply has no keyword defects.",
+              "$ref": "#/$defs/stage"
+            }
           },
           "additionalProperties": false
         },
@@ -175,7 +179,8 @@
               "stages": {
                 "properties": {
                   "ast": { "properties": { "state": { "const": "completed" } } },
-                  "typeCheck": { "properties": { "state": { "const": "completed" } } }
+                  "typeCheck": { "properties": { "state": { "const": "completed" } } },
+                  "keywordCheck": { "properties": { "state": { "const": "completed" } } }
                 }
               }
             }

@@ -1,0 +1,2 @@
+unknown_member.py:7:9: error[unresolved-attribute] Object of type `Circle` has no attribute `no_such_method_at_all`
+Found 1 diagnostic
