@@ -286,3 +286,73 @@ def test_a_blocked_scene_never_reaches_the_renderer(tmp_path, monkeypatch):
     assert failure["error"]["category"] == "PYTHON_RUNTIME_ERROR"
     assert "undefined_radius" in failure["error"]["message"]
     assert failure["error"]["evidence"]["status"] == "blocked"
+
+
+def test_the_export_loop_validates_before_its_cache_and_its_renderer(tmp_path, monkeypatch):
+    """The gap the A2 design named: this loop reached both without validating.
+
+    The preview path has always run the gate before the cache. The export loop
+    did not, so a blocking defect could be exported straight from a stale cache
+    entry, or burn a full final render before failing. Both are now impossible:
+    the gate runs per scene, ahead of the cache lookup and the controller.
+    """
+    pytest.importorskip("manim")
+    import renderer_agent.jobs as jobs_module
+
+    project, scene = make_project(tmp_path)
+    scene.write_text(
+        "from manim import *\n\n"
+        "class Demo(Scene):\n"
+        "    def construct(self):\n"
+        "        circle = Circle(radius=undefined_radius)\n"
+        "        self.add(circle)\n"
+        "        self.wait(1)\n",
+        encoding="utf-8",
+    )
+    # A cache entry that would otherwise be served for this scene.
+    (project / "renders" / "final").mkdir(parents=True, exist_ok=True)
+    consulted: list[str] = []
+    rendered: list[str] = []
+
+    def never_cached(job, request):
+        consulted.append(job.scene_id)
+        raise AssertionError("the gate let a blocking defect reach the cache lookup")
+
+    class NeverRenders:
+        def render(self, request):
+            rendered.append(request.class_name)
+            raise AssertionError("the gate let a blocking defect reach the renderer")
+
+        def cancel(self):
+            return None
+
+    monkeypatch.setattr(jobs_module, "cached_render", never_cached)
+    monkeypatch.setattr(jobs_module, "RenderController", NeverRenders)
+    monkeypatch.setenv("EVS_SKIP_GATE_WARMUP", "1")
+
+    messages: list[dict] = []
+    manager = RenderJobManager(messages.append)
+    try:
+        manager.submit_export("request-export-blocked", {
+            "projectPath": str(project),
+            "projectId": "project-1",
+            "projectTitle": "Course",
+            "scenes": [{"sceneId": "scene-1", "codePath": "scenes/scene.py", "className": "Demo"}],
+            "renderSettings": {"width": 1280, "height": 720, "fps": 30},
+            "jobId": "job-export-blocked",
+        })
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            if any(message.get("event") == "failed" for message in messages):
+                break
+            time.sleep(0.05)
+    finally:
+        manager.shutdown()
+
+    assert consulted == [], "the cache must not be consulted for a blocked scene"
+    assert rendered == [], "the renderer must not be started for a blocked scene"
+    failure = next(message for message in messages if message.get("event") == "failed")
+    # The RE-09 category the render itself would have produced, so the host's
+    # existing repair path recognises it.
+    assert failure["error"]["category"] == "PYTHON_RUNTIME_ERROR"
+    assert "undefined_radius" in failure["error"]["message"]

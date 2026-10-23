@@ -24,6 +24,7 @@ from renderer_agent.exporting import (
     probe_export,
 )
 from renderer_agent.protocol import AgentError, completed, event, failed
+from renderer_agent.engine_selection import EngineSelectionError
 from renderer_agent.rendering import RenderController, RenderMode, RenderRequest, compute_render_hash
 from renderer_agent.rendering.engine import build_render_environment, strip_windows_extended_prefix
 from renderer_agent.static_gate import GateResult, gate_summary, run_gate, warm as warm_static_gate
@@ -320,6 +321,19 @@ class RenderJobManager:
                     height=job.height,
                     frame_rate=job.frame_rate,
                 )
+                # The gate runs here too, before the cache is consulted. The
+                # preview path has always validated; this loop reached its cache
+                # and its renderer without doing so, which meant a blocking
+                # defect could be exported from a stale cache entry or burn a
+                # full final render before failing. A warning still exports.
+                scene_gate = static_validation(render_job)
+                if scene_gate is not None and scene_gate.blocked:
+                    first = scene_gate.blocking_findings()[0]
+                    raise ExportFailure(
+                        scene_gate.render_error_category(),
+                        str(first["message"]),
+                        gate_summary(scene_gate),
+                    )
                 cached = cached_render(render_job, request)
                 if cached is None:
                     controller = RenderController()
@@ -776,10 +790,24 @@ def cached_render(job: QueuedRender, request: RenderRequest) -> dict[str, Any] |
         project = json.loads(project_file.read_text(encoding="utf-8-sig"))
         scene = next(item for item in project["scenes"] if item["id"] == job.scene_id)
         render_hash = compute_render_hash(job.code_path.read_text(encoding="utf-8-sig"), request)
+    except EngineSelectionError:
+        # No verified engine means no identity to compare against, so there is
+        # no hit. The render that follows reports the dependency failure with a
+        # category the host understands; raising here would take down the worker
+        # thread instead.
+        return None
     except (OSError, ValueError, KeyError, StopIteration, TypeError):
         return None
     hash_field = "lastRenderHash" if job.mode is RenderMode.PREVIEW else "finalRenderHash"
     if scene.get(hash_field) != render_hash:
+        return None
+    # A recorded hash is not evidence that the file behind it still plays. An
+    # empty or truncated video would otherwise be served as a hit, and the user
+    # would see a broken preview with no way to force a re-render.
+    try:
+        if destination.stat().st_size == 0:
+            return None
+    except OSError:
         return None
     thumbnail = job.project_path / "thumbnails" / f"{job.scene_id}.png"
     return {

@@ -232,8 +232,11 @@ class RenderController:
             )
         if process.returncode != 0:
             details = _tail(stderr_path)
+            # Both streams reach the classifier. ManimGX writes its failures to
+            # stderr but its report to stdout, and a failure can leave context
+            # on either; the job's own logs keep the full text of both.
+            category = classify_render_error(details, _tail(stdout_path))
             _cleanup_temporary_media(media_dir)
-            category = classify_render_error(details)
             return _failure(
                 request,
                 started_at,
@@ -490,25 +493,90 @@ def build_render_environment(source: Mapping[str, str] | None = None) -> dict[st
     return environment
 
 
-def classify_render_error(stderr: str) -> str:
-    lowered = stderr.lower()
+def classify_render_error(stderr: str, stdout: str = "") -> str:
+    """The RE-09 category for a failed render, from both of the child's streams.
+
+    **Both streams**, because the engines differ in where they write. Every
+    ManimGX failure measured on 0.1.1 arrives on stderr, but its *success*
+    report — the output line, the storyboard path and the layout summary — goes
+    to stdout, and a failure can carry context there too. Reading only stderr
+    would throw that away.
+
+    Order matters, and it is not alphabetical. The narrow, measured signatures
+    come before the broad ones, because a ManimGX traceback for a missing asset
+    contains both the asset error *and* a frame line that would otherwise read as
+    a generic Python failure.
+
+    Measured ManimGX signatures, 2026-10-23, retained as fixtures under
+    `renderer/tests/fixtures/render_errors/`:
+
+    | failure | signature | exit |
+    |---|---|---|
+    | unknown scene class | ``error: <file> has no scene '<name>'`` | 2 |
+    | runtime error in `construct` | ``<file>:<line>: in construct`` then ``ValueError: …`` | 1 |
+    | missing asset | ends ``FileNotFoundError: [Errno 2] …`` | 1 |
+    | typesetting | ``TypstError: error: unknown command: …`` | 1 |
+
+    Two of those are new shapes rather than new categories. ManimGX prints an
+    abbreviated frame list, `file:line: in function`, and **never the word
+    `Traceback`** that the previous rule keyed on — so a ManimGX runtime error
+    used to fall through to the generic category. And ManimGX typesets through
+    Typst, not LaTeX, so a typesetting failure says `TypstError` and matched no
+    rule at all.
+    """
+    lowered = f"{stderr}\n{stdout}".lower()
+
+    # By error number rather than by message: the operating system's description
+    # of it is localized.
+    if "winerror 206" in lowered or "enametoolong" in lowered or "errno 36" in lowered:
+        return "OUTPUT_PATH_TOO_LONG"
+    # Before anything else that mentions a file: the engine refused the request
+    # outright rather than failing inside a scene.
+    if "has no scene" in lowered:
+        return "SCENE_CLASS_NOT_FOUND"
+    # Typesetting. ManimGX uses Typst and needs no LaTeX installation, so this
+    # category must never carry a "install a LaTeX distribution" remedy on that
+    # path; the category name is RE-09's existing one for typesetting failures.
+    if "typsterror" in lowered:
+        return "LATEX_ERROR"
     if "latex error" in lowered or "latex compilation error" in lowered or "tex error" in lowered:
         return "LATEX_ERROR"
-    if "no module named 'manim'" in lowered or "'manim' is not recognized" in lowered:
+    if (
+        "no module named 'manim'" in lowered
+        or "no module named 'manimgx'" in lowered
+        or "'manim' is not recognized" in lowered
+        or "'manimgx' is not recognized" in lowered
+    ):
         return "MISSING_DEPENDENCY"
     if "syntaxerror" in lowered:
         return "SYNTAX_ERROR"
-    # Before the missing-asset rule, and by error number rather than by message:
-    # the operating system's description of it is localized.
-    if "winerror 206" in lowered or "enametoolong" in lowered or "errno 36" in lowered:
-        return "OUTPUT_PATH_TOO_LONG"
+    # Before the Python-failure rules: a missing asset arrives *as* a Python
+    # exception, and the asset is the actionable part.
     if "filenotfounderror" in lowered or "no such file or directory" in lowered:
         return "MISSING_ASSET"
     if "ffmpeg" in lowered:
         return "FFMPEG_ERROR"
-    if "traceback" in lowered:
+    # Manim CE prints a real traceback; ManimGX prints `file:line: in function`
+    # frames and an exception line, with no `Traceback` header.
+    if "traceback" in lowered or _looks_like_engine_traceback(stderr):
         return "PYTHON_RUNTIME_ERROR"
     return "MANIM_RUNTIME_ERROR"
+
+
+#: A ManimGX frame line: `missing_asset.py:6: in construct`.
+_ENGINE_FRAME = re.compile(r"^\s*\S+:\d+: in \S+", re.MULTILINE)
+#: A trailing exception line: `ValueError: deliberate failure`.
+_EXCEPTION_LINE = re.compile(r"^\s*[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Interrupt):", re.MULTILINE)
+
+
+def _looks_like_engine_traceback(text: str) -> bool:
+    """ManimGX's abbreviated traceback, which carries no `Traceback` header.
+
+    Both halves are required. A frame line alone can appear in ordinary
+    diagnostic chatter, and an exception-shaped line alone is too loose a match
+    to call a Python failure.
+    """
+    return bool(_ENGINE_FRAME.search(text)) and bool(_EXCEPTION_LINE.search(text))
 
 
 def build_render_evidence(
