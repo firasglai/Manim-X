@@ -26,7 +26,10 @@ from renderer_agent.planning.sol import (
 from renderer_agent.planning.validation import validate
 
 MODEL = "claude-sonnet"
-CLI_MODEL_ALIASES = {"claude-sonnet": "sonnet", "claude-opus": "opus"}
+CLI_MODEL_ALIASES = {
+    "claude-sonnet": "sonnet", "claude-opus": "opus",
+    "claude-haiku-5-5": "claude-haiku-5-5", "claude-sonnet-5-5": "claude-sonnet-5-5", "claude-opus-5-5": "claude-opus-5-5",
+}
 VERSION_PATTERN = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 REQUIRED_FLAGS = (
     "--print", "--output-format", "--json-schema", "--tools", "--safe-mode",

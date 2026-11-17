@@ -54,3 +54,4 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 - [0034: A pre-render static validation gate, generated per pinned Manim version](0034-pre-render-static-validation-gate.md)
 - [0035: Project-scoped educational planning, amending Decision 0003 on stage ownership and gate placement](0035-project-scoped-educational-planning.md)
 - [0037: An unsupported ManimGX constructor keyword is a warning, not a blocker](0037-manimgx-unknown-keyword-severity.md)
+- [0039: Per-role model selection, an unverified GPT-6.1, and a Tailwind/Radix Settings surface](0039-per-role-model-selection-and-settings-redesign.md)

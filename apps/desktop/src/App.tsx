@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { Toaster, toast } from "sonner";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Download, MonitorPlay, Save, Settings2, X } from "lucide-react";
+import { Download, MonitorPlay, Save } from "lucide-react";
 import "./App.css";
 import { ExportPanel } from "./components/ExportPanel";
 import { SequencePreviewPanel } from "./components/SequencePreviewPanel";
@@ -25,6 +25,9 @@ import { useRenderStore } from "./state/renderStore";
 import { useStudioStore } from "./state/studioStore";
 import { resolveSceneConversation } from "./sceneConversation";
 import type { ProjectSnapshot, ProjectStyleState } from "./types/project";
+import { normalizeSettings } from "./settings/modelCatalog";
+import { Button } from "./components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import type { AiModel, AppSettings, CodexDoctor, EngineDoctor, PlanningExecution, SceneTask, StartSceneTaskRequest } from "./types/agent";
 import {
   acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, attachProjectSoundtrack, cancelExport, cancelPlanningJob, cancelRender, checkClaudeCode, checkCodex, getAppSettings, updateAppSettings, clearProjectSoundtrack, createProject, deleteScene, exportScenePreviewToProject, exportProject, getPlanningExecution, getPlanningRun, probeModelHealth, revealProjectPath,
@@ -88,6 +91,7 @@ export default function App() {
   const [codexDoctor, setCodexDoctor] = useState<CodexDoctor | null>(null);
   const [claudeDoctor, setClaudeDoctor] = useState<EngineDoctor | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
+  const activeRoleModels = appSettings ? normalizeSettings(appSettings).roleModels[appSettings.engine] : undefined;
   const [planningExecution, setPlanningExecution] = useState<PlanningExecution | null>(null);
   const [planningJobId, setPlanningJobId] = useState<string | null>(null);
   const [activePlanningTaskId, setActivePlanningTaskId] = useState<string | null>(null);
@@ -884,7 +888,8 @@ export default function App() {
           <EditWorkspace
             key={legacyOpen ? "legacy" : activeTaskId ?? (sceneSessionId ? `scene-${sceneSessionId}-${newChatKey}` : `new-${newChatKey}`)}
             projectOpen={Boolean(project)}
-            defaultModel={appSettings?.model}
+            defaultModel={activeRoleModels?.planning}
+            defaultCompositionModel={activeRoleModels?.composition}
             defaultReasoningEffort={appSettings?.reasoningEffort}
             scenes={studio.scenes}
             activeTask={activeTask}
@@ -981,17 +986,16 @@ export default function App() {
         </>}
       </section>
     </div>}
-    {parametersOpen && <div className="parameters-backdrop" role="presentation" onMouseDown={() => setParametersOpen(false)}>
-      <section className="parameters-modal" role="dialog" aria-modal="true" aria-label="Parameters" onMouseDown={(event) => event.stopPropagation()}>
-        <header><div><Settings2 size={17}/><span><strong>Parameters</strong><small>Agent engine, model health and export controls</small></span></div><button type="button" aria-label="Close Parameters" onClick={() => setParametersOpen(false)}><X size={16}/></button></header>
-        <SettingsWorkspace aspectRatio={studio.settings.aspectRatio} doctor={codexDoctor} claudeDoctor={claudeDoctor} appSettings={appSettings} onCheckClaudeCode={refreshClaudeCode} onSaveAppSettings={saveAppSettings} execution={planningExecution} exportWidth={project?.project.renderSettings.width ?? 1920} exportHeight={project?.project.renderSettings.height ?? 1080} exportFps={project?.project.renderSettings.fps ?? 30} onCheckCodex={refreshCodex} onProbeModel={probeSelectedModel} onAspectRatioChange={(value) => void changeAspect(value)} onExportQualityChange={(value) => void changeExportQuality(value)} onExportFpsChange={(value) => void changeExportFps(value)}/>
-        <footer className="parameters-modal-actions">
-          <button type="button" disabled={!project || !studio.dirtySceneIds.length} onClick={() => void saveActive()}><Save size={15}/>Save scene</button>
+    <Dialog open={parametersOpen} onOpenChange={setParametersOpen}>
+      <DialogContent aria-describedby={undefined}>
+        <DialogTitle className="sr-only">Parameters</DialogTitle>
+        <SettingsWorkspace aspectRatio={studio.settings.aspectRatio} doctor={codexDoctor} claudeDoctor={claudeDoctor} appSettings={appSettings} onCheckClaudeCode={refreshClaudeCode} onSaveAppSettings={saveAppSettings} execution={planningExecution} exportWidth={project?.project.renderSettings.width ?? 1920} exportHeight={project?.project.renderSettings.height ?? 1080} exportFps={project?.project.renderSettings.fps ?? 30} onCheckCodex={refreshCodex} onProbeModel={probeSelectedModel} onAspectRatioChange={(value) => void changeAspect(value)} onExportQualityChange={(value) => void changeExportQuality(value)} onExportFpsChange={(value) => void changeExportFps(value)} onClose={() => setParametersOpen(false)} footer={<>
+          <Button disabled={!project || !studio.dirtySceneIds.length} onClick={() => void saveActive()}><Save size={13}/>Save scene</Button>
           {exportVideoUrl && exporting.result && <button type="button" onClick={toggleFinalVideo}><MonitorPlay size={15}/>Final video</button>}
           <button type="button" disabled={!project || !dependencies.report?.readyForRendering || rendererBusy} onClick={() => void requestExport()}><Download size={15}/>{exportActive ? "Exporting…" : "Export final video"}</button>
-        </footer>
-      </section>
-    </div>}
+        </>}/>
+      </DialogContent>
+    </Dialog>
     {render.error && <aside className="render-error-panel"><h3>{render.error.category}</h3><p>{render.error.message}</p>{render.error.file && <p>{render.error.file}{render.error.line ? `:${render.error.line}` : ""}</p>}{render.error.details && <pre>{render.error.details}</pre>}{(render.stdoutPath || render.stderrPath) && <details><summary>Preserved render logs</summary>{render.stdoutPath && <p>stdout: {render.stdoutPath}</p>}{render.stderrPath && <p>stderr: {render.stderrPath}</p>}</details>}<div><button onClick={() => void navigator.clipboard?.writeText(JSON.stringify(render.error, null, 2))}>Copy error</button><button onClick={render.clearError}>Clear error</button></div></aside>}
     <Toaster theme="dark" position="bottom-right" closeButton duration={4200} offset={18} toastOptions={{ className: "studio-toast" }} />
   </main>;
