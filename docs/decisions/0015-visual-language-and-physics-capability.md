@@ -1,5 +1,7 @@
 # Decision 0015: Structured visual language and bounded Manim Physics capability
 
+> **Partly superseded.** The bounded `manim-physics` capability this record introduced was retired by [Decision 0033](0033-retire-the-manim-physics-capability.md) on 2026-10-14; Physics scenes now compute their own motion. The structured visual-language half of this decision remains in force.
+
 ## Status
 
 Accepted for Increment 7.8.

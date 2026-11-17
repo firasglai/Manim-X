@@ -37,7 +37,7 @@ The reliable manual production path through Phase 6 is implemented, and a real o
 | Sequence transport and shared time axis | FR-119–124; SEQ-09–12; Decision 0026 | Implemented locally; automatically verified; native acceptance pending | One shared `pxPerSecond` scale, `mm:ss.s` transport bar bound to the sequence clock, video track above a positioned/draggable audio clip, ruler click-to-seek with a spanning draggable playhead, hover-revealed gutters, modifier-wheel/fit-to-width zoom. Vitest (91/91), typecheck and lint pass | Run the Increment 8.3 native scenario (drag, scrub, zoom, Render preview, Export) and confirm output is unchanged from Increment 8.2. |
 | Sequence scene reordering | FR-125; SEQ-13; Decision 0027 | Implemented locally; automatically verified; native acceptance pending | Scene blocks drag along the video track to change picture order through the pre-existing `reorder_scenes` command; one press serves both reorder and seek; explicit slot starts re-pin sequentially. Five Increment 8.3 review defects fixed alongside | Run the native reorder scenario, then Render preview and Export and confirm only the picture order changed. |
 | Cross-cutting quality | NFR-01-11 | Implemented in code/contracts; release verification incomplete | Isolation, responsiveness, recovery, portability, maintainability, observability, privacy, preservation, traceability, reproducibility and provider-neutral schemas have automated coverage | Close the native, current-prompt and hosted-CI gaps listed below |
-| Packaging and hosted verification | Sections 17.3-17.4; MVP acceptance; Decision 0028 | Release pipeline implemented; packaging blocked | Windows development builds have succeeded historically. A tag-triggered `release.yml` runs the JS/Python/Rust suites, enforces tag/`tauri.conf.json` version agreement, builds the Windows NSIS and MSI bundles and publishes a draft GitHub Release. Version 1.0.0 is declared consistently across `package.json`, `apps/desktop/package.json`, `tauri.conf.json`, `Cargo.toml`/`Cargo.lock` and `renderer/pyproject.toml`. Apache-2.0 `LICENSE`, `NOTICE`, a rewritten public-ready `README.md` and `RELEASING.md` are in place. Not yet observed on a hosted runner. | **Blocking:** `agent_manager.rs::renderer_directory()` resolves `env!("CARGO_MANIFEST_DIR")` at compile time, so an installed binary cannot find the Python agent on any other machine; bundle `renderer/`, `charters/` and `schemas/` as Tauri resources and resolve via `app.path().resource_dir()` with a development fallback. Then decide the Python interpreter strategy (documented prerequisite or PyInstaller sidecar, section 17.4), pass a clean-machine install smoke test, complete the native matrix, resolve the `Manim-X` / `Educational Video Studio` naming and identifier before any install base exists, and observe the workflow on a hosted runner. No version is taggable until the first item lands. |
+| Packaging and hosted verification | Sections 17.3-17.4; MVP acceptance; Decision 0028 | Release pipeline implemented; resource bundling landed | Windows development builds have succeeded historically. A tag-triggered `release.yml` runs the JS/Python/Rust suites, enforces tag/`tauri.conf.json` version agreement, builds the Windows NSIS and MSI bundles and publishes a draft GitHub Release. Version 1.0.0 is declared consistently across `package.json`, `apps/desktop/package.json`, `tauri.conf.json`, `Cargo.toml`/`Cargo.lock` and `renderer/pyproject.toml`. Apache-2.0 `LICENSE`, `NOTICE`, a rewritten public-ready `README.md` and `RELEASING.md` are in place. Not yet observed on a hosted runner. `tauri.conf.json` now bundles `renderer/renderer_agent`, `renderer/pyproject.toml`, `renderer/scripts`, `charters/`, `schemas/` and `examples/` as Tauri resources in the repository layout, and `agent_manager.rs::resolve_renderer_directory()` prefers the resource dir in release builds, the workspace tree in debug builds, with an `EVS_RENDERER_DIR` override. Evidence: `pnpm tauri:build` produced `Educational Video Studio_1.0.0_x64-setup.exe` and `_x64_en-US.msi`; the bundled tree under `target/release/` resolves `CHARTER_ROOT`, `SCHEMA_ROOT` and `VALID_ROOT` and rehearses six charter stages; `cargo clippy -D warnings` clean and `cargo test` 50 passed (3 covering renderer path resolution); `pnpm lint`/`typecheck` clean, Vitest 93 passed, pytest 160 passed. | First-run provisioning added: `python_runtime.rs` probes for an interpreter that can import what the agent needs and, when none exists, installs one via `uv` 0.12.10 (pinned by SHA-256) — managed CPython 3.11, a venv and the pinned package set, with FFmpeg supplied by the `imageio-ffmpeg` wheel rather than a PATH dependency. Provisioning children run from a cleared env allowlist so no key reaches uv or pip. `RuntimeSetupGate` replaces the shell until the runtime is ready. Signed self-update wired via `tauri-plugin-updater`; the release workflow signs the NSIS bundle and publishes `latest.json`. Evidence: uv recipe verified end to end (checksum match, Python 3.11.16, manim 0.20.1, probe reports all four modules plus a real ffmpeg path); a locally signed `pnpm tauri:build` emitted both installers and their `.sig`; the manifest step was replayed against those artifacts and produced a valid `latest.json`; cargo clippy clean, cargo test 57, Vitest 98, pytest 160. **Blocking:** the updater endpoint still points at a private repo, whose release assets are not anonymously fetchable — publish artifacts to a public location (RELEASING.md Option B) before auto-update can succeed. Then decide the Python interpreter strategy (documented prerequisite or PyInstaller sidecar, section 17.4), pass a clean-machine install smoke test, complete the native matrix, resolve the `Manim-X` / `Educational Video Studio` naming and identifier before any install base exists, and observe the workflow on a hosted runner. The compile-time renderer path is resolved, so a tag now produces an installer that can start the agent off the build machine. The remaining items gate *publishing* the draft release, not cutting the tag. **First-run defect found and fixed (Decision 0030):** the 1.0.2 installer froze on launch behind a modal `python.exe ... 0xc0000142` dialog. Four compounding causes — a synchronous status command probing on the main thread, `Command::output()` with no timeout, no Windows error-mode or `CREATE_NO_WINDOW` suppression, and a stripped `PATH` that made a system CPython fail DLL initialisation. Probes are now deadline-bounded and killed past 8s, `SetErrorMode` is set before any spawn, the status command is `async` on a blocking worker, and a system candidate alone receives the user's real `PATH` (secret exclusion re-asserted by test). `RuntimeStatus` now carries one typed row per setup step — Python/Manim/renderer packages/FFmpeg required, LaTeX/AI CLI/manim-physics optional and non-blocking — and the wizard renders them as a live stepper that stays visible during the install. A null status no longer falls through to the studio shell. `workspace_python()` is compiled out of release builds, so a locally built installer resolves runtimes the way a clean machine does. `uv` ships as a bundled Tauri resource (pin still in `python_runtime.rs`, fetched by `scripts/fetch-uv.ps1` in CI and locally), with the pinned download retained as fallback. Provisioning writes a per-attempt log surfaced by "Open log"; a Repair action clears the venv and reprovisions. `pnpm package:local` builds an unsigned NSIS installer for iteration without CI. Evidence: `cargo clippy --all-targets --all-features -D warnings` clean on both the Linux host target and `x86_64-pc-windows-gnu` (so the `#[cfg(windows)]` paths are type-checked, not merely assumed); `cargo test` 74 passed, including a regression test that a child which never exits is killed inside its deadline; `pnpm lint`/`typecheck` clean; Vitest 106 passed. **Pending:** native first-run acceptance on a clean Windows machine via `pnpm package:local` — no Windows bundle was produced in this Linux environment. **Product identity settled and resource hygiene fixed (first packaging pass):** the product now ships as `productName`/`mainBinaryName` "Ecoline Studio" with `identifier: com.ecolinestudio.desktop`; the window title, `index.html` title, `AppHeader` brand lockup, the `lib.rs` run message, `scripts/build-local-installer.ps1` (app-data hint and output filename), `RELEASING.md` and the LikeC4 config follow. `mainBinaryName` was added because without it the installed executable kept the crate name while the install directory and Start Menu entry used the product name. The crate, npm workspace and Python distribution deliberately keep their `educational-video-studio` names — internal only, and renaming them would churn both lockfiles and the schema `$id`s for no user-visible gain. The identifier change relocates `%APPDATA%\<identifier>\` (app settings, recent projects, provisioned runtime); no install base existed, so nothing is orphaned. `bundle.resources` now lists the `renderer_agent` package as one glob per sub-package instead of one directory entry: `tauri_utils::resources` walks a directory entry verbatim, which shipped the build machine's `__pycache__` bytecode into the installer, while a glob entry lands each file at `<target>/<file name>`. Evidence: `pnpm --filter @educational-video-studio/desktop exec -- tauri build --bundles nsis` produced `Ecoline Studio_1.0.2_x64-setup.exe` (17 MB) on Windows; the generated `target/release/nsis/x64/installer.nsi` declares `PRODUCTNAME`/`MAINBINARYNAME` "Ecoline Studio" and `BUNDLEID` `com.ecolinestudio.desktop`, carries zero `__pycache__` references (was 13 `CreateDirectory` entries plus their `.pyc` files), and installs all 27 `renderer_agent` modules plus `renderer/pyproject.toml`, `renderer/scripts/install-physics-capability.ps1`, `charters/`, `schemas/`, `examples/` and `uv/uv.exe` at their repository-relative paths under `$INSTDIR`, which is what `resource_dir()` returns on Windows (`tauri-utils platform.rs` returns the exe directory) and what the agent's `parents[3]` root resolution needs. Local tooling note: this checkout was moved from an earlier path, so `node_modules` symlinks and `target/release` build artifacts still pointed at it; `pnpm install --force` and `cargo clean --release` were needed before any bundle could be produced. **The deadline-bounded probe was not actually bounded (found while running `cargo test` on Windows for the first time).** `capture_with_deadline()` killed a child that overran its deadline and then joined the stdout reader thread, but killing the child does not close a stdout pipe a surviving grandchild still holds, so `read_to_string` blocked for as long as that grandchild lived — the first-run freeze class Decision 0030 claims to have closed. Decision 0030's own regression test never caught it: it used `cmd /C pause`, and `pause` reads the null stdin the probe hands its children as EOF and returns at once, so no child ever hung. The stand-in is now `ping -n 120 127.0.0.1`, which ignores stdin; with that change the test hung for the full 120s, confirming the defect. The failure path now returns without joining the reader, leaving the thread to finish on its own. Evidence: the regression test went from 120.32s (FAILED) to 0.43s (ok). `pnpm lint`/`typecheck` clean, Vitest 106 passed, pytest 169 passed, 3 skipped, `cargo fmt --check` clean, `cargo clippy --all-targets --all-features -- -D warnings` clean, `cargo test` 74 passed. |
 
 ### Open contract and recovery gaps
 
@@ -1017,3 +1017,532 @@ Verification evidence:
 - `pnpm typecheck`: clean. `pnpm lint`: 0 errors (same single pre-existing `react-refresh` warning).
 
 Boundary note: frontend only. React → the already-approved `reorder_scenes` command → Rust `ProjectManager::reorder`, which owns `scene_order`, rejects non-permutations and renumbers through `normalize_order`. Scene code still never runs in the persistent agent.
+
+## Increment 8.5 Claude Code CLI agent engine
+
+Status: **Implemented; native desktop acceptance pending** (Decision 0029; FR-126, amends FR-093).
+
+Checklist:
+
+- [x] `renderer_agent/planning/claude_code.py`: headless `claude --print --output-format json --json-schema … --tools "" --safe-mode --strict-mcp-config --permission-prompts none`, prompt on stdin, `--session-id`/`--resume`, cancel via the shared process-tree kill (FR-126).
+- [x] Flags verified against Claude Code 2.1.270 help output and live runs, not assumed. Live run found the CLI rejects the draft 2020-12 `$schema`; the inline schema drops `$schema`/`$id` and the app still validates the full schema.
+- [x] `engines.py` maps model → adapter; `sol.run_engine_json`/`check_engine` dispatch planning, interview and composition; provenance records `claude-code-cli` (FR-093, FR-126).
+- [x] Child env filter mirrors Codex (`CLAUDE_CONFIG_DIR` instead of `CODEX_HOME`); API keys, OAuth tokens and base URL overrides are dropped (FR-126).
+- [x] `checkClaudeCode` JSONL method + `check_claude_code` Tauri command; `probeModelHealth` routes Claude models to the Claude doctor.
+- [x] Schemas widened additively: `planning-execution`, `planning-checkpoint-result`, `scene-code-proposal`, `scene-task`. No prompt template version bump (identical payload for both engines).
+- [x] Rust `app_settings.rs` + `get_app_settings`/`update_app_settings`: global `app-settings.json`, engine/model validation, Codex fallback on missing or invalid file.
+- [x] Settings > Agent engine card (engine, model, effort, save, per-engine CLI check); health checks list Claude Sonnet/Opus; composer defaults to the saved model and cycles only that engine plus Gemma.
+- [x] Engine check shows a spinner while running and a pass/fail icon with the doctor message or the invoke error afterwards.
+- [x] Project theme editor removed from Parameters: theming stays project-scoped and is produced through chat planning (style-charter artifact, FR-096). The `activate_project_style` command and export-time theme mismatch acknowledgement are unchanged.
+- [ ] Native acceptance: in `pnpm desktop`, save Claude Code / Opus, run a full-planning task through code review and Preview, then a code follow-up that resumes the session. **Not run this session** — requires driving the Tauri window.
+
+Verification evidence:
+- `pytest renderer/tests`: all pass (3 pre-existing skips), including new `test_claude_code_engine.py` (fake CLI: args, env stripping, stdin prompt, usage/session, doctor login/feature failures, schema/missing/is_error failures, unknown-session mapping, cancellation) and a Claude case in `test_model_health.py`.
+- Live adapter run through `run_engine_json` with the real `claude` 2.1.270 under the filtered env: doctor ready (claude.ai login), `scene-code-output` structured result, then `--resume` on the same session id returned `same-session`.
+- `cargo clippy --all-targets --all-features -- -D warnings`: clean. `cargo test`: 60 passed, including three `app_settings` tests.
+- `pnpm typecheck`: clean. `pnpm lint`: 0 errors (pre-existing warning). `vitest run`: 19 files, 100 tests passed, including the Settings engine card and Claude composer cycle.
+
+Boundary note: React sends only model IDs and settings values; Rust owns the settings file and the model allowlist; scene code is still AST-checked in the agent and executed only in the isolated Manim subprocess. The Claude child has no tools and never runs scene code.
+
+## Increment 9.1 ManimCE 0.22.0 and a Python 3.13 floor
+
+Status: **Implemented; native desktop acceptance pending** (Decision 0031; FR-086, GRT-05; amends the pins in Decision 0030).
+
+Checklist:
+
+- [x] Verified before editing anything, not assumed: `manim==0.22.0` is real (released 2026-10-08) and declares `requires-python >=3.11`, so the Manim upgrade does not force the Python bump — the two are independent decisions taken together (FR-086).
+- [x] `renderer/pyproject.toml`: `requires-python >=3.13`, render extra `manim==0.22.0`.
+- [x] `python_runtime.rs`: `PYTHON_VERSION` 3.13, `MANIM_VERSION` 0.22.0, `RUNTIME_PACKAGES` pin, the `supported_version` gate (`minor >= 13`), and every operator-facing string that named a version.
+- [x] `MANIM_VERSION` is now `pub` and read by `project_manager` (new-project `engine.version`), `reference_template_library` (descriptor + integrity check) and the `template_library` tests. Four independent literals collapsed into one constant.
+- [x] `templates/default-pack/*/template.json` declare `0.22.0`; both `descriptorHash` entries in `templates/default-pack/manifest.json` recomputed and re-verified against the files on disk.
+- [x] Python pins: `dependency_check.py`, `planning/sol.py` (`PINNED_MANIM_VERSION`), `planning/composer.py` prompt text, `rendering/engine.py` comment, `examples/typed-planning/valid-chain/08-scene-spec.json`.
+- [x] Charter revision: `07-manim-scene-composer.md` names the renderer version, so version 10 → 11, fresh SHA-256 in `scene-composer-manifest.json`, `promptTemplateVersion` → `phase7-v11-manim-0-22`, added to the `scene-code-proposal` enum. `charters validate` and `charters evaluate` still pass.
+- [x] CI: `.github/workflows/ci.yml` and `release.yml` on `python-version: "3.13"`; release notes name 3.13 / 0.22.0.
+- [x] Docs and diagrams: `CLAUDE.md`, `README.md`, `QUICKSTART.md`, `RELEASING.md`, `docs/prd.md`, `docs/architecture.md`, `docs/agent-pipeline.md`, `docs/likec4/model.c4`, `docs/likec4/deployment.c4`.
+- [x] Historical records deliberately left at 0.20.1 / 3.11: Decisions 0015 and 0030, the `manim-physics` compatibility probe in `docs/open-source-references.md`, and earlier ledger entries. They record what was true when written.
+- [x] Project `.venv` rebuilt on CPython 3.13.15 with `manim 0.22.0` through the bundled `uv`, the same path the application provisions for a client.
+- [ ] Native acceptance: launch `pnpm desktop` on a machine without 3.13, confirm the setup stepper reads Python as `Unsupported`, provision through it, then plan and Preview one scene. **Not run this session** — requires driving the live Tauri window.
+
+Verification evidence:
+- Real renders on the new environment, not just unit tests: `examples/basic-circle` (`BasicCircle`) completed in 7.4 s with a render hash; `templates/reference-pack/permutations-combinations` (`PermutationsCombinations`) completed in 35.7 s.
+- `templates/reference-pack/logarithms` fails `TIMEOUT` at the 60 s preview bound on 0.22.0/3.13 **and** on the previous 0.20.1/3.11 environment (both measured, warm LaTeX cache). Pre-existing, not a regression from this increment; it belongs to Decision 0021's duration-aware timeout.
+- `pytest renderer/tests`: all pass (3 pre-existing skips) after updating the pin assertions in `test_sol_planning.py` and `test_scene_composer.py`.
+- `charters validate`: `{"valid": true, "stages": 6, "modelCalls": 0}`. `charters evaluate`: all cases pass.
+- `cargo fmt --check`: clean. `cargo clippy --all-targets --all-features -- -D warnings`: clean. `cargo test`: 74 passed, 0 failed.
+- `pnpm typecheck`: clean. `pnpm lint`: 0 errors (same single pre-existing `react-refresh` warning). `vitest run`: 19 files, 106 tests passed.
+- `npx likec4@1.53.0 validate --json --no-layout docs/likec4`: 5 files, 0 errors.
+
+Boundary note: no new command, agent message or schema field; the `scene-code-proposal` enum gained one allowed prompt version. The frontend still passes IDs only, Rust still owns the pins and every path, and scene code still executes only in the isolated Manim subprocess.
+
+## Increment 9.2 Retire the visual QA critic, keep pin-current-frame
+
+Status: **Implemented; native desktop acceptance pending** (Decision 0032, supersedes 0018; retires FR-100–FR-106, retains FR-107; amends Decision 0019).
+
+Checklist:
+
+- [x] Separated the two things that shared the control before deleting anything: pin-current-frame is Decision 0019's **timestamp-only** path and survives; the critic's own pinned-frame inspection is gone. Confirmed against the submit path — `visualFocus` still carries at most two scene-local timestamps and no pixels.
+- [x] Python: deleted `visual_qa.py` (593 lines) and `test_visual_qa.py`; `model_health.py` is CLI-only (`HEALTH_CHECK_MODELS == PLANNING_MODELS`, no `openrouter` adapter); `agent.py` lost the `getVisualCriticStatus` / `runVisualQa` / `cancelVisualQa` methods, the job manager and its shutdown calls.
+- [x] `composer.py`: prompt drops `visualCritique` and the visual-repair rule; a repair now requires render-failure evidence only (`REPAIR_EVIDENCE_MISSING` message updated). `visualFocus` and its rule are untouched.
+- [x] `.env` loading removed with its last consumer: `local_env.py`, its `main()` call, `test_local_env.py` and `.env.example` are gone. `OPENROUTER_API_KEY` stays in the child-environment strip list and `test_claude_code_engine.py` asserts it, because stripping a variable the user may still have in their shell costs nothing.
+- [x] Schemas: deleted `visual-qa-run.schema.json` and `visual-critique.schema.json`. `scene-task.schema.json` gains **schemaVersion 5**, which forbids `visualQaStatus` / `latestVisualQaRunId` / `latestVisualQa`; version 4 still requires them and the properties stay declared so manifests already on disk validate under `additionalProperties: false`. No migration, no file rewritten.
+- [x] Rust: `agent_manager.rs` lost `VISUAL_QA_EVENT`, `visual_critic_status`, `start_visual_qa`, `cancel_visual_qa`, the event routing branch and the `visualQa` job kind; `lib.rs` lost four commands and their registrations; `project_manager.rs` lost `begin_visual_qa`, `record_visual_qa_event`, `begin_visual_qa_repair`, the task-local `visual-qa/` directory, the deletion guard's status check and the reopen-recovery pass. New tasks are written at `schemaVersion: 5`.
+- [x] `scene_code_request` drops its third argument. A repair carries render evidence or nothing.
+- [x] Health-check allowlist in `lib.rs` no longer carries a model id of its own; `is_planning_model` is the whole gate.
+- [x] Frontend: deleted `visualQaConsent.ts` + test; removed seven types, five command wrappers, the event listener, three handlers and the results card. `EditWorkspace` lost the Gemma composer role, so `cycleModel` cycles only the saved engine's models and the effort toggle is always shown.
+- [x] Pin-current-frame kept and simplified: `pinEligible` no longer consults a retired visual QA status, so it is a completed task with accepted code and a ready scene. `.visual-focus-reference`, `.visual-focus-pins` and `.pin-frame-button` CSS retained; only `.visual-qa-*` rules removed.
+- [x] Charter revision: `07-manim-scene-composer.md` version 11 → 12, new SHA-256, `promptTemplateVersion` → `phase7-v12-no-visual-critic` (added to the `scene-code-proposal` enum). Its input list drops the critique bullet; its Repair section describes render-failure repair only.
+- [x] PRD amended: FR-100–FR-106 retired with a pointer to Decision 0032, FR-107 retained, the three retired Tauri commands removed from the command surface, Phases 7.10 and 7.10.1 marked retired.
+- [x] Docs and diagrams: `README.md`, `QUICKSTART.md`, `CLAUDE.md`, `charters/README.md`, `docs/agent-pipeline.md` (critic section, model table, prompt-version table, four workflow modes → three), `docs/likec4/model.c4`, `flows.c4` (the `visual-qa-flow` view), `views.c4`.
+- [x] History preserved deliberately: Decision 0018 carries a superseded banner and is listed under a new **Superseded** heading; Decision 0019 is unchanged; earlier ledger entries (7.10, 7.10.1, 7.10.2, 7.10.3) keep their original text; `phase7-v8-visual-qa` and `phase7-v9-exact-moment` stay in the proposal enum so existing proposals still validate.
+- [ ] Native acceptance: in `pnpm desktop`, open a completed scene chat, confirm no Visual QA card or Gemma model appears, pin two Preview moments, submit a code-only follow-up and confirm `visualFocus` reaches the composer. **Not run this session** — requires driving the live Tauri window.
+
+Verification evidence:
+- `pytest renderer/tests`: all pass (3 pre-existing skips). `test_scene_composer.py`'s repair-evidence case was rewritten to assert the opposite of what it used to: a supplied `visualCritique` is now absent from the prompt **and** does not satisfy `REPAIR_EVIDENCE_MISSING`.
+- `charters validate`: `{"valid": true, "stages": 6, "modelCalls": 0}`. `charters evaluate`: `caseCount: 12, passed: true`.
+- `cargo fmt --check`: clean. `cargo clippy --all-targets --all-features -- -D warnings`: clean. `cargo test`: 72 passed, 0 failed (74 before; the two visual QA tests went with the behaviour).
+- `pnpm typecheck`: clean. `pnpm lint`: 0 errors (same single pre-existing `react-refresh` warning). `vitest run`: 18 files, 101 tests passed (19/106 before; the Gemma-role test, the two Visual QA card tests and the two consent-service tests went with the behaviour). The pin-frame follow-up test still passes and still asserts `visualFocusTimestampsMs: [4250, 8100]`.
+- `npx likec4@1.53.0 validate --json --no-layout docs/likec4`: 5 files, 0 errors.
+- Repository-wide grep for `visual_qa` / `visualQa` / `visual-qa` / `gemma` / `openrouter` outside historical records returns only the three intentionally retained items: the legacy `schemaVersion 4` properties, the historical prompt-version enum values, and the `OPENROUTER_API_KEY` strip-list entry with its test.
+
+Boundary note: the removal narrows the surface — four fewer Tauri commands, three fewer agent methods, one fewer event channel, two fewer schemas and no credential file. The frontend still passes IDs only, Rust still owns every path, and scene code still executes only in the isolated Manim subprocess.
+
+Follow-up this increment deliberately does not do: nothing replaces the critic. `ENHANCEMENTS.md` Step 1b (the deterministic layout checker that runs inside the Manim subprocess and names the author's own variables) is the intended replacement and needs its own increment and decision record.
+
+## Increment 9.3 Retire the manim-physics capability
+
+Status: **Implemented; native desktop acceptance pending** (Decision 0033; retires FR-098, amends FR-086 and Decision 0015).
+
+Checklist:
+
+- [x] Established the premise before removing anything: `manim-physics` 0.4.0 (April 2024, latest release) declares `manim >=0.18.0,<0.19.0`, so it did **not** support the previous 0.20.1 pin either. `install-physics-capability.ps1` existed to force it in with `--no-deps` against its own metadata. Increment 9.1 widened an already-open gap; it did not create one.
+- [x] Python: removed `manim_physics_available()` and `_manim_physics_probe()` from `dependency_check.py`; `composer.py` dropped its two physics failures and now refuses **any** non-empty `runtimeCapabilities` with `RUNTIME_CAPABILITY_INVALID`; `sol.py` validation does the same and its planning rule now states the field must stay empty.
+- [x] `validate_template_scene` lost its `additional_allowed_modules` parameter. It existed only as this capability's widening hook; the import allowlist is a flat `{manim, math, random, itertools, functools, statistics}` again with no exception, which is what the amended FR-086 states.
+- [x] Deleted `renderer/scripts/install-physics-capability.ps1`, `renderer/tests/test_physics_capability.py` and `renderer/tests/fixtures/physics_capability_scene.py`. `renderer/scripts/` is now empty; the remaining build helper `scripts/fetch-uv.ps1` is at the repository root and untouched.
+- [x] Rust: `python_runtime.rs` lost the `physicsVersion` probe field, `Probe::physics_version`, the `manimPhysics` stepper row and its optional-row test id. The probe script no longer imports the plugin's metadata.
+- [x] Frontend: `DependencyName` lost `manim_physics`, `RuntimeComponentId` lost `manimPhysics`, and the setup-gate fixture lost its physics row (the optional-row count assertion moved from "1 of 3 found" to "1 of 2 found").
+- [x] Schema: `runtimeCapabilities` **keeps** its enum in `scene-spec.schema.json`, annotated as retired, so approved scene-spec revisions already on disk still validate — planning artifacts are immutable and are not rewritten. Both validation points reject a non-empty value.
+- [x] Charter revisions: `06-scene-specification-composer.md` version 5 → 6 (a physical process is specified as hand-computed motion) and `07-manim-scene-composer.md` version 12 → 13 (no third-party plugin import, in any category), each with a fresh SHA-256 in its manifest; `promptTemplateVersion` → `phase7-v13-no-plugin-capability`, added to the `scene-code-proposal` enum.
+- [x] PRD: FR-098 marked retired with the hand-computed-motion replacement stated; FR-086's capability exception removed; Phase 7.9's plugin deliverable and success criteria marked superseded. FR-090 (task categories) is untouched — **Physics remains a first-class category**.
+- [x] Docs and diagrams: `CLAUDE.md` (hard-rules bullet removed), `README.md` (optional-physics section and licence note), `QUICKSTART.md` (installer step), `docs/architecture.md`, `docs/agent-pipeline.md`, `docs/likec4/model.c4`. `docs/open-source-references.md` keeps the full Manim Physics review under a retired banner, with its original 0.20.1 / Python 3.11 probe figures intact, because it records what was evaluated and why. Decision 0015 carries a partly-superseded banner.
+- [ ] Native acceptance: plan and render one Physics-category scene end to end and judge whether hand-computed motion reads correctly. **Not run this session** — requires driving the live Tauri window and a real planning run.
+
+Verification evidence:
+- `pytest renderer/tests`: all pass (2 skips; the physics suite's own skip went with the file). Two tests were rewritten to assert the opposite of what they used to: a declared capability is now refused in **every** category by both `build_scene_code_prompt` and `validate_phased_scene_spec`, and a Physics task with no declaration composes normally while a `manim_physics` import is still rejected as `CODE_SAFETY_INVALID` by the AST check.
+- `charters validate`: `{"valid": true, "stages": 6, "modelCalls": 0}` after both charter hash bumps. `charters evaluate`: `caseCount: 12, passed: true`.
+- `cargo fmt --check`: clean. `cargo clippy --all-targets --all-features -- -D warnings`: clean. `cargo test`: 72 passed, 0 failed.
+- `pnpm typecheck`: clean. `pnpm lint`: 0 errors (same single pre-existing `react-refresh` warning). `vitest run`: 18 files, 101 tests passed.
+- `npx likec4@1.53.0 validate --json --no-layout docs/likec4`: 5 files, 0 errors.
+- Live agent round-trip over JSONL (`python -m renderer_agent` with `checkDependencies` then `shutdown`): `readyForRendering: true`, python 3.13.15, manim 0.22.0, ffmpeg 7.1, latex 4.21 — and no physics row in the report.
+- `examples/basic-circle` re-rendered on the final state of all three increments: completed with render hash `03ed248a3abd…`, **byte-identical to the hash measured after increment 9.1**, so the visual QA and physics removals changed no render behaviour.
+
+Boundary note: the import allowlist is absolute again — no code path lets a model-selected package reach the Manim subprocess, and no script in the repository overrides the dependency resolver. Frontend still passes IDs only; Rust still owns every path.
+
+Known consequence, stated rather than hidden: an approved Physics scene-spec from before this change that declares the capability is now **refused at composition** with `RUNTIME_CAPABILITY_INVALID`. It still validates and still reads as a stored artifact; it cannot produce new code, because its declared dependency does not support the renderer it would run on. Such a task needs a new specification that states its motion explicitly.
+
+Follow-up this increment deliberately does not do: nothing here teaches the composer *how* to compute motion well. Charter 06/07 now require hand-computed physics; whether planning produces good hand-computed physics is open, and strengthening that guidance is its own increment.
+
+## Increment 10.1 Pre-render static validation gate — specification
+
+Status: **Specified, not yet implemented** (Decision 0034; adds RE-12, FR-127, FR-128; amends RE-07).
+
+This increment deliberately lands specification only. No renderer, Rust or frontend code changes. The measurements below come from a throwaway prototype outside the repository, and are recorded because they are what the specification rests on.
+
+Checklist:
+
+- [x] Established the premise by measurement rather than assumption. Ten fixtures, one per failure class named in `ENHANCEMENTS.md` Step 1a, plus a known-good control, each **actually rendered** on ManimCE 0.22.0 / Python 3.13.15 to separate real failures from imagined ones. Six fail a render; four render `exit=0` with wrong output. That split is what the severity model in RE-12 is built on.
+- [x] Measured what an off-the-shelf type checker contributes. ManimCE 0.22.0 ships `py.typed`. pyright 1.1.414 and mypy 2.4.0 both catch unknown names (3 of 3) and the one genuine missing argument, both resolve `from manim import *` correctly, and both produce **zero false positives on the known-good control**. Neither catches a bad keyword, `self.play(circle)`, or any of the four `exit=0` classes.
+- [x] Ruled out two candidate approaches on evidence. `ruff` 0.17.1 is unusable for name checking because `from manim import *` turns `F405` into noise on every symbol — 8 findings on one 10-line file. The `inspect`-based signature check that Step 1a proposed cannot work either: every Manim constructor accepts `**kwargs`, so reading one signature proves nothing.
+- [x] Prototyped the generated keyword surface and measured it. Caught all three keyword typos in the bad-keyword fixture with nearest-spelling suggestions (`fill_colour` → `fill_color`, `fontsize` → `font_size`, `thickness` with none close enough). **Zero false positives across three corpora**: the good control, the nine other bad fixtures, and all five real scene sources in the repository (160 constructor calls, 118 keyword arguments). 346 of 346 injected mutations caught across four typo families. Coverage on the real corpus is total: 160 of 160 call sites and 118 of 118 keyword arguments.
+- [x] Established that the approach scales and is safe namespace-wide. 218 public `Mobject` / `Animation` subclasses exist in 0.22.0; the MRO harvest over all of them takes 44 ms. Auto-probing the 100 needing no positional argument took 6.7 s: **91 checkable, 9 undecidable, 0 permissive**. No Manim class silently swallows an unknown keyword, which is the fact that makes an unrecognised keyword a real error rather than a guess.
+- [x] Schema: added `schemas/scene-code-findings.schema.json` as the cross-process contract, with a closed 12-value `ruleId` enum, a two-valued `severity`, a `coverage` object and a `repeatedAt` list for folded duplicates. `engine` records the Manim version and the content hash of the surface the result was generated against, so two results are only comparable when that identity matches.
+- [x] PRD: added RE-12 (the three-stage gate, the severity rule, the coverage obligation, the non-security-boundary statement), FR-127 (the gate runs before queueing and before the RE-11 cache; blocking prevents a render, warnings travel to the composer) and FR-128 (the surface is generated per pin and probe-verified, excluded classes are reported unchecked). Narrowed RE-07's "configurable rule set" to a fixed one, since severity is now decided by measurement, and pointed it at RE-12 as the later stages.
+- [ ] Implementation: not started in this increment. Landed in Increment 10.2 below, which also records the two decisions this one deferred.
+- [ ] Failure-pattern mining: not started, and deliberately so. Step 1a requires the pattern library be mined from our own retained render logs and `evals/` results rather than invented. Four rule identities are in the enum because a render was observed to fail or misbehave on each; any further pattern needs its own evidence first.
+
+Verification evidence:
+- `schemas/scene-code-findings.schema.json` checked with `Draft202012Validator.check_schema`: valid, 12 rule identities.
+- Sample instance built from the real prototype output for the bad-keyword fixture validates against the schema. Four negative controls are rejected as intended: an unknown `ruleId`, a third severity value, an undeclared top-level property, and a malformed `codeHash`.
+- `pnpm typecheck`: clean (no frontend change in this increment).
+- No Python, Rust or TypeScript source file is touched, so the existing suites are unaffected and were not re-run beyond the typecheck.
+
+Boundary note: RE-12 is explicit that the gate runs in the persistent agent on the AST and that nothing in the scene under test is imported or executed. The hard rule in `CLAUDE.md` is unchanged — scene code is AST-checked in the persistent agent and executed only in the isolated Manim subprocess. The gate adds no Tauri command, no event channel and no frontend surface in this increment; findings are agent-internal until implementation wires them to the composer.
+
+Known limitation, stated rather than hidden: the type-checker stage adds `mypy` as a dev-time dependency of the renderer. A gate that depends on an external checker binary must degrade to the AST and keyword stages when that checker is absent rather than refusing to render, and the implementing increment has to decide and record that behaviour. Decided and recorded in Increment 10.2 below.
+
+Follow-up this increment deliberately does not do: nothing here addresses scenes that render but look wrong. `ENHANCEMENTS.md` Step 1b (the geometric layout checker that runs inside the Manim subprocess and names the author's own variables) remains unspecified and needs its own record, as Decision 0032 already noted.
+
+## Increment 10.2 Pre-render static validation gate — implementation
+
+Status: **Implemented** (Decision 0034; satisfies RE-12, FR-127, FR-128; amends RE-07's first stage). Renderer only: no Rust, schema or frontend change, and the schema committed in Increment 10.1 is unchanged.
+
+What landed:
+
+- `renderer/renderer_agent/keyword_surface.py` — the generated accepted-keyword surface (FR-128). Walks each class's MRO, unions the named parameters of every `__init__`, and admits a class only once a bogus-keyword probe has proved it rejects unknown keywords. A class whose probe fails or cannot decide is excluded with a stated reason, never guessed at. The surface is content-hashed over its classes, methods and exclusions, carries the Manim and Python versions, and is cached on disk keyed by both.
+- `renderer/renderer_agent/static_gate.py` — the three-stage gate (RE-12) and the `scene-code-findings` document, with the twelve rule identities, folding, coverage and the RE-09 category mapping.
+- Wiring: `materialize_scene_code` runs the gate before a proposal is returned, so a blocking defect never reaches the render queue (FR-127); `jobs.py` runs it in the render worker immediately before the RE-11 cache is consulted; `agent.py` exposes `validateSceneCodeStatically` so the document travels over JSONL like every other agent document.
+- `renderer/pyproject.toml` — `mypy>=1.11` added to the `dev` extra. Installed with `VIRTUAL_ENV=$(pwd)/.venv uv pip install -e "./renderer[dev]"`; the venv is uv-managed and has no pip.
+
+Checklist:
+
+- [x] Keyword-surface generator, probe-verified and content-hashed, with a sample-value table resolving required arguments by parameter name plus per-class overrides for the classes that validate their arguments before the keyword chain is reached.
+- [x] Severity fixed per rule by measurement, partitioning the schema's closed 12-value enum into 8 blocking and 4 warning identities. Asserted in a test, so a rule cannot acquire a configurable severity by accident.
+- [x] The four exit-0 classes (`SCENE_CONSTRUCT_MISSING`, `SCENE_TIME_NEVER_ADVANCES`, `SCENE_MOBJECT_NEVER_ADDED`, `CODE_KEYWORD_IGNORED`) are warnings that never prevent a render.
+- [x] Shadowing guard: a module that binds its own `Circle` is not checked against the Manim class. An explicit `from manim import X` is excepted, because that name *is* the Manim class.
+- [x] Coverage block emitted on every document, naming the classes the surface could not check.
+- [x] Repeats folded into one finding with the remaining sites in `repeatedAt`.
+- [x] Nothing from the scene under test is imported or executed. The source is parsed and walked; the type-checker stage writes it to a scratch file that mypy reads statically. Asserted by a test that watches `builtins.__import__` while the gate runs a source whose module body raises.
+- [x] Findings wired to the composer ahead of the render queue (FR-127), with `staticFindings` carried into the repair prompt and a composer rule telling the model what a blocking finding means.
+- [ ] Failure-pattern mining: still not started, deliberately. Unchanged from Increment 10.1 — Step 1a requires the library be mined from retained render logs and `evals/` rather than invented.
+- [ ] `ENHANCEMENTS.md` Step 1b (the geometric layout checker): out of scope, unspecified, and still needs its own record. It runs inside the Manim subprocess, which this gate never does.
+
+### Verification evidence
+
+Generator, against the pinned build (ManimCE 0.22.0 / Python 3.13.15):
+
+- 218 public `Mobject` / `Animation` subclasses, **212 checkable, 6 excluded, 0 permissive**. The zero is the load-bearing number: no Manim class silently swallows an unknown keyword, which is what makes an unrecognised keyword a defect rather than a guess. Asserted directly by `test_no_manim_class_silently_swallows_an_unknown_keyword`.
+- The 6 exclusions are honest and each states its reason: `ArrowTip` is abstract (`NotImplementedError`); `Typst` and `MathTypst` need the optional `typst` package, which is not installed; `ImageMobjectFromCamera` needs a live camera; `VMobjectFromSVGPath` needs a parsed SVG path object; `ApplyPointwiseFunctionToCenter` forwards only one of the two arguments its base requires, so construction fails before the keyword chain is reached.
+- The sample-value table rescues all nine classes the prototype could not decide — `FadeIn`, `FadeOut`, `Union`, `Intersection`, `ConvexHull`, `ConvexHull3D`, `LabeledArrow`, `LabeledPolygram` — plus `ReplacementTransform` with its two positionals. `ArrowTip`, the tenth the prototype named, stays excluded because it is abstract, not because a sample value is missing.
+- `surfaceHash dc5006bba111046888e83ea43e3eeea071789b6ea1131a8156c06a0e11ec8afb`, stable across repeated generations in one process and across processes.
+- Fixing the prototype's MRO walk mattered: taking required arguments from the first `__init__` Python actually calls, rather than from the first base that declares any, moved the generator from 95 checkable classes to 212.
+
+The three corpora that validated the prototype, re-measured against the committed implementation:
+
+- **The five real scene sources: zero findings, and coverage is total.** `templates/default-pack/circle-transformation` 11 calls / 11 keywords, `templates/default-pack/equation-reveal` 13 / 5, `templates/reference-pack/logarithms` 69 / 59, `templates/reference-pack/permutations-combinations` 63 / 41, `examples/basic-circle` 4 / 2 — **160 of 160 constructor calls and 118 of 118 keyword arguments checked**, matching the prototype's figures exactly. Asserted as an equality, so a surface regression that silently narrowed coverage fails the suite.
+- **The known-good control: zero findings**, 4 of 4 calls and 4 of 4 keywords checked.
+- **No cross-talk between rules.** Each of the nine fixtures drawn from the measured failure classes produces exactly its own rule identity and no other, asserted as set equality rather than membership.
+
+Rules, each with a fixture and an assertion on what the finding says:
+
+- `CODE_UNKNOWN_KEYWORD`: all three typos caught with a nearest spelling where one exists — `fill_colour` to `fill_color`, `fontsize` to `font_size`, and `thickness` with **no** suggestion, because nothing is close enough and a spelling is never invented. Four typo families (British spelling, dropped underscore, plural slip, spurious suffix) each caught with the right spelling.
+- `CODE_UNKNOWN_NAME`: 3 of 3. `--check-untyped-defs` is required and was the one flag that mattered: a scene's `construct` is unannotated, and mypy skips an unannotated function body by default, which hid every finding this stage exists to produce.
+- `CODE_MISSING_ARGUMENT`: `axes.plot()` missing `function`, caught.
+- `CODE_TEX_ESCAPE_CORRUPT`: the corrupt `MathTex` literal is caught, naming `\f` as the escape Python consumed. The three negative controls pass clean: a raw string, the deliberate doubled-backslash spelling, and `\sum` — an *invalid* escape, which leaves the backslash and the LaTeX intact and is therefore not a defect.
+- `CODE_PLAY_ARGUMENT_NOT_ANIMATION`: `self.play(circle)` caught and names `circle`; `self.play(Create(circle))` and an `.animate` chain are left alone.
+- `CODE_KEYWORD_IGNORED`: `self.play(..., duration=2.0)` caught as a warning suggesting `run_time`; `self.wait(duration=1.0)` is correct and silent, because `duration` is a real `Scene.wait` parameter. `Scene.play` forwards its `**kwargs` into the animation, so the play surface is unioned with `AnimationGroup`'s MRO parameters — without that, `run_time` was a false positive on two of the five real scenes.
+- `SCENE_CONSTRUCT_MISSING`, `SCENE_TIME_NEVER_ADVANCES`, `SCENE_MOBJECT_NEVER_ADDED`: each caught as a warning. The never-added rule stays quiet for all three ways a mobject is introduced (`self.add`, an introducing animation, a `VGroup` that is added).
+- `CODE_SYNTAX_INVALID`, `SCENE_CLASS_MISSING`, `CODE_IMPORT_POLICY`: each caught as blocking, with the import rule scoped as described below.
+- Folding: three identical `fill_colour` typos collapse to one finding carrying lines 7 and 8 and the symbols `second` and `third`; two *different* typos stay two findings.
+- Coverage honesty: a scene constructing `ArrowTip` reports 0 of 1 calls checked and `unknownClasses: ["ArrowTip"]`, and the summary says so, so a clean result cannot be read as a fully checked one.
+
+Contract and schema:
+
+- Every document emitted for all 14 fixtures validates against the committed `schemas/scene-code-findings.schema.json`, with `engine.manimVersion` of `0.22.0`, a 64-character `surfaceHash` matching the loaded surface, and a `surfaceClassCount` matching it.
+- `pnpm test:python` (`pytest renderer/tests`): **223 passed, 2 skipped**, run twice from a cleared surface cache with identical results. The full `pnpm check` is green end to end with the project venv on PATH; with bare system `python` it cannot run at all, because that interpreter is 3.11 and the renderer requires 3.13.
+- `pnpm lint`: 0 errors, 1 pre-existing `react-refresh/only-export-components` warning in `SequenceWorkspace.tsx`, untouched by this increment.
+- `pnpm typecheck`: clean. `pnpm test` (vitest): 101 passed across 18 files.
+- No Rust file is touched, so the cargo checks were not re-run.
+
+Measured cost (ManimCE 0.22.0, Windows 11, Python 3.13.15):
+
+- AST and keyword stages alone, on the largest real scene (158 lines, 69 constructor calls): **58 ms**.
+- With the type-checker stage: **31 s on a cold mypy cache, 1.8 s afterwards**. The cold cost is building mypy's cache over the installed ManimCE package and is paid once per machine.
+- Surface generation: **18.7 s**, then **3 ms** to read back from the disk cache. Generation is slower than the prototype's 6.5 s probe pass because it now supplies sample values and compiles LaTeX for the Tex-family probes.
+- Against a preview render of tens of seconds, a 1.8 s gate that turns an API mistake into a line number is the trade this increment exists to make. Both one-off costs are warmed in a background thread when the render queue starts, so neither is paid inside a user's first render.
+
+### What the gate does not catch, measured
+
+The gate stops the six defect classes Decision 0034 measured against real renders. It is not a guarantee that a scene renders, and the following were measured on 2026-10-17 against the committed implementation. Each one fails a real render and passes the gate clean.
+
+**1. A misspelled method or attribute on a mobject.** `circle.shfit(RIGHT)` and `circle.animate.shfit(RIGHT)` both raise `AttributeError` at render time and are reported by nothing — not the gate, and not mypy with every error code enabled. The reason is structural and is the same shape as the `**kwargs` problem that made the keyword surface necessary: **`Mobject` defines `__getattr__`**, so every type checker treats any attribute on a mobject as valid, and `_AnimationBuilder` does the same for everything after `.animate`. The runtime `__getattr__` raises rather than returning a value, so an unrecognised attribute is a real error and not a guess — which means the keyword surface's mechanism (generate the real attribute set per class, probe-verified, and track names the scene assigns itself) transfers directly. Not implemented here: there is no rule identity for it in the committed enum, and it needs its own record.
+
+**2. LaTeX that is valid Python and invalid LaTeX.** `CODE_TEX_ESCAPE_CORRUPT` only catches the case where *Python* consumed the backslash. The content itself is unchecked, so `MathTex(r"\frac{1}")`, `MathTex(r"\notacommand{x}")` and an unclosed `\begin{matrix}` all pass the gate and then fail the render with `ValueError: latex error converting to dvi`. Measured: compiling the extracted string literal on its own detects each in **about 0.9 s**, against a render of tens of seconds, and a valid string costs about 1.7 s once and is then served from Manim's own tex cache. `x^{2` is not detectable this way because LaTeX accepts it. This is likely the largest remaining source of failed renders for a mathematics tool, and it is checkable before a render; it is not implemented because it compiles LaTeX from the persistent agent, which needs its own record even though the surface generator already does the same thing.
+
+**3. Ordinary runtime and logic errors.** `VGroup(Circle())[3]`, division by zero, an arithmetic mistake, a wrong-typed argument. The type-checker stage deliberately adopts only `name-defined`, `used-before-def`, `call-arg`, `import-not-found` and `import-untyped`; `arg-type`, `union-attr` and `assignment` are excluded because they produce **5 findings across the five real scene sources and the known-good control**, all of which render correctly. Widening the adopted set to buy those checks would cost the zero-false-positive property that is the condition for the gate staying switched on.
+
+Verified end to end rather than only at the helper: `test_a_blocked_scene_never_reaches_the_renderer` submits a scene with a keyword typo through `RenderJobManager`, replaces `RenderController` with one that fails the test if `render` is ever called, and asserts the queue emits a `failed` event carrying the findings document while the renderer is never started.
+
+### The two decisions Increment 10.1 left to this one
+
+**Degradation when the type checker is absent.** The type-checker stage is skipped — not fatal — when mypy is not importable in the agent interpreter, when it exceeds its 45 s timeout, when it cannot be started, or when it exits with an internal error (any code other than 0 or 1). The gate still runs the AST and keyword stages, still produces a document and still returns a status, so a missing checker never refuses a render. The absence is recorded by **omitting `engine.typeCheckerVersion`**, which the committed schema already makes optional: a result therefore states whether it had the stage, and a clean result produced without it is not readable as a fully checked one. Measured: with the stage removed, the bad-keyword fixture is still blocked by the keyword stage alone, and the unknown-names fixture — which only the type checker can see — comes back not blocked rather than refused. Three tests cover absence, timeout and internal failure.
+
+**`mypy` in the dev extras.** Added as `mypy>=1.11` to `renderer/pyproject.toml`'s `dev` extra rather than to `dependencies`: the gate degrades without it, so it is not an import-time requirement of an installed build. 2.4.0 is what is installed. `pyright` and `ruff` were present in `.venv` from the prototype rounds and are deliberately **not** added — Decision 0034 rules both out on evidence, and leaving them uninstalled-by-contract keeps that choice auditable.
+
+### Three further decisions this increment had to make
+
+**The import-policy rule is scoped by the caller, not by its severity.** `run_gate` takes an `import_allowlist`. The composer passes FR-086's flat set, because composed scene code is bound by that policy; the render path leaves it unset. Reason: `templates/reference-pack/logarithms/scene.py` imports `numpy`, which renders fine, and the existing `validate_template_scene` already reports it as a `FORBIDDEN_TEMPLATE_IMPORT` — a pre-existing finding this increment neither introduces nor hides. Applying the allowlist to a hand-edited project scene would newly reject a render that works today, which the gate must not do. Severity stays fixed per rule; what varies is whether the rule is in scope, which is the caller's contract. The type-checker stage still catches a module that is genuinely absent on both paths, because that fails the render whatever the policy says.
+
+**A blocking finding reports the RE-09 category the render would have failed with** — `SYNTAX_ERROR`, `SCENE_CLASS_NOT_FOUND`, `UNSAFE_CODE`, `LATEX_ERROR`, `PYTHON_RUNTIME_ERROR` or `MANIM_RUNTIME_ERROR` — rather than a new category. A new one would not be in the host's `repairable_render_category` list and would silently lose the repair path, and the honest claim is that the gate reports the same failure the render would have, only in milliseconds. `CODE_IMPORT_POLICY` maps to `UNSAFE_CODE` rather than `MISSING_DEPENDENCY` because that is what RE-07's existing checker already reports for a disallowed import, it is repairable, and the repair — stop importing the module — is one a composer can actually make.
+
+**No new event name on the render channel.** The render path emits a blocking result as an ordinary `failed` job event and does not emit warnings. `agent_manager.rs`'s `is_job_event` treats an unrecognised event name carrying a `jobId` as the *response* to the pending `renderScene` request, so a `staticValidation` event would have resolved the render call with a findings document. Warnings reach the composer on the composition path, which is where FR-127 requires them; carrying them to the frontend as well needs a Rust and frontend change and belongs in its own increment.
+
+### Two defects found and fixed while implementing, both outside the specification
+
+- **Manim's logger writes to stdout**, which in the persistent agent is the JSONL protocol stream: its `RichHandler` console is attached to `sys.stdout`. Probing a Tex-family class makes it log, so a surface generation inside the agent would have corrupted the protocol. Generation now raises the `manim` logger to `CRITICAL` and redirects stdout to stderr for its duration.
+- **Generation mutates process-wide Manim state** — `config.media_dir`, and `ChangeSpeed`'s class-level `is_changing_dt` flag — so two concurrent generations corrupted each other's probes and silently produced a 207-class surface instead of 212, which was then cached and reused. Generation is now serialized under a lock, the probe is pointed at a scratch media directory and restores the previous one, class-level probe state is reset after each probe, and a surface whose exclusions name a transient environment failure is returned but **not** written to the disk cache, so one unlucky run cannot shrink coverage for every later process. A test covers the last of these.
+
+Boundary note: unchanged from Increment 10.1, and now asserted rather than only stated. Scene code is AST-checked in the persistent agent and executed only in the isolated Manim subprocess. The gate parses and walks the source; the type-checker stage hands mypy a scratch file it reads statically. The generator constructs **Manim's own** classes with its own sample values, never anything from the scene under test. The surface cache is deliberately not a project path, because the surface is a property of the installed ManimCE build rather than of any project, and `project_manager` owns project roots.
+
+Known limitation, stated rather than hidden: the "updater keyed to frame count" failure class, the fourth exit-0 case the prototype rendered, has **no rule identity in the committed enum** and is therefore not implemented. Decision 0034 names only four new rule identities and the schema's enum is closed at twelve; adding a thirteenth is a schema change and needs its own record.
+
+## Increment 11.1 Project-scoped educational planning — decision (ManimGX migration B0)
+
+Status: **Recorded, not implemented** (Decision 0035; amends Decision 0003 in part). Documentation only: no code, schema, charter or PRD text changes with this increment, and it adds no requirement. The requirements the recorded target state will re-scope are named in the record so the implementing change inherits the list: FR-060, FR-062, FR-065, FR-067, FR-075, FR-078, FR-079 and CH-01 through CH-06.
+
+This increment exists because of the repository's own rules rather than because of a product need. `CLAUDE.md` step 5 and `AGENTS.md` step 6 require a decision record before an implementation may diverge from a recorded decision. Track B of the ManimGX migration re-scopes the educational planning package from task scope to project scope, which diverges from Decision 0003's stage ownership and gate placement. Without this record the implementing change is unmergeable.
+
+What landed:
+
+- `docs/decisions/0035-project-scoped-educational-planning.md` — the eight-row artifact scope table (five artifacts promote to project scope, `storyboard` and `scene-spec` stay scene-scoped, `style-charter` is already project-scoped under FR-084, no artifact type is added), the post-amendment stage ownership of charters 01-06, both gates' positions **and** the exact revision set each one freezes, the mandatory scene-spec lineage field, the two questions assigned to the implementing change, and the review-burden risk with its mitigation.
+- `docs/decisions/0003-offline-specialist-charters.md` — one added line recording the partial amendment. Status stays `accepted`; the artifact-type freeze, the six-charter ordering, the manifest freeze and the forbidden-capability list are explicitly unchanged.
+- `docs/decisions/README.md` — 0035 indexed under "Specified, not yet implemented".
+- `openspec/changes/amend-planning-scope-decision/` — the OpenSpec change that owns this delta while it is in flight: proposal, design and tasks. `specs` is skipped by `skip_specs: true` because no observable behaviour changes.
+
+Checklist:
+
+- [x] Separated Decision 0003's two freezes, so the artifact-type freeze survives and only stage ownership and gate placement are amended.
+- [x] Stated scope per artifact as a table rather than as prose, because a half-promoted chain — a project `curriculum` over a task-scoped `knowledge-map` — produces silently incoherent lineage, and a table makes an omission visible.
+- [x] Stated what each gate freezes, not only where it sits. FR-067 and FR-079 revoke gates along dependency edges that now cross the project/scene boundary, and a gate whose frozen revision set is unstated cannot have its revocation behaviour specified.
+- [x] Required the scene-spec lineage field from the implementing change rather than from the later staleness change, because a field added later is a data migration over artifacts already written.
+- [x] Named the review-burden risk explicitly: a project-scoped gate approves a whole lesson plan in one decision, and a rubber-stamped project plan damages every scene instead of one.
+- [ ] Implementation: not started, deliberately. The target state lands in the `add-project-educational-package` change; nothing in this increment makes any artifact project-scoped.
+- [ ] PRD amendment: not in this increment. Per the authority split recorded in `openspec/config.yaml`, the OpenSpec change owns the delta while in flight and `docs/prd.md` absorbs it when the implementing change archives. Amending the PRD here would describe behaviour no code implements.
+
+Verification evidence:
+
+- `openspec validate amend-planning-scope-decision --strict`: passes, with one informational note that `skip_specs` is set.
+- `openspec validate --all --strict`: 2 passed, 0 failed.
+- `docs/decisions/0003-offline-specialist-charters.md`: `git diff` shows exactly one added line and no other change.
+- No file outside `docs/` and `openspec/` is touched by this increment, so no suite was re-run beyond the OpenSpec validation above.
+
+Boundary note: nothing here changes the architecture boundary. Exactly one isolated model child still runs at a time, planning or composition. The record's target state changes how often the educational call is made — once per project instead of once per scene — not how many children exist.
+
+Known consequence, stated rather than hidden: the project-scoped educational call carries one project package instead of one scene's worth of context, against a retrieval excerpt cap of 24k characters. That makes BM25S retrieval load-bearing for the educational call, not only for the composer.
+
+## A0 spike — ManimGX engine viability (ManimGX migration A0)
+
+Status: **Measurement only; three gates run, three passed. No product code, schema, charter, PRD text or requirement changes, and no OpenSpec change** — `OPENSPEC_MANIMGX.md` §8 states that A0 gets neither. Nothing under `apps/` or `renderer/` is touched. A0 is a throwaway spike whose only job is to kill the ManimGX track cheaply if the engine cannot handle the product's content; it did not.
+
+Gates 1 and 3 passed on 2026-10-19 and are already recorded in `OPENSPEC_MANIMGX.md` §2.5 and §2.6. This increment ran the three gates that are runnable on the development machine. Gate 5 — one frame rendering on the client's machine, inside his Windows VM on a Mac — **remains unrun and remains the blocker for A1**; it needs his hardware and is waiting on §11 question 1, which Mac he has. So the spike does not unblock the engine track. What it does is measure the facts A1 and A2 will be specified against, and establish that ManimGX can render the content the product ships.
+
+Environment: native Windows 11 Home 10.0.26200, x86_64, NVIDIA RTX 3050 + AMD Radeon, CPython 3.13.15, uv 0.8.15, in an isolated scratchpad venv at `C:\gxspike\.venv` outside the repository tree. The repository's own `.venv`, which holds the pinned ManimCE 0.22.0 the app still ships against, was not modified; it was read once, to compare a default `run_time`. `UV_HTTP_TIMEOUT=180` for every install (§2.2), `PYTHONUTF8=1` for every ManimGX and `ty` invocation (§2.7).
+
+### Gate 2 — port and construct coverage: PASSES
+
+`examples/basic-circle/scene.py` ported to ManimGX. It type-checks clean, inspects clean and renders. Two edits of substance: `from manim import *` -> `import manimgx as m` with `m.` prefixes, and `-ql` -> `-r 854x480 --fps 15` at the CLI. **No class, keyword or method substitution was needed.**
+
+Coverage was measured over the smoke scene plus the four bundled template scenes (`default-pack/circle-transformation`, `default-pack/equation-reveal`, `reference-pack/logarithms`, `reference-pack/permutations-combinations`), which were read for their construct inventory and deliberately **not** ported. The inventory was extracted from the sources with `grep` and then probed twice, because neither probe alone is sufficient: `hasattr` answers existence, and `ty` answers keyword and argument-type acceptance, which runtime cannot — ManimGX silently ignores a keyword it does not take.
+
+**82 constructs: 1 scene base class, 12 mobject classes, 8 animation classes, 17 direction/colour constants, 15 mobject methods, 3 scene-surface members, the `.animate` chain, 20 keyword arguments, 4 container semantics, 1 star-import side effect. 82/82 supported = 100%. Zero renamed, zero unsupported. The list of unsupported constructs is empty.** The full table is in `OPENSPEC_MANIMGX.md` §2.10.
+
+`np` is re-exported by `from manimgx import *` exactly as ManimCE does, which matters because `permutations-combinations/scene.py` calls `np.array` without importing numpy and relies on that leak.
+
+Scene duration did not shift on port: ManimGX gives the ported scene 4.00 s, and so would ManimCE 0.22.0, because CE's `Write` picks `run_time = 1 if length < 15 else 2` over submobject count (`manim/animation/creation.py:352`) and the label has 16 glyphs. One scene is not a guarantee about charter 03's duration arithmetic, but it is not evidence against it either.
+
+### Gate 4 — `ty` against three defect classes: PASSES
+
+`ty` catches **all three**, each at exit 1, and misses none:
+
+| Defect | `ty` | `manimgx render` | Only `ty` sees it |
+|---|---|---|---|
+| Unknown keyword — `m.Circle(colour=m.BLUE)` | caught, `unknown-argument`, prints the real signature | **missed**, exit 0, clean layout report, wrong video | **yes** |
+| Unknown attribute / method — `circle.set_colour(...)`, `circle.radius_in_pixels` | caught, both in one pass | caught, first only, with a `did you mean` hint | no |
+| Misspelled class — `m.Cirlce(...)` | caught, `Module manimgx has no member Cirlce` | caught, with a `did you mean Circle` hint | no |
+
+The first row is the one that justifies deleting `keyword_surface.py` rather than porting it, and it was confirmed visually rather than taken from ManimGX's documentation. The `colour=` scene renders, exits 0, reports no layout problems, and its storyboard contains **no ManimGX `BLUE` (88, 196, 221) pixels at all** where the correct scene has 1256. A hallucinated keyword produces a silently off-colour video; no runtime probe can see it.
+
+**`ty` is a separate install, not part of the ManimGX package set.** After `uv pip install manimgx==0.1.1` there is no `ty.exe` in the venv and `ty` appears nowhere in the dependency tree. This closes `OPENSPEC_MANIMGX.md` §11 question 6, which A2 was otherwise going to have to answer: A2 pins `ty==0.0.89` as its own entry. Stage cost is **0.57 s** on an 11-play scene with no cold penalty, against the 45 s timeout the mypy stage carries today.
+
+### Gate 6 — export-resolution render: PASSES
+
+Two scenes, 720p and 1080p, 30 and 60 fps, each cold and warm. **All twelve runs exit 0.** 10.80 s of video renders in 4.7 s of engine time at 1080p60 — 0.44x realtime, so §2.4's 480p figure is not a ceiling that export resolution breaks. Full matrix in `OPENSPEC_MANIMGX.md` §2.12.
+
+Two readings matter more than the headline:
+
+- **Cold ≈ warm.** Only the first `manimgx` invocation in a fresh shell pays ~1.4 s. There is no per-resolution warm-up and no shader-cache effect worth modelling.
+- **A fixed ~2 s of non-render overhead per invocation.** `wall − engine` is 1.92–2.09 s in every row regardless of scene, resolution or frame rate. For a 480p preview whose engine time is 1.1 s, interpreter and CLI start-up is two thirds of the latency the user feels. Preview responsiveness under ManimGX is an invocation-overhead and cache problem, not a render problem — which raises, not lowers, the value of the existing preview cache identity rules.
+
+### One finding the plan did not anticipate
+
+`uv pip install` **failed** into the 150-character session scratchpad path, on `annotated_doc`'s `dist-info/REQUESTED`, reporting `failed to persist temporary file: Le chemin d'accès spécifié est introuvable. (os error 3)` — Windows `MAX_PATH`, surfacing as "path not found" rather than as a length error. The venv was recreated at a short path. This is an A1 constraint: the managed runtime root must stay short, and provisioning must not report this to the user as a missing path.
+
+A second finding corrects §2.2 rather than adding to it: a clean install resolves **18 packages, not 12**. §2.2 omits `annotated-doc`, `colorama`, `isosurfaces`, `pygments` and, load-bearing, `manimgx-fonts` and `manimgx-fonts-cjk` — which are where the no-LaTeX typesetting fonts come from, so they are not optional. `RUNTIME_PACKAGES` pins all eighteen.
+
+Checklist:
+
+- [x] Isolated scratchpad venv outside the repository tree; `manimgx==0.1.1` pinned exactly; the repository `.venv` and its pinned ManimCE 0.22.0 untouched.
+- [x] Gate 2 run, with a stated denominator and a named (empty) list of unsupported constructs, rather than an unqualified percentage.
+- [x] Gate 4 run per defect class, and the runtime behaviour of each defect measured alongside `ty`, because the gate's value is the difference between the two.
+- [x] Gate 6 run cold and warm at both resolutions and both frame rates.
+- [x] `OPENSPEC_MANIMGX.md` §8 gate table, §2.13 "not yet measured", §10 risk register and §11 question 6 updated to match. New measurements added as §2.9–§2.12 rather than by editing §2.1–§2.8.
+- [ ] Gate 5: not run, deliberately. It needs the client's machine and §11 question 1 is unanswered. It stays the blocker for A1.
+- [ ] No OpenSpec change, no spec, no decision record. A0 is specified to have none, and nothing here diverges from a recorded decision.
+
+Verification evidence — every command below was run from `C:\gxspike` with `PYTHONUTF8=1`:
+
+- `uv venv --python 3.13 .venv` -> `Using CPython 3.13.15`.
+- `UV_HTTP_TIMEOUT=180 uv pip install manimgx==0.1.1` -> `Resolved 18 packages`, `Installed 18 packages`.
+- `ls .venv/Scripts/` -> no `ty.exe`; `.venv/Scripts/ty.exe --version` -> `No such file or directory`.
+- `UV_HTTP_TIMEOUT=180 uv pip install ty`; `ty --version` -> `ty 0.0.89 (82b0fd431 2026-10-16)`.
+- `ty check smoke.py` -> `All checks passed!`, exit 0.
+- `manimgx inspect smoke.py BasicCircle` -> `4.00 s, 3 plays`, `layout: no problems in 3 samples`, exit 0.
+- `manimgx render smoke.py BasicCircle -r 854x480 --fps 15` -> `BasicCircle.mp4  4.00 s, 854x480 at 15 fps (rendered in 1.2 s)`, 12955 bytes, exit 0.
+- `python -I probe_names.py` -> 56 names and the `np` star-import `PRESENT`; `missing: 1`, and that one is `numpy` under its own name, which CE does not re-export either.
+- `ty check probe_keywords.py` -> `All checks passed!` for all 82 constructs with their ManimCE keyword spellings.
+- `manimgx inspect probe_keywords.py KeywordSurface` -> all 11 plays evaluate; exit **1** on the probe's own (expected, uncomposed) layout collision. `manimgx inspect smoke.py BasicCircle` -> exit **0**. Together these re-confirm §2.6's exit-code claim, which an earlier run of this increment got wrong by reading `tail`'s status through a pipe.
+- `ty check gate4/d1_unknown_keyword.py` -> `error[unknown-argument]: Argument colour does not match any known parameter of Circle.__init__`, exit 1. `manimgx render gate4/d1_unknown_keyword.py D1 -r 854x480 --fps 15` -> exit **0**, `layout: no problems in 2 samples`.
+- `python -I colorcheck.py gate4/D1.storyboard.png BasicCircle.storyboard.png` -> correct scene `(88, 196, 221) 1256`; defect scene has no `(88, 196, 221)` entry at all.
+- `ty check gate4/d2_unknown_attribute.py` -> 2 diagnostics (`set_colour`, `radius_in_pixels`), exit 1; render -> `AttributeError`, exit 1, `hint: did you mean set_color or set_coord or get_color?`.
+- `ty check gate4/d3_unknown_class.py` -> `Module manimgx has no member Cirlce`, exit 1; render -> `AttributeError`, exit 1, `hint: ManimGX has no Cirlce; did you mean Circle?`.
+- `time ty check probe_keywords.py` x3 -> 0.579 / 0.567 / 0.565 s.
+- `time manimgx inspect probe_keywords.py KeywordSurface` -> 4.457 s cold, 3.043 s warm.
+- Gate 6 matrix: 12 renders, all exit 0, wall and engine times and byte sizes in `OPENSPEC_MANIMGX.md` §2.12. A separate three-samples-per-cell pass reproduced every figure within 0.1 s.
+- `renderer/tests` and the frontend suites were **not** re-run: this increment changes no code, only `docs/implementation-ledger.md` and `OPENSPEC_MANIMGX.md`.
+
+Unabridged console output, the probe sources and the port are in the session notes folder as `a0-spike-gates-2-4-6-raw-evidence.md`, kept out of the repository because A0 is throwaway. The probes live at `C:\gxspike\` and nothing was committed from there.
+
+Boundary note: nothing here crosses the architecture boundary, because nothing here is wired into the application. Every ManimGX and `ty` invocation was a manual CLI call in a scratchpad venv — no Tauri command, no agent session, no JSONL traffic, and no scene code executed inside a persistent agent.
+
+Known limitation, stated rather than hidden: **gate 2's 100% is a floor, not a coverage measurement of ManimGX.** The five scenes use none of the CE spellings ManimGX renamed — no `ShowCreation`, `ApplyMethod`, `ScaleInPlace`, `FadeToColor`, `MovingCameraScene`, `Group`, `arrange_submobjects`, `get_edge_center`, `rotate_about_origin`, `add_foreground_mobjects`, `tex_template`, TikZ, `\def`, manim-voiceover or manim-slides — so the port exercised the rename surface not at all. And C1 deletes four of the five sources, leaving a 10-line example as the whole denominator. The construct surface that actually decides this migration is whatever the Phase 7 composer emits, which stays unmeasurable until A3's retrieval index exists. The §10 risk row "No published list of unsupported ManimGX classes" is therefore **not** retired by this gate, and A3 remains the mitigation for it.
+
+## A1 per-engine runtime environment — specification only (ManimGX migration A1)
+
+Status: **Specification complete, strictly validated and archived; no code.** The OpenSpec change `add-manimgx-runtime-environment` was written, validated and archived as a specification-only delivery. Its delta is now absorbed into `docs/prd.md`. **Nothing is implemented.** `apps/desktop/src-tauri/src/python_runtime.rs` still declares `MANIM_VERSION = "0.22.0"`, still provisions `manim==0.22.0` and still lists `"manim"` in `REQUIRED_MODULES`; there is no `runtime/envs/<engineId>` layout, no install-time device probe, no ManimCE fallback activation and no engine identity recorded anywhere. Nothing under `renderer/` mentions ManimGX.
+
+**Its task list stands at 0 of 25.** The change was archived over those twenty-five unchecked tasks deliberately: A1 was commissioned as a specification, not as an implementation, and the archive records the contract rather than a delivery. A later reader must not read the archive directory as evidence that any of this runs.
+
+What landed:
+
+- `openspec/changes/archive/2026-10-20-add-manimgx-runtime-environment/` — proposal, design, two capability deltas and the unchecked 25-task implementation checklist.
+- Two capabilities synced into `openspec/specs/`: `managed-engine-runtime` (6 requirements) and `engine-dependency-readiness` (5 requirements).
+- PRD absorption, this increment: section 8.1 (first launch reports engine identity, the device probe and fallback), section 13.1 (recorded engine identity; ManimCE projects stay renderable), section 14.2 (health check keyed by engine identity plus the static type checker; `latex` not applicable on the ManimGX path), RE-01 (the probe is an isolated child), RE-06 (engine-scoped minimal environment), sections 17.1 to 17.4 (development engines, the dependency checker's engine fields, the `win_amd64`/Direct3D 12 supported environment, and packaging without LaTeX or Cairo on the ManimGX path), FR-050 to FR-052 (engine-aware readiness) and the new **ENG-01 to ENG-11** block carrying the eleven synced requirements.
+
+Affected identifiers: FR-050, FR-051, FR-052 (amended); **ENG-01 to ENG-11 (new)**; sections 8.1, 13.1, 14.2, 17.1, 17.2, 17.3, 17.4 (amended); RE-01, RE-02, RE-04, RE-05, RE-06 (amended, shared with A2); NFR-01, NFR-03, NFR-05, NFR-06, NFR-07, NFR-08 (preserved, unchanged in substance). No EX requirement changes in A1.
+
+Checklist:
+
+- [x] Delta absorbed into `docs/prd.md` as the PRD's own requirement text, amending the existing blocks rather than appending a parallel ManimGX section.
+- [x] The PRD now describes the per-engine runtime, the install-time GPU probe, the provisioned ManimCE fallback and the absence of a LaTeX prerequisite on the ManimGX path, and states in section 23 that none of it is implemented.
+- [x] Decision 0036 records the GPL-3.0-or-later wheel question without deciding it; Decision 0038 records the gate-5 assumption that makes the probe and the fallback load-bearing.
+- [ ] Implementation: all 25 tasks. `python_runtime.rs`, `dependency_check.py`, `agent_manager.rs` interpreter resolution and the setup stepper are untouched.
+- [ ] **Licensing is unresolved and blocks implementation and distribution.** The ManimGX native wheels bundle x264 and are GPL-3.0-or-later as a whole while ManimGX's own code is MIT, and after this migration the installer provisions that wheel on every machine (`OPENSPEC_MANIMGX.md` §3.6, §10, §11 question 3). Decision 0036 states the question, the facts, the options and the consequences, and leaves the decision with the application owner. Until it is answered, no A1 implementation and no distribution of it may proceed.
+- [ ] **Open sequencing question: C1 is postponed while A1's proposal names it a prerequisite.** A1's Impact section states that C1 (`remove-template-system`) must finish removing the template engine-version pins before A1 implementation lands, because template descriptors pin the engine version; C1's task list is unchecked and its removal is postponed by the owner. A1 implementation therefore either waits for C1 or absorbs the removal of those pins itself. This is recorded as an open question, not resolved here.
+- [ ] A0 gate 5 (one frame rendering inside the client's Windows guest on a Mac) remains unmeasured and assumed — see Decision 0038. The install-time probe and the provisioned fallback carry that risk instead.
+- [ ] Python 3.13 versus the documented 3.14 recommendation (`OPENSPEC_MANIMGX.md` §11 question 9) remains the owner's decision. The existing 3.13 pin is the baseline, not a resolution.
+
+Verification evidence — specification evidence only, because this increment produced no code:
+
+- `npx openspec validate --all --strict` -> `Totals: 7 passed, 0 failed (7 items)`, including `spec/managed-engine-runtime` and `spec/engine-dependency-readiness`. Informational long-requirement notices only; no warnings, no failures.
+- `npx openspec list --specs` -> `managed-engine-runtime  requirements 6` and `engine-dependency-readiness  requirements 5`, alongside A2's three capabilities.
+- `grep -c '^- \[' openspec/changes/archive/2026-10-20-add-manimgx-runtime-environment/tasks.md` -> 25; `grep -c '^- \[x\]'` -> 0.
+- Current-state confirmation that nothing is implemented: `python_runtime.rs:49` -> `pub const MANIM_VERSION: &str = "0.22.0";`, `python_runtime.rs:73` -> `REQUIRED_MODULES` contains `"manim"`, and `grep -ril manimgx renderer/ schemas/` -> no matches.
+- **No render, no device probe, no provisioning run, no test suite and no native acceptance.** `pnpm check`, `cargo test` and `renderer/tests` were not run: this increment changes only `docs/`. Verification of the specified behaviour is impossible before the code exists, and none is claimed.
+
+### Correction, 2026-10-20: two unmeasured claims in the absorbed text
+
+A review of the absorption found two assertions that no measurement in `OPENSPEC_MANIMGX.md` §2 supported. Both were then measured in a clean `manimgx==0.1.1` environment and are recorded in the new §2.15.
+
+- **The render output flag was asserted and is now confirmed.** `manimgx render --help` reports `-o, --output <path>`, defaulting to `<Scene>.mp4` beside the file, along with `-r/--resolution`, `--fps`, `--preset` (default `medium`) and `--crf` (default `23.0`). A2's argv and the presence of the encoding preset and CRF in the RE-11 cache identity are therefore measured, not assumed. **No correction was needed.**
+- **"Wheel-provided FFmpeg" was wrong and is corrected.** A clean install resolves exactly the eighteen distributions of §2.9, contains no `imageio-ffmpeg`, and holds no file matching `*ffmpeg*`. With `ffmpeg` removed from `PATH`, a scene still rendered exit 0 to a valid mp4: the engine encodes natively through the x264 bundled in `_engine.pyd`, which is the same bundling that creates the GPL-3 position of Decision 0036. But no ManimGX distribution supplies an `ffmpeg` *executable*, and `exporting.py` invokes a bare `"ffmpeg"` for normalization and concatenation, as does the FR-108 soundtrack mux. FFmpeg stays a provisioned prerequisite on both engine paths, a separate package-set entry for the same reason `ty` is. A1's `design.md` had already listed `imageio-ffmpeg==0.6.0` correctly outside the eighteen; only the prose was wrong.
+
+Corrected in `docs/prd.md` ENG-02 and §17.4, and in `openspec/specs/managed-engine-runtime/spec.md`. The archived delta under `openspec/changes/archive/2026-10-20-add-manimgx-runtime-environment/` keeps its original wording as the record of what was approved; the living spec and the PRD are the corrected statements. Section 8.1's listing of FFmpeg as a checked dependency is correct as written and was left unchanged.
+
+## A2 ManimGX render backend and static gate — specification only (ManimGX migration A2)
+
+Status: **Specification complete, strictly validated and archived; no code.** The OpenSpec change `add-manimgx-render-backend` was written, validated and archived as a specification-only delivery, and its delta is now absorbed into `docs/prd.md`. **Nothing is implemented.** `renderer/renderer_agent/rendering/engine.py` remains the ManimCE render adapter, its cache identity still feeds a Manim version rather than an engine identity, `static_gate.py` still imports and loads `keyword_surface`, and `renderer/renderer_agent/keyword_surface.py` and its tests are still present. A2 is also blocked by A1, which is itself unimplemented and licensing-blocked.
+
+**Its task list stands at 0 of 29.** As with A1, the change was archived over those twenty-nine unchecked tasks deliberately, as a specification-only delivery. The archive directory is a contract to implement against, not a record of delivered behaviour.
+
+What landed:
+
+- `openspec/changes/archive/2026-10-20-add-manimgx-render-backend/` — proposal, design, three capability deltas and the unchecked 29-task implementation checklist.
+- Three capabilities synced into `openspec/specs/`: `scene-rendering` (6 requirements), `render-cache` (3 requirements) and `static-scene-validation` (5 requirements).
+- PRD absorption, this increment: RE-02 (the ManimGX argument array, `-r WxH --fps N` and an explicit `.mp4` name, with no cross-engine flags or retries), RE-03 (per-job source copy, output ownership and output validation), RE-04 (the duration-scaled preview deadline retained explicitly), RE-06 (`PYTHONUTF8=1` forced, and child output never copied unframed into the JSONL stream), RE-09 (the category vocabulary retained, with the `MISSING_DEPENDENCY`, `MISSING_ASSET` and ManimGX-typesetting `LATEX_ERROR` mappings named), RE-10 (engine-verified preview and final modes), RE-11 (engine identity and every effective render input in the cache key, hit preconditions, and failed replacements that cannot overwrite successful media), RE-12 (the two-stage ManimGX gate, evidence-based severity, coverage reporting and visible checker degradation), the new **RE-13** (layout diagnostics as post-render advisory evidence), EX-01 and EX-06 (the export contract preserved unchanged), FR-086 (engine identity and version in application-owned validation), FR-127 (findings provenance and honest coverage) and FR-128 (ManimGX's shipped static types checked by `ty`, replacing the retired generated keyword surface).
+
+Affected identifiers: RE-02, RE-03, RE-04, RE-05, RE-06, RE-09, RE-10, RE-11, RE-12 (amended); **RE-13 (new)**; FR-086, FR-127, FR-128 (amended); FR-030 to FR-038 and FR-040 to FR-043 (behaviour preserved through the amended RE block); EX-01 to EX-06 (preserved, with the failure wording made explicit); NFR-01, NFR-02, NFR-05, NFR-06, NFR-07, NFR-08 (preserved). RE-07 and RE-08 keep their meaning unchanged.
+
+Checklist:
+
+- [x] Delta absorbed into `docs/prd.md`, amending RE-02 to RE-12, adding RE-13, and rewriting FR-127 and FR-128 in the PRD's own voice rather than appending an engine-specific annex.
+- [x] The PRD now describes engine identity in the preview cache key and the `ty` static stage, and states in section 23 that neither is implemented.
+- [x] Decision 0037 records the severity conflict between the ladder's A2 done-when text and the measured warning classification, and resolves it in favour of the measurement.
+- [ ] Implementation: all 29 tasks. `rendering/engine.py`, `static_gate.py`, `jobs.py`, `schemas/scene-code-findings.schema.json` and the retirement of `keyword_surface.py` are untouched.
+- [ ] Blocked by A1. A1's archived specification is a contract to consume, not evidence that its runtime, its device probe or its separately provisioned `ty==0.0.89` exist. A1 is in turn blocked by the licensing question of Decision 0036 and by the C1 sequencing question recorded in the A1 entry above.
+- [ ] **A2 acceptance cannot verify keyword blocking.** The ladder's own A2 done-when text in `OPENSPEC_MANIMGX.md` §8 says `ty` blocks a misspelled keyword before the render queue is reached. The measurement says otherwise, so acceptance verifies detection and warning propagation instead (Decision 0037).
+- [ ] Existing ManimCE projects rendering through the verified fallback is specified but unverified; `OPENSPEC_MANIMGX.md` §10 keeps that row open.
+
+Verification evidence — specification evidence only, because this increment produced no code:
+
+- `npx openspec validate --all --strict` -> `Totals: 7 passed, 0 failed (7 items)`, including `spec/scene-rendering`, `spec/render-cache` and `spec/static-scene-validation`. Informational long-requirement notices only.
+- `npx openspec list --specs` -> `scene-rendering  requirements 6`, `render-cache  requirements 3`, `static-scene-validation  requirements 5`.
+- `grep -c '^- \[' openspec/changes/archive/2026-10-20-add-manimgx-render-backend/tasks.md` -> 29; `grep -c '^- \[x\]'` -> 0.
+- Current-state confirmation that nothing is implemented: `renderer/renderer_agent/keyword_surface.py` still exists, `static_gate.py` still loads it, and `grep -ril manimgx renderer/ schemas/` -> no matches.
+- **No render at 480p or export resolution, no `ty` stage run inside the application, no JSONL round trip and no test suite.** The measurements the specification rests on come from the A0 spike's scratchpad venv (`OPENSPEC_MANIMGX.md` §§2.4, 2.6, 2.7, 2.9 to 2.12), recorded in the A0 entry above; they are not evidence about this application's code, which has not changed.
+
+## A3 specification and feat/editor migration review — 2026-10-20
+
+Status: **Planning artifacts complete and strictly validated; not implemented.** Reviewed
+`feat/editor` at `29400e4` against `OPENSPEC_MANIMGX.md` §§2.10–2.14, 5.4, 7–9 and PRD
+§22.5. Completed the existing `add-manimgx-api-retrieval-index` scaffold with a proposal,
+design, two capability deltas and an unchecked implementation checklist. No product code,
+runtime dependency, schema, charter or canonical PRD requirement changed in this increment.
+
+Planned traceability: FR-062, FR-064, FR-068–074, FR-086, FR-127; RE-01, RE-02, RE-06,
+RE-07, RE-12; NFR-02, NFR-05–11; RAG-03–06, RAG-08–10; LTX-09, LTX-10, LTX-13,
+LTX-15. The proposal explains the RAG-02 educational-source boundary; implementation
+task 1.3 requires a decision record for the narrow Phase 7 API-evidence extension before
+production changes. Existing educational source approval and citation rules remain intact.
+
+Review findings and gates:
+
+- C1 remains open with unchecked tasks. A1/A2 are archived specifications with unchecked
+  implementation backlogs. Current native provisioning still pins CE 0.22.0; the composer
+  still requests CE 0.22.0 and the keyword-surface probe remains. A3 planning has a green
+  light; production integration needs actual C1/A1/A2 implementation and verification.
+- This entry qualifies the historical A0 paragraph above: client gate 5 was subsequently
+  assumed/unmeasured by the working-plan §2.14 decision. It is not a measured pass. The
+  working plan's opening status paragraph also predates that decision and the A1/A2 archives.
+- A2's recorded owner resolution preserves unknown-keyword warnings and permits rendering.
+  A3 does not revive the original ladder's incompatible keyword-blocking done-when.
+- The live documentation URL could not be accessed by the web tool; native
+  `Invoke-WebRequest` reported an unknown host. No snapshot bytes, checksum, format,
+  redistribution basis or association with GX 0.1.1 was verified. A3 tasks explicitly gate
+  acquisition/version verification before activation and prohibit scene-job fetching.
+- API citations will be technical provenance, separate from educational source-pack
+  citations. Proposed historical-v1 readers, v2 API bundles/proposals and exact bounded
+  prompt provenance require implementation tests. J1's charter rewrite and B-track work
+  remain separate migration gates.
+
+Verification performed for this documentation increment:
+
+- `openspec status --change add-manimgx-api-retrieval-index`: 4/4 artifact groups complete.
+- `openspec validate add-manimgx-api-retrieval-index --strict`: passed.
+- `openspec validate --all --strict`: 2 passed, 0 failed (A3 and C1).
+- `openspec show add-manimgx-api-retrieval-index --json`: 10 requirement deltas.
+- `git diff --check`: passed for tracked changes; newly authored artifact files also checked
+  separately with `git diff --no-index --check` against the null file.
+- No application tests, model calls, scene renders or installer/native acceptance runs:
+  this increment supplies planning evidence only. All A3 implementation tasks remain pending.
+
+## A3 implementation prerequisite audit — 2026-10-20
+
+Status: **Prerequisite audit complete (task 1.1); implementation paused at task 1.2.**
+Work remains directly on `feat/editor`. Existing specification and ledger edits were
+preserved. No product code, schema, bundled resource or runtime dependency changed.
+
+Affected planned identifiers: FR-062/064/068–074/086/127; RE-01/02/06/07/12;
+NFR-02/05–11; RAG-03–06/08–10; LTX-09/10/13/15. This audit introduces no PRD divergence.
+
+Current source evidence confirms production integration prerequisites remain unmet:
+
+- C1's `remove-template-system/tasks.md` remains unchecked; the template libraries and
+  template sources remain present.
+- A1/A2 directories are archived specifications, not proof of implementation.
+  `apps/desktop/src-tauri/src/python_runtime.rs` still exposes `MANIM_VERSION = "0.22.0"`
+  and provisions `manim==0.22.0`, without a selected host-owned GX engine identity.
+- `renderer/renderer_agent/planning/composer.py` still requests Manim 0.22.0 and permits
+  `MovingCameraScene`. `static_gate.py` still imports and loads `keyword_surface`;
+  `rendering/engine.py` remains the CE render adapter. Integrated GX composition and
+  A2 static/render acceptance therefore cannot be claimed on this branch.
+
+Acquisition was retried against the exact specified source,
+`https://manimgx.academa.ai/llms-full.txt`: the web tool reported it inaccessible and native
+`Invoke-WebRequest -TimeoutSec 25 -UseBasicParsing` failed with
+`Hôte inconnu. (manimgx.academa.ai:443)`. No snapshot bytes were downloaded. Exact hash,
+document structure, redistribution basis and association with GX 0.1.1 remain unverified.
+Task 1.2 explicitly requires stopping on acquisition/association failure; no substitute
+source, invented metadata or runtime network fallback was introduced. Tasks 1.2–8.5 remain
+unchecked. Independent offline schema work is possible but has not been claimed complete.
+
+Verification for this audit consists of source inspection and OpenSpec strict validation;
+no model invocation, application test, build or render was needed for this tracking-only
+change. Client gate 5 remains assumed/unmeasured; J1 remains outside A3.

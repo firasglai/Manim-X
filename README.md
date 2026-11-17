@@ -62,7 +62,6 @@ Manim X turns that loop into an application:
 - **Model and effort controls.** Choose the model and low/medium/high reasoning effort per task, with English or French output language.
 - **LaTeX source retrieval.** Attach a `.tex` file; the app extracts structure, retrieves relevant passages lexically (BM25), and cites immutable evidence in the plan.
 - **Reference library.** Bundled read-only reference scenes with stills and video preview you can study and copy from.
-- **Optional visual QA.** A render-aware critic can review generated frames and suggest fixes.
 
 ---
 
@@ -106,14 +105,14 @@ When installers ship, they will be attached to [GitHub Releases](https://github.
 | --- | --- |
 | Node.js 20+ and pnpm 10 | `corepack enable` is the easiest way to get pnpm |
 | Rust (stable) | via [rustup](https://rustup.rs) |
-| Python 3.11+ | |
+| Python 3.13+ | |
 | FFmpeg | must be on `PATH` |
 | LaTeX distribution | only for scenes that render LaTeX (MiKTeX, TeX Live, MacTeX) |
 | **Windows** | Microsoft C++ Build Tools and WebView2 |
 | **macOS** | Xcode Command Line Tools |
 | AI CLI | required for the AI features only — see [`docs/phase5-codex-setup.md`](docs/phase5-codex-setup.md) |
 
-Manim Community Edition **0.20.1** is pinned inside the project virtual environment. The app never silently installs system dependencies; it detects them and tells you what is missing.
+Manim Community Edition **0.22.0** is pinned inside the project virtual environment. The app never silently installs system dependencies; it detects them and tells you what is missing.
 
 ### Setup
 
@@ -146,21 +145,9 @@ $env:EVS_PYTHON_BIN = "C:\path\to\python.exe"
 pnpm desktop
 ```
 
-### Optional: physics scenes
-
-Physics-category AI scenes may use the `manim-physics` capability. Its published 0.4.0 metadata targets an older Manim release, so installing it normally would downgrade your pinned ManimCE. Use the bounded project script instead:
-
-```powershell
-.\renderer\scripts\install-physics-capability.ps1
-```
-
-The dependency inspector reports it separately. It is optional for ordinary scenes and required only when an approved specification declares `runtimeCapabilities: ["manim-physics"]`.
-
 ### Optional: AI credentials
 
 Planning and code generation run through a locally installed AI CLI using **your own** session. Manim X never stores credentials and never opens a login flow. Follow [`docs/phase5-codex-setup.md`](docs/phase5-codex-setup.md), then use **Settings → Check Codex** in the app.
-
-Visual QA reads `OPENROUTER_API_KEY` from a gitignored repository-root `.env`. Copy `.env.example` to `.env`, paste your key and restart the app.
 
 ---
 
@@ -197,8 +184,8 @@ Manim X is local-first, not "local-ish":
 
 - Projects, scenes, code, renders, exports and planning artifacts are files on your disk.
 - There is no cloud rendering, no account, no telemetry, no analytics and no project sync.
-- The **only** outbound traffic is what you opt into: the AI CLI you authenticated yourself, and Visual QA when you supply an OpenRouter key.
-- The AI child process runs with a **filtered environment**. API keys, tokens, secrets and render-provider variables are stripped before it starts. `OPENROUTER_API_KEY` is never inherited by the frontend, Manim, FFmpeg or the AI CLI.
+- The **only** outbound traffic is what you opt into: the AI CLI you authenticated yourself.
+- The AI child process runs with a **filtered environment**. API keys, tokens, secrets and render-provider variables are stripped before it starts.
 - Authentication is user-owned under `CODEX_HOME`. The app reads status, never credentials.
 
 ---
@@ -210,7 +197,7 @@ Manim X is **pre-1.0 and in active development for a single pilot client.**
 **Working and covered by automated tests:**
 
 - The full manual production path: projects, scenes, code editing, rendering, playback, templates, sequence timeline, soundtrack, export.
-- The AI path: charters, conversational planning, two approval gates, code composition, diff review, bounded repair, follow-ups, LaTeX retrieval, reference library, visual QA.
+- The AI path: charters, conversational planning, two approval gates, code composition, diff review, bounded repair, follow-ups, LaTeX retrieval, reference library.
 
 **Known gaps before a 1.0 release:**
 
@@ -323,4 +310,4 @@ Generative Manim and Math-To-Manim are commit-pinned research references, not ru
 
 Licensed under the [Apache License, Version 2.0](LICENSE).
 
-Manim Community Edition, FFmpeg and other dependencies remain under their own licenses. `manim-physics` is an optional, user-installed capability and is not redistributed with this project.
+Manim Community Edition, FFmpeg and other dependencies remain under their own licenses.

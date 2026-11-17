@@ -4,7 +4,7 @@ import { TemplatesWorkspace } from "./TemplatesWorkspace";
 import { isReferencePreviewSceneId, referencePreviewTemplateId } from "../services/tauriCommands";
 import type { ReferenceTemplateDescriptor } from "../types/project";
 
-const descriptor:ReferenceTemplateDescriptor={id:"permutations-combinations",version:"1.0.0",title:"Permutations vs combinations",description:"A phased combinatorics explanation.",category:"Math",tags:["combinatorics","phases"],sceneClass:"PermutationsCombinations",manimVersion:"0.20.1",sourceHash:"a".repeat(64)};
+const descriptor:ReferenceTemplateDescriptor={id:"permutations-combinations",version:"1.0.0",title:"Permutations vs combinations",description:"A phased combinatorics explanation.",category:"Math",tags:["combinatorics","phases"],sceneClass:"PermutationsCombinations",manimVersion:"0.22.0",sourceHash:"a".repeat(64)};
 const idleProps = {
   templates:[descriptor],
   mediaById:{[descriptor.id]:{thumbnailPath:"C:/cache/bundled.png",videoPath:null}},

@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2026-10-20
+goal: Record the decision to re-scope the five educational artifacts and the
+  educational gate from task scope to project scope, superseding Decision 0003
+  on stage ownership and gate placement
+skip_specs: true

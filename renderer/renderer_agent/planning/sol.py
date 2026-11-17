@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from renderer_agent.planning.charters import load_manifest
 from renderer_agent.planning.composer import ComposerFailure, build_scene_code_prompt, materialize_scene_code
+from renderer_agent.planning.engines import CLAUDE_CODE_ADAPTER, PLANNING_MODELS, adapter_for_model
 from renderer_agent.planning.validation import ROOT, validate, validate_artifact_chain
 from renderer_agent.protocol import AgentError, event, failed
 
@@ -25,9 +26,8 @@ MODEL = "gpt-5.6-sol"
 ALLOWED_MODELS = ("gpt-5.6-sol", "gpt-5.6-terra")
 DEFAULT_REASONING_EFFORT = "medium"
 ALLOWED_REASONING_EFFORTS = ("low", "medium", "high")
-ADAPTER = "codex-cli"
 PLANNING_PROMPT_VERSION = "phase5-v11-plan-mode"
-PINNED_MANIM_VERSION = "0.20.1"
+PINNED_MANIM_VERSION = "0.22.0"
 MAX_INTERVIEW_QUESTIONS = 6
 MAX_INTERVIEW_ROUNDS = 2
 INTERVIEW_TOPICS = ("intent", "phases", "areas", "motion-lifecycle")
@@ -266,7 +266,7 @@ def planning_working_directory(path: Path) -> str:
 def resolve_generation_config(params: dict[str, Any]) -> tuple[str, str]:
     model = str(params.get("model") or MODEL)
     reasoning_effort = str(params.get("reasoningEffort") or DEFAULT_REASONING_EFFORT)
-    if model not in ALLOWED_MODELS:
+    if model not in PLANNING_MODELS:
         raise SolFailure("MODEL_NOT_ALLOWED", f"Model {model!r} is not in the EVS model allowlist.")
     if reasoning_effort not in ALLOWED_REASONING_EFFORTS:
         raise SolFailure(
@@ -286,6 +286,8 @@ def build_codex_args(
     reasoning_effort: str = DEFAULT_REASONING_EFFORT,
 ) -> list[str]:
     model, reasoning_effort = resolve_generation_config({"model": model, "reasoningEffort": reasoning_effort})
+    if model not in ALLOWED_MODELS:
+        raise SolFailure("MODEL_NOT_ALLOWED", f"Model {model!r} is not a Codex model.")
     common = [
         "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
         *ISOLATION_ARGS, "--config", 'web_search="disabled"',
@@ -403,6 +405,39 @@ def run_codex_json(
     if not validation["valid"]:
         raise SolFailure("CODEX_OUTPUT_SCHEMA", json.dumps(validation["errors"], ensure_ascii=False))
     return CodexRun(result, session[-1] if session else session_id, usage, str(doctor["version"]), "same-session" if session_id else "new-session")
+
+
+SESSION_UNAVAILABLE_CODES = {"CODEX_SESSION_UNAVAILABLE", "CLAUDE_SESSION_UNAVAILABLE"}
+
+
+def check_engine(model: str) -> dict[str, Any]:
+    if adapter_for_model(model) == CLAUDE_CODE_ADAPTER:
+        from renderer_agent.planning.claude_code import check_claude_code
+        return check_claude_code()
+    return check_codex()
+
+
+def run_engine_json(
+    prompt: str,
+    run_dir: Path,
+    schema_path: Path,
+    cancel: threading.Event,
+    session_id: str | None = None,
+    *,
+    model: str,
+    reasoning_effort: str,
+    process_hook: Callable[[subprocess.Popen[str] | None], None] | None = None,
+) -> CodexRun:
+    if adapter_for_model(model) == CLAUDE_CODE_ADAPTER:
+        from renderer_agent.planning.claude_code import run_claude_json
+        return run_claude_json(
+            prompt, run_dir, schema_path, cancel, session_id,
+            model=model, reasoning_effort=reasoning_effort, process_hook=process_hook,
+        )
+    return run_codex_json(
+        prompt, run_dir, schema_path, cancel, session_id,
+        model=model, reasoning_effort=reasoning_effort, process_hook=process_hook,
+    )
 
 
 def _collect_session(value: Any, found: list[str]) -> None:
@@ -550,7 +585,7 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
             "For French output, use natural French with correct accents. For English output, use natural English. Do not translate source quotations or approved mathematical notation, but explain them in outputLanguage.",
             "Phase numbers start at 1, are contiguous, and phase and per-phase timeline durations match durationSeconds within 0.1 seconds.",
             "Resource paths must be project-relative under assets/, color aliases must reference active style tokens, and resources.manimVersion must equal engineVersion exactly. engineVersion is application-owned and authoritative.",
-            "resources.runtimeCapabilities is application-owned. It may be empty, or contain only manim-physics when videoCategory is Physics and the approved scene genuinely needs that plugin. Never request it for General, Math, or Chemistry, and never request any other package.",
+            "resources.runtimeCapabilities is application-owned and must stay empty. No third-party runtime package is available to any category. Physics scenes compute their own motion in Python and animate it with ordinary Manim.",
             "The only permitted storyboard and scene-spec scene ID is targetSceneId.",
             "Make storyboard shot seconds and scene-spec timeline seconds each sum to durationSeconds within 0.1 seconds.",
             "Before returning production artifacts, cross-check every storyboard shot against its scene specification so coordinates, relative placement, continuity, formulas, durations, and acceptance checks are mutually satisfiable.",
@@ -707,7 +742,7 @@ def materialize_interview(params: dict[str, Any], run: CodexRun) -> dict[str, An
         "checkpoint": "interview",
         "sessionId": run.session_id,
         "resumeMode": run.resume_mode,
-        "adapter": ADAPTER,
+        "adapter": adapter_for_model(model),
         "model": model,
         "reasoningEffort": reasoning_effort,
         "cliVersion": run.cli_version,
@@ -952,7 +987,7 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
         "stageId": target,
         "sessionId": run.session_id,
         "resumeMode": run.resume_mode,
-        "adapter": ADAPTER,
+        "adapter": adapter_for_model(model),
         "model": model,
         "reasoningEffort": reasoning_effort,
         "cliVersion": run.cli_version,
@@ -1180,11 +1215,8 @@ def validate_phased_scene_spec(
     }
     if unknown_tokens:
         raise SolFailure("THEME_TOKEN_INVALID", f"Scene color aliases reference unknown theme tokens: {sorted(unknown_tokens)}")
-    capabilities = set(resources.get("runtimeCapabilities", []))
-    if capabilities - {"manim-physics"}:
-        raise SolFailure("RUNTIME_CAPABILITY_INVALID", "Scene resources request an unsupported runtime capability.")
-    if "manim-physics" in capabilities and video_category != "Physics":
-        raise SolFailure("PHYSICS_CAPABILITY_CATEGORY_INVALID", "manim-physics is available only to Physics-category tasks.")
+    if set(resources.get("runtimeCapabilities", [])):
+        raise SolFailure("RUNTIME_CAPABILITY_INVALID", "No runtime capability is available; Physics scenes use hand-computed motion with ordinary Manim.")
 
 
 def _decode_proposed_artifacts(value: Any) -> list[dict[str, Any]]:
@@ -1240,7 +1272,7 @@ def _artifact_envelope(
         "revision": revision,
         "status": "needs_review",
         "producer": {
-            "kind": "ai", "adapter": ADAPTER, "model": model,
+            "kind": "ai", "adapter": adapter_for_model(model), "model": model,
             "reasoningEffort": reasoning_effort,
             "promptTemplateVersion": PLANNING_PROMPT_VERSION,
         },
@@ -1334,11 +1366,11 @@ class PlanningJobManager:
                 raise SolFailure("PROJECT_NOT_FOUND", "Planning requires an open portable project.")
             job_dir.mkdir(parents=True, exist_ok=False)
             input_hash = canonical_hash({key: value for key, value in params.items() if key != "jobId"})
-            doctor = check_codex()
+            doctor = check_engine(model)
             execution = {
                 "schemaVersion": 1, "executionId": f"execution_{uuid4().hex}", "jobId": job.job_id,
                 "runId": params["runId"], "projectId": params["projectId"], "checkpoint": checkpoint,
-                "adapter": ADAPTER, "model": model, "reasoningEffort": reasoning_effort,
+                "adapter": adapter_for_model(model), "model": model, "reasoningEffort": reasoning_effort,
                 "cliVersion": str(doctor.get("version") or "unknown"),
                 "sessionId": params.get("sessionId"), "status": "running", "startedAt": started,
                 "inputHash": input_hash, "resumeMode": "same-session" if params.get("sessionId") else "new-session",
@@ -1370,16 +1402,16 @@ class PlanningJobManager:
                 else "planning-checkpoint-proposal.schema.json"
             )
             try:
-                codex_run = run_codex_json(
+                codex_run = run_engine_json(
                     prompt, job_dir, SCHEMA_ROOT / output_schema, job.cancelled,
                     params.get("sessionId"), model=model, reasoning_effort=reasoning_effort,
                     process_hook=hook,
                 )
             except SolFailure as first:
-                if checkpoint != "production" or not params.get("sessionId") or first.code != "CODEX_SESSION_UNAVAILABLE":
+                if checkpoint != "production" or not params.get("sessionId") or first.code not in SESSION_UNAVAILABLE_CODES:
                     raise
                 fallback_dir = job_dir / "fresh-context"
-                codex_run = run_codex_json(
+                codex_run = run_engine_json(
                     prompt, fallback_dir, SCHEMA_ROOT / output_schema, job.cancelled,
                     model=model, reasoning_effort=reasoning_effort, process_hook=hook,
                 )
@@ -1389,8 +1421,19 @@ class PlanningJobManager:
                 "checkpoint": checkpoint, "stage": f"{checkpoint}-validating",
             }))
             if checkpoint == "code":
-                proposal = materialize_scene_code(params, codex_run.result)
+                proposal, findings = materialize_scene_code(params, codex_run.result)
                 (job_dir / "proposal.json").write_text(json.dumps(proposal, indent=2, ensure_ascii=False), encoding="utf-8")
+                # RE-12: the gate's result travels with the proposal, so the
+                # warnings reach the composer as advisory evidence even when
+                # nothing blocked (FR-127).
+                (job_dir / "scene-code-findings.json").write_text(
+                    json.dumps(findings, indent=2, ensure_ascii=False), encoding="utf-8"
+                )
+                if findings.get("findings"):
+                    self._emit(event(job.request_id, "stage", {
+                        "jobId": job.job_id, "kind": "planning", "runId": params["runId"],
+                        "checkpoint": checkpoint, "stage": "static-validation-warnings",
+                    }))
             elif checkpoint == "interview":
                 staged = materialize_interview(params, codex_run)
                 staged_path.write_text(json.dumps(staged, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -1409,6 +1452,11 @@ class PlanningJobManager:
             self._emit(event(job.request_id, "waitingApproval", result))
             self._emit(event(job.request_id, "completed", result))
         except (SolFailure, ComposerFailure) as exc:
+            gate_findings = getattr(exc, "findings", None)
+            if isinstance(gate_findings, dict):
+                (job_dir / "scene-code-findings.json").write_text(
+                    json.dumps(gate_findings, indent=2, ensure_ascii=False), encoding="utf-8"
+                )
             self._record_failure(execution_path, params, job, checkpoint, started, exc)
             result = {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint}
             if exc.code == "CANCELLED":
@@ -1447,8 +1495,8 @@ class PlanningJobManager:
         payload = {
             "schemaVersion": 1, "executionId": f"execution_{uuid4().hex}", "jobId": job.job_id,
             "runId": params["runId"], "projectId": params["projectId"], "checkpoint": checkpoint,
-            "adapter": ADAPTER, "model": model, "reasoningEffort": reasoning_effort,
-            "cliVersion": str(check_codex().get("version") or "unknown"),
+            "adapter": adapter_for_model(model), "model": model, "reasoningEffort": reasoning_effort,
+            "cliVersion": str(check_engine(model).get("version") or "unknown"),
             "sessionId": params.get("sessionId"), "status": status, "startedAt": started, "completedAt": utc_now(),
             "inputHash": canonical_hash({key: value for key, value in params.items() if key != "jobId"}),
             "resumeMode": "same-session" if params.get("sessionId") else "new-session",

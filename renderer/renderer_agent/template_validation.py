@@ -10,15 +10,10 @@ from renderer_agent.scene_analysis import detect_scene_classes
 _ALLOWED_TEMPLATE_MODULES = {"manim", "math", "random", "itertools", "functools", "statistics"}
 
 
-def validate_template_scene(
-    code: Any,
-    class_name: Any,
-    *,
-    additional_allowed_modules: set[str] | None = None,
-) -> dict[str, Any]:
+def validate_template_scene(code: Any, class_name: Any) -> dict[str, Any]:
     if not isinstance(code, str) or not isinstance(class_name, str):
         raise ValueError("Template validation requires code and className strings.")
-    allowed_modules = _ALLOWED_TEMPLATE_MODULES | (additional_allowed_modules or set())
+    allowed_modules = _ALLOWED_TEMPLATE_MODULES
     detection = detect_scene_classes(code)
     issues = validate_scene_code(code, class_name)
     if detection["syntaxError"] is None:

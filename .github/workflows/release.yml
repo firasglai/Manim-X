@@ -18,6 +18,12 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # Installers and `latest.json` are published here so that installed builds can
+  # fetch updates without credentials. Must match `plugins.updater.endpoints`
+  # in tauri.conf.json.
+  RELEASE_REPOSITORY: firasglai/Manim-X-releases
+
 jobs:
   build:
     name: Build ${{ matrix.label }}
@@ -49,7 +55,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.13"
 
       - name: Install JavaScript dependencies
         run: pnpm install --frozen-lockfile
@@ -88,9 +94,23 @@ jobs:
           cargo clippy --all-targets --all-features -- -D warnings
           cargo test
 
+      # `uv` ships as a bundled resource so a client's first run provisions
+      # Python without a GitHub round-trip. The version and SHA-256 are pinned
+      # in python_runtime.rs; the script reads them from there and verifies the
+      # download before unpacking it.
+      - name: Fetch the bundled uv
+        shell: pwsh
+        run: ./scripts/fetch-uv.ps1
+
       # tauri.conf.json sets bundle.targets to "all", which on Windows
       # produces both the NSIS .exe installer and the .msi.
       - name: Build desktop bundle
+        # `createUpdaterArtifacts` makes the bundler emit a detached `.sig` for
+        # the NSIS installer. The key lives only in repository secrets; it was
+        # generated without a password, so the password variable is empty.
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: pnpm tauri:build
 
       - name: Collect installers
@@ -101,11 +121,51 @@ jobs:
           bundle_root="apps/desktop/src-tauri/target/release/bundle"
           find "$bundle_root" -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.sig' \) \
             -exec cp {} release-artifacts/ \;
+          # The updater resolves assets by URL and GitHub rewrites spaces in
+          # asset names to dots. Rename now so the manifest and the uploaded
+          # asset cannot disagree.
+          for file in release-artifacts/*\ *; do
+            [ -e "$file" ] || continue
+            mv "$file" "$(echo "$file" | tr ' ' '.')"
+          done
           if [ -z "$(ls -A release-artifacts)" ]; then
             echo "::error::No installers were produced under $bundle_root."
             exit 1
           fi
           ls -la release-artifacts
+
+      # The updater endpoint is a static `latest.json` published beside the
+      # installers. Without it an installed build has nothing to check against.
+      - name: Write updater manifest
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          installer=$(ls release-artifacts/*x64-setup.exe)
+          signature_file="${installer}.sig"
+          if [ ! -f "$signature_file" ]; then
+            echo "::error::No signature was produced for $installer. Check that TAURI_SIGNING_PRIVATE_KEY is set."
+            exit 1
+          fi
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const [installer, signatureFile, version, tag, repository] = process.argv.slice(1);
+            const manifest = {
+              version,
+              pub_date: new Date().toISOString(),
+              notes: `See the ${tag} release notes.`,
+              platforms: {
+                "windows-x86_64": {
+                  signature: fs.readFileSync(signatureFile, "utf8").trim(),
+                  url: `https://github.com/${repository}/releases/download/${tag}/${path.basename(installer)}`,
+                },
+              },
+            };
+            fs.writeFileSync("release-artifacts/latest.json", JSON.stringify(manifest, null, 2) + require("os").EOL);
+          ' "$installer" "$signature_file" "$version" "$GITHUB_REF_NAME" "$RELEASE_REPOSITORY"
+          cat release-artifacts/latest.json
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -118,6 +178,20 @@ jobs:
       # Published as a draft so release notes are written deliberately rather
       # than auto-generated. Pre-release is inferred from a `-` in the tag
       # (v1.0.0-rc.1), so release candidates never look like stable builds.
+      # Release assets on a private repository are not anonymously fetchable, so
+      # the updater could never read them. Artifacts go to a public channel repo
+      # instead; the source stays private. See RELEASING.md, "Option B".
+      - name: Verify the release channel token is present
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+        run: |
+          if [ -z "${RELEASE_REPO_TOKEN:-}" ]; then
+            echo "::error::RELEASE_REPO_TOKEN is not set. Create a fine-grained token whose repository access includes ${{ env.RELEASE_REPOSITORY }} and whose Repository permissions grant 'Contents: Read and write', then add it as a repository secret. Without it the installers cannot be published where the updater can reach them."
+            exit 1
+          fi
+
       - name: Publish draft GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
@@ -127,6 +201,8 @@ jobs:
           name: Manim X ${{ github.ref_name }}
           files: release-artifacts/*
           fail_on_unmatched_files: true
+          repository: ${{ env.RELEASE_REPOSITORY }}
+          token: ${{ secrets.RELEASE_REPO_TOKEN }}
           body: |
             <!-- Replace this before publishing. See RELEASING.md. -->
 
@@ -140,5 +216,9 @@ jobs:
             will warn about an unsigned application: choose **More info** →
             **Run anyway**.
 
-            Requires Python 3.11+, FFmpeg and a LaTeX distribution on the
-            machine. See the README for prerequisites.
+            On first launch the app provisions its own Python 3.13, Manim CE
+            0.22.0 and FFmpeg into its application data folder — roughly 400 MB,
+            downloaded once. Your system Python is left alone.
+
+            LaTeX is a separate, optional prerequisite: install MiKTeX or TeX
+            Live only for scenes that render equations.

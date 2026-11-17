@@ -73,7 +73,7 @@ PDF/OCR ingestion, multi-file LaTeX, URL fetching, embeddings, vector databases,
 
 ## Open-source boundary
 
-Generative Manim and Math-To-Manim remain commit-pinned methodology references, not runtime dependencies. BM25S 0.3.10 is confined to derived local lexical indexes. Physics tasks may additionally declare the application-owned `manim-physics` 0.4.0 capability; planning must approve it, code validation permits only the `manim_physics` import, dependency checks diagnose it separately, and baseline rendering remains available without it. Because upstream metadata targets Manim 0.18.x, the bounded compatibility installer preserves EVS's application-owned ManimCE 0.20.1 rather than resolving a downgrade. The bundled templates are original EVS work. See [decision records](decisions/README.md) and [open-source references](open-source-references.md).
+Generative Manim and Math-To-Manim remain commit-pinned methodology references, not runtime dependencies. BM25S 0.3.10 is confined to derived local lexical indexes. No third-party Manim plugin is available to any category: code validation allows `manim`, `math`, `random`, `itertools`, `functools` and `statistics` only, with no capability exception. A Physics scene computes its own motion in Python (Decision 0033, which retired the `manim-physics` capability of Decision 0015). The bundled templates are original EVS work. See [decision records](decisions/README.md) and [open-source references](open-source-references.md).
 
 ## Global AI reference templates
 

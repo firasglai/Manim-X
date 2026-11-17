@@ -9,13 +9,13 @@ from renderer_agent.dependency_check import check_dependencies
 from renderer_agent.jobs import RenderJobManager
 from renderer_agent.protocol import AgentError, completed, failed
 from renderer_agent.scene_analysis import detect_scene_classes
+from renderer_agent.static_gate import validate_scene_code_statically
 from renderer_agent.template_validation import validate_template_scene
 from renderer_agent.planning.validation import validate_artifact, validate_artifact_chain, validate_run
 from renderer_agent.planning.sol import PlanningJobManager, check_codex
+from renderer_agent.planning.claude_code import check_claude_code
 from renderer_agent.planning.latex_retrieval import LatexRetrievalFailure, prepare_latex_retrieval
-from renderer_agent.local_env import load_local_env
 from renderer_agent.model_health import probe_model_health
-from renderer_agent.visual_qa import VisualQaJobManager, visual_critic_status
 
 
 class JsonlWriter:
@@ -45,7 +45,6 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
     writer = JsonlWriter(output_stream)
     jobs = RenderJobManager(writer.emit)
     planning = PlanningJobManager(writer.emit)
-    visual_qa = VisualQaJobManager(writer.emit)
     try:
         for raw_line in input_stream:
             line = raw_line.strip()
@@ -68,6 +67,8 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                         params.get("code") if isinstance(params, dict) else None,
                         params.get("className") if isinstance(params, dict) else None,
                     )))
+                elif method == "validateSceneCodeStatically":
+                    writer.emit(completed(request_id, validate_scene_code_statically(params if isinstance(params, dict) else None)))
                 elif method == "validatePlanningArtifact":
                     writer.emit(completed(request_id, validate_artifact(params.get("artifact") if isinstance(params, dict) else None)))
                 elif method == "validatePlanningChain":
@@ -76,8 +77,8 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                     writer.emit(completed(request_id, validate_run(params.get("run") if isinstance(params, dict) else None)))
                 elif method == "checkCodex":
                     writer.emit(completed(request_id, check_codex()))
-                elif method == "getVisualCriticStatus":
-                    writer.emit(completed(request_id, visual_critic_status()))
+                elif method == "checkClaudeCode":
+                    writer.emit(completed(request_id, check_claude_code()))
                 elif method == "probeModelHealth":
                     writer.emit(completed(request_id, probe_model_health(params)))
                 elif method == "prepareLatexRetrieval":
@@ -90,12 +91,6 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                     writer.emit(completed(request_id, planning.cancel(params["jobId"])))
                 elif method == "renderScene":
                     jobs.submit(request_id, params)
-                elif method == "runVisualQa":
-                    visual_qa.submit(request_id, params)
-                elif method == "cancelVisualQa":
-                    if not isinstance(params, dict) or not isinstance(params.get("runId"), str):
-                        raise ValueError("cancelVisualQa requires a runId string.")
-                    writer.emit(completed(request_id, visual_qa.cancel(params["runId"])))
                 elif method == "exportProject":
                     jobs.submit_export(request_id, params)
                 elif method == "renderSequencePreview":
@@ -116,7 +111,6 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                 elif method == "shutdown":
                     planning.shutdown()
                     jobs.shutdown()
-                    visual_qa.shutdown()
                     writer.emit(completed(request_id, {"stopped": True}))
                     break
                 else:
@@ -134,7 +128,6 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
     finally:
         planning.shutdown()
         jobs.shutdown()
-        visual_qa.shutdown()
     return 0
 
 
@@ -145,6 +138,5 @@ def main() -> int:
         sys.stdin.reconfigure(encoding="utf-8", errors="strict")
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="strict")
-    load_local_env()
     return run(sys.stdin, sys.stdout)
 

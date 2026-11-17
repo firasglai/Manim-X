@@ -13,7 +13,7 @@ The scene specification includes a numbered phase plan, normalized spatial areas
 
 A timeline target list contains every object affected by the action, not a declaration that every target is dominant. In comparisons, keep the principal subject focal and classify additional curves, equations, labels or variants as supporting unless the approved style explicitly permits a second dominant comparison object.
 
-`runtimeCapabilities` is application-owned. It is empty unless a Physics-category task genuinely needs `manim-physics`; no other category or package is permitted. Declaring the capability does not install it and does not authorize network, files, processes or arbitrary imports.
+`runtimeCapabilities` is application-owned and always empty. No third-party package is available to any category, Physics included: a physical process is specified as hand-computed motion — positions, velocities and collisions derived in Python and animated with ordinary Manim.
 
 ## Quality rubric
 Every target exists, timing is bounded, assets are project-relative, formulas match the dossier, motion recipes resolve to the style charter, no timeline step exceeds the approved dominant-object limit, completed ideas include readable holds, obsolete layers have explicit lifecycle behavior, storyboard coverage is complete, and acceptance checks are observable.

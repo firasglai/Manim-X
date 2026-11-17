@@ -1,6 +1,6 @@
 # Decision records
 
-Create a dated Markdown file here only when implementation intentionally diverges from the canonical PRD. Include context, decision, consequences, and affected requirement IDs, then link it from `docs/implementation-ledger.md`.
+Create a dated Markdown file here when implementation intentionally diverges from the canonical PRD, and when a decision or an open question the PRD depends on is not settled by the PRD itself. Include context, decision, consequences, and affected requirement IDs, then link it from `docs/implementation-ledger.md`.
 
 ## Accepted records
 
@@ -18,17 +18,32 @@ Create a dated Markdown file here only when implementation intentionally diverge
 - [0012: Compact sidebar scene deletion](0012-compact-sidebar-scene-delete.md)
 - [0013: Application-owned LaTeX source pack and lexical-first retrieval](0013-application-owned-latex-source-pack-and-lexical-retrieval.md)
 - [0014: Minimal shell hides Timeline and ProjectBar](0014-minimal-shell-hides-timeline-and-project-bar.md)
-- [0015: Structured visual language and bounded Manim Physics capability](0015-visual-language-and-physics-capability.md)
+- [0015: Structured visual language and bounded Manim Physics capability](0015-visual-language-and-physics-capability.md) — the physics capability was retired by [0033](0033-retire-the-manim-physics-capability.md)
 - [0016: Recoverable draft-chat deletion](0016-recoverable-draft-chat-deletion.md)
 - [0017: Code-only follow-ups for completed generated scenes](0017-code-only-scene-follow-ups.md)
-- [0018: Experimental render-aware visual QA critic](0018-render-aware-visual-qa-critic.md)
 - [0019: Pinned Preview moments on Sol/Terra code follow-ups](0019-sol-terra-pinned-follow-up-frames.md)
 - [0020: Chat hides Manim source](0020-chat-hides-manim-source.md)
 - [0022: Conversational Plan mode before typed artifacts](0022-conversational-plan-mode.md)
 - [0023: User-initiated global reference video preview](0023-reference-template-video-preview.md)
 - [0025: Scene-owned files use the operating-system trash](0025-scene-files-use-os-trash.md)
 - [0028: Tagged release channel and private-repository client distribution](0028-release-channel-and-client-distribution.md)
+- [0030: Bounded first-run probing, a component stepper, and bundled `uv`](0030-bounded-first-run-setup-and-bundled-uv.md)
+- [0031: ManimCE 0.22.0 and a Python 3.13 floor](0031-manim-0-22-and-python-3-13-floor.md)
+- [0032: Retire the visual QA critic, keep pin-current-frame](0032-retire-the-visual-qa-critic.md)
+- [0033: Retire the manim-physics capability; Physics scenes compute their own motion](0033-retire-the-manim-physics-capability.md)
+- [0038: A0 gate 5 is assumed, not measured; the install probe and the ManimCE fallback carry the risk](0038-gate-5-client-device-assumption.md)
+
+## Open — awaiting a decision
+
+- [0036: The licensing position of the provisioned ManimGX wheel](0036-manimgx-wheel-licensing-position.md) — decides nothing; blocks A1 implementation and distribution until the application owner answers it
+
+## Superseded
+
+- [0018: Experimental render-aware visual QA critic](0018-render-aware-visual-qa-critic.md) — superseded by [0032](0032-retire-the-visual-qa-critic.md)
 
 ## Specified, not yet implemented
 
 - [0024: Project soundtrack and sequence layout](0024-project-soundtrack-and-sequence-layout.md)
+- [0034: A pre-render static validation gate, generated per pinned Manim version](0034-pre-render-static-validation-gate.md)
+- [0035: Project-scoped educational planning, amending Decision 0003 on stage ownership and gate placement](0035-project-scoped-educational-planning.md)
+- [0037: An unsupported ManimGX constructor keyword is a warning, not a blocker](0037-manimgx-unknown-keyword-severity.md)

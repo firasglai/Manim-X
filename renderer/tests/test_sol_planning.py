@@ -247,14 +247,14 @@ def test_output_language_is_bounded_and_defaults_to_english():
 
 def test_checkpoint_prompt_exposes_the_application_owned_manim_pin():
     request = params()
-    request["engineVersion"] = "0.20.1"
+    request["engineVersion"] = "0.22.0"
     payload = json.loads(build_checkpoint_prompt(request, "production"))
-    assert payload["engineVersion"] == "0.20.1"
+    assert payload["engineVersion"] == "0.22.0"
     assert "resources.manimVersion must equal engineVersion exactly" in " ".join(payload["rules"])
 
 
 def test_project_manim_version_rejects_a_project_outside_the_evs_pin():
-    with pytest.raises(SolFailure, match="requires Manim 0.20.1") as failure:
+    with pytest.raises(SolFailure, match="requires Manim 0.22.0") as failure:
         project_manim_version({"engineVersion": "0.19.1"})
     assert failure.value.code == "PROJECT_MANIM_VERSION_UNSUPPORTED"
 
@@ -488,7 +488,7 @@ def phased_content() -> dict[str, object]:
             {"step": 1, "phaseNumber": 1, "action": "show", "targetIds": ["tree"], "seconds": 4, "motionRecipe": "guided-reveal", "lifecycle": "enter", "relationship": "Introduce the focal structure."},
             {"step": 2, "phaseNumber": 2, "action": "transform", "targetIds": ["tree"], "seconds": 6, "motionRecipe": "cause-effect-transform", "lifecycle": "transform", "relationship": "Show how the structure changes."},
         ],
-        "resources": {"assets": [], "typographyRoles": ["headline", "mathPrimary"], "colorAliases": [{"constantName": "PERM_COLOR", "themeToken": "primary"}], "manimVersion": "0.20.1", "requiresLatex": True, "runtimeCapabilities": []},
+        "resources": {"assets": [], "typographyRoles": ["headline", "mathPrimary"], "colorAliases": [{"constantName": "PERM_COLOR", "themeToken": "primary"}], "manimVersion": "0.22.0", "requiresLatex": True, "runtimeCapabilities": []},
         "constraints": ["Stay inside safe bounds."],
         "acceptanceChecks": ["All phases are visible."],
     }
@@ -497,25 +497,27 @@ def phased_content() -> dict[str, object]:
 def test_phased_scene_validation_enforces_duration_references_resources_and_theme() -> None:
     from renderer_agent.planning.sol import validate_phased_scene_spec
     style = {"content": {"layout": {"safeMarginPercent": 5, "rules": ["safe"]}, "palette": {"tokens": [{"id": "primary", "label": "Primary", "color": "#3366FF"}]}}}
-    validate_phased_scene_spec(phased_content(), 10, style, "0.20.1")
+    validate_phased_scene_spec(phased_content(), 10, style, "0.22.0")
     with pytest.raises(SolFailure, match="must include"):
-        validate_phased_scene_spec({"timeline": []}, 10, style, "0.20.1", required=True)
+        validate_phased_scene_spec({"timeline": []}, 10, style, "0.22.0", required=True)
     invalid = phased_content()
     invalid["phases"][1]["phaseNumber"] = 3
     with pytest.raises(SolFailure, match="contiguous"):
-        validate_phased_scene_spec(invalid, 10, style, "0.20.1")
+        validate_phased_scene_spec(invalid, 10, style, "0.22.0")
     invalid = phased_content()
     invalid["resources"]["manimVersion"] = "0.19.1"
     with pytest.raises(SolFailure, match="requested Manim 0.19.1"):
-        validate_phased_scene_spec(invalid, 10, style, "0.20.1")
-    stamp_scene_spec_manim_version(invalid, "0.20.1")
-    assert invalid["resources"]["manimVersion"] == "0.20.1"
-    validate_phased_scene_spec(invalid, 10, style, "0.20.1")
+        validate_phased_scene_spec(invalid, 10, style, "0.22.0")
+    stamp_scene_spec_manim_version(invalid, "0.22.0")
+    assert invalid["resources"]["manimVersion"] == "0.22.0"
+    validate_phased_scene_spec(invalid, 10, style, "0.22.0")
     physics = phased_content()
     physics["resources"]["runtimeCapabilities"] = ["manim-physics"]
-    with pytest.raises(SolFailure, match="Physics-category"):
-        validate_phased_scene_spec(physics, 10, style, "0.20.1", video_category="Math")
-    validate_phased_scene_spec(physics, 10, style, "0.20.1", video_category="Physics")
+    for category in ("Math", "Physics"):
+        with pytest.raises(SolFailure, match="No runtime capability is available"):
+            validate_phased_scene_spec(physics, 10, style, "0.22.0", video_category=category)
+    physics["resources"]["runtimeCapabilities"] = []
+    validate_phased_scene_spec(physics, 10, style, "0.22.0", video_category="Physics")
 
 
 def test_scene_area_edges_are_boundedly_normalized_but_invalid_areas_still_fail() -> None:
@@ -548,7 +550,7 @@ def test_excess_focal_comparison_objects_are_demoted_without_losing_targets() ->
     assert normalize_scene_spec_dominant_roles(comparison, style) == ["taylor_1", "taylor_3"]
     assert comparison["timeline"][0]["targetIds"] == original_targets
     assert [item["styleRole"] for item in comparison["objects"]] == ["focal", "supporting", "supporting"]
-    validate_phased_scene_spec(comparison, 10, style, "0.20.1", required=True)
+    validate_phased_scene_spec(comparison, 10, style, "0.22.0", required=True)
 
 
 def test_production_prompt_explains_focal_roles_for_comparison_targets() -> None:
@@ -569,7 +571,7 @@ def test_materialized_scene_spec_uses_the_manim_pin_and_normalizes_focal_collisi
         "operation": "modify",
         "targetSceneId": "scene_001",
         "durationSeconds": 10,
-        "engineVersion": "0.20.1",
+        "engineVersion": "0.22.0",
         "styleMode": "bootstrap",
     })
     educational_run = run(
@@ -607,7 +609,7 @@ def test_materialized_scene_spec_uses_the_manim_pin_and_normalizes_focal_collisi
     request.update({"checkpoint": "production", "currentArtifacts": educational["artifacts"]})
     production = materialize_checkpoint(request, production_run, "production")
     materialized = next(item for item in production["artifacts"] if item["artifactType"] == "scene-spec")
-    assert materialized["content"]["resources"]["manimVersion"] == "0.20.1"
+    assert materialized["content"]["resources"]["manimVersion"] == "0.22.0"
     assert materialized["content"]["timeline"][0]["targetIds"] == ["tree", "taylor_curve"]
     assert materialized["content"]["objects"][1]["styleRole"] == "supporting"
     assert any(item.startswith("COMPOSITION_NORMALIZED:") for item in production["limitations"])

@@ -489,6 +489,7 @@ fn io_error(error: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::python_runtime;
 
     struct TestRoot(PathBuf);
     impl TestRoot {
@@ -513,12 +514,22 @@ mod tests {
         let project = temp.0.join("project");
         fs::create_dir(&project).unwrap();
         let library = initialize(&project).unwrap();
-        let first = snapshot(&project, Some(&library), "0.20.1", "16:9");
+        let first = snapshot(
+            &project,
+            Some(&library),
+            python_runtime::MANIM_VERSION,
+            "16:9",
+        );
         assert!(first.errors.is_empty());
         assert_eq!(first.templates.len(), 2);
         let moved = temp.0.join("moved-project");
         fs::rename(&project, &moved).unwrap();
-        let reopened = snapshot(&moved, Some(&library), "0.20.1", "16:9");
+        let reopened = snapshot(
+            &moved,
+            Some(&library),
+            python_runtime::MANIM_VERSION,
+            "16:9",
+        );
         assert_eq!(reopened.templates.len(), 2);
         assert_eq!(
             reopened.library.unwrap().manifest_hash,
@@ -547,19 +558,27 @@ mod tests {
             b"tampered",
         )
         .unwrap();
-        assert!(!snapshot(&source_project, Some(&library), "0.20.1", "16:9")
-            .errors
-            .is_empty());
+        assert!(!snapshot(
+            &source_project,
+            Some(&library),
+            python_runtime::MANIM_VERSION,
+            "16:9"
+        )
+        .errors
+        .is_empty());
 
         let missing_project = temp.0.join("missing");
         fs::create_dir(&missing_project).unwrap();
         let missing_library = initialize(&missing_project).unwrap();
         fs::remove_file(missing_project.join("templates/equation-reveal/scene.py")).unwrap();
-        assert!(
-            !snapshot(&missing_project, Some(&missing_library), "0.20.1", "16:9")
-                .errors
-                .is_empty()
-        );
+        assert!(!snapshot(
+            &missing_project,
+            Some(&missing_library),
+            python_runtime::MANIM_VERSION,
+            "16:9"
+        )
+        .errors
+        .is_empty());
 
         let duplicate_project = temp.0.join("duplicate");
         fs::create_dir(&duplicate_project).unwrap();
@@ -574,7 +593,7 @@ mod tests {
         assert!(!snapshot(
             &duplicate_project,
             Some(&duplicate_library),
-            "0.20.1",
+            python_runtime::MANIM_VERSION,
             "16:9"
         )
         .errors
@@ -601,7 +620,7 @@ mod tests {
         assert!(!snapshot(
             &traversal_project,
             Some(&traversal_library),
-            "0.20.1",
+            python_runtime::MANIM_VERSION,
             "16:9"
         )
         .errors
@@ -619,9 +638,14 @@ mod tests {
         let bytes = serde_json::to_vec_pretty(&manifest).unwrap();
         fs::write(&manifest_path, &bytes).unwrap();
         library.manifest_hash = sha256(&bytes);
-        assert!(!snapshot(&temp.0, Some(&library), "0.20.1", "16:9")
-            .errors
-            .is_empty());
+        assert!(!snapshot(
+            &temp.0,
+            Some(&library),
+            python_runtime::MANIM_VERSION,
+            "16:9"
+        )
+        .errors
+        .is_empty());
     }
 
     #[test]
@@ -630,7 +654,12 @@ mod tests {
         let library = initialize(&temp.0).unwrap();
         let engine = snapshot(&temp.0, Some(&library), "0.19.0", "16:9");
         assert!(engine.templates.iter().all(|item| !item.compatible));
-        let aspect = snapshot(&temp.0, Some(&library), "0.20.1", "4:3");
+        let aspect = snapshot(
+            &temp.0,
+            Some(&library),
+            python_runtime::MANIM_VERSION,
+            "4:3",
+        );
         assert!(aspect.templates.iter().all(|item| !item.compatible));
     }
 }

@@ -153,3 +153,132 @@ def test_media_duration_probe_is_bounded_argument_array_and_filters_environment(
     assert observed["command"][0] == "ffprobe"
     assert observed["command"][-1] == str(video)
     assert observed["kwargs"]["shell"] is False
+
+
+def queued(project: Path, scene: Path, class_name: str = "Demo"):
+    return parse_job("request-gate", {
+        "projectPath": str(project),
+        "sceneId": "scene-1",
+        "codePath": str(scene),
+        "className": class_name,
+        "mode": "preview",
+        "jobId": "job-gate",
+    })
+
+
+def test_static_validation_blocks_a_keyword_typo_before_the_render_cache(tmp_path):
+    """RE-12 / FR-127: the gate runs ahead of the RE-11 cache."""
+    pytest.importorskip("manim")
+    from renderer_agent.jobs import static_validation
+
+    project, scene = make_project(tmp_path)
+    scene.write_text(
+        "from manim import *\n\n"
+        "class Demo(Scene):\n"
+        "    def construct(self):\n"
+        "        circle = Circle(fill_colour=BLUE)\n"
+        "        self.add(circle)\n"
+        "        self.play(Create(circle))\n"
+        "        self.wait(1)\n",
+        encoding="utf-8",
+    )
+    gate = static_validation(queued(project, scene))
+    assert gate is not None and gate.blocked
+    finding = gate.blocking_findings()[0]
+    assert finding["ruleId"] == "CODE_UNKNOWN_KEYWORD"
+    assert finding["suggestion"] == "fill_color"
+    # The failure is reported with the RE-09 category the render itself would
+    # have produced, so the host's existing repair path still recognises it.
+    assert gate.render_error_category() == "PYTHON_RUNTIME_ERROR"
+
+
+def test_static_validation_leaves_the_import_allowlist_out_of_scope(tmp_path):
+    """A hand-edited project scene is not newly rejected for a working import."""
+    pytest.importorskip("manim")
+    from renderer_agent.jobs import static_validation
+
+    project, scene = make_project(tmp_path)
+    scene.write_text(
+        "from manim import *\n"
+        "import numpy as np\n\n"
+        "class Demo(Scene):\n"
+        "    def construct(self):\n"
+        "        self.wait(float(np.pi))\n",
+        encoding="utf-8",
+    )
+    gate = static_validation(queued(project, scene))
+    assert gate is not None
+    assert not gate.blocked
+    assert gate.findings == []
+
+
+def test_static_validation_never_stops_a_render_when_it_cannot_run(tmp_path, monkeypatch):
+    project, scene = make_project(tmp_path)
+    job = queued(project, scene)
+    scene.unlink()
+    from renderer_agent import jobs as jobs_module
+
+    assert jobs_module.static_validation(job) is None
+
+    scene.write_text("from manim import *\nclass Demo(Scene):\n    def construct(self):\n        self.wait(1)\n", encoding="utf-8")
+
+    def exploded(*args, **kwargs):
+        raise RuntimeError("the gate itself failed")
+
+    monkeypatch.setattr(jobs_module, "run_gate", exploded)
+    assert jobs_module.static_validation(job) is None
+
+
+def test_a_blocked_scene_never_reaches_the_renderer(tmp_path, monkeypatch):
+    """End to end through the queue: the render subprocess is never started."""
+    pytest.importorskip("manim")
+    import renderer_agent.jobs as jobs_module
+
+    project, scene = make_project(tmp_path)
+    scene.write_text(
+        "from manim import *\n\n"
+        "class Demo(Scene):\n"
+        "    def construct(self):\n"
+        "        circle = Circle(fill_colour=BLUE)\n"
+        "        self.add(circle)\n"
+        "        self.play(Create(circle))\n"
+        "        self.wait(1)\n",
+        encoding="utf-8",
+    )
+    rendered: list[str] = []
+
+    class NeverRenders:
+        def render(self, request):
+            rendered.append(request.class_name)
+            raise AssertionError("the gate let a blocking defect reach the renderer")
+
+        def cancel(self):
+            return None
+
+    monkeypatch.setattr(jobs_module, "RenderController", NeverRenders)
+    monkeypatch.setenv("EVS_SKIP_GATE_WARMUP", "1")
+
+    messages: list[dict] = []
+    manager = RenderJobManager(messages.append)
+    try:
+        manager.submit("request-blocked", {
+            "projectPath": str(project),
+            "sceneId": "scene-1",
+            "codePath": str(scene),
+            "className": "Demo",
+            "mode": "preview",
+            "jobId": "job-blocked",
+        })
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            if any(message.get("event") == "failed" for message in messages):
+                break
+            time.sleep(0.05)
+    finally:
+        manager.shutdown()
+
+    assert rendered == []
+    failure = next(message for message in messages if message.get("event") == "failed")
+    assert failure["error"]["category"] == "PYTHON_RUNTIME_ERROR"
+    assert "fill_colour" in failure["error"]["message"]
+    assert failure["error"]["evidence"]["status"] == "blocked"

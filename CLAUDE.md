@@ -38,14 +38,13 @@ Hard rules:
 - Preview cache identity includes code + class + mode/preset + Manim version + asset metadata. A later failure never overwrites the last successful preview.
 - Planning artifacts are immutable revisions; edits propagate staleness and revoke gates. Approvals freeze exact revisions. `planning/tasks/<taskId>/task.json` is the sole authoritative task manifest; `latest.json` is a navigation pointer only.
 - Reference templates are compile-time Rust resources resolved by application-owned ID, distinct from the portable project template pack under `templates/`.
-- `manim-physics` is an application-owned capability installed via `renderer/scripts/install-physics-capability.ps1` to preserve pinned ManimCE 0.20.1 (upstream metadata targets 0.18.x).
 
 ## Repository layout
 
 - `apps/desktop/` — React + TS + Vite frontend; Tauri Rust host in `src-tauri/`
   - `src-tauri/src/`: `lib.rs` (commands), `agent_manager.rs` (persistent Python session), `project_manager.rs`, `template_library.rs`, `reference_template_library.rs`, `latex_source.rs`, `recent_projects.rs`
 - `renderer/renderer_agent/` — Python agent
-  - `agent.py` (JSONL loop), `jobs.py` (FIFO render queue), `rendering/engine.py`, `exporting.py`, `sequence.py`, `visual_qa.py`, `planning/` (charters, Codex composition), `template_validation.py`, `scene_analysis.py` (AST), `dependency_check.py`, `render_cli.py`
+  - `agent.py` (JSONL loop), `jobs.py` (FIFO render queue), `rendering/engine.py`, `exporting.py`, `sequence.py`, `planning/` (charters, Codex composition), `template_validation.py`, `scene_analysis.py` (AST), `dependency_check.py`, `render_cli.py`
 - `schemas/` — Draft 2020-12 JSON Schemas that are the cross-process contracts
 - `charters/` — 6 specialist Markdown charters + Phase 7 composer manifest (hashed)
 - `templates/` — bundled default project pack + global reference scenes
@@ -111,4 +110,4 @@ CLI render of the sample scene:
 
 ## Prerequisites
 
-Node 20+, pnpm 10, Rust stable, Python 3.11+, FFmpeg, LaTeX distribution (for LaTeX scenes), Codex CLI 0.144.4–0.x (see `docs/phase5-codex-setup.md`). Windows also needs MSVC Build Tools + WebView2. ManimCE 0.20.1 is pinned inside `.venv`. Visual QA reads `OPENROUTER_API_KEY` from repo-root `.env` (see `.env.example`); the frontend and Codex/Manim/FFmpeg child processes never inherit it.
+Node 20+, pnpm 10, Rust stable, Python 3.13+, FFmpeg, LaTeX distribution (for LaTeX scenes), Codex CLI 0.144.4–0.x (see `docs/phase5-codex-setup.md`). Windows also needs MSVC Build Tools + WebView2. ManimCE 0.22.0 is pinned inside `.venv`. No component reads a provider API key: planning and composition authenticate through the user's own CLI session under `CODEX_HOME` / `CLAUDE_CONFIG_DIR`.

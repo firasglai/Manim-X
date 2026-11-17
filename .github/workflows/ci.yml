@@ -24,7 +24,33 @@ jobs:
           components: rustfmt, clippy
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.13"
+      # Windows PowerShell 5.1 reads a BOM-less .ps1 as Windows-1252, where the
+      # bytes of a UTF-8 em dash decode to a smart quote the parser accepts as a
+      # string delimiter -- which silently breaks the script. Parsing with the
+      # same host developers run catches that before it reaches anyone.
+      - name: PowerShell scripts parse on Windows PowerShell
+        shell: powershell
+        run: |
+          $failed = $false
+          Get-ChildItem -Path scripts -Filter *.ps1 | ForEach-Object {
+            $errors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errors)
+            if ($errors) {
+              $failed = $true
+              Write-Host "::error file=scripts/$($_.Name)::$($errors[0].Message)"
+            }
+            $bytes = [System.IO.File]::ReadAllBytes($_.FullName)
+            $hasBom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+            $body = if ($hasBom) { $bytes[3..($bytes.Length - 1)] } else { $bytes }
+            if ($body | Where-Object { $_ -ge 128 }) {
+              $failed = $true
+              Write-Host "::error file=scripts/$($_.Name)::Non-ASCII byte outside the BOM. Keep .ps1 files ASCII so they parse whatever encoding the host assumes."
+            }
+          }
+          if ($failed) { exit 1 }
+          Write-Host "All scripts/*.ps1 parse and are ASCII."
+
       - name: Install JavaScript dependencies
         run: pnpm install --frozen-lockfile
       - name: Install Python package

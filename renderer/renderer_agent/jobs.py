@@ -26,6 +26,7 @@ from renderer_agent.exporting import (
 from renderer_agent.protocol import AgentError, completed, event, failed
 from renderer_agent.rendering import RenderController, RenderMode, RenderRequest, compute_render_hash
 from renderer_agent.rendering.engine import build_render_environment, strip_windows_extended_prefix
+from renderer_agent.static_gate import GateResult, gate_summary, run_gate, warm as warm_static_gate
 from renderer_agent.sequence import (
     SequenceClip,
     SequenceSoundtrack,
@@ -104,6 +105,11 @@ class RenderJobManager:
         self._closed = False
         self._worker = threading.Thread(target=self._run, name="render-worker", daemon=True)
         self._worker.start()
+        # The pre-render gate's one-off costs (generating the keyword surface,
+        # building the type checker's cache over ManimCE) are paid here rather
+        # than inside the first render a user asks for.
+        if os.environ.get("EVS_SKIP_GATE_WARMUP") != "1":
+            threading.Thread(target=warm_static_gate, name="static-gate-warmup", daemon=True).start()
 
     def submit(self, request_id: str, params: Any) -> str:
         job = parse_job(request_id, params)
@@ -226,6 +232,21 @@ class RenderJobManager:
                 frame_rate=job.frame_rate,
             )
             try:
+                # RE-12 / FR-127: the gate runs before the RE-11 cache is
+                # consulted, so a blocking defect never reaches the renderer.
+                gate = static_validation(job)
+                if gate is not None and gate.blocked:
+                    first = gate.blocking_findings()[0]
+                    message = failed(job.request_id, AgentError(
+                        gate.render_error_category(),
+                        str(first["message"]),
+                        gate_summary(gate),
+                        line=first.get("line"),
+                        evidence=gate.document,
+                    ))
+                    message["result"] = {"jobId": job.job_id, "sceneId": job.scene_id}
+                    self._emit(message)
+                    continue
                 cache = cached_render(job, request)
                 if cache is not None:
                     self._emit(completed(job.request_id, cache))
@@ -723,6 +744,27 @@ def probe_media_duration_ms(path: Path) -> int | None:
     if not math.isfinite(seconds) or seconds <= 0:
         return None
     return round(seconds * 1000)
+
+
+def static_validation(job: QueuedRender) -> GateResult | None:
+    """Run the pre-render static validation gate over a queued render.
+
+    The FR-086 import allowlist is deliberately left unset here: it is in scope
+    where composed and template scene code is produced, and applying it to a
+    hand-edited project scene would newly reject an import that renders fine.
+    RE-07's banned-construct set still applies, as it did before the gate.
+
+    A gate that cannot run at all must not stop a render, so a failure to read
+    or check the source is reported as no result rather than as a block.
+    """
+    try:
+        code = job.code_path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return None
+    try:
+        return run_gate(code, job.class_name, scene_id=job.scene_id)
+    except Exception:
+        return None
 
 
 def cached_render(job: QueuedRender, request: RenderRequest) -> dict[str, Any] | None:

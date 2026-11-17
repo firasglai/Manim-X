@@ -13,12 +13,12 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::project_manager::ProjectManager;
+use crate::python_runtime;
 
 pub const RENDER_EVENT: &str = "render://job-event";
 pub const EXPORT_EVENT: &str = "export://job-event";
 pub const SEQUENCE_PREVIEW_EVENT: &str = "sequence://job-event";
 pub const PLANNING_EVENT: &str = "planning://job-event";
-pub const VISUAL_QA_EVENT: &str = "visual-qa://job-event";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,9 +46,9 @@ impl AgentManager {
             return Ok(self.status("Renderer agent is already running."));
         }
         self.clear_handles();
-        let renderer_dir = renderer_directory()?;
+        let renderer_dir = renderer_directory(&app)?;
         let mut failures = Vec::new();
-        for candidate in python_candidates(&renderer_dir) {
+        for candidate in python_candidates(&app, &renderer_dir) {
             let mut command = Command::new(&candidate.program);
             command
                 .args(&candidate.leading_args)
@@ -60,6 +60,12 @@ impl AgentManager {
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null());
+            // Manim shells out to FFmpeg by name. When the runtime was
+            // provisioned by this app, FFmpeg came from the `imageio-ffmpeg`
+            // wheel and is not on the machine's PATH, so hand it down.
+            if let Some(ffmpeg_dir) = &candidate.ffmpeg_dir {
+                command.env("PATH", prepend_path(ffmpeg_dir));
+            }
             match command.spawn() {
                 Ok(mut child) => {
                     let stdin = child
@@ -148,12 +154,8 @@ impl AgentManager {
         completed_result(self.request("checkCodex", json!({}), Duration::from_secs(30))?)
     }
 
-    pub fn visual_critic_status(&mut self) -> Result<Value, String> {
-        completed_result(self.request(
-            "getVisualCriticStatus",
-            json!({}),
-            Duration::from_secs(5),
-        )?)
+    pub fn check_claude_code(&mut self) -> Result<Value, String> {
+        completed_result(self.request("checkClaudeCode", json!({}), Duration::from_secs(70))?)
     }
 
     pub fn probe_model_health(&mut self, model: &str) -> Result<Value, String> {
@@ -161,22 +163,6 @@ impl AgentManager {
             "probeModelHealth",
             json!({"model": model}),
             Duration::from_secs(35),
-        )?)
-    }
-
-    pub fn start_visual_qa(&mut self, params: Value) -> Result<Value, String> {
-        let response = self.request("runVisualQa", params, Duration::from_secs(10))?;
-        response
-            .get("result")
-            .cloned()
-            .ok_or("Queued visual QA job omitted its result.".into())
-    }
-
-    pub fn cancel_visual_qa(&mut self, run_id: &str) -> Result<Value, String> {
-        completed_result(self.request(
-            "cancelVisualQa",
-            json!({"runId": run_id}),
-            Duration::from_secs(10),
         )?)
     }
 
@@ -389,7 +375,6 @@ fn spawn_reader(
                     Some("export") => EXPORT_EVENT,
                     Some("sequencePreview") => SEQUENCE_PREVIEW_EVENT,
                     Some("planning") => PLANNING_EVENT,
-                    Some("visualQa") => VISUAL_QA_EVENT,
                     _ => RENDER_EVENT,
                 };
                 if channel == RENDER_EVENT || channel == SEQUENCE_PREVIEW_EVENT {
@@ -406,46 +391,6 @@ fn spawn_reader(
                             ) {
                                 jobs.remove(job_id);
                             }
-                        }
-                    }
-                }
-                if channel == VISUAL_QA_EVENT {
-                    if let Some(run_id) = message.pointer("/result/runId").and_then(Value::as_str) {
-                        if let Ok(mut jobs) = active_render_jobs.lock() {
-                            if matches!(
-                                message.get("event").and_then(Value::as_str),
-                                Some("queued" | "sampling" | "critic_running")
-                            ) {
-                                jobs.insert(run_id.to_owned());
-                            } else if matches!(
-                                message.get("event").and_then(Value::as_str),
-                                Some(
-                                    "passed"
-                                        | "issues_found"
-                                        | "inconclusive"
-                                        | "cancelled"
-                                        | "failed"
-                                )
-                            ) {
-                                jobs.remove(run_id);
-                            }
-                        }
-                    }
-                    if let (Some(task_id), Some(run_id)) = (
-                        message.pointer("/result/taskId").and_then(Value::as_str),
-                        message.pointer("/result/runId").and_then(Value::as_str),
-                    ) {
-                        if let Ok(mut project) = app.state::<Mutex<ProjectManager>>().lock() {
-                            let _ = project.record_visual_qa_event(
-                                task_id,
-                                run_id,
-                                message
-                                    .get("event")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("failed"),
-                                message.pointer("/result/record"),
-                                message.get("error"),
-                            );
                         }
                     }
                 }
@@ -585,7 +530,7 @@ fn spawn_reader(
 fn is_job_event(message: &Value) -> bool {
     if matches!(
         message.pointer("/result/kind").and_then(Value::as_str),
-        Some("planning" | "export" | "visualQa" | "sequencePreview")
+        Some("planning" | "export" | "sequencePreview")
     ) {
         return true;
     }
@@ -629,27 +574,55 @@ fn completed_result(response: Value) -> Result<Value, String> {
 struct PythonCandidate {
     program: String,
     leading_args: Vec<String>,
+    ffmpeg_dir: Option<PathBuf>,
 }
 
-fn python_candidates(renderer_dir: &Path) -> Vec<PythonCandidate> {
+/// Prepend `directory` to this process's `PATH` for a child command.
+fn prepend_path(directory: &Path) -> std::ffi::OsString {
+    let mut value = directory.as_os_str().to_owned();
+    if let Some(existing) = env::var_os("PATH") {
+        #[cfg(windows)]
+        value.push(";");
+        #[cfg(not(windows))]
+        value.push(":");
+        value.push(existing);
+    }
+    value
+}
+
+fn python_candidates(app: &AppHandle, renderer_dir: &Path) -> Vec<PythonCandidate> {
+    let mut candidates = Vec::new();
+    // An interpreter that passed the runtime probe is the only one *known* to
+    // satisfy the agent's imports, and it is the one that carries FFmpeg.
+    if let Some(resolved) = python_runtime::resolve(app) {
+        candidates.push(PythonCandidate {
+            program: resolved.program,
+            leading_args: resolved.leading_args,
+            ffmpeg_dir: resolved.ffmpeg_dir,
+        });
+    }
     if let Ok(program) = env::var("EVS_PYTHON_BIN") {
         if !program.trim().is_empty() {
             return vec![PythonCandidate {
                 program,
                 leading_args: Vec::new(),
+                ffmpeg_dir: None,
             }];
         }
     }
+    // Unprobed fallbacks: the probe can fail for reasons that do not stop the
+    // agent (a slow import, an antivirus hiccup), so still try the obvious
+    // interpreters before giving up.
     let project_root = renderer_dir.parent().unwrap_or(renderer_dir);
     #[cfg(target_os = "windows")]
     let local_python = project_root.join(".venv/Scripts/python.exe");
     #[cfg(not(target_os = "windows"))]
     let local_python = project_root.join(".venv/bin/python");
-    let mut candidates = Vec::new();
     if local_python.is_file() {
         candidates.push(PythonCandidate {
             program: local_python.to_string_lossy().into_owned(),
             leading_args: Vec::new(),
+            ffmpeg_dir: None,
         });
     }
     #[cfg(target_os = "windows")]
@@ -657,10 +630,12 @@ fn python_candidates(renderer_dir: &Path) -> Vec<PythonCandidate> {
         PythonCandidate {
             program: "python".into(),
             leading_args: Vec::new(),
+            ffmpeg_dir: None,
         },
         PythonCandidate {
             program: "py".into(),
             leading_args: vec!["-3".into()],
+            ffmpeg_dir: None,
         },
     ]);
     #[cfg(not(target_os = "windows"))]
@@ -668,20 +643,69 @@ fn python_candidates(renderer_dir: &Path) -> Vec<PythonCandidate> {
         PythonCandidate {
             program: "python3".into(),
             leading_args: Vec::new(),
+            ffmpeg_dir: None,
         },
         PythonCandidate {
             program: "python".into(),
             leading_args: Vec::new(),
+            ffmpeg_dir: None,
         },
     ]);
     candidates
 }
 
-fn renderer_directory() -> Result<PathBuf, String> {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../renderer")
-        .canonicalize()
-        .map_err(|error| format!("Renderer package directory was not found: {error}"))
+fn renderer_directory(app: &AppHandle) -> Result<PathBuf, String> {
+    // Release bundles prefer their own resources even on the build machine, so
+    // a locally built installer exercises the same paths the client will.
+    resolve_renderer_directory(
+        app.path().resource_dir().ok(),
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../renderer")),
+        !cfg!(debug_assertions),
+    )
+}
+
+/// Development builds run out of the repository tree; installed builds carry
+/// `renderer/` (plus its sibling `charters/`, `schemas/` and `examples/`) as
+/// Tauri resources. `CARGO_MANIFEST_DIR` is a build-machine path, so it can
+/// only ever be trusted while the binary still runs on the machine that built
+/// it — an installed build must resolve the bundled copy instead.
+fn resolve_renderer_directory(
+    resource_dir: Option<PathBuf>,
+    workspace_dir: Option<PathBuf>,
+    prefer_bundled: bool,
+) -> Result<PathBuf, String> {
+    if let Ok(raw) = env::var("EVS_RENDERER_DIR") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return canonicalize_renderer_dir(PathBuf::from(trimmed));
+        }
+    }
+    let bundled = resource_dir.map(|dir| dir.join("renderer"));
+    let candidates = if prefer_bundled {
+        [bundled, workspace_dir]
+    } else {
+        [workspace_dir, bundled]
+    };
+    let mut attempted = Vec::new();
+    for candidate in candidates.into_iter().flatten() {
+        if candidate.is_dir() {
+            return canonicalize_renderer_dir(candidate);
+        }
+        attempted.push(candidate.display().to_string());
+    }
+    Err(format!(
+        "Renderer package directory was not found. Set EVS_RENDERER_DIR to override. Attempts: {}",
+        attempted.join("; ")
+    ))
+}
+
+fn canonicalize_renderer_dir(path: PathBuf) -> Result<PathBuf, String> {
+    path.canonicalize().map_err(|error| {
+        format!(
+            "Renderer package directory was not found at {}: {error}",
+            path.display()
+        )
+    })
 }
 
 #[cfg(test)]
@@ -720,13 +744,35 @@ mod tests {
         assert!(is_job_event(
             &json!({"id":"one","event":"completed","result":{"jobId":"job","kind":"planning"}})
         ));
-        assert!(is_job_event(
-            &json!({"id":"one","event":"issues_found","result":{"jobId":"visualqa_one","kind":"visualQa"}})
-        ));
+    }
+
+    fn workspace_renderer() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../renderer")
     }
 
     #[test]
     fn renderer_path_points_to_workspace_package() {
-        assert!(renderer_directory().unwrap().ends_with("renderer"));
+        assert!(
+            resolve_renderer_directory(None, Some(workspace_renderer()), false)
+                .unwrap()
+                .ends_with("renderer")
+        );
+    }
+
+    #[test]
+    fn renderer_path_resolves_bundled_resources_without_a_workspace() {
+        // An installed build has no workspace tree; only the resource dir.
+        let resource_dir = workspace_renderer().join("..");
+        assert!(resolve_renderer_directory(Some(resource_dir), None, true)
+            .unwrap()
+            .ends_with("renderer"));
+    }
+
+    #[test]
+    fn renderer_path_reports_every_attempt_when_missing() {
+        let error =
+            resolve_renderer_directory(Some(PathBuf::from("missing-resources")), None, true)
+                .unwrap_err();
+        assert!(error.contains("missing-resources"), "{error}");
     }
 }

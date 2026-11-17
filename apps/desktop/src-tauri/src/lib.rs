@@ -1,6 +1,8 @@
 mod agent_manager;
+mod app_settings;
 mod latex_source;
 mod project_manager;
+mod python_runtime;
 mod recent_projects;
 mod reference_template_library;
 mod template_library;
@@ -21,6 +23,7 @@ use std::{
 use tauri::{AppHandle, Manager, State, WindowEvent};
 
 type AgentState = Mutex<AgentManager>;
+type RuntimeInstallerState = python_runtime::RuntimeInstaller;
 type ProjectState = Mutex<ProjectManager>;
 
 #[derive(Debug, Deserialize)]
@@ -39,6 +42,62 @@ struct RenderSceneRequest {
 struct RemoveProjectFromRecentsRequest {
     project_path: String,
     move_to_os_trash: bool,
+}
+
+/// Probing spawns child processes, and a child that cannot start used to block
+/// this call forever behind a modal Windows error dialog — with the window
+/// frozen, because a synchronous command runs on the main thread. The probes are
+/// deadline-bounded now, and this stays `async` on a blocking worker so the UI
+/// thread is never the one waiting.
+#[tauri::command]
+async fn get_python_runtime_status(
+    app: AppHandle,
+    installer: State<'_, RuntimeInstallerState>,
+) -> Result<python_runtime::RuntimeStatus, String> {
+    let installing = installer.is_running();
+    let stage = installer.stage();
+    tauri::async_runtime::spawn_blocking(move || {
+        python_runtime::status_with_stage(&app, installing, stage.as_deref())
+    })
+    .await
+    .map_err(|error| format!("The runtime check did not complete: {error}"))
+}
+
+#[tauri::command]
+fn install_python_runtime(
+    app: AppHandle,
+    installer: State<'_, RuntimeInstallerState>,
+) -> Result<(), String> {
+    installer.start(app, false)
+}
+
+/// Clears the provisioned environment before reinstalling. The runtime survives
+/// an app reinstall, so this is the only way to retry a first run from scratch.
+#[tauri::command]
+fn repair_python_runtime(
+    app: AppHandle,
+    installer: State<'_, RuntimeInstallerState>,
+) -> Result<(), String> {
+    installer.start(app, true)
+}
+
+#[tauri::command]
+fn cancel_python_runtime_install(installer: State<'_, RuntimeInstallerState>) {
+    installer.cancel();
+}
+
+/// Opens the folder holding the provisioning logs, so a failed install can be
+/// inspected rather than guessed at.
+#[tauri::command]
+fn reveal_runtime_log(app: AppHandle) -> Result<(), String> {
+    let target = python_runtime::latest_log(&app)
+        .or_else(|| python_runtime::log_dir(&app).ok())
+        .ok_or_else(|| "No setup log has been written yet.".to_owned())?;
+    if !target.exists() {
+        std::fs::create_dir_all(&target)
+            .map_err(|error| format!("Could not create the log folder: {error}"))?;
+    }
+    reveal_in_explorer(&target)
 }
 
 #[tauri::command]
@@ -143,23 +202,40 @@ fn check_codex(app: AppHandle, state: State<'_, AgentState>) -> Result<Value, St
 }
 
 #[tauri::command]
-fn get_visual_critic_status(app: AppHandle, state: State<'_, AgentState>) -> Result<Value, String> {
-    ensure_agent(app, &state)?.visual_critic_status()
-}
-
-#[tauri::command]
 fn probe_model_health(
     app: AppHandle,
     state: State<'_, AgentState>,
     model: String,
 ) -> Result<Value, String> {
-    if !matches!(
-        model.as_str(),
-        "gpt-5.6-sol" | "gpt-5.6-terra" | "google/gemma-4-26b-a4b-it:free"
-    ) {
+    if !app_settings::is_planning_model(&model) {
         return Err("Unsupported health-check model.".into());
     }
     ensure_agent(app, &state)?.probe_model_health(&model)
+}
+
+#[tauri::command]
+fn check_claude_code(app: AppHandle, state: State<'_, AgentState>) -> Result<Value, String> {
+    ensure_agent(app, &state)?.check_claude_code()
+}
+
+#[tauri::command]
+fn get_app_settings(app: AppHandle) -> Result<app_settings::AppSettings, String> {
+    Ok(app_settings::load(&app_settings_path(&app)?))
+}
+
+#[tauri::command]
+fn update_app_settings(
+    app: AppHandle,
+    settings: app_settings::AppSettings,
+) -> Result<app_settings::AppSettings, String> {
+    app_settings::save(&app_settings_path(&app)?, settings)
+}
+
+fn app_settings_path(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|dir| app_settings::settings_file(&dir))
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -431,7 +507,7 @@ fn approve_production_and_generate(
             .lock()
             .map_err(|_| "Project state is unavailable.".to_owned())?;
         let snapshot = project.apply_and_approve_scene_task(&task_id)?;
-        let params = project.scene_code_request(&task_id, None, None)?;
+        let params = project.scene_code_request(&task_id, None)?;
         (snapshot, params)
     };
     let job = start_scene_task_job(app, &agent, &project, &task_id, "generateSceneCode", params)?;
@@ -540,70 +616,6 @@ fn repair_scene_code(
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .read_scene_task(&task_id)?;
     Ok(json!({"task":task,"job":job}))
-}
-
-#[tauri::command]
-fn run_scene_visual_qa(
-    app: AppHandle,
-    agent: State<'_, AgentState>,
-    project: State<'_, ProjectState>,
-    task_id: String,
-    focus_timestamp_ms: Option<u64>,
-    focus_instruction: Option<String>,
-) -> Result<Value, String> {
-    let params = project
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .begin_visual_qa(&task_id, focus_timestamp_ms, focus_instruction.as_deref())?;
-    let run_id = params["runId"]
-        .as_str()
-        .ok_or("Visual QA run ID is unavailable.")?
-        .to_owned();
-    let job = match ensure_agent(app, &agent).and_then(|mut value| value.start_visual_qa(params)) {
-        Ok(job) => job,
-        Err(message) => {
-            if let Ok(mut manager) = project.lock() {
-                let error = json!({"category":"VISUAL_QA_START_FAILED","message":message});
-                let _ =
-                    manager.record_visual_qa_event(&task_id, &run_id, "failed", None, Some(&error));
-            }
-            return Err(message);
-        }
-    };
-    let task = project
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .read_scene_task(&task_id)?;
-    Ok(json!({"task": task, "job": job}))
-}
-
-#[tauri::command]
-fn cancel_scene_visual_qa(
-    app: AppHandle,
-    agent: State<'_, AgentState>,
-    run_id: String,
-) -> Result<Value, String> {
-    ensure_agent(app, &agent)?.cancel_visual_qa(&run_id)
-}
-
-#[tauri::command]
-fn request_visual_qa_repair(
-    app: AppHandle,
-    agent: State<'_, AgentState>,
-    project: State<'_, ProjectState>,
-    task_id: String,
-    critique_id: String,
-) -> Result<Value, String> {
-    let params = project
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .begin_visual_qa_repair(&task_id, &critique_id)?;
-    let job = start_scene_task_job(app, &agent, &project, &task_id, "repairSceneCode", params)?;
-    let task = project
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .read_scene_task(&task_id)?;
-    Ok(json!({"task": task, "job": job}))
 }
 
 #[tauri::command]
@@ -1499,18 +1511,38 @@ fn approve_planning_gate(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    // Must happen before anything spawns a child: a modal Windows hard-error
+    // dialog from a failing interpreter has no owner to dismiss it, so a probe
+    // behind one blocks forever.
+    python_runtime::suppress_hard_error_dialogs();
+    let mut builder = tauri::Builder::default();
+    // The updater is desktop-only; the plugin does not build for mobile targets.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        builder = builder
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_process::init());
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
+        .manage(python_runtime::RuntimeInstaller::default())
         .manage(Mutex::new(AgentManager::default()))
         .manage(Mutex::new(ProjectManager::default()))
         .invoke_handler(tauri::generate_handler![
+            get_python_runtime_status,
+            install_python_runtime,
+            repair_python_runtime,
+            cancel_python_runtime_install,
+            reveal_runtime_log,
             start_render_agent,
             check_dependencies,
             detect_scene_classes,
             validate_planning_artifact,
             validate_planning_run,
             check_codex,
-            get_visual_critic_status,
+            check_claude_code,
+            get_app_settings,
+            update_app_settings,
             probe_model_health,
             inspect_latex_attachment,
             approve_latex_attachment,
@@ -1530,9 +1562,6 @@ pub fn run() {
             accept_scene_code_proposal,
             reject_scene_code_proposal,
             repair_scene_code,
-            run_scene_visual_qa,
-            cancel_scene_visual_qa,
-            request_visual_qa_repair,
             retry_scene_task_render,
             start_planning_run,
             resume_planning_run,
@@ -1599,7 +1628,7 @@ pub fn run() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("error while running Educational Video Studio");
+        .expect("error while running Ecoline Studio");
 }
 
 #[cfg(test)]

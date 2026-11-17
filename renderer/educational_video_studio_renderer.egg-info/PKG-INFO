@@ -1,11 +1,14 @@
 Metadata-Version: 2.4
 Name: educational-video-studio-renderer
-Version: 0.1.0
+Version: 1.0.2
 Summary: Local JSONL render-agent foundation for Educational Video Studio
-Requires-Python: >=3.11
+Requires-Python: >=3.13
+Requires-Dist: bm25s==0.3.10
+Requires-Dist: jsonschema<5,>=4.23
+Requires-Dist: PyYAML<7,>=6
 Provides-Extra: dev
-Requires-Dist: jsonschema<5,>=4.23; extra == "dev"
 Requires-Dist: pytest>=8.3; extra == "dev"
-Requires-Dist: PyYAML<7,>=6; extra == "dev"
+Requires-Dist: mypy>=1.11; extra == "dev"
 Provides-Extra: render
-Requires-Dist: manim==0.20.1; extra == "render"
+Requires-Dist: manim==0.22.0; extra == "render"
+Requires-Dist: imageio-ffmpeg==0.6.0; extra == "render"

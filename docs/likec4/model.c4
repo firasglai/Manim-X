@@ -19,7 +19,7 @@ model {
       Scene code executes only in an isolated Manim subprocess. Cloud,
       authentication, billing and collaboration are out of scope.
     """
-    technology "Tauri v2, React, Python, ManimCE 0.20.1"
+    technology "Tauri v2, React, Python, ManimCE 0.22.0"
     link ../prd.md "Product requirements"
     link ../architecture.md "Architecture notes"
 
@@ -112,10 +112,10 @@ model {
         }
 
         settings = component "Settings workspace" {
-          summary "Dependencies, model health, theme and Visual QA consent."
+          summary "Dependencies, model health and theme."
           description """
             Shows Python/Manim/FFmpeg/LaTeX status, Sol/Terra probes, project
-            style revisions and opt-in visual critic consent. Cannot initiate
+            style revisions. Cannot initiate
             Codex authentication.
           """
           technology "React"
@@ -160,7 +160,7 @@ model {
           summary "Typed Tauri commands in `lib.rs`."
           description """
             Project CRUD, render/export, task planning, LaTeX inspect/approve,
-            templates, Visual QA and style commands. Never accepts a frontend
+            templates and style commands. Never accepts a frontend
             project path, template source, render diagnostic or arbitrary Codex
             configuration.
           """
@@ -185,8 +185,8 @@ model {
           description """
             Starts `-m renderer_agent` with UTF-8 stdio, reads stdout in the
             background, correlates request IDs independently from render job
-            IDs, and emits `render://`, `planning://`, `export://` and
-            `visual-qa://` events. Bounded shutdown.
+            IDs, and emits `render://`, `planning://` and `export://`
+            events. Bounded shutdown.
           """
           technology "Rust child process"
           link ../../apps/desktop/src-tauri/src/agent_manager.rs
@@ -229,7 +229,7 @@ model {
 
     python = container "Persistent Python agent" {
       #never-executes-code #trusted-boundary
-      summary "JSONL worker for planning, retrieval, Visual QA, render and export."
+      summary "JSONL worker for planning, retrieval, render and export."
       description """
         `renderer/renderer_agent`. Continues reading JSONL while one FIFO
         render subprocess runs. Scene code is AST-checked here and executed
@@ -245,7 +245,7 @@ model {
         summary "Strict UTF-8 request loop on stdin/stdout."
         description """
           Reconfigures stdio to UTF-8 before reading. Dispatches health,
-          validation, planning, Visual QA, render and export methods. Unicode
+          validation, planning, render and export methods. Unicode
           scene text must reach AST detection unchanged on Windows.
         """
         technology "JSON Lines"
@@ -286,17 +286,6 @@ model {
         link ../../renderer/renderer_agent/planning/latex_retrieval.py
       }
 
-      visual-qa = component "Visual QA critic" {
-        summary "Render-aware frame critique after an isolated preview."
-        description """
-          Decision 0018. Opt-in, consent-gated. Uses rendered frames plus
-          approved plan context. Can seed a reviewed repair; never auto-installs
-          code.
-        """
-        technology "Python, Codex CLI"
-        link ../../renderer/renderer_agent/visual_qa.py
-      }
-
       render-queue = component "FIFO render queue" {
         summary "One isolated Manim job at a time, with cancel and timeout."
         description """
@@ -312,9 +301,9 @@ model {
         #never-executes-code
         summary "Scene class, import and safety checks without execution."
         description """
-          Detects scene classes and validates template/proposal source. Physics
-          scenes may declare `manim_physics` only after planning approval.
-          Execution remains in the Manim child.
+          Detects scene classes and validates template/proposal source. No
+          third-party plugin import is allowed, in any category. Execution
+          remains in the Manim child.
         """
         technology "Python AST"
         link ../../renderer/renderer_agent/scene_analysis.py
@@ -332,10 +321,10 @@ model {
       }
 
       deps = component "Dependency checker" {
-        summary "Python, Manim, FFmpeg, optional LaTeX and Physics probe."
+        summary "Python, Manim, FFmpeg and optional LaTeX probe."
         description """
-          Rendering-ready contract for the Settings screen. Optional
-          `manim-physics` 0.4.0 is diagnosed separately and is not bundled.
+          Rendering-ready contract for the Settings screen. No third-party
+          Manim plugin is probed or bundled.
         """
         technology "Python"
         link ../../renderer/renderer_agent/dependency_check.py
@@ -376,7 +365,7 @@ model {
       default-pack = component "Default template pack" {
         #bundled
         summary "Original EVS templates copied into new projects."
-        technology "ManimCE 0.20.1"
+        technology "ManimCE 0.22.0"
         link ../../templates/default-pack/manifest.json
       }
 
@@ -387,7 +376,7 @@ model {
           Guide phased visual production. The approved project theme, AST checks
           and isolated Manim subprocess remain authoritative.
         """
-        technology "ManimCE 0.20.1"
+        technology "ManimCE 0.22.0"
         link ../../templates/reference-pack/permutations-combinations/scene.py
       }
     }
@@ -447,10 +436,10 @@ model {
       #isolated
       summary "Loads one scene file, runs one class, writes one video."
       description """
-        Manim Community Edition 0.20.1. Optional `manim-physics` 0.4.0 only when
-        planning approved the capability. Baseline rendering works without it.
+        Manim Community Edition 0.22.0 only. No third-party plugin is
+        installed or importable.
       """
-      technology "ManimCE 0.20.1"
+      technology "ManimCE 0.22.0"
       icon tech:python
     }
 
@@ -463,7 +452,7 @@ model {
 
     codex = component "Schema-bound Codex CLI" {
       #isolated
-      summary "One child at a time for planning, composition or Visual QA."
+      summary "One child at a time for planning or composition."
       description """
         Argument array, stdin prompt, read-only sandbox, frozen Sol/Terra model
         and effort, JSONL plus output schema. Filtered environment contains no
@@ -502,7 +491,7 @@ model {
 
   // Trusted IPC boundary.
   evs.desktop.ui.ipc -[invoke]-> evs.desktop.rust.commands "approved Tauri commands"
-  evs.desktop.rust.agent-bridge -[event]-> evs.desktop.ui.ipc "render, planning, export and visual-qa events"
+  evs.desktop.rust.agent-bridge -[event]-> evs.desktop.ui.ipc "render, planning and export events"
 
   // Rust internals.
   evs.desktop.rust.commands -> evs.desktop.rust.projects "reads and writes the active project"
@@ -517,7 +506,6 @@ model {
   // Python dispatch.
   evs.python.protocol -> evs.python.planning "start, resume, interview, regenerate, repair"
   evs.python.protocol -> evs.python.retrieval "prepareLatexRetrieval"
-  evs.python.protocol -> evs.python.visual-qa "runVisualQa / cancelVisualQa"
   evs.python.protocol -> evs.python.render-queue "renderScene / exportProject / cancelJob"
   evs.python.protocol -> evs.python.ast-check "detectSceneClasses / validateTemplateScene"
   evs.python.protocol -> evs.python.deps "checkDependencies"
@@ -528,7 +516,6 @@ model {
   // Isolated children.
   evs.python.planning -[spawns]-> tools.codex "schema-bound planning child"
   evs.python.composer -[spawns]-> tools.codex "schema-bound composition child"
-  evs.python.visual-qa -[spawns]-> tools.codex "schema-bound critic child"
   evs.python.render-queue -[spawns]-> tools.manim "one Manim subprocess at a time"
   evs.python.exporter -[spawns]-> tools.ffmpeg "concatenate final MP4"
   tools.codex -> tools.auth-cache "uses user-owned credentials"
@@ -537,7 +524,6 @@ model {
   evs.python.planning -> evs.contracts.schemas "validates artifacts and checkpoints"
   evs.python.composer -> evs.contracts.charters "rehearses composer charter"
   evs.python.retrieval -> evs.contracts.schemas "returns schema-valid evidence"
-  evs.python.visual-qa -> evs.contracts.schemas "emits visual-critique / visual-qa-run"
   evs.python.ast-check -> evs.contracts.schemas "checks proposal and scene-task contracts"
   evs.desktop.rust.project-templates -> evs.contracts.default-pack "embeds and copies the default pack"
   evs.desktop.rust.global-refs -> evs.contracts.reference-pack "serves compile-time references"

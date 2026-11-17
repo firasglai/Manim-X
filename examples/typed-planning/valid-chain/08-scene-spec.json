@@ -48,7 +48,7 @@
       { "step": 2, "action": "Transform the secant into the tangent", "targetIds": ["secant"], "seconds": 12 }
     ],
     "constraints": [
-      "Use Manim Community Edition 0.20.1.",
+      "Use Manim Community Edition 0.22.0.",
       "Do not read files, access the network, or launch subprocesses."
     ],
     "acceptanceChecks": [

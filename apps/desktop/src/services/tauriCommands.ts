@@ -1,10 +1,16 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { AgentStatus, ApprovedLatexSourceRef, CodexDoctor, DependencyReport, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, SequencePreviewEvent, StartSceneTaskRequest, VisualCriticStatus, VisualQaEvent } from "../types/agent";
+import type { AgentStatus, AppSettings, ApprovedLatexSourceRef, CodexDoctor, EngineDoctor, DependencyReport, PythonRuntimeStatus, RuntimeSetupEvent, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, SequencePreviewEvent, StartSceneTaskRequest } from "../types/agent";
 import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, ProjectStyleContent, ProjectStyleState, RenderRecordRequest, RenderSettings, SceneUpdate, StyleExportAcknowledgement, TemplateContent, TemplateLibrarySnapshot, ReferenceTemplateContent, ReferenceTemplateDescriptor, ReferenceTemplatePreview } from "../types/project";
 
 export function isDesktopRuntime(): boolean { return "__TAURI_INTERNALS__" in window; }
 export async function startRenderAgent(): Promise<AgentStatus> { return invoke("start_render_agent"); }
+export async function getPythonRuntimeStatus(): Promise<PythonRuntimeStatus> { return invoke("get_python_runtime_status"); }
+export async function installPythonRuntime(): Promise<void> { await invoke("install_python_runtime"); }
+export async function repairPythonRuntime(): Promise<void> { await invoke("repair_python_runtime"); }
+export async function cancelPythonRuntimeInstall(): Promise<void> { await invoke("cancel_python_runtime_install"); }
+export async function revealRuntimeLog(): Promise<void> { await invoke("reveal_runtime_log"); }
+export async function listenToRuntimeSetupEvents(handler: (event: RuntimeSetupEvent) => void): Promise<UnlistenFn> { return listen<RuntimeSetupEvent>("runtime://setup-event", ({ payload }) => handler(payload)); }
 export async function checkDependencies(): Promise<DependencyReport> { return invoke("check_dependencies"); }
 export async function stopRenderAgent(): Promise<void> { await invoke("stop_render_agent"); }
 export async function renderScene(request: RenderRequest): Promise<{ jobId: string; sceneId: string }> { return invoke("render_scene", { request }); }
@@ -26,12 +32,10 @@ export async function removeProjectFromRecents(projectPath:string, moveToOsTrash
   return invoke("remove_project_from_recents", { request: { projectPath, moveToOsTrash: moveToOsTrash === true } });
 }
 export async function checkCodex():Promise<CodexDoctor> { return invoke("check_codex"); }
-export async function getVisualCriticStatus():Promise<VisualCriticStatus> { return invoke("get_visual_critic_status"); }
+export async function checkClaudeCode():Promise<EngineDoctor> { return invoke("check_claude_code"); }
+export async function getAppSettings():Promise<AppSettings> { return invoke("get_app_settings"); }
+export async function updateAppSettings(settings:AppSettings):Promise<AppSettings> { return invoke("update_app_settings",{settings}); }
 export async function probeModelHealth(model:string):Promise<ModelHealthResult> { return invoke("probe_model_health",{model}); }
-export async function runSceneVisualQa(taskId:string,focus?:{timestampMs:number;instruction:string}):Promise<SceneTaskJobResult> { return invoke("run_scene_visual_qa",{taskId,focusTimestampMs:focus?.timestampMs,focusInstruction:focus?.instruction}); }
-export async function cancelSceneVisualQa(runId:string):Promise<{runId:string;accepted:boolean;previousState:string}> { return invoke("cancel_scene_visual_qa",{runId}); }
-export async function requestVisualQaRepair(taskId:string,critiqueId:string):Promise<SceneTaskJobResult> { return invoke("request_visual_qa_repair",{taskId,critiqueId}); }
-export async function listenToVisualQaEvents(handler:(event:VisualQaEvent)=>void):Promise<UnlistenFn> { return listen<VisualQaEvent>("visual-qa://job-event",({payload})=>handler(payload)); }
 export async function cancelPlanningJob(jobId:string):Promise<{jobId:string;accepted:boolean;previousState:string}> { return invoke("cancel_planning_job", {jobId}); }
 export async function listenToPlanningEvents(handler:(event:PlanningEvent)=>void):Promise<UnlistenFn> { return listen<PlanningEvent>("planning://job-event", ({payload})=>handler(payload)); }
 export async function getPlanningExecution():Promise<PlanningExecution|null> { return invoke("get_planning_execution"); }

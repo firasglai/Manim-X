@@ -10,6 +10,7 @@ use std::{
 use uuid::Uuid;
 
 use crate::latex_source::{self, ApprovedLatexSourceRef};
+use crate::python_runtime;
 use crate::recent_projects;
 use crate::reference_template_library;
 
@@ -386,7 +387,7 @@ impl ProjectManager {
             updated_at: now,
             engine: Engine {
                 name: "manim-ce".into(),
-                version: "0.20.1".into(),
+                version: python_runtime::MANIM_VERSION.into(),
             },
             render_settings: RenderSettings {
                 aspect_ratio: "16:9".into(),
@@ -1505,8 +1506,10 @@ impl ProjectManager {
             .unwrap_or(DEFAULT_AI_MODEL)
             .trim()
             .to_owned();
-        if !matches!(model.as_str(), "gpt-5.6-sol" | "gpt-5.6-terra") {
-            return Err("Model must be gpt-5.6-sol or gpt-5.6-terra.".into());
+        if !crate::app_settings::is_planning_model(&model) {
+            return Err(
+                "Model must be gpt-5.6-sol, gpt-5.6-terra, claude-sonnet, or claude-opus.".into(),
+            );
         }
         let reasoning_effort = request
             .reasoning_effort
@@ -1613,7 +1616,7 @@ impl ProjectManager {
                     return Err("Code-only scene follow-ups cannot attach a new source or template reference; start a newly planned scene for that context.".into());
                 }
                 let mut task = json!({
-                    "schemaVersion": 4,
+                    "schemaVersion": 5,
                     "taskId": task_id,
                     "runId": task_id,
                     "projectId": self.document()?.id,
@@ -1647,9 +1650,6 @@ impl ProjectManager {
                     "repairAttempts": 0,
                     "pendingRepairAttempt": Value::Null,
                     "repairHistory": [],
-                    "visualQaStatus": "idle",
-                    "latestVisualQaRunId": Value::Null,
-                    "latestVisualQa": Value::Null,
                     "diagnostics": []
                 });
                 if !visual_focus.is_empty() {
@@ -1665,7 +1665,6 @@ impl ProjectManager {
                     "source-revisions",
                     "sources",
                     "retrieval-evidence",
-                    "visual-qa",
                 ] {
                     fs::create_dir_all(directory.join(child)).map_err(io_error)?;
                 }
@@ -1674,7 +1673,7 @@ impl ProjectManager {
                     &root.join("planning/tasks/latest.json"),
                     &json!({"taskId": task_id}),
                 )?;
-                return self.scene_code_request(task["taskId"].as_str().unwrap(), None, None);
+                return self.scene_code_request(task["taskId"].as_str().unwrap(), None);
             }
         }
         if !visual_focus.is_empty() {
@@ -1747,7 +1746,7 @@ impl ProjectManager {
             "planningEducational"
         };
         let task = json!({
-            "schemaVersion": 4,
+            "schemaVersion": 5,
             "taskId": task_id,
             "runId": task_id,
             "projectId": self.document()?.id,
@@ -1778,9 +1777,6 @@ impl ProjectManager {
             "repairAttempts": 0,
             "pendingRepairAttempt": Value::Null,
             "repairHistory": [],
-            "visualQaStatus": "idle",
-            "latestVisualQaRunId": Value::Null,
-            "latestVisualQa": Value::Null,
             "diagnostics": []
         });
         let root = self.root()?.to_owned();
@@ -1792,7 +1788,6 @@ impl ProjectManager {
         fs::create_dir_all(directory.join("source-revisions")).map_err(io_error)?;
         fs::create_dir_all(directory.join("sources")).map_err(io_error)?;
         fs::create_dir_all(directory.join("retrieval-evidence")).map_err(io_error)?;
-        fs::create_dir_all(directory.join("visual-qa")).map_err(io_error)?;
         write_immutable_json(
             &task_revision_path(&root, &task_id, &source_pack)?,
             &source_pack,
@@ -1863,9 +1858,6 @@ impl ProjectManager {
                 | "planningProduction"
                 | "generatingCode"
                 | "rendering"
-        ) || matches!(
-            task["visualQaStatus"].as_str().unwrap_or("idle"),
-            "sampling" | "critic_running"
         ) {
             return Err("An active scene chat must finish or be cancelled before deletion.".into());
         }
@@ -1938,26 +1930,6 @@ impl ProjectManager {
             task["updatedAt"] = Value::String(timestamp());
             append_task_diagnostic(&mut task, "AGENT_INFRASTRUCTURE", reason, Some(error));
             write_scene_task(self.root()?, &task)?;
-        }
-        for task in self.list_scene_tasks()? {
-            if !matches!(
-                task["visualQaStatus"].as_str().unwrap_or("idle"),
-                "sampling" | "critic_running"
-            ) {
-                continue;
-            }
-            let run_id = task["latestVisualQaRunId"].as_str().unwrap_or("");
-            if !run_id.is_empty() && live_job_ids.iter().any(|live| live == run_id) {
-                continue;
-            }
-            let task_id = task["taskId"]
-                .as_str()
-                .ok_or("An active Visual QA task omitted its task ID.")?;
-            let error = json!({
-                "category": "VISUAL_CRITIC_INTERRUPTED",
-                "message": "The application reopened this project without a matching live Visual QA run. Retry explicitly when ready."
-            });
-            self.record_visual_qa_event(task_id, run_id, "inconclusive", None, Some(&error))?;
         }
         self.snapshot()
     }
@@ -2632,7 +2604,6 @@ impl ProjectManager {
         &self,
         task_id: &str,
         render_error: Option<Value>,
-        visual_critique: Option<Value>,
     ) -> Result<Value, String> {
         let task = self.read_scene_task(task_id)?;
         if task
@@ -2672,7 +2643,7 @@ impl ProjectManager {
             .ok_or("Scene task target is missing.")?;
         let scene = find_scene(self.document()?, scene_id)?;
         let source = self.read_scene_code(scene_id)?;
-        let attempt = if render_error.is_some() || visual_critique.is_some() {
+        let attempt = if render_error.is_some() {
             task["pendingRepairAttempt"]
                 .as_u64()
                 .unwrap_or_else(|| task["repairAttempts"].as_u64().unwrap_or(0) + 1)
@@ -2736,7 +2707,6 @@ impl ProjectManager {
             "renderSettings": self.document()?.render_settings,
             "templateOrigin": template_context,
             "renderError": render_error,
-            "visualCritique": visual_critique,
             "repairAttempt": attempt,
             "repairHistory": task.get("repairHistory").cloned().unwrap_or_else(|| json!([])),
             "previousProposalHashes": previous_proposal_hashes,
@@ -2769,299 +2739,7 @@ impl ProjectManager {
         task["status"] = Value::String("generatingCode".into());
         task["updatedAt"] = Value::String(timestamp());
         write_scene_task(self.root()?, &task)?;
-        self.scene_code_request(task_id, Some(render_error), None)
-    }
-
-    pub fn begin_visual_qa(
-        &mut self,
-        task_id: &str,
-        focus_timestamp_ms: Option<u64>,
-        focus_instruction: Option<&str>,
-    ) -> Result<Value, String> {
-        let mut task = self.read_scene_task(task_id)?;
-        if task["status"] != "completed"
-            || task
-                .pointer("/latestProposal/status")
-                .and_then(Value::as_str)
-                != Some("accepted")
-        {
-            return Err("Visual QA requires a completed task with accepted code.".into());
-        }
-        if matches!(
-            task["visualQaStatus"].as_str().unwrap_or("idle"),
-            "sampling" | "critic_running"
-        ) {
-            return Err("This task already has an active visual QA run.".into());
-        }
-        let scene_id = task["targetSceneId"]
-            .as_str()
-            .ok_or("Visual QA task scene is missing.")?
-            .to_owned();
-        let scene = find_scene(self.document()?, &scene_id)?.clone();
-        let focus = match (focus_timestamp_ms, focus_instruction) {
-            (None, None) => Value::Null,
-            (Some(timestamp_ms), Some(instruction)) => {
-                let instruction = instruction.trim();
-                if instruction.is_empty() || instruction.chars().count() > 1000 {
-                    return Err(
-                        "A focused Visual QA instruction must contain 1 to 1000 characters.".into(),
-                    );
-                }
-                let duration_ms = scene
-                    .duration_seconds
-                    .filter(|value| *value > 0.0)
-                    .map(|value| (value * 1000.0).round() as u64)
-                    .ok_or("The Preview duration is unavailable for an exact-moment reference.")?;
-                if timestamp_ms >= duration_ms {
-                    return Err("The pinned moment is outside the current scene Preview.".into());
-                }
-                json!({"timestampMs":timestamp_ms,"instruction":instruction})
-            }
-            _ => {
-                return Err(
-                    "Focused Visual QA requires both an exact moment and an instruction.".into(),
-                )
-            }
-        };
-        let accepted_code_hash = task
-            .pointer("/latestProposal/proposedCodeHash")
-            .and_then(Value::as_str)
-            .ok_or("The accepted proposal hash is unavailable.")?
-            .to_owned();
-        if scene.current_code_hash != accepted_code_hash {
-            return Err("The scene changed after the accepted proposal; Visual QA requires a current preview.".into());
-        }
-        let preview_render_hash = scene
-            .last_render_hash
-            .as_deref()
-            .ok_or("The scene has no successful preview hash.")?
-            .to_owned();
-        let preview_relative = scene
-            .preview_path
-            .as_deref()
-            .ok_or("The scene has no successful preview.")?;
-        let preview = safe_join(self.root()?, preview_relative)?
-            .canonicalize()
-            .map_err(io_error)?;
-        let preview_root = self
-            .root()?
-            .join("renders/previews")
-            .canonicalize()
-            .map_err(io_error)?;
-        if !preview.starts_with(preview_root) {
-            return Err("The scene preview escaped the approved preview folder.".into());
-        }
-        let planning_source = if task["workflowMode"] == "code-follow-up" {
-            self.read_scene_task(
-                task["planningSourceTaskId"]
-                    .as_str()
-                    .ok_or("The visual QA planning source is missing.")?,
-            )?
-        } else {
-            task.clone()
-        };
-        let artifacts = ordered_task_artifacts(&planning_source);
-        if artifacts.len() != ARTIFACT_TYPES.len()
-            || artifacts
-                .iter()
-                .any(|artifact| artifact["status"] != "approved")
-        {
-            return Err("Visual QA requires the complete approved planning package.".into());
-        }
-        let planning_source_hash = sha256(&serde_json::to_vec(&artifacts).map_err(io_error)?);
-        let approved_style = artifacts
-            .iter()
-            .find(|value| value["artifactType"] == "style-charter")
-            .and_then(|value| value.get("content"))
-            .cloned()
-            .unwrap_or_else(|| json!({}));
-        let approved_scene_spec = artifacts
-            .iter()
-            .find(|value| value["artifactType"] == "scene-spec")
-            .and_then(|value| value.get("content"))
-            .cloned()
-            .unwrap_or_else(|| json!({}));
-        let run_id = format!("visualqa_{}", Uuid::new_v4().simple());
-        task["schemaVersion"] = Value::Number(4.into());
-        task["visualQaStatus"] = Value::String("sampling".into());
-        task["latestVisualQaRunId"] = Value::String(run_id.clone());
-        task["updatedAt"] = Value::String(timestamp());
-        write_scene_task(self.root()?, &task)?;
-        Ok(json!({
-            "projectPath": self.root()?.to_string_lossy(),
-            "runId": run_id,
-            "taskId": task_id,
-            "sceneId": scene_id,
-            "previewPath": preview.to_string_lossy(),
-            "acceptedCodeHash": accepted_code_hash,
-            "previewRenderHash": preview_render_hash,
-            "planningSourceHash": planning_source_hash,
-            "approvedStyle": approved_style,
-            "approvedSceneSpec": approved_scene_spec,
-            "focus": focus,
-        }))
-    }
-
-    pub fn record_visual_qa_event(
-        &mut self,
-        task_id: &str,
-        run_id: &str,
-        event_name: &str,
-        record: Option<&Value>,
-        error: Option<&Value>,
-    ) -> Result<(), String> {
-        validate_task_id(task_id)?;
-        if !run_id.starts_with("visualqa_")
-            || !run_id
-                .chars()
-                .all(|value| value.is_ascii_alphanumeric() || value == '_')
-        {
-            return Err("Visual QA run ID is invalid.".into());
-        }
-        let mut task = self.read_scene_task(task_id)?;
-        if task["latestVisualQaRunId"].as_str() != Some(run_id) {
-            return Err("The Visual QA event does not match the active task run.".into());
-        }
-        let status = match event_name {
-            "queued" | "sampling" => "sampling",
-            "critic_running" => "critic_running",
-            "passed" => "passed",
-            "issues_found" => "issues_found",
-            "inconclusive" => "inconclusive",
-            "cancelled" => "cancelled",
-            _ => "failed",
-        };
-        task["visualQaStatus"] = Value::String(status.into());
-        task["updatedAt"] = Value::String(timestamp());
-        if matches!(
-            status,
-            "passed" | "issues_found" | "inconclusive" | "cancelled" | "failed"
-        ) {
-            let value = record.cloned().unwrap_or_else(|| {
-                json!({
-                    "schemaVersion": 1,
-                    "runId": run_id,
-                    "taskId": task_id,
-                    "sceneId": task["targetSceneId"],
-                    "status": status,
-                    "error": error.cloned().unwrap_or_else(|| json!({"category":"VISUAL_QA_FAILED","message":"Visual QA failed."})),
-                    "completedAt": timestamp(),
-                })
-            });
-            if value["runId"].as_str() != Some(run_id)
-                || value["taskId"].as_str() != Some(task_id)
-                || value["sceneId"] != task["targetSceneId"]
-            {
-                return Err("The Visual QA record does not match the active task.".into());
-            }
-            let directory = self
-                .root()?
-                .join("planning/tasks")
-                .join(task_id)
-                .join("visual-qa")
-                .join(run_id);
-            fs::create_dir_all(&directory).map_err(io_error)?;
-            write_immutable_json(&directory.join("manifest.json"), &value)?;
-            task["latestVisualQa"] = value.clone();
-            if matches!(status, "inconclusive" | "failed") {
-                append_task_diagnostic(
-                    &mut task,
-                    value
-                        .pointer("/error/category")
-                        .and_then(Value::as_str)
-                        .unwrap_or("VISUAL_QA_FAILED"),
-                    value
-                        .pointer("/error/message")
-                        .and_then(Value::as_str)
-                        .unwrap_or("Visual QA failed."),
-                    Some(value.clone()),
-                );
-            }
-        }
-        write_scene_task(self.root()?, &task)
-    }
-
-    pub fn begin_visual_qa_repair(
-        &mut self,
-        task_id: &str,
-        critique_id: &str,
-    ) -> Result<Value, String> {
-        let mut task = self.read_scene_task(task_id)?;
-        let current = task["repairAttempts"].as_u64().unwrap_or(0);
-        if current >= 2 {
-            return Err("This proposal has reached the two-repair limit.".into());
-        }
-        if task["status"] != "completed"
-            || task["visualQaStatus"] != "issues_found"
-            || task
-                .pointer("/latestProposal/status")
-                .and_then(Value::as_str)
-                != Some("accepted")
-        {
-            return Err(
-                "A current completed Visual QA result with actionable issues is required.".into(),
-            );
-        }
-        let critique = task["latestVisualQa"].clone();
-        if critique["critiqueId"].as_str() != Some(critique_id)
-            || critique
-                .pointer("/critique/verdict")
-                .and_then(Value::as_str)
-                != Some("needs_correction")
-        {
-            return Err("The requested visual critique is unavailable or stale.".into());
-        }
-        let actionable = critique
-            .pointer("/critique/issues")
-            .and_then(Value::as_array)
-            .is_some_and(|issues| {
-                issues.iter().any(|issue| {
-                    matches!(issue["severity"].as_str(), Some("critical" | "high"))
-                        && issue["confidence"] == "high"
-                })
-            });
-        if !actionable {
-            return Err(
-                "The visual critique contains no high-confidence critical or high issue.".into(),
-            );
-        }
-        let scene = find_scene(
-            self.document()?,
-            task["targetSceneId"].as_str().unwrap_or(""),
-        )?;
-        if critique["acceptedCodeHash"].as_str() != Some(scene.current_code_hash.as_str())
-            || critique["previewRenderHash"].as_str() != scene.last_render_hash.as_deref()
-        {
-            return Err(
-                "The visual critique is stale because the scene or preview changed.".into(),
-            );
-        }
-        let fingerprint = sha256(&serde_json::to_vec(&critique).map_err(io_error)?);
-        let proposal_id = task
-            .pointer("/latestProposal/proposalId")
-            .cloned()
-            .unwrap_or(Value::Null);
-        let proposed_code_hash = task
-            .pointer("/latestProposal/proposedCodeHash")
-            .cloned()
-            .unwrap_or(Value::Null);
-        let render_job_id = task.get("renderJobId").cloned().unwrap_or(Value::Null);
-        if let Some(history) = task["repairHistory"].as_array_mut() {
-            history.push(json!({
-                "attempt": current,
-                "proposalId": proposal_id,
-                "proposedCodeHash": proposed_code_hash,
-                "renderJobId": render_job_id,
-                "visualCritiqueId": critique_id,
-                "errorFingerprint": fingerprint,
-                "createdAt": timestamp(),
-            }));
-        }
-        task["pendingRepairAttempt"] = Value::Number((current + 1).into());
-        task["status"] = Value::String("generatingCode".into());
-        task["updatedAt"] = Value::String(timestamp());
-        write_scene_task(self.root()?, &task)?;
-        self.scene_code_request(task_id, None, Some(critique))
+        self.scene_code_request(task_id, Some(render_error))
     }
 
     pub fn retry_scene_task_render_request(&self, task_id: &str) -> Result<Value, String> {
@@ -5878,168 +5556,6 @@ mod tests {
             manager.read_scene_task(&first_id).unwrap()["status"],
             "completed"
         );
-    }
-
-    #[test]
-    fn visual_qa_is_hash_bound_persisted_and_routes_to_reviewed_repair() {
-        let temp = TestRoot::new();
-        let mut manager = ProjectManager::default();
-        let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Visual QA")
-            .unwrap();
-        let scene_id = snapshot.project.scene_order[0].clone();
-        let params = manager
-            .begin_scene_task(scene_task_request(
-                "modify",
-                "Inspect the accepted preview",
-                None,
-                Some(scene_id.clone()),
-            ))
-            .unwrap();
-        let task_id = params["taskId"].as_str().unwrap().to_owned();
-        let source_hash = manager.document().unwrap().scenes[0]
-            .current_code_hash
-            .clone();
-        let mut artifacts = serde_json::Map::new();
-        for (index, kind) in ARTIFACT_TYPES.iter().enumerate() {
-            artifacts.insert(
-                (*kind).into(),
-                json!({
-                    "artifactId":format!("artifact_{index}"),"artifactType":kind,"revision":1,
-                    "contentHash":format!("{:064x}",index+1),"status":"approved","content":{}
-                }),
-            );
-        }
-        let preview_relative = format!("renders/previews/{scene_id}.mp4");
-        let preview_path = manager.root().unwrap().join(&preview_relative);
-        fs::create_dir_all(preview_path.parent().unwrap()).unwrap();
-        fs::write(&preview_path, b"preview").unwrap();
-        {
-            let scene = find_scene_mut(manager.document_mut().unwrap(), &scene_id).unwrap();
-            scene.preview_path = Some(preview_relative);
-            scene.last_render_hash = Some("d".repeat(64));
-            scene.duration_seconds = Some(30.0);
-            scene.status = "ready".into();
-        }
-        manager.persist().unwrap();
-        let mut task = manager.read_scene_task(&task_id).unwrap();
-        task["schemaVersion"] = Value::Number(4.into());
-        task["artifacts"] = Value::Object(artifacts);
-        task["approvalGates"]["production"] = Value::String("approved".into());
-        task["status"] = Value::String("completed".into());
-        task["latestProposal"] = json!({
-            "proposalId":"proposal_root","rootProposalId":"proposal_root","sceneId":scene_id,
-            "baseCodeHash":source_hash,"proposedCodeHash":source_hash,"status":"accepted","attempt":0
-        });
-        task["visualQaStatus"] = Value::String("idle".into());
-        task["latestVisualQaRunId"] = Value::Null;
-        task["latestVisualQa"] = Value::Null;
-        write_scene_task(manager.root().unwrap(), &task).unwrap();
-
-        let request = manager
-            .begin_visual_qa(
-                &task_id,
-                Some(3_200),
-                Some("Move the equation above the circle at this exact moment."),
-            )
-            .unwrap();
-        let run_id = request["runId"].as_str().unwrap().to_owned();
-        assert_eq!(request["acceptedCodeHash"], source_hash);
-        assert_eq!(request["focus"]["timestampMs"], 3_200);
-        assert_eq!(
-            request["focus"]["instruction"],
-            "Move the equation above the circle at this exact moment."
-        );
-        let frames: Vec<Value> = (1..=8).map(|index| json!({
-            "frameId":format!("frame_{index:02}"),"timestampMs":if index==4 {3200} else {index*500},
-            "relativePath":format!("planning/tasks/{task_id}/visual-qa/{run_id}/frames/frame_{index:02}.png"),
-            "sha256":"c".repeat(64),"isFocus":index==4
-        })).collect();
-        let record = json!({
-            "schemaVersion":1,"runId":run_id,"critiqueId":"critique_one","taskId":task_id,"sceneId":scene_id,
-            "status":"issues_found","acceptedCodeHash":source_hash,"previewRenderHash":"d".repeat(64),
-            "planningSourceHash":request["planningSourceHash"],"frames":frames,
-            "focus":{"timestampMs":3200,"instruction":"Move the equation above the circle at this exact moment.","frameId":"frame_04"},
-            "critique":{"verdict":"needs_correction","summary":"Overlap","issues":[{
-                "issueId":"issue_overlap","category":"overlap","severity":"high","confidence":"high",
-                "frameIds":["frame_03"],"description":"Equation overlaps circle","suggestion":"Move equation upward"
-            }]},
-            "producer":{"adapter":"openrouter","model":"google/gemma-4-26b-a4b-it:free","promptTemplateVersion":"visual-qa-v1"},
-            "createdAt":timestamp(),"completedAt":timestamp()
-        });
-        manager
-            .record_visual_qa_event(&task_id, &run_id, "issues_found", Some(&record), None)
-            .unwrap();
-        assert!(manager
-            .root()
-            .unwrap()
-            .join("planning/tasks")
-            .join(&task_id)
-            .join("visual-qa")
-            .join(&run_id)
-            .join("manifest.json")
-            .is_file());
-        let repair = manager
-            .begin_visual_qa_repair(&task_id, "critique_one")
-            .unwrap();
-        assert_eq!(repair["repairAttempt"], 1);
-        assert!(repair["renderError"].is_null());
-        assert_eq!(repair["visualCritique"]["critiqueId"], "critique_one");
-        assert_eq!(repair["visualCritique"]["focus"]["frameId"], "frame_04");
-
-        let mut stale = manager.read_scene_task(&task_id).unwrap();
-        stale["status"] = Value::String("completed".into());
-        stale["pendingRepairAttempt"] = Value::Null;
-        stale["latestVisualQa"]["previewRenderHash"] = Value::String("e".repeat(64));
-        write_scene_task(manager.root().unwrap(), &stale).unwrap();
-        assert!(manager
-            .begin_visual_qa_repair(&task_id, "critique_one")
-            .unwrap_err()
-            .contains("stale"));
-    }
-
-    #[test]
-    fn project_reopen_recovers_only_orphaned_visual_qa_runs_as_inconclusive() {
-        let temp = TestRoot::new();
-        let mut manager = ProjectManager::default();
-        manager
-            .create(temp.0.to_str().unwrap(), "Visual QA recovery")
-            .unwrap();
-        let params = manager
-            .begin_scene_task(scene_task_request("create", "Recovery", Some(30), None))
-            .unwrap();
-        let task_id = params["taskId"].as_str().unwrap();
-        let mut task = manager.read_scene_task(task_id).unwrap();
-        task["visualQaStatus"] = Value::String("sampling".into());
-        task["latestVisualQaRunId"] = Value::String("visualqa_recovery".into());
-        write_scene_task(manager.root().unwrap(), &task).unwrap();
-
-        manager
-            .reconcile_orphaned_scene_tasks(&["visualqa_recovery".into()], "reopened")
-            .unwrap();
-        assert_eq!(
-            manager.read_scene_task(task_id).unwrap()["visualQaStatus"],
-            "sampling"
-        );
-
-        manager
-            .reconcile_orphaned_scene_tasks(&[], "reopened")
-            .unwrap();
-        let recovered = manager.read_scene_task(task_id).unwrap();
-        assert_eq!(recovered["visualQaStatus"], "inconclusive");
-        assert_eq!(
-            recovered
-                .pointer("/latestVisualQa/error/category")
-                .and_then(Value::as_str),
-            Some("VISUAL_CRITIC_INTERRUPTED")
-        );
-        assert!(manager
-            .root()
-            .unwrap()
-            .join("planning/tasks")
-            .join(task_id)
-            .join("visual-qa/visualqa_recovery/manifest.json")
-            .is_file());
     }
 
     #[test]

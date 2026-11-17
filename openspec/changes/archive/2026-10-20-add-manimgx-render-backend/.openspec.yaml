@@ -1,0 +1,5 @@
+schema: spec-driven
+created: 2026-10-20
+goal: Render and export through the manimgx CLI with engine identity in the
+  preview cache key, UTF-8 forced in the subprocess env, and the runtime
+  keyword-surface probe replaced by ManimGX static types checked by ty

@@ -64,7 +64,7 @@ views {
   view python-agent of evs.python {
     title "Persistent Python agent"
     description """
-      JSONL dispatch to planning, retrieval, Visual QA, render and export.
+      JSONL dispatch to planning, retrieval, render and export.
       Scene code is never evaluated in this process (RE-01, RE-02).
     """
     include *

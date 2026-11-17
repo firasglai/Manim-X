@@ -6,7 +6,7 @@
   "description": "A complete starter scene that introduces a circle and transforms it into a square.",
   "tags": ["geometry", "transform", "shapes"],
   "sceneClass": "CircleTransformation",
-  "manimVersion": "0.20.1",
+  "manimVersion": "0.22.0",
   "supportedAspectRatios": ["16:9", "9:16", "1:1"],
   "codePath": "circle-transformation/scene.py",
   "thumbnailPath": "circle-transformation/thumbnail.png",
