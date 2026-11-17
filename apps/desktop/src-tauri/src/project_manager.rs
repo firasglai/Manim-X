@@ -168,6 +168,8 @@ pub struct StartSceneTaskRequest {
     pub output_language: Option<String>,
     pub reference_template_id: Option<String>,
     pub model: Option<String>,
+    #[serde(default)]
+    pub composition_model: Option<String>,
     pub reasoning_effort: Option<String>,
     pub latex_source_ref: Option<ApprovedLatexSourceRef>,
     #[serde(default)]
@@ -1506,10 +1508,27 @@ impl ProjectManager {
             .unwrap_or(DEFAULT_AI_MODEL)
             .trim()
             .to_owned();
-        if !crate::app_settings::is_planning_model(&model) {
-            return Err(
-                "Model must be gpt-5.6-sol, gpt-5.6-terra, claude-sonnet, or claude-opus.".into(),
-            );
+        if !crate::app_settings::is_role_model("planning", &model) {
+            return Err(format!(
+                "Model {model} is not allowed for the planning role."
+            ));
+        }
+        let composition_model = request
+            .composition_model
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| model.clone());
+        if !crate::app_settings::is_role_model("composition", &composition_model) {
+            return Err(format!(
+                "Model {composition_model} is not allowed for the composition role."
+            ));
+        }
+        if crate::app_settings::engine_for_model(&model)
+            != crate::app_settings::engine_for_model(&composition_model)
+        {
+            return Err("Planning and composition models must use the same engine.".into());
         }
         let reasoning_effort = request
             .reasoning_effort
@@ -1626,6 +1645,7 @@ impl ProjectManager {
                     "planningSourceTaskId": planning_source_task_id,
                     "prompt": prompt,
                     "model": model,
+                    "compositionModel": composition_model,
                     "reasoningEffort": reasoning_effort,
                     "videoCategory": planning_source.get("videoCategory").cloned().unwrap_or(Value::String(video_category)),
                     "outputLanguage": planning_source.get("outputLanguage").cloned().unwrap_or(Value::String(output_language)),
@@ -1753,6 +1773,7 @@ impl ProjectManager {
             "operation": operation,
             "prompt": prompt,
             "model": model,
+            "compositionModel": composition_model,
             "reasoningEffort": reasoning_effort,
             "videoCategory": video_category,
             "outputLanguage": output_language,
@@ -2694,7 +2715,7 @@ impl ProjectManager {
             "planningSourceTaskId": task.get("planningSourceTaskId").cloned().unwrap_or(Value::Null),
             "targetSceneId": scene_id,
             "durationSeconds": task["durationSeconds"],
-            "model": task.get("model").cloned().unwrap_or_else(|| Value::String(DEFAULT_AI_MODEL.into())),
+            "model": task.get("compositionModel").or_else(|| task.get("model")).cloned().unwrap_or_else(|| Value::String(DEFAULT_AI_MODEL.into())),
             "reasoningEffort": task.get("reasoningEffort").cloned().unwrap_or_else(|| Value::String(DEFAULT_REASONING_EFFORT.into())),
             "videoCategory": task["videoCategory"],
             "outputLanguage": planning_source.get("outputLanguage").cloned().unwrap_or_else(|| Value::String("English".into())),
@@ -4747,6 +4768,7 @@ mod tests {
             output_language: None,
             reference_template_id: None,
             model: None,
+            composition_model: None,
             reasoning_effort: None,
             latex_source_ref: None,
             visual_focus_timestamps_ms: None,
@@ -4791,6 +4813,19 @@ mod tests {
         let mut invalid_model = scene_task_request("create", "x", Some(30), None);
         invalid_model.model = Some("arbitrary-model".into());
         assert!(manager.begin_scene_task(invalid_model).is_err());
+        for (planning, composition) in [
+            ("claude-haiku-5-5", "claude-haiku-5-5"),
+            ("gpt-5.6-terra", "claude-sonnet-5-5"),
+            ("gpt-6.1", "gpt-6.1"),
+        ] {
+            let mut crossed = scene_task_request("create", "x", Some(30), None);
+            crossed.model = Some(planning.into());
+            crossed.composition_model = Some(composition.into());
+            assert!(
+                manager.begin_scene_task(crossed).is_err(),
+                "{planning}/{composition}"
+            );
+        }
         let mut invalid_effort = scene_task_request("create", "x", Some(30), None);
         invalid_effort.reasoning_effort = Some("ultra".into());
         assert!(manager.begin_scene_task(invalid_effort).is_err());
@@ -4849,6 +4884,7 @@ mod tests {
                 output_language: Some("French".into()),
                 reference_template_id: Some("permutations-combinations".into()),
                 model: Some("gpt-5.6-terra".into()),
+                composition_model: None,
                 reasoning_effort: Some("high".into()),
                 latex_source_ref: None,
                 visual_focus_timestamps_ms: None,

@@ -18,12 +18,12 @@ from uuid import uuid4
 
 from renderer_agent.planning.charters import load_manifest
 from renderer_agent.planning.composer import ComposerFailure, build_scene_code_prompt, materialize_scene_code
-from renderer_agent.planning.engines import CLAUDE_CODE_ADAPTER, PLANNING_MODELS, adapter_for_model
+from renderer_agent.planning.engines import CLAUDE_CODE_ADAPTER, CODEX_MODELS, PLANNING_MODELS, model_allowed_for_role, adapter_for_model
 from renderer_agent.planning.validation import ROOT, validate, validate_artifact_chain
 from renderer_agent.protocol import AgentError, event, failed
 
 MODEL = "gpt-5.6-sol"
-ALLOWED_MODELS = ("gpt-5.6-sol", "gpt-5.6-terra")
+ALLOWED_MODELS = CODEX_MODELS
 DEFAULT_REASONING_EFFORT = "medium"
 ALLOWED_REASONING_EFFORTS = ("low", "medium", "high")
 PLANNING_PROMPT_VERSION = "phase5-v11-plan-mode"
@@ -263,11 +263,14 @@ def planning_working_directory(path: Path) -> str:
     return text
 
 
-def resolve_generation_config(params: dict[str, Any]) -> tuple[str, str]:
+def resolve_generation_config(params: dict[str, Any], enforce_role: bool = True) -> tuple[str, str]:
     model = str(params.get("model") or MODEL)
     reasoning_effort = str(params.get("reasoningEffort") or DEFAULT_REASONING_EFFORT)
     if model not in PLANNING_MODELS:
         raise SolFailure("MODEL_NOT_ALLOWED", f"Model {model!r} is not in the EVS model allowlist.")
+    role = "composition" if params.get("checkpoint") == "code" else "planning"
+    if enforce_role and not model_allowed_for_role(model, role):
+        raise SolFailure("MODEL_NOT_ALLOWED", f"Model {model!r} is not allowed for the {role} role.")
     if reasoning_effort not in ALLOWED_REASONING_EFFORTS:
         raise SolFailure(
             "REASONING_EFFORT_NOT_ALLOWED",
@@ -285,7 +288,7 @@ def build_codex_args(
     model: str = MODEL,
     reasoning_effort: str = DEFAULT_REASONING_EFFORT,
 ) -> list[str]:
-    model, reasoning_effort = resolve_generation_config({"model": model, "reasoningEffort": reasoning_effort})
+    model, reasoning_effort = resolve_generation_config({"model": model, "reasoningEffort": reasoning_effort}, enforce_role=False)
     if model not in ALLOWED_MODELS:
         raise SolFailure("MODEL_NOT_ALLOWED", f"Model {model!r} is not a Codex model.")
     common = [

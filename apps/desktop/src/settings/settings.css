@@ -1,0 +1,77 @@
+/*
+ * Tailwind for the Settings surface only. Preflight is deliberately NOT imported, so nothing outside the
+ * `.evs-settings` / `.evs-portal` roots is restyled; utilities apply only where a class is used.
+ */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@theme inline {
+  --color-background: var(--evs-bg);
+  --color-surface: var(--evs-surface);
+  --color-surface-2: var(--evs-surface-2);
+  --color-foreground: var(--evs-fg);
+  --color-muted: var(--evs-muted);
+  --color-subtle: var(--evs-subtle);
+  --color-line: var(--evs-line);
+  --color-line-strong: var(--evs-line-strong);
+  --color-accent: var(--evs-accent);
+  --color-accent-soft: var(--evs-accent-soft);
+  --color-accent-fg: var(--evs-accent-fg);
+  --color-danger: var(--evs-danger);
+  --color-warn: var(--evs-warn);
+  --color-ok: var(--evs-ok);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --font-sans: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
+}
+
+/* Neutral palette, one accent. Dark is the default; light follows data-evs-theme="light". */
+[data-evs-theme="dark"] {
+  --evs-bg: #0a0a0b;
+  --evs-surface: #111113;
+  --evs-surface-2: #17171a;
+  --evs-fg: #ededee;
+  --evs-muted: #9a9aa1;
+  --evs-subtle: #6b6b73;
+  --evs-line: #232327;
+  --evs-line-strong: #34343a;
+  --evs-accent: #2dd4bf;
+  --evs-accent-soft: rgba(45, 212, 191, 0.12);
+  --evs-accent-fg: #04201c;
+  --evs-danger: #f87171;
+  --evs-warn: #fbbf24;
+  --evs-ok: #4ade80;
+  color-scheme: dark;
+}
+[data-evs-theme="light"] {
+  --evs-bg: #ffffff;
+  --evs-surface: #fafafa;
+  --evs-surface-2: #f1f1f3;
+  --evs-fg: #16161a;
+  --evs-muted: #5f5f68;
+  --evs-subtle: #8b8b94;
+  --evs-line: #e4e4e8;
+  --evs-line-strong: #cfcfd6;
+  --evs-accent: #0d9488;
+  --evs-accent-soft: rgba(13, 148, 136, 0.1);
+  --evs-accent-fg: #ffffff;
+  --evs-danger: #dc2626;
+  --evs-warn: #b45309;
+  --evs-ok: #15803d;
+  color-scheme: light;
+}
+
+.evs-settings, .evs-settings *, .evs-portal, .evs-portal * { box-sizing: border-box; }
+.evs-settings button, .evs-settings input, .evs-portal button { font: inherit; }
+.evs-settings :focus-visible, .evs-portal :focus-visible {
+  outline: 2px solid var(--evs-accent);
+  outline-offset: 2px;
+}
+.evs-settings ::-webkit-scrollbar { width: 10px; height: 10px; }
+.evs-settings ::-webkit-scrollbar-thumb { background: var(--evs-line-strong); border-radius: 8px; border: 2px solid var(--evs-bg); }
+@media (prefers-reduced-motion: reduce) {
+  .evs-settings *, .evs-portal * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}

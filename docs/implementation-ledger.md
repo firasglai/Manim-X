@@ -1546,3 +1546,22 @@ unchecked. Independent offline schema work is possible but has not been claimed 
 Verification for this audit consists of source inspection and OpenSpec strict validation;
 no model invocation, application test, build or render was needed for this tracking-only
 change. Client gate 5 remains assumed/unmeasured; J1 remains outside A3.
+
+## Per-role model selection and Settings redesign — 2026-11-17
+
+Status: **Implemented; verified offline. Live model identifiers unverified.**
+Affected: FR-093, FR-126 (amended by Decision 0039); NFR on the bounded frontend boundary unchanged.
+
+- Contracts: `AppSettings` v2 with per-engine `{planning, composition}`; `compositionModel` on scene tasks;
+  role allowlists in `app_settings.rs`, `planning/engines.py`, `sol.resolve_generation_config` (role chosen by
+  checkpoint) and four JSON Schemas. v1 settings files migrate on load. The frontend still passes IDs only.
+- Defaults: Codex `gpt-5.6-terra` / `gpt-5.6-sol`; Claude Code `claude-haiku-5-5` / `claude-sonnet-5-5`.
+- Unverified, not hidden: `gpt-6.1` (badge in Settings, composition-only, never default); `claude-opus-5-5` stands in
+  for the requested "Opus 5"; the `claude-*-5-5` IDs and Terra's cost standing were not probed live.
+- Settings UI: Radix + Tailwind v4 (no Preflight, scoped tokens) + CVA, sidebar sections, search (`/`), Ctrl+S, dark-first with light/system.
+  Rest of the app untouched.
+- Evidence: `pnpm lint` (0 errors; one pre-existing `SequenceWorkspace` warning), `pnpm typecheck`, `pnpm test`
+  (110 passed), `pytest renderer/tests` (all passed incl. new `test_model_roles.py`), `cargo fmt --check`,
+  `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test` (74 passed), `pnpm build` (vite build OK).
+  Headless Edge screenshots of dark/light/Claude Code Settings taken against the Vite dev server (harness not committed).
+- Not done: no Tauri window run; no live Codex/Claude call with the new IDs; `docs/prd.md` FR-093/FR-126 text not rewritten (see Decision 0039).

@@ -4,6 +4,7 @@ import { EditWorkspace } from "./EditWorkspace";
 import { ProjectSidebar } from "./ProjectSidebar";
 import { SettingsWorkspace } from "./SettingsWorkspace";
 import type { SceneTask } from "../types/agent";
+import { DEFAULT_APP_SETTINGS } from "../settings/modelCatalog";
 import { open } from "@tauri-apps/plugin-dialog";
 import { approveLatexAttachment, inspectLatexAttachment, readTaskRetrievalEvidence } from "../services/tauriCommands";
 
@@ -22,6 +23,8 @@ const scene = {id:"scene_1",title:"Existing",className:"ExistingScene",codePath:
 const task: SceneTask = {schemaVersion:1,taskId:"task_1",runId:"task_1",projectId:"project_1",operation:"create",prompt:"Explain derivatives",durationSeconds:30,targetSceneId:"scene_new",status:"waitingEducationalApproval",createdAt:"2026-08-05T00:00:00Z",updatedAt:"2026-08-05T00:00:00Z",approvalGates:{educational:"pending",production:"pending"},artifacts:{"intent-brief":{artifactId:"artifact_1",artifactType:"intent-brief",revision:1,status:"needs_review",contentHash:"a".repeat(64),content:{audience:"Beginners",language:"en",durationSeconds:30,learningObjectives:["Understand slope"],scopeIn:["Basic algebra"]}}},repairAttempts:0,diagnostics:[]};
 const callbacks = {onStart:vi.fn(async()=>{}),onApproveEducational:vi.fn(async()=>{}),onApproveProduction:vi.fn(async()=>{}),onAccept:vi.fn(async()=>{}),onReject:vi.fn(async()=>{}),onRepair:vi.fn(async()=>{}),onRetryRender:vi.fn(async()=>{}),onRegenerate:vi.fn(async()=>{}),onCancelPlanning:vi.fn(async()=>{}),onCancelRender:vi.fn(async()=>{}),onCopyLegacyPrompt:vi.fn()};
 const baseProps = {projectOpen:true,scenes:[scene],activeTask:null,legacyOpen:false,legacyPlanning:null,seedPrompt:"",runningTaskId:null,status:"Idle",renderActive:false,renderPercentage:null,renderElapsedMs:0,...callbacks};
+
+const openSection = (name:string) => fireEvent.mouseDown(screen.getByRole("tab",{name:new RegExp(name)}),{button:0,ctrlKey:false});
 
 describe("project AI chat", () => {
   it("shows category, language, and timer in the new-scene planning options", () => {
@@ -59,14 +62,14 @@ describe("project AI chat", () => {
 
   it("starts from the saved Claude Code default and cycles only that engine's models", async () => {
     const onStart=vi.fn(async()=>{});
-    render(<EditWorkspace {...baseProps} onStart={onStart} defaultModel="claude-sonnet" defaultReasoningEffort="low"/>);
+    render(<EditWorkspace {...baseProps} onStart={onStart} defaultModel="claude-haiku-5-5" defaultCompositionModel="claude-opus-5-5" defaultReasoningEffort="low"/>);
     expect(screen.getByRole("button",{name:"Reasoning effort: Low"})).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button",{name:"Model: Claude Sonnet"}));
-    fireEvent.click(screen.getByRole("button",{name:"Model: Claude Opus"}));
+    fireEvent.click(screen.getByRole("button",{name:"Model: Claude Haiku 5.5"}));
+    fireEvent.click(screen.getByRole("button",{name:"Model: Claude Sonnet 5.5"}));
     expect(screen.queryByRole("button",{name:/GPT-5\.6/})).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Explain limits"}});
     fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
-    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({model:"claude-sonnet",reasoningEffort:"low"}));
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({model:"claude-haiku-5-5",compositionModel:"claude-opus-5-5",reasoningEffort:"low"}));
   });
 
     it("keeps pinned Preview frames in Sol follow-up chat so a second moment can be attached", () => {
@@ -287,7 +290,8 @@ describe("project AI chat", () => {
 
   it("shows logged-out manual authentication without application login", () => {
     render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={{available:true,ready:false,binary:"codex",version:"0.146.0",versionSupported:true,authenticated:false,authMethod:null,missingFeatures:[],model:"gpt-5.6-sol",message:"Login required",manualCommands:["codex login","codex login --device-auth"]}} execution={null} onCheckCodex={vi.fn()} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
-    expect(screen.getByText(/Login: missing/)).toBeInTheDocument();
+    openSection("Engine & health");
+    expect(screen.getByText(/login missing/)).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:/^Login$/})).not.toBeInTheDocument();
   });
 
@@ -411,6 +415,7 @@ describe("project AI chat", () => {
     const onCheckCodex = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
     const props = {aspectRatio:"16:9" as const,exportWidth:1920,exportHeight:1080,exportFps:30,execution:null,onCheckCodex,onAspectRatioChange:vi.fn(),onExportQualityChange:vi.fn(),onExportFpsChange:vi.fn()};
     const view = render(<SettingsWorkspace {...props} doctor={null}/>);
+    openSection("Engine & health");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:/Check Codex/}));
     expect(await screen.findByRole("button",{name:/Checking Codex/})).toBeDisabled();
@@ -425,36 +430,65 @@ describe("project AI chat", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Renderer agent is not running.");
   });
 
-  it("saves a Claude Code engine default and checks its own CLI", async () => {
+  it("saves per-role models for Claude Code and checks its own CLI", async () => {
     const onSaveAppSettings = vi.fn(async()=>{});
     const onCheckClaudeCode = vi.fn(async()=>{});
     const onCheckCodex = vi.fn(async()=>{});
     render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={null} execution={null}
-      appSettings={{schemaVersion:1,engine:"codex-cli",model:"gpt-5.6-sol",reasoningEffort:"medium"}}
+      appSettings={DEFAULT_APP_SETTINGS}
       claudeDoctor={{available:true,ready:false,adapter:"claude-code-cli",binary:"claude",version:"2.1.270",versionSupported:true,authenticated:false,authMethod:null,missingFeatures:[],model:"claude-sonnet",message:"Claude Code is not authenticated.",manualCommands:["claude auth login"]}}
       onSaveAppSettings={onSaveAppSettings} onCheckClaudeCode={onCheckClaudeCode} onCheckCodex={onCheckCodex} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
-    expect(screen.getByRole("button",{name:"Save engine default"})).toBeDisabled();
-    fireEvent.click(screen.getByRole("button",{name:"Use Claude Code CLI"}));
-    expect(screen.getByLabelText("Default model")).toHaveValue("claude-sonnet");
+    expect(screen.getByRole("button",{name:"Save defaults"})).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio",{name:"Provider: Claude Code"}));
+    expect(screen.getByRole("radio",{name:"Planning Claude Haiku 5.5"})).toBeChecked();
+    expect(screen.getByRole("radio",{name:"Composition Claude Sonnet 5.5"})).toBeChecked();
+    fireEvent.click(screen.getByRole("radio",{name:"Composition Claude Opus 5.5"}));
+    fireEvent.click(screen.getByRole("radio",{name:"Effort: High"}));
+    openSection("Engine & health");
     expect(screen.getByText("Claude Code is not authenticated.")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Default model"),{target:{value:"claude-opus"}});
-    fireEvent.change(screen.getByLabelText("Default effort"),{target:{value:"high"}});
     fireEvent.click(screen.getByRole("button",{name:/Check Claude Code/}));
     expect(onCheckClaudeCode).toHaveBeenCalled();
     expect(onCheckCodex).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button",{name:"Save engine default"}));
-    await waitFor(()=>expect(onSaveAppSettings).toHaveBeenCalledWith({schemaVersion:1,engine:"claude-code-cli",model:"claude-opus",reasoningEffort:"high"}));
+    fireEvent.click(screen.getByRole("button",{name:"Save defaults"}));
+    await waitFor(()=>expect(onSaveAppSettings).toHaveBeenCalledWith({schemaVersion:2,engine:"claude-code-cli",roleModels:{"codex-cli":{planning:"gpt-5.6-terra",composition:"gpt-5.6-sol"},"claude-code-cli":{planning:"claude-haiku-5-5",composition:"claude-opus-5-5"}},reasoningEffort:"high"}));
+  });
+
+  it("offers only role-allowed models and flags the unverified GPT-6.1", () => {
+    render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={null} execution={null}
+      appSettings={DEFAULT_APP_SETTINGS} onCheckCodex={vi.fn()} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
+    expect(screen.getByRole("radio",{name:"Planning GPT-5.6 Terra"})).toBeChecked();
+    expect(screen.queryByRole("radio",{name:"Planning GPT-6.1"})).not.toBeInTheDocument();
+    const gpt61 = screen.getByRole("radio",{name:"Composition GPT-6.1"});
+    expect(gpt61).toHaveTextContent("unverified");
+    fireEvent.click(gpt61);
+    expect(gpt61).toBeChecked();
+    fireEvent.click(screen.getByRole("radio",{name:"Provider: Claude Code"}));
+    expect(screen.queryByRole("radio",{name:"Planning Claude Opus 5.5"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio",{name:"Composition Claude Haiku 5.5"})).not.toBeInTheDocument();
   });
 
   it("probes the selected Settings model against its own CLI", async () => {
     const onProbeModel = vi.fn(async (model: string) => ({ok:true, model, adapter:"codex-cli" as const, configured:true, message:"Codex CLI is ready for Phase 5 planning.", latencyMs:12, replyPreview:null}));
     render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={null} execution={null}
       onProbeModel={onProbeModel} onCheckCodex={vi.fn()} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
-    expect(screen.getByRole("button",{name:"Select GPT-5.6 Sol"})).toHaveAttribute("aria-pressed","true");
-    fireEvent.click(screen.getByRole("button",{name:"Select GPT-5.6 Terra"}));
+    openSection("Engine & health");
+    expect(screen.getByRole("radio",{name:"Select GPT-5.6 Terra"})).toBeChecked();
+    fireEvent.click(screen.getByRole("radio",{name:"Select GPT-5.6 Sol"}));
     fireEvent.click(screen.getByRole("button",{name:"Test model"}));
-    await waitFor(()=>expect(onProbeModel).toHaveBeenCalledWith("gpt-5.6-terra"));
+    await waitFor(()=>expect(onProbeModel).toHaveBeenCalledWith("gpt-5.6-sol"));
     expect(screen.getByText(/Codex CLI is ready for Phase 5 planning/)).toBeInTheDocument();
     expect(screen.queryByText(/sk-or-/)).not.toBeInTheDocument();
+  });
+
+  it("filters sections from the search box and applies video controls", () => {
+    const onAspectRatioChange = vi.fn();
+    render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={null} execution={null}
+      onCheckCodex={vi.fn()} onAspectRatioChange={onAspectRatioChange} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
+    const search = screen.getByLabelText("Search settings");
+    fireEvent.change(search,{target:{value:"fps"}});
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    fireEvent.keyDown(search,{key:"Enter"});
+    fireEvent.click(screen.getByRole("radio",{name:"Aspect ratio: Shorts 9:16"}));
+    expect(onAspectRatioChange).toHaveBeenCalledWith("9:16");
   });
 });
