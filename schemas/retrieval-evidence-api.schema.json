@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/retrieval-evidence-api.schema.json",
+  "title": "Immutable local engine-API retrieval evidence (v2, sourceKind engine-api)",
+  "description": "The closed API branch of retrieval evidence. It is deliberately a separate document from retrieval-evidence.schema.json (historical v1, LaTeX) so that v1 validation is unchanged; the discriminated oneOf over both is the follow-up wiring recorded in the A3 change. Hash conventions: every hash is lowercase hex SHA-256; canonical JSON is UTF-8, sorted keys, compact separators, ensure_ascii off. contentHash is the SHA-256 of the canonical JSON of this document without bundleId and contentHash; bundleId is evidence_ plus its first 24 hex characters. queryHash is the SHA-256 of the NFKC/whitespace-normalized query text. Each inputHashes value is the SHA-256 of the canonical JSON of the corresponding frozen input (a list of strings, or a string). snapshotRef.manifestHash is the SHA-256 of the canonical JSON of the verified engine-api-snapshot manifest; sourceHash is its sha256. A chunk's contentHash is the SHA-256 of the canonical JSON of {sectionPath, startLine, endLine, excerpt}; its chunkId is chunk_ plus the first 16 hex characters; its citationId is API_MANIMGX_ plus the first 12. Scores are BM25S Lucene scores, strictly positive, rounded to 8 places after ranking on the full-precision value (ties by chunkId). API citation IDs live in the API_MANIMGX_ namespace and never name an educational source.",
+  "type": "object",
+  "required": ["schemaVersion", "sourceKind", "bundleId", "contentHash", "engineIdentity", "snapshotRef", "query", "queryHash", "queryAssemblyVersion", "inputHashes", "toolVersions", "settings", "orderedChunks"],
+  "properties": {
+    "schemaVersion": { "const": 2 },
+    "sourceKind": { "const": "engine-api" },
+    "bundleId": { "type": "string", "pattern": "^evidence_[a-f0-9]{24}$" },
+    "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "engineIdentity": {
+      "type": "object",
+      "required": ["engineId", "engineVersion"],
+      "properties": {
+        "engineId": { "const": "manimgx" },
+        "engineVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" }
+      },
+      "additionalProperties": false
+    },
+    "snapshotRef": {
+      "type": "object",
+      "required": ["manifestHash", "sourceHash", "versionAssociation"],
+      "properties": {
+        "manifestHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "sourceHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "versionAssociation": {
+          "type": "object",
+          "required": ["status", "method", "sdistSha256"],
+          "properties": {
+            "status": { "const": "verified" },
+            "method": { "const": "published-release-source-comparison" },
+            "sdistSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "query": { "type": "string", "minLength": 1 },
+    "queryHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "queryAssemblyVersion": { "type": "string", "minLength": 1 },
+    "inputHashes": {
+      "type": "object",
+      "required": ["objectives", "objectTypes", "motionResources", "engineIdentifiers", "operationKind", "operationText"],
+      "properties": {
+        "objectives": { "$ref": "#/$defs/hash" },
+        "objectTypes": { "$ref": "#/$defs/hash" },
+        "motionResources": { "$ref": "#/$defs/hash" },
+        "engineIdentifiers": { "$ref": "#/$defs/hash" },
+        "operationKind": { "$ref": "#/$defs/hash" },
+        "operationText": { "$ref": "#/$defs/hash" }
+      },
+      "additionalProperties": false
+    },
+    "toolVersions": {
+      "type": "object",
+      "required": ["extractor", "chunker", "index", "tokenizer", "bm25s"],
+      "properties": {
+        "extractor": { "type": "string", "minLength": 1 },
+        "chunker": { "type": "string", "minLength": 1 },
+        "index": { "type": "string", "minLength": 1 },
+        "tokenizer": { "type": "string", "minLength": 1 },
+        "bm25s": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "settings": {
+      "type": "object",
+      "required": ["method", "stemmer", "stopWords", "maxChunkCharacters", "overlapCharacters", "topK", "modelContextCharacterLimit", "positiveScoresOnly"],
+      "properties": {
+        "method": { "const": "lucene" },
+        "stemmer": { "type": "null" },
+        "stopWords": { "type": "null" },
+        "maxChunkCharacters": { "const": 1600 },
+        "overlapCharacters": { "const": 160 },
+        "topK": { "const": 12 },
+        "modelContextCharacterLimit": { "const": 24000 },
+        "positiveScoresOnly": { "const": true }
+      },
+      "additionalProperties": false
+    },
+    "orderedChunks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "required": ["rank", "chunkId", "citationId", "sourceTitle", "score", "locator", "excerpt", "contentHash"],
+        "properties": {
+          "rank": { "type": "integer", "minimum": 1, "maximum": 12 },
+          "chunkId": { "type": "string", "pattern": "^chunk_[a-f0-9]{16}$" },
+          "citationId": { "type": "string", "pattern": "^API_MANIMGX_[a-f0-9]{12}$" },
+          "sourceTitle": { "type": "string", "minLength": 1 },
+          "score": { "type": "number", "exclusiveMinimum": 0 },
+          "locator": {
+            "type": "object",
+            "required": ["sectionPath", "startLine", "endLine"],
+            "properties": {
+              "sectionPath": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+              "startLine": { "type": "integer", "minimum": 1 },
+              "endLine": { "type": "integer", "minimum": 1 }
+            },
+            "additionalProperties": false
+          },
+          "excerpt": { "type": "string", "minLength": 1 },
+          "contentHash": { "$ref": "#/$defs/hash" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "$defs": {
+    "hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+  },
+  "additionalProperties": false
+}

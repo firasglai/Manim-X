@@ -3,3 +3,7 @@
 # their line endings on checkout: any conversion changes the digest and charter
 # validation fails on that platform.
 charters/** -text
+
+# Engine API snapshots are verified by SHA-256 over their exact bytes (A3).
+resources/engine-api/** -text
+renderer/tests/fixtures/engine_api/** -text

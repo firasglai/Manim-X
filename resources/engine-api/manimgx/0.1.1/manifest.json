@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "engineId": "manimgx",
+  "engineVersion": "0.1.1",
+  "sourceFile": "llms-full.txt",
+  "upstreamUrl": "https://manimgx.academa.ai/llms-full.txt",
+  "capturedAt": "2026-11-17T14:17:58Z",
+  "byteCount": 2490424,
+  "sha256": "f9e9482b77f62aca120193874fb99b9058c637a7050c05a294a63922686b1852",
+  "format": {
+    "name": "llms-full-markdown",
+    "encoding": "utf-8",
+    "lineEndings": "lf",
+    "headingModel": "H1 is a documentation page; H2 is a symbol or section; reference symbols carry a Code example, prose, a signature fence, parameter entries and a Source listing; headings inside code fences are comments, not headings",
+    "excludedFromIndex": [
+      {
+        "kind": "source-listing",
+        "reason": "The '**Source**' implementation listing under each reference symbol repeats the docstring already in the prose and is not an authoring surface."
+      },
+      {
+        "kind": "contributor-docs",
+        "reason": "Everything from the '# Optional' page onward (the engine's own contributor documentation) is not scene-authoring API."
+      }
+    ]
+  },
+  "versionAssociation": {
+    "status": "verified",
+    "method": "published-release-source-comparison",
+    "release": {
+      "index": "pypi",
+      "sdistUrl": "https://files.pythonhosted.org/packages/source/m/manimgx/manimgx-0.1.1.tar.gz",
+      "sdistSha256": "cc8044905c0e7c3b9755cc6487dd9b7e0ff4b01e07945847f9824fc7d812b698",
+      "publishedAt": "2026-10-07T22:55:33Z",
+      "latestReleaseAtCapture": "0.1.1"
+    },
+    "checks": {
+      "tool": "scripts/verify_engine_api_snapshot.py",
+      "constructorParameters": 794,
+      "constructorParametersFoundInDocs": 792,
+      "embeddedSourceListings": 767,
+      "embeddedSourceListingsVerbatim": 718,
+      "limitations": [
+        "The documentation URL is unversioned; association rests on the capture date, PyPI listing 0.1.1 as the latest release at capture, and the source comparison above.",
+        "The 0.1.0 and 0.1.1 sdists contain byte-identical Python packages (diff of src/ is empty), so the comparison cannot distinguish them; both describe the same Python API.",
+        "The comparison covers the Python package source only, not the Rust engine behavior."
+      ]
+    }
+  },
+  "distribution": {
+    "license": "MIT (ManimGX's own code and documentation text derived from its source docstrings)",
+    "licenseFile": "LICENSE-MANIMGX-MIT.txt",
+    "attribution": "ManimGX documentation, Copyright (c) 2026 Academa, Inc., MIT License. Source: https://manimgx.academa.ai/ and https://github.com/academa-labs/manimgx",
+    "basis": "The snapshot's own License section states ManimGX's own code is MIT-licensed, and the 0.1.1 sdist LICENSE is MIT. The documentation site carries no separate license text; the MIT basis for the prose is inferred from its derivation from MIT-licensed docstrings. The GPL-3.0-or-later status of the native wheel (Decision 0036) does not apply to this text file.",
+    "ownerConfirmation": "pending"
+  }
+}

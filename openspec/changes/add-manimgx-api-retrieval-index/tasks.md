@@ -10,7 +10,7 @@ affected PRD identifiers, prerequisite state and source-access limitations are i
   production composition. Verify template removal, selected host/agent GX identity and
   the A2 static/render path in source and retained checks; do not infer readiness from
   their archived specs. Independent offline schema/corpus work need not wait for activation.
-- [ ] 1.2 Acquire the official snapshot identified in the proposal, inspect its actual
+- [x] 1.2 Acquire the official snapshot identified in the proposal, inspect its actual
   structure and line endings, and retain exact bytes, SHA-256, size, capture metadata,
   version-association evidence and redistribution attribution under
   `resources/engine-api/manimgx/0.1.1/`. Verify its association with pinned GX 0.1.1 using
@@ -18,7 +18,7 @@ affected PRD identifiers, prerequisite state and source-access limitations are i
   `schemas/engine-api-snapshot.schema.json` after task 2.1. Stop if acquisition, association
   or redistribution cannot be established; no invented hash, latest-doc substitution or
   live scene-job fetch. Retain representative parser fixtures from the actual snapshot.
-- [ ] 1.3 Before production changes, add a short decision record under `docs/decisions/`
+- [x] 1.3 Before production changes, add a short decision record under `docs/decisions/`
   and index it, covering the narrow PRD §22.5/RAG-02/RAG-06/LTX-13 distinction: bundled
   technical API evidence prepared by the application versus approved educational sources.
   Verify it cites A3, keeps LaTeX optional, preserves the eight artifact types and names
@@ -50,17 +50,17 @@ affected PRD identifiers, prerequisite state and source-access limitations are i
 
 ## 3. Python agent: local corpus and deterministic retrieval
 
-- [ ] 3.1 Implement verified snapshot loading and structural API extraction in new
+- [x] 3.1 Implement verified snapshot loading and structural API extraction in new
   `renderer_agent/planning/api_retrieval.py`, bounded to 16 MiB and no code execution or
   network access. Verify actual-source fixtures preserve symbols/signatures, code fences,
   Unicode and original line/section locators; reject bad encoding/checksum/version and
   path escape/symlink cases. Document the measured format and parser version in the module.
-- [ ] 3.2 Implement structural chunks and the fixed-order scene/operation query described
+- [x] 3.2 Implement structural chunks and the fixed-order scene/operation query described
   in the design. Reuse shared lexical/hash primitives without changing educational
   extraction. Verify stable content IDs, prose overlap, signature context, code-line
   splitting, over-budget omission diagnostics and exact input hashes in
   `renderer/tests/test_api_retrieval.py`; rerun `test_latex_retrieval.py` for regressions.
-- [ ] 3.3 Build/load the identity-separated BM25S cache and rank positive scores with
+- [x] 3.3 Build/load the identity-separated BM25S cache and rank positive scores with
   stable ties; cap the exact formatted result at 12 chunks/24,000 Unicode characters.
   Verify fresh/warm/corrupt/rebuilt results match, changed engine/source/tool identity
   misses the cache, near-tie rounding does not change order, empty/zero-hit requests fail,
