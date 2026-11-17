@@ -250,7 +250,8 @@
                                                     "type":  [
                                                                  "object",
                                                                  "null"
-                                                             ]
+                                                             ],
+                                                    "description":  "Deprecated tombstone. Ladder step C1 removed the global reference catalog. A scene task persisted by an earlier build may carry this key, so it stays accepted under the top-level additionalProperties: false; new tasks never record it."
                                                 },
                        "sourceRefs": {
                            "type": "array",
@@ -272,6 +273,12 @@
                            }
                        },
                        "retrievalEvidenceRefs": {
+                           "type": "array",
+                           "items": { "$ref": "planning-artifact.schema.json#/$defs/retrievalEvidenceReference" },
+                           "uniqueItems": true
+                       },
+                       "apiEvidenceRefs": {
+                           "description": "A3: every engine-API bundle (retrieval-evidence v2) prepared for this task, one per GX composition attempt, in order. Append-only history: a repair or follow-up adds its own bundle and never overwrites an earlier one. Each planning execution and proposal names the one bundle it used. Distinct from the educational retrievalEvidenceRefs.",
                            "type": "array",
                            "items": { "$ref": "planning-artifact.schema.json#/$defs/retrievalEvidenceReference" },
                            "uniqueItems": true

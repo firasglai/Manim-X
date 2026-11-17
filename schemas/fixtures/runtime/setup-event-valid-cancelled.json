@@ -1,0 +1,8 @@
+{
+  "stage": "cancelled",
+  "percentage": 0,
+  "engineId": null,
+  "message": "Runtime installation was cancelled.",
+  "error": "Runtime installation was cancelled.",
+  "components": []
+}

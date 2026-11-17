@@ -7,15 +7,23 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import re
+
+from renderer_agent.planning import api_retrieval
+from renderer_agent.planning.api_retrieval import ApiRetrievalFailure
 from renderer_agent.planning.engines import adapter_for_model
 from renderer_agent.planning.validation import ROOT, validate
 from renderer_agent.scene_analysis import detect_scene_classes
-from renderer_agent.static_gate import TEMPLATE_IMPORT_ALLOWLIST, gate_summary, run_gate
+from renderer_agent.engine_selection import require_engine, selected_engine
+from renderer_agent.static_gate import gate_summary, import_allowlist_for, run_gate
 from renderer_agent.template_validation import validate_template_scene
 
 MODEL = "gpt-5.6-sol"
 DEFAULT_REASONING_EFFORT = "medium"
-PROMPT_VERSION = "phase7-v13-no-plugin-capability"
+PROMPT_VERSION = "phase7-v14-no-template-systems"
+#: A3: the grounded ManimGX branch. A distinct version, because its engine-fact rules and
+#: its required citation contract differ from the CE prompt; v14 stays the CE/historical one.
+GX_PROMPT_VERSION = "phase7-v15-gx-api-grounded"
 SCHEMA_ROOT = ROOT / "schemas"
 CHARTER = ROOT / "charters" / "07-manim-scene-composer.md"
 
@@ -30,6 +38,107 @@ class ComposerFailure(RuntimeError):
         self.findings = findings
 
 
+_BUNDLE_ID = re.compile(r"^evidence_[a-f0-9]{24}$")
+_HASH = re.compile(r"^[a-f0-9]{64}$")
+
+
+def api_evidence_refs(params: dict[str, Any]) -> list[dict[str, str]]:
+    """The exact bundle reference of this attempt's frozen API context, or [].
+
+    Tolerant on purpose: it is also used to *record* an attempt whose grounding is about to be
+    rejected, and must never raise while doing so.
+    """
+    grounding = params.get("apiGrounding")
+    evidence = grounding.get("evidence") if isinstance(grounding, dict) else None
+    if isinstance(evidence, dict):
+        bundle_id, content_hash = evidence.get("bundleId"), evidence.get("contentHash")
+        if isinstance(bundle_id, str) and _BUNDLE_ID.match(bundle_id) and isinstance(content_hash, str) and _HASH.match(content_hash):
+            return [{"bundleId": bundle_id, "contentHash": content_hash}]
+    return []
+
+
+def grounding_operation_kind(params: dict[str, Any]) -> str:
+    """The `operation.kind` the frozen query must carry.
+
+    `repair` for any repair attempt; otherwise the task operation, where the task schema's `create`
+    is the API request's `generate` and `modify` is `modify`.
+    """
+    if int(params.get("repairAttempt", 0) or 0) > 0:
+        return "repair"
+    operation = str(params.get("operation"))
+    return "generate" if operation in {"create", "generate"} else operation
+
+
+def verify_api_grounding(params: dict[str, Any]) -> dict[str, Any]:
+    """Revalidate a GX attempt's frozen API context; return the verified evidence bundle.
+
+    `params["apiGrounding"]` is host-supplied and closed: `{evidence, resourceRoot, queryInputs}`.
+    The bundle is re-derived against the verified local snapshot (hashes, engine, locators,
+    context budget) and against the frozen query inputs, so a forged, stale or re-targeted
+    bundle blocks launch. Nothing is fetched; a missing snapshot is a failure, never a fallback
+    to a CE prompt. A retry or resume of one attempt passes through here with the *same*
+    grounding; a changed query, source or engine is a different attempt and brings its own
+    bundle (a repair prepares a fresh one from its own failure evidence).
+    """
+    engine, _raw_id, _raw_version = selected_engine()
+    if engine is None or engine.identifier != "manimgx":
+        raise ComposerFailure("API_ENGINE_MISMATCH", "API grounding is only valid for the selected ManimGX engine.")
+    grounding = params.get("apiGrounding")
+    if not isinstance(grounding, dict) or set(grounding) != {"evidence", "resourceRoot", "queryInputs"}:
+        raise ComposerFailure("API_GROUNDING_INVALID", "API grounding must carry exactly evidence, resourceRoot and queryInputs.")
+    identity = {"engineId": engine.identifier, "engineVersion": engine.version}
+    synthetic = {
+        "schemaVersion": 1, "taskId": str(params.get("taskId", "")), "projectPath": "-", "resourceRoot": str(grounding["resourceRoot"]),
+        "engineIdentity": identity, "queryInputs": grounding["queryInputs"],
+    }
+    verdict = validate("api-retrieval-request.schema.json", synthetic)
+    if not verdict["valid"]:
+        raise ComposerFailure("API_GROUNDING_INVALID", "API grounding query inputs are invalid: " + json.dumps(verdict["errors"], ensure_ascii=False))
+    evidence = grounding["evidence"]
+    try:
+        snapshot = api_retrieval.load_snapshot(grounding["resourceRoot"], identity["engineId"], identity["engineVersion"])
+        api_retrieval.verify_api_evidence(evidence, snapshot)
+        query, hashes = api_retrieval.assemble_query(grounding["queryInputs"])
+    except ApiRetrievalFailure as exc:
+        raise ComposerFailure(exc.code, str(exc)) from exc
+    if evidence["engineIdentity"] != identity:
+        raise ComposerFailure("API_ENGINE_MISMATCH", "API evidence targets a different engine or version than the selected one.")
+    if query != evidence["query"] or hashes != evidence["inputHashes"]:
+        raise ComposerFailure("API_QUERY_MISMATCH", "API evidence does not match its frozen query inputs.")
+    if grounding["queryInputs"]["operation"]["kind"] != grounding_operation_kind(params):
+        raise ComposerFailure("API_OPERATION_MISMATCH", "API evidence was prepared for a different operation than this attempt.")
+    return evidence
+
+
+def gx_producer_output_schema() -> dict[str, Any]:
+    """The GX producer contract: `scene-code-output` with `apiCitations` required and nonempty.
+
+    Derived rather than hand-copied so the two cannot drift. Strict structured-output engines
+    require every property to be listed as required and reject `uniqueItems`, so the model-facing
+    schema is exactly that; duplicate and unknown citations are rejected by the application.
+    """
+    schema = json.loads((SCHEMA_ROOT / "scene-code-output.schema.json").read_text(encoding="utf-8"))
+    schema["required"] = [*schema["required"], "apiCitations"]
+    schema["properties"]["apiCitations"].pop("uniqueItems", None)
+    return schema
+
+
+def resolve_api_citations(evidence: dict[str, Any], output: dict[str, Any]) -> list[dict[str, str]]:
+    """Resolve every citation against the supplied chunks of the supplied bundle only."""
+    citations = output.get("apiCitations")
+    if not isinstance(citations, list) or not citations:
+        raise ComposerFailure("API_CITATIONS_MISSING", "A grounded ManimGX proposal must cite at least one supplied API excerpt.")
+    supplied = {item["citationId"]: item["chunkId"] for item in evidence["orderedChunks"]}
+    seen: set[str] = set()
+    for citation in citations:
+        if citation["bundleId"] != evidence["bundleId"] or supplied.get(citation["citationId"]) != citation["chunkId"]:
+            raise ComposerFailure("API_CITATION_UNKNOWN", f"Citation {citation['citationId']} does not resolve to a supplied API excerpt.")
+        if citation["citationId"] in seen:
+            raise ComposerFailure("API_CITATION_DUPLICATE", f"Citation {citation['citationId']} is repeated.")
+        seen.add(citation["citationId"])
+    return [{"bundleId": item["bundleId"], "chunkId": item["chunkId"], "citationId": item["citationId"]} for item in citations]
+
+
 def _hash_text(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
@@ -38,6 +147,17 @@ def _approved_runtime_capabilities(artifacts: list[dict[str, Any]]) -> set[str]:
     scene_spec = next((item for item in artifacts if item.get("artifactType") == "scene-spec"), None)
     resources = scene_spec.get("content", {}).get("resources", {}) if isinstance(scene_spec, dict) else {}
     return {str(value) for value in resources.get("runtimeCapabilities", [])} if isinstance(resources, dict) else set()
+
+
+_ENGINE_RULE_SCENE_CLASS_CE = "Define exactly one Scene, MovingCameraScene, or ThreeDScene subclass."
+_ENGINE_RULE_IMPORTS_CE = "Use only Manim, Python standard math, and project-local asset paths explicitly present in approved context."
+# The GX replacements name no CE class list and no CE import rule: engine facts come from apiContext.
+_ENGINE_RULE_SCENE_CLASS_GX = "Define exactly one scene class, choosing its base class only from what apiContext documents for this engine."
+_ENGINE_RULE_IMPORTS_GX = "Import only the engine named in engine, Python standard math, and project-local asset paths explicitly present in approved context."
+_GX_GROUNDING_RULES = [
+    "The target engine is the one named in engine. Use only engine API that apiContext documents or that acceptedSource already uses; do not assume Manim Community identifiers, signatures or import paths. If apiContext does not document something you need, choose the closest documented construct and state the gap in assumptions.",
+    "Return apiCitations: a nonempty array of {bundleId, chunkId, citationId} copied exactly from apiContext for the API excerpts your source relies on. Cite only apiContext.chunks; never invent, alter or omit identifiers.",
+]
 
 
 def build_scene_code_prompt(params: dict[str, Any]) -> str:
@@ -52,9 +172,19 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
     output_language = str(params.get("outputLanguage", "English"))
     if output_language not in {"English", "French"}:
         raise ComposerFailure("OUTPUT_LANGUAGE_INVALID", "Output language must be English or French.")
+    grounded = "apiGrounding" in params
+    engine, _id, _version = selected_engine()
+    if grounded:
+        evidence = verify_api_grounding(params)
+    elif engine is not None and engine.identifier == "manimgx":
+        raise ComposerFailure("API_GROUNDING_REQUIRED", "ManimGX composition requires frozen API grounding; it never falls back to a Manim CE prompt.")
     payload = {
-        "task": "Produce exactly one complete Manim 0.22.0 source proposal. Return JSON only. Do not execute code or use tools.",
-        "promptTemplateVersion": PROMPT_VERSION,
+        "task": (
+            f"Produce exactly one complete ManimGX {evidence['engineIdentity']['engineVersion']} source proposal. Return JSON only. Do not execute code or use tools."
+            if grounded else
+            "Produce exactly one complete Manim 0.22.0 source proposal. Return JSON only. Do not execute code or use tools."
+        ),
+        "promptTemplateVersion": GX_PROMPT_VERSION if grounded else PROMPT_VERSION,
         "operation": params["operation"],
         "workflowMode": params.get("workflowMode", "full-planning"),
         "changeRequest": params.get("changeRequest"),
@@ -65,10 +195,8 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
         "acceptedSource": params["currentSource"],
         "acceptedSourceHash": params["baseCodeHash"],
         "renderSettings": params.get("renderSettings", {}),
-        "templateOrigin": params.get("templateOrigin"),
         "videoCategory": params.get("videoCategory", "General"),
         "outputLanguage": output_language,
-        "referenceTemplate": params.get("referenceTemplate"),
         "runtimeCapabilities": sorted(runtime_capabilities),
         "renderError": params.get("renderError"),
         "staticFindings": params.get("staticFindings"),
@@ -76,7 +204,7 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
         "repairHistory": params.get("repairHistory", []),
         "charter": CHARTER.read_text(encoding="utf-8-sig"),
         "rules": [
-            "Define exactly one Scene, MovingCameraScene, or ThreeDScene subclass.",
+            _ENGINE_RULE_SCENE_CLASS_GX if grounded else _ENGINE_RULE_SCENE_CLASS_CE,
             "Keep the total planned animation and wait time aligned with durationSeconds and the approved phase plan.",
             "Use the approved area bounds, typography roles, and theme-token color aliases exactly.",
             "Implement the approved shapeLanguage, composition, and motionGrammar exactly. Keep guides subordinate, focal objects visually dominant, and obsolete layers removed, transformed, or dimmed according to each timeline lifecycle.",
@@ -85,7 +213,7 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
             "Use outputLanguage for every learner-visible Manim Text string, title, label, caption, annotation, and narration. French means natural French with correct accents; English means natural English. Preserve mathematical notation, identifiers, citations, Python names, and Manim API names.",
             "For code follow-ups and repairs, preserve outputLanguage and do not reintroduce learner-visible text in another language.",
             "Import no third-party Manim plugin. A Physics scene computes its own positions, velocities and collisions in Python and animates them with ordinary Manim mobjects and updaters.",
-            "Use only Manim, Python standard math, and project-local asset paths explicitly present in approved context.",
+            _ENGINE_RULE_IMPORTS_GX if grounded else _ENGINE_RULE_IMPORTS_CE,
             "Do not read arbitrary files, access the network, spawn processes, inspect environment variables, or use eval/exec.",
             "Return a complete replacement proposal; never include markdown fences.",
             "For workflowMode code-follow-up, implement only changeRequest against acceptedSource. Preserve every unrelated educational, visual, timing, composition, and motion decision from the approved artifacts and accepted source.",
@@ -96,6 +224,22 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
             "Use repairHistory to avoid repeating earlier failed approaches or returning any previous proposal hash.",
         ],
     }
+    if grounded:
+        # J1 (charter rewrite) is pending: charters/07 still teaches Manim CE. A3 only adds this
+        # grounded path behind the schema/prompt version; the hashed charter text above is untouched
+        # and these rules plus apiContext are what override its engine facts on this branch.
+        payload["engine"] = dict(evidence["engineIdentity"])
+        payload["apiContext"] = {
+            "bundleId": evidence["bundleId"],
+            "contentHash": evidence["contentHash"],
+            "snapshot": {"manifestHash": evidence["snapshotRef"]["manifestHash"], "sourceHash": evidence["snapshotRef"]["sourceHash"]},
+            "chunks": [
+                {"citationId": item["citationId"], "chunkId": item["chunkId"], "sectionPath": item["locator"]["sectionPath"],
+                 "startLine": item["locator"]["startLine"], "endLine": item["locator"]["endLine"], "excerpt": item["excerpt"]}
+                for item in evidence["orderedChunks"]
+            ],
+        }
+        payload["rules"].extend(_GX_GROUNDING_RULES)
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
 
 
@@ -109,6 +253,16 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> tu
     validation = validate("scene-code-output.schema.json", output)
     if not validation["valid"]:
         raise ComposerFailure("CODE_OUTPUT_INVALID", json.dumps(validation["errors"], ensure_ascii=False))
+    # A3: citations are resolved before anything is materialized, against the supplied bundle only.
+    grounded = "apiGrounding" in params
+    engine_now, _id, _version = selected_engine()
+    if grounded:
+        evidence = verify_api_grounding(params)
+        citations = resolve_api_citations(evidence, output)
+    elif engine_now is not None and engine_now.identifier == "manimgx":
+        raise ComposerFailure("API_GROUNDING_REQUIRED", "ManimGX composition requires frozen API grounding; it never falls back to a Manim CE prompt.")
+    elif "apiCitations" in output:
+        raise ComposerFailure("API_CITATIONS_UNEXPECTED", "Only a grounded ManimGX proposal may carry API citations.")
     source = output["sourceCode"]
     detected = detect_scene_classes(source)
     if detected.get("syntaxError"):
@@ -121,11 +275,13 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> tu
         raise ComposerFailure("CODE_SAFETY_INVALID", json.dumps(template_validation.get("issues", []), ensure_ascii=False))
     # RE-12 / FR-127: the gate runs here, before a render is ever queued, so a
     # blocking defect never costs a render. Composed scene code is bound by
-    # FR-086's flat import allowlist, so the allowlist is in scope.
+    # FR-086's flat import allowlist, so the allowlist is in scope — narrowed to
+    # the selected engine, because composed code for one engine importing the
+    # other would be checked against one API surface and rendered by another.
     gate = run_gate(
         source,
         classes[0],
-        import_allowlist=TEMPLATE_IMPORT_ALLOWLIST,
+        import_allowlist=import_allowlist_for(require_engine()),
         task_id=str(params["taskId"]),
         project_id=str(params["projectId"]),
         scene_id=str(params["targetSceneId"]),
@@ -161,6 +317,7 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> tu
         for item in params["currentArtifacts"]
     ]
     model = str(params.get("model") or MODEL)
+    prompt_version = GX_PROMPT_VERSION if grounded else PROMPT_VERSION
     reasoning_effort = str(params.get("reasoningEffort") or DEFAULT_REASONING_EFFORT)
     proposal = {
         "schemaVersion": 1,
@@ -178,12 +335,19 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> tu
         "approvedArtifactRevisions": artifact_refs,
         "producer": {
             "adapter": adapter_for_model(model), "model": model, "reasoningEffort": reasoning_effort,
-            "promptTemplateVersion": PROMPT_VERSION,
+            "promptTemplateVersion": prompt_version,
         },
         "attempt": attempt,
         "status": "needs_review",
         "createdAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
     }
+    if grounded:
+        proposal.update({
+            "schemaVersion": 2,
+            "engineIdentity": dict(evidence["engineIdentity"]),
+            "apiEvidenceRefs": api_evidence_refs(params),
+            "apiCitations": citations,
+        })
     proposal_validation = validate("scene-code-proposal.schema.json", proposal)
     if not proposal_validation["valid"]:
         raise ComposerFailure("CODE_PROPOSAL_INVALID", json.dumps(proposal_validation["errors"], ensure_ascii=False))

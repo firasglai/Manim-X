@@ -45,7 +45,7 @@ Do not tag a version until every box is checked. These are not formalities — s
 
 - [x] **The renderer directory resolves at runtime, not compile time.**
       `tauri.conf.json` bundles `renderer/renderer_agent`,
-      `renderer/pyproject.toml`, `renderer/scripts`, `charters/`, `schemas/`
+      `renderer/pyproject.toml`, `charters/`, `schemas/`
       and `examples/` as Tauri resources, preserving the repository layout so
       the agent's own `parents[3]` root resolution keeps working unchanged.
       `agent_manager.rs::resolve_renderer_directory()` prefers

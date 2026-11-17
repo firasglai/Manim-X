@@ -31,23 +31,21 @@ React + TS + Zustand + Monaco
 ```
 
 Hard rules:
-- Frontend passes IDs only. Never expose shell, arbitrary FS, output roots, template/source paths, or Codex config to React.
+- Frontend passes IDs only. Never expose shell, arbitrary FS, output roots, source paths, or Codex config to React.
 - Scene code is AST-checked in the persistent agent and executed **only** in the isolated Manim subprocess. Never `exec` scene code in the persistent agent.
 - Rust owns the active project root; native dialogs are the only user-mediated path selection.
 - The Codex child env is filtered — no API keys, tokens, secrets, or render-provider vars leak in. Auth is user-owned under `CODEX_HOME`.
 - Preview cache identity includes code + class + mode/preset + Manim version + asset metadata. A later failure never overwrites the last successful preview.
 - Planning artifacts are immutable revisions; edits propagate staleness and revoke gates. Approvals freeze exact revisions. `planning/tasks/<taskId>/task.json` is the sole authoritative task manifest; `latest.json` is a navigation pointer only.
-- Reference templates are compile-time Rust resources resolved by application-owned ID, distinct from the portable project template pack under `templates/`.
 
 ## Repository layout
 
 - `apps/desktop/` — React + TS + Vite frontend; Tauri Rust host in `src-tauri/`
-  - `src-tauri/src/`: `lib.rs` (commands), `agent_manager.rs` (persistent Python session), `project_manager.rs`, `template_library.rs`, `reference_template_library.rs`, `latex_source.rs`, `recent_projects.rs`
+  - `src-tauri/src/`: `lib.rs` (commands), `agent_manager.rs` (persistent Python session), `project_manager.rs`, `latex_source.rs`, `recent_projects.rs`
 - `renderer/renderer_agent/` — Python agent
   - `agent.py` (JSONL loop), `jobs.py` (FIFO render queue), `rendering/engine.py`, `exporting.py`, `sequence.py`, `planning/` (charters, Codex composition), `template_validation.py`, `scene_analysis.py` (AST), `dependency_check.py`, `render_cli.py`
 - `schemas/` — Draft 2020-12 JSON Schemas that are the cross-process contracts
 - `charters/` — 6 specialist Markdown charters + Phase 7 composer manifest (hashed)
-- `templates/` — bundled default project pack + global reference scenes
 - `examples/`, `evals/` — smoke scene, typed-planning fixtures, retained eval results
 - `docs/` — PRD, architecture, LikeC4, decisions, ledger
 

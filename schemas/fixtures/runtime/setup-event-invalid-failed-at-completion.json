@@ -1,0 +1,7 @@
+{
+  "stage": "failed",
+  "percentage": 100,
+  "message": "Runtime installation failed.",
+  "error": "The ManimGX device probe found no usable Direct3D 12 device.",
+  "components": []
+}

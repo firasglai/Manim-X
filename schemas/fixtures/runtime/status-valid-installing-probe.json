@@ -1,0 +1,38 @@
+{
+  "ready": false,
+  "installing": true,
+  "source": "managed",
+  "activeEngineId": null,
+  "activeEngineVersion": null,
+  "attemptedEngineId": "manimgx",
+  "deviceProbe": {
+    "outcome": "notRun",
+    "reason": null
+  },
+  "fallbackReason": null,
+  "version": "3.13.15",
+  "missingModules": [],
+  "message": "Checking whether ManimGX can use this machine's graphics device\u2026",
+  "components": [
+    {
+      "id": "python",
+      "label": "Python 3.13",
+      "detail": "A private interpreter, installed beside the app.",
+      "required": true,
+      "state": "satisfied",
+      "foundVersion": "3.13.15",
+      "requiredVersion": "3.13"
+    },
+    {
+      "id": "engine",
+      "label": "ManimGX",
+      "detail": "The renderer this app is built and tested against.",
+      "required": true,
+      "state": "installing",
+      "foundVersion": null,
+      "requiredVersion": "0.1.1"
+    }
+  ],
+  "checkedAt": "2026-10-20T19:04:00Z",
+  "hasLog": true
+}

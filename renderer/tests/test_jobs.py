@@ -176,7 +176,7 @@ def test_static_validation_blocks_a_keyword_typo_before_the_render_cache(tmp_pat
         "from manim import *\n\n"
         "class Demo(Scene):\n"
         "    def construct(self):\n"
-        "        circle = Circle(fill_colour=BLUE)\n"
+        "        circle = Circle(radius=undefined_radius)\n"
         "        self.add(circle)\n"
         "        self.play(Create(circle))\n"
         "        self.wait(1)\n",
@@ -185,8 +185,12 @@ def test_static_validation_blocks_a_keyword_typo_before_the_render_cache(tmp_pat
     gate = static_validation(queued(project, scene))
     assert gate is not None and gate.blocked
     finding = gate.blocking_findings()[0]
-    assert finding["ruleId"] == "CODE_UNKNOWN_KEYWORD"
-    assert finding["suggestion"] == "fill_color"
+    # An undefined name rather than a keyword typo: Manim CE types its
+    # constructors with `**kwargs`, so no checker can see an unaccepted keyword
+    # there. Both defects are blocking and both carry the same RE-09 category,
+    # so what this test is about is unchanged.
+    assert finding["ruleId"] == "CODE_UNKNOWN_NAME"
+    assert finding["symbol"] == "undefined_radius"
     # The failure is reported with the RE-09 category the render itself would
     # have produced, so the host's existing repair path still recognises it.
     assert gate.render_error_category() == "PYTHON_RUNTIME_ERROR"
@@ -239,7 +243,7 @@ def test_a_blocked_scene_never_reaches_the_renderer(tmp_path, monkeypatch):
         "from manim import *\n\n"
         "class Demo(Scene):\n"
         "    def construct(self):\n"
-        "        circle = Circle(fill_colour=BLUE)\n"
+        "        circle = Circle(radius=undefined_radius)\n"
         "        self.add(circle)\n"
         "        self.play(Create(circle))\n"
         "        self.wait(1)\n",
@@ -280,5 +284,75 @@ def test_a_blocked_scene_never_reaches_the_renderer(tmp_path, monkeypatch):
     assert rendered == []
     failure = next(message for message in messages if message.get("event") == "failed")
     assert failure["error"]["category"] == "PYTHON_RUNTIME_ERROR"
-    assert "fill_colour" in failure["error"]["message"]
+    assert "undefined_radius" in failure["error"]["message"]
     assert failure["error"]["evidence"]["status"] == "blocked"
+
+
+def test_the_export_loop_validates_before_its_cache_and_its_renderer(tmp_path, monkeypatch):
+    """The gap the A2 design named: this loop reached both without validating.
+
+    The preview path has always run the gate before the cache. The export loop
+    did not, so a blocking defect could be exported straight from a stale cache
+    entry, or burn a full final render before failing. Both are now impossible:
+    the gate runs per scene, ahead of the cache lookup and the controller.
+    """
+    pytest.importorskip("manim")
+    import renderer_agent.jobs as jobs_module
+
+    project, scene = make_project(tmp_path)
+    scene.write_text(
+        "from manim import *\n\n"
+        "class Demo(Scene):\n"
+        "    def construct(self):\n"
+        "        circle = Circle(radius=undefined_radius)\n"
+        "        self.add(circle)\n"
+        "        self.wait(1)\n",
+        encoding="utf-8",
+    )
+    # A cache entry that would otherwise be served for this scene.
+    (project / "renders" / "final").mkdir(parents=True, exist_ok=True)
+    consulted: list[str] = []
+    rendered: list[str] = []
+
+    def never_cached(job, request):
+        consulted.append(job.scene_id)
+        raise AssertionError("the gate let a blocking defect reach the cache lookup")
+
+    class NeverRenders:
+        def render(self, request):
+            rendered.append(request.class_name)
+            raise AssertionError("the gate let a blocking defect reach the renderer")
+
+        def cancel(self):
+            return None
+
+    monkeypatch.setattr(jobs_module, "cached_render", never_cached)
+    monkeypatch.setattr(jobs_module, "RenderController", NeverRenders)
+    monkeypatch.setenv("EVS_SKIP_GATE_WARMUP", "1")
+
+    messages: list[dict] = []
+    manager = RenderJobManager(messages.append)
+    try:
+        manager.submit_export("request-export-blocked", {
+            "projectPath": str(project),
+            "projectId": "project-1",
+            "projectTitle": "Course",
+            "scenes": [{"sceneId": "scene-1", "codePath": "scenes/scene.py", "className": "Demo"}],
+            "renderSettings": {"width": 1280, "height": 720, "fps": 30},
+            "jobId": "job-export-blocked",
+        })
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            if any(message.get("event") == "failed" for message in messages):
+                break
+            time.sleep(0.05)
+    finally:
+        manager.shutdown()
+
+    assert consulted == [], "the cache must not be consulted for a blocked scene"
+    assert rendered == [], "the renderer must not be started for a blocked scene"
+    failure = next(message for message in messages if message.get("event") == "failed")
+    # The RE-09 category the render itself would have produced, so the host's
+    # existing repair path recognises it.
+    assert failure["error"]["category"] == "PYTHON_RUNTIME_ERROR"
+    assert "undefined_radius" in failure["error"]["message"]

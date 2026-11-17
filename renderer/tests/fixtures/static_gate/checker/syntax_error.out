@@ -1,0 +1,3 @@
+syntax_error.py:5:32: error[invalid-syntax] Expected `:`, found newline
+syntax_error.py:7:1: error[invalid-syntax] unexpected EOF while parsing
+Found 2 diagnostics

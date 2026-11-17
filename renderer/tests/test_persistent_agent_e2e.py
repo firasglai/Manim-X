@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -9,8 +10,26 @@ from pathlib import Path
 
 import pytest
 
+# This test is the only one that drives a render all the way through the
+# persistent agent, and it used to be opt-in behind EVS_RUN_MANIM_E2E=1. That is
+# exactly where a defect hid: the pre-render gate imported ManimCE on the render
+# worker, the host saw nothing but `progress`, and no suite that ran by default
+# could notice. It now runs wherever the renderer extra is actually installed,
+# which is the only place it could ever have run; EVS_SKIP_MANIM_E2E=1 opts out.
+pytest.importorskip("manim", reason="the real render smoke test needs the renderer extra")
 
-@pytest.mark.skipif(os.environ.get("EVS_RUN_MANIM_E2E") != "1", reason="set EVS_RUN_MANIM_E2E=1 for the real local Manim smoke test")
+pytestmark = [
+    pytest.mark.skipif(
+        shutil.which("ffmpeg") is None,
+        reason="the real render smoke test needs FFmpeg on PATH",
+    ),
+    pytest.mark.skipif(
+        os.environ.get("EVS_SKIP_MANIM_E2E") == "1",
+        reason="EVS_SKIP_MANIM_E2E=1 opted out of the real render smoke test",
+    ),
+]
+
+
 def test_persistent_agent_renders_and_installs_preview(tmp_path: Path):
     project = tmp_path / "portable-project"
     for relative in ("scenes", "logs/render-jobs", "renders/previews", "renders/final", "thumbnails", "assets/images"):

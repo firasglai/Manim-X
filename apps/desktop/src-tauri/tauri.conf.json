@@ -45,9 +45,9 @@
       "../../../renderer/renderer_agent/planning/*.py": "renderer/renderer_agent/planning",
       "../../../renderer/renderer_agent/rendering/*.py": "renderer/renderer_agent/rendering",
       "../../../renderer/pyproject.toml": "renderer/pyproject.toml",
-      "../../../renderer/scripts": "renderer/scripts",
       "../../../charters": "charters",
       "../../../schemas": "schemas",
+      "../../../resources/engine-api": "engine-api",
       "../../../examples": "examples",
       "uv": "uv"
     },

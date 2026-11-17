@@ -26,6 +26,13 @@
       "items": { "$ref": "planning-artifact.schema.json#/$defs/retrievalEvidenceReference" },
       "uniqueItems": true
     },
+    "apiEvidenceRefs": {
+      "description": "A3: the immutable engine-API bundle (retrieval-evidence v2) this GX code-checkpoint execution was frozen with. An execution owns exactly one bundle; a repair or follow-up is a new attempt and records its own. Absent on every historical or non-GX execution. The educational retrievalEvidenceRefs above are never used for API bundles.",
+      "type": "array",
+      "maxItems": 1,
+      "items": { "$ref": "planning-artifact.schema.json#/$defs/retrievalEvidenceReference" },
+      "uniqueItems": true
+    },
     "usage": {
       "type": "object",
       "properties": {

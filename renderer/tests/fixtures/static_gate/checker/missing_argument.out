@@ -1,0 +1,2 @@
+missing_argument.py:8:21: error[missing-argument] No argument provided for required parameter `mobject` of `Transform.__init__`
+Found 1 diagnostic

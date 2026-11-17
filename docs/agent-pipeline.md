@@ -367,6 +367,31 @@ Enhancement here is retrieval quality (chunking, query, 12-hit cap, 24k context)
 
 ---
 
+## Engine API evidence (feeds Phase 7, GX branch only)
+
+Separate from the LaTeX evidence above and governed by Decision [0045](decisions/0045-engine-api-evidence-is-application-prepared-technical-provenance.md): the application, not the model, prepares bounded excerpts of the bundled ManimGX 0.1.1 documentation, and the composer cites them. Charters 1-6 never see it and the eight artifact types are unchanged.
+
+| Step | Owner | Contract |
+| --- | --- | --- |
+| Resolve verified snapshot | Rust `engine_api.rs` | `resources/engine-api/manimgx/0.1.1`, `schemas/engine-api-snapshot.schema.json` |
+| Freeze query inputs, prepare | Rust `api_evidence.rs` + agent `prepareApiRetrieval` | `api-retrieval-request/result.schema.json`; 60 s, one in flight |
+| Rank | `planning/api_retrieval.py` | BM25S Lucene, positive scores, at most 12 blocks and 24,000 characters |
+| Commit and freeze | Rust | v2 `retrieval-evidence.schema.json` under the task; `apiEvidenceRefs` |
+| Revalidate, launch one child | `sol.py` | bundle bound into the execution record and invocation hash |
+| Compose and cite | `composer.py` (`phase7-v15-gx-api-grounded`) | `apiCitations` (bundle, chunk, `API_MANIMGX_` ID) from the supplied context only |
+| Verify | agent and Rust | v2 proposal schema branch; unknown, foreign, omitted or duplicate citations rejected |
+
+Behavior worth knowing when tuning:
+
+- The fixed-order query uses approved objectives, object types, motion resources, statically extracted engine identifiers from accepted source, and the operation text (repair failure text for repairs). There is no model query expansion.
+- Retry or resume of one attempt reuses its frozen bundle; a repair or follow-up is a new attempt with its own query and bundle, and earlier bundles stay resolvable.
+- The GX prompt replaces only the CE-only engine-fact sentences. The pedagogical prose and the hashed charter 07 text are unchanged, and **charter 07 still teaches ManimCE**: rewriting it is J1, the production gate. A direct A3 harness may exercise this plumbing with approved fixtures, never by disabling charter checks.
+- Missing snapshot, engine mismatch, corrupt evidence, timeout or zero positive hits stop the attempt with a structured category (see [`architecture.md`](architecture.md)) and launch no composer; there is no fallback to a CE prompt.
+- A positive score is not evidence that the API is covered, and a resolved citation is not evidence that the code is right. Retrieval quality is measured offline in `renderer/tests/test_api_acceptance_corpus.py`; correctness remains A2's static gate and the isolated render.
+- Redistribution of the snapshot is pending owner confirmation (`manifest.json` `ownerConfirmation: pending`).
+
+---
+
 ## Evaluation vs prompt quality
 
 | Suite | What it proves | What it does not prove |
@@ -413,6 +438,7 @@ When editing:
 | `charters/README.md` | Offline rehearsal vs live quality |
 | `renderer/renderer_agent/planning/sol.py` | Interview + checkpoint prompts, Codex launch |
 | `renderer/renderer_agent/planning/composer.py` | Phase 7 prompt + proposal materialization |
+| `renderer/renderer_agent/planning/api_retrieval.py` | Local ManimGX API snapshot parsing, BM25S index, v2 evidence |
 | `renderer/renderer_agent/planning/charters.py` | Zero-model stage-request assembler |
 | `schemas/*.schema.json` | Artifact, interview, proposal, critique contracts |
 | `evals/phase5-prompt-suite.yaml` | Live cases (currently historical v3) |

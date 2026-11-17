@@ -1396,7 +1396,7 @@ Known limitation, stated rather than hidden: **gate 2's 100% is a floor, not a c
 
 ## A1 per-engine runtime environment — specification only (ManimGX migration A1)
 
-Status: **Specification complete, strictly validated and archived; no code.** The OpenSpec change `add-manimgx-runtime-environment` was written, validated and archived as a specification-only delivery. Its delta is now absorbed into `docs/prd.md`. **Nothing is implemented.** `apps/desktop/src-tauri/src/python_runtime.rs` still declares `MANIM_VERSION = "0.22.0"`, still provisions `manim==0.22.0` and still lists `"manim"` in `REQUIRED_MODULES`; there is no `runtime/envs/<engineId>` layout, no install-time device probe, no ManimCE fallback activation and no engine identity recorded anywhere. Nothing under `renderer/` mentions ManimGX.
+Status: **Superseded — implemented on 2026-10-22; see "Implementation, 2026-10-22" at the end of this section.** What follows describes the 2026-10-20 specification-only increment and is kept as the record of what was specified, not of what runs today. The OpenSpec change `add-manimgx-runtime-environment` was written, validated and archived as a specification-only delivery. Its delta is now absorbed into `docs/prd.md`. **Nothing is implemented.** `apps/desktop/src-tauri/src/python_runtime.rs` still declares `MANIM_VERSION = "0.22.0"`, still provisions `manim==0.22.0` and still lists `"manim"` in `REQUIRED_MODULES`; there is no `runtime/envs/<engineId>` layout, no install-time device probe, no ManimCE fallback activation and no engine identity recorded anywhere. Nothing under `renderer/` mentions ManimGX.
 
 **Its task list stands at 0 of 25.** The change was archived over those twenty-five unchecked tasks deliberately: A1 was commissioned as a specification, not as an implementation, and the archive records the contract rather than a delivery. A later reader must not read the archive directory as evidence that any of this runs.
 
@@ -1435,6 +1435,87 @@ A review of the absorption found two assertions that no measurement in `OPENSPEC
 - **"Wheel-provided FFmpeg" was wrong and is corrected.** A clean install resolves exactly the eighteen distributions of §2.9, contains no `imageio-ffmpeg`, and holds no file matching `*ffmpeg*`. With `ffmpeg` removed from `PATH`, a scene still rendered exit 0 to a valid mp4: the engine encodes natively through the x264 bundled in `_engine.pyd`, which is the same bundling that creates the GPL-3 position of Decision 0036. But no ManimGX distribution supplies an `ffmpeg` *executable*, and `exporting.py` invokes a bare `"ffmpeg"` for normalization and concatenation, as does the FR-108 soundtrack mux. FFmpeg stays a provisioned prerequisite on both engine paths, a separate package-set entry for the same reason `ty` is. A1's `design.md` had already listed `imageio-ffmpeg==0.6.0` correctly outside the eighteen; only the prose was wrong.
 
 Corrected in `docs/prd.md` ENG-02 and §17.4, and in `openspec/specs/managed-engine-runtime/spec.md`. The archived delta under `openspec/changes/archive/2026-10-20-add-manimgx-runtime-environment/` keeps its original wording as the record of what was approved; the living spec and the PRD are the corrected statements. Section 8.1's listing of FFmpeg as a checked dependency is correct as written and was left unchanged.
+
+### Implementation, 2026-10-22 (ManimGX migration A1)
+
+Status: **Implemented on `feat/editor`; automated suites pass; the ManimGX provisioning path, its device probe and the ManimCE fallback were exercised for real on this development machine.** Not natively accepted through the packaged installer, and not accepted on the client's machine. The specification-only status above describes the 2026-10-20 increment and is superseded by this subsection, not deleted.
+
+Implemented over five commits: `8d4c7cb` (the four bounded contracts, their 31 shared fixtures, Decision 0040 and the PRD §17.4 narrowing), `0c68379` (the Rust host), `300a0f5` (the Python agent), `815e9ed` (the frontend) and `c3a5fcf` (the two corrections a real provisioning run forced, plus the runtime documentation).
+
+**Its task list stands at 25 of 25.** Group 7's boxes are ticked against the evidence below rather than against the suites alone.
+
+Gates, as cleared:
+
+- **Licensing (task 1.2).** Decision [0040](decisions/0040-a1-implementation-gates.md) records that the application owner decided to implement A1 while Decision [0036](decisions/0036-manimgx-wheel-licensing-position.md) stays open, narrowing 0036 from "blocks implementation and distribution" to "blocks distribution". 0036 is **still open** and still blocks releasing any build that provisions ManimGX. PRD §17.4 is amended to say so and to cite 0040. Nothing here chooses among 0036's four options.
+- **C1 (task 1.1).** Complete and archived at `cf6e643`. Verified by source search rather than by the archive's existence: before this increment `MANIM_VERSION` was reachable from `python_runtime.rs` and one `project_manager.rs:391` site only, which is what C1 existed to achieve.
+- **Python 3.13 versus 3.14 (task 1.3).** Unchanged at 3.13, recorded in 0040 and asserted by tests on both sides (`the_managed_python_baseline_is_not_silently_raised` in Rust and in `test_dependency_check.py`). No pin, setup string or guidance mentions 3.14.
+
+What landed, against the requirements:
+
+- **ENG-01, ENG-02.** `python_runtime.rs` replaces `MANIM_VERSION` with two `EngineSpec` statics — `manimgx` 0.1.1 and `manim-ce` 0.22.0 — each carrying its module, pin set, package set and whether it needs a device probe, a checker or LaTeX. `managed_python(root, engine_id)` resolves `runtime/envs/<engineId>`, and `engine(id)` is the only way to name one. The ManimGX set is the eighteen measured distributions pinned exactly, both font distributions included; `ty==0.0.89` is a separate package-set entry and a separate stepper row, and FFmpeg is a shared entry on both paths. A successful import is not accepted as proof: a missing font distribution, a mismatched pin, a missing checker or a missing FFmpeg each keep the runtime unready.
+- **ENG-03.** Before activation the host materializes a fixed, application-owned probe scene under the runtime root and renders one frame with `python -m manimgx inspect -t 0`, in an isolated child with an argument array, a cleared environment, forced UTF-8, a 60-second deadline and a `taskkill /T /F` tree kill. Activation requires a clean exit **and** a PNG with a valid signature and content. A crash, a nonzero exit, a timeout and an exit-zero-without-a-frame are all device failures; only cancellation is separate, so cancelling setup never reads as a device incompatibility and never starts the fallback. The probe scene is never evaluated in the host process or in the persistent agent.
+- **ENG-04.** On a device failure the host provisions ManimCE, verifies its package set, smoke-checks that its interpreter can construct a primitive, and activates it with the ManimGX reason retained. A download, package or path failure is not a device verdict and ends the attempt with its own error instead. Where the fallback also fails, both failures are reported and nothing is activated.
+- **ENG-05.** `runtime/active-engine.json` is written atomically and only after verification, carrying engine identity, selection source, device result, fallback reason and a fingerprint over interpreter, platform, architecture and a digest of the verified distributions. It is validated as strictly as its schema on every read, and a record failing any rule is treated as absent rather than as a passed probe. Repair canonicalizes its target and refuses anything resolving outside the owned runtime root.
+- **ENG-06.** `UV_HTTP_TIMEOUT=180` is set explicitly on uv children, since the cleared environment means the parent shell cannot supply it. The Windows path budget is checked before anything downloads, derived from the measured longest relative path inside a real environment. The measured MAX_PATH signature — `failed to persist temporary file` together with `os error 3` — is explained as path length with short-location guidance, while an ordinary error 3 is not. An ARM64 interpreter is identified before an unavailable wheel is attempted.
+- **ENG-07, ENG-10.** `resolve` follows the recorded selection and shares one `verify` predicate with the status screen, closing a pre-existing divergence in which `resolve` applied no version test and so could launch an interpreter the status screen had already called unready. `agent_manager::python_candidates` loses its unprobed override, workspace and system retries; `EVS_PYTHON_BIN` is still honoured but only through the same verification. The host passes `EVS_RENDER_ENGINE_ID` and `EVS_RENDER_ENGINE_VERSION` through the bootstrap allowlist, and `check_dependencies` closes readiness when the agent's reported identity disagrees. The agent is restarted when the verified selection changes, because it validates its bootstrap only at startup.
+- **ENG-08.** `dependency_check.py` performs **no** LaTeX lookup on the ManimGX path — not a lookup whose miss is optional — and the row is `applicable: false`. ManimCE keeps its optional check, with guidance saying that scenes needing LaTeX cannot render without it.
+- **ENG-09, ENG-11.** The stepper distinguishes installation, `probingDevice`, `provisioningFallback`, verification and the three terminal outcomes, which it now names. Frontend payloads lose `pythonPath`, `ffmpegPath`, `managedRoot`, `logPath`, the per-component `path` and the dependency `executablePath` in favour of bounded identifiers and a `hasLog` flag; messages are redacted by known root. `PYTHONUTF8=1` is forced on every child.
+
+Two corrections a real run forced, which no test would have caught:
+
+- **The runtime root cannot live under `%LOCALAPPDATA%`.** `uv python install` with `UV_PYTHON_INSTALL_DIR` anywhere beneath it fails on uv 0.12.10 with `Missing expected target directory for Python minor version link at …\cpython-3.13.15-windows-x86_64-none`, while the interpreter is in fact fully extracted (3,564 files, DLLs, Lib and Scripts present) and the minor-version junction exists at exactly the path the error names. The fault is in discovering the installation rather than writing it, so every later `uv venv --python 3.13` fails identically and setup can never reach the package stage. Reproducible on a fresh root, from both Git Bash and PowerShell, unaffected by `--no-bin --no-registry`, and absent under `%USERPROFILE%` and outside the profile. The root is now `%USERPROFILE%\.mx\runtime`, which measures clean and is 26 characters rather than 39 — the location that works is also the one with more path budget.
+- **uv was writing outside the runtime root.** `uv python install` is now given `--no-bin --no-registry`. Without them uv installs a `python3.13.exe` into the user's `~/.local/bin` and writes Windows registry entries for the interpreter; both are changes outside anything the application owns, both survive uninstalling the app, and ENG-01 requires provisioning to leave the user's system unchanged.
+
+Affected identifiers: ENG-01 to ENG-11 (implemented); FR-050, FR-051, FR-052 (implemented); RE-01, RE-06 (the probe child and the engine-scoped minimal environment); NFR-02, NFR-04. PRD §17.4 amended by Decision 0040. No EX requirement changes. **Render argv, preview cache identity, the `ty` static stage and `keyword_surface.py` are untouched: those are A2.**
+
+Checklist:
+
+- [x] Tasks 1.1 to 6.2 implemented; task list 25 of 25.
+- [x] Automated suites pass (commands and results below).
+- [x] A clean ManimGX provisioning run produced `runtime/envs/manimgx` with all eighteen exact pins, both font distributions, a verified `ty`, a provisioned FFmpeg and no LaTeX distribution.
+- [x] The install-time device probe rendered and verified a real frame, and gates activation.
+- [x] A ManimCE fallback was provisioned, verified and smoke-checked beside the ManimGX environment without touching it.
+- [x] The legacy single-environment runtime was left byte-for-byte alone.
+- [ ] **Decision 0036 is still open and still blocks distribution** of any build that provisions ManimGX. Implementation proceeded under Decision 0040; this is not a resolution.
+- [ ] **A0 gate 5 remains unmeasured.** Nobody has rendered ManimGX inside the client's Windows guest on a Mac (Decision 0038). The device probe and the provisioned fallback carry that risk; the probe passing on *this* machine is not evidence about the client's.
+- [ ] **Native acceptance through the packaged installer was not run.** `pnpm package:local` was not built, so the setup stepper, the Open log action, retry/repair/cancel and the fallback states were verified by component tests and by replaying the host's own command sequence — not by driving the real wizard.
+- [ ] **A2 release gates stand.** Production render, export and cache compatibility under a ManimGX selection are unproven, and composition policy while the fallback is active belongs to A3/J1. A1 proves runtime provisioning only.
+- [ ] Windows ARM64 unsupported; the engine-selection setting is J2 and deliberately absent.
+
+Verification evidence:
+
+Automated suites, with the repository `.venv` on `PATH` (a bare `python` here is a system 3.11 and its failure reads as a regression):
+
+- `pnpm check` -> lint (1 pre-existing `react-refresh` warning in an untouched file, 0 errors), `tsc --noEmit` clean, **124 frontend tests passed**, **296 Python tests passed**.
+- From `apps/desktop/src-tauri`: `cargo fmt --check` clean, `cargo clippy --all-targets --all-features -- -D warnings` clean, `cargo test` -> **125 passed, 0 failed**.
+- `npx openspec validate --all --strict` -> `Totals: 9 passed, 0 failed (9 items)`; informational long-requirement notices only.
+- `git diff --check` clean.
+
+Clean ManimGX provisioning, by replaying `python_runtime.rs::install`'s own command sequence with the bundled checksum-pinned `uv`, the same cleared environment and the same pins, into a root that did not previously exist (2026-10-22, Windows 11 26200, AMD64):
+
+- Root `C:\Users\Firas\.mx\runtime`, 26 characters. `uv python install --no-bin --no-registry 3.13` -> `Installed Python 3.13.15 in 42.98s`. `uv venv` -> created. `uv pip install` -> `Prepared 27 packages in 19m 32s` (a slow link, not a timeout), `Installed 27 packages in 1.89s`.
+- **All eighteen pins exact: `18 checked, 0 mismatched`**, `manimgx-fonts==2026.9.26.post1` and `manimgx-fonts-cjk==2026.9.26.post1` among them.
+- Checker verified by running it: `ty 0.0.89 (82b0fd431 2026-10-16)`.
+- Support imports `bm25s`, `jsonschema`, `yaml` and `manimgx` all resolve; FFmpeg present as `imageio_ffmpeg/binaries/ffmpeg-win-x86_64-v7.1.exe` inside the environment; interpreter `3.13.15`, `AMD64`, 64-bit.
+- **No LaTeX distribution and no LaTeX executable.** The only matches for `latex` in the environment are the Python modules `networkx/drawing/nx_latex.py`, its test, and `pygments/formatters/latex.py`. The environment's executables are `python`, `pythonw`, `manimgx`, `ty`, `bm25`, `jsonschema`, `markdown-it`, `numpy-config`, `f2py` and `pygmentize`.
+- **Device probe passed on real hardware:** `python -m manimgx inspect probe_scene.py EvsDeviceProbe -t 0 -o probe.png` -> exit 0 in **6s**, `layout: no problems in 1 sample`, frame **11,615 bytes** with signature `89504e470d0a1a0a`. Well inside the 60-second deadline.
+- Environment 311 MB over 2,737 files. Longest absolute path **145 characters** against the 260 budget, the deepest `networkx` test module — consistent with the 105-character relative measurement the budget constant is derived from.
+
+Forced fallback, by replaying the post-device-failure branch into the same root while the ManimGX environment stood:
+
+- `uv venv` plus `manim==0.22.0` and the shared support/FFmpeg entries -> `Prepared 22 packages in 15.52s`, `Installed 42 packages in 3.61s`.
+- Verified `manim == 0.22.0`, all support imports, FFmpeg present, `3.13.15 AMD64`, and **no `ty`** — the checker belongs to ManimGX and the fallback correctly has none.
+- Fallback smoke check printed `manim-ce-smoke-ok`. Note it is reached past unrelated `SyntaxWarning` lines from a ManimCE dependency's import, which is why the host matches the marker at the end of trimmed output rather than comparing the whole stream.
+- **The ManimGX environment was untouched: 2,737 files before and after**, and both `envs/manimgx` and `envs/manim-ce` now coexist.
+- **The legacy runtime was untouched:** `%APPDATA%\com.educationalvideostudio.desktop\runtime\venv` still holds 5,649 files and `manim 0.20.1`, unread and unmodified. It is also a useful negative case: 0.20.1 is not the supported 0.22.0, so it would be retained as a candidate and refused as a verified selection rather than relabelled.
+
+What these runs do **not** establish, stated plainly:
+
+- They replay the host's command sequence; they are not the packaged wizard. The stepper's stage labelling, the device-failure and fallback-failure screens, cancellation mid-probe, the Open log action and repair are covered by the Rust and component suites, not by a native walkthrough.
+- A device *failure* was not produced on hardware — this machine's device works. The failure path is covered by the frame-validation, timeout, cancellation and process-failure tests, by the `EVS_FORCE_DEVICE_PROBE_FAILURE` injection point, and by provisioning and verifying the fallback for real; but no real GPU-less machine was tested.
+- **No render was driven through the persistent agent.** Decision 0040 recorded that defect as A1's verification boundary; it was then fixed independently in `5449856` while this work was in progress, so the boundary is narrower than 0040 states — but A1 still changes no render path and claims no end-to-end render. That remains A2's to prove.
+
+Known deviation, recorded rather than silently chosen: `provision` replaces an engine's environment **in place**. A replacement that fails therefore loses that engine's environment, and the recorded selection then resolves to nothing usable until setup is re-run — readiness is correctly false, and no partial runtime is reported ready. The cross-engine guarantee is intact: the *other* engine's environment, the legacy runtime and all saved project data are untouched by a failed repair. Building into a temporary directory and swapping would preserve the previous environment too, at roughly double peak disk for a 311 MB environment; that trade-off is left open rather than decided here.
 
 ## A2 ManimGX render backend and static gate — specification only (ManimGX migration A2)
 
@@ -1546,3 +1627,361 @@ unchecked. Independent offline schema work is possible but has not been claimed 
 Verification for this audit consists of source inspection and OpenSpec strict validation;
 no model invocation, application test, build or render was needed for this tracking-only
 change. Client gate 5 remains assumed/unmeasured; J1 remains outside A3.
+
+## C1 — Remove the template system — 2026-10-20
+
+Status: **Implemented on `feat/editor`; all 57 tasks of `remove-template-system` complete.**
+First implementation step of the ManimGX ladder (`OPENSPEC_MANIMGX.md` section 8). Unblocks A1,
+which could not change the engine-version constant while fourteen template descriptor sites
+pinned it.
+
+Retired identifiers: **FR-089**, **FR-091**, **TPL-01 to TPL-09**, **GRT-01 to GRT-06**.
+Amended: **FR-090** (keeps the video category; loses the reference-template ID, version and
+hash), **FR-092** (keeps the planning-options panel, Plan mode defaults, Create/Modify
+inference, code-only follow-up labelling, LaTeX source-attachment refusal and scene-history
+navigation; loses the Templates action, the preview modal, the Copy reference control and the
+`@reference:<templateId>` resolution), **NFR-04** (portability no longer rests on a project-local
+template library). PRD Phase 4.2 is retired and Phase 7 / Phase 7.4 deliverables are amended.
+Unchanged: **FR-086**, whose flat import allowlist is what `TEMPLATE_IMPORT_ALLOWLIST` and
+`validate_template_scene` actually enforce. Divergence recorded in
+[Decision 0039](decisions/0039-retire-the-template-systems.md), which supersedes Decisions 0004,
+0009 and 0023. New OpenSpec capabilities: `scene-creation`, `project-initialization`,
+`planning-inputs`.
+
+What changed:
+
+- Both template systems are gone: `template_library.rs` (665 lines) and
+  `reference_template_library.rs` (352 lines) with their compile-time embeds, the eight Tauri
+  commands and their invoke-handler entries, the five `ProjectManager` template methods, the
+  three reference-preview helpers, the preview asset-scope grant, the
+  `allow_directory(templates)` grant, the `record_render_result` preview-scene-id guard,
+  `TemplatesWorkspace.tsx`, the eleven frontend invoke wrappers, the template types, the
+  template CSS, `schemas/template.schema.json`, `schemas/template-library.schema.json` and
+  `templates/` itself with its `.gitattributes` byte-exactness rule.
+- Creating a scene has exactly one path: a title. `StartSceneTaskRequest` keeps
+  `deny_unknown_fields`, so a caller that still sends `referenceTemplateId` is rejected as an
+  unknown argument.
+- `@reference:<id>` is ordinary prose. It is submitted verbatim, neither resolved nor stripped,
+  and no reference-shaped input is rejected.
+- Three persisted keys are ignored, never-serialized tombstones (`templateLibrary`,
+  `templateOrigin`, `referenceTemplateRef`) with their schemas reduced to a nullable value with
+  no inner constraints. An existing project opens unchanged and the first ordinary save drops the
+  keys.
+- `template_validation.py`, the `validateTemplateScene` JSONL method and
+  `TEMPLATE_IMPORT_ALLOWLIST` survive untouched; only the user-facing wording is narrowed.
+  Renaming them is a named follow-up in Decision 0039, not an oversight.
+- The static-gate measurement corpus moved to `renderer/tests/fixtures/static_gate/corpus/` as
+  byte-identical fixtures.
+- Charter 07 version 13 to 14, `documentHash`
+  `c7a4b69e681a2b9b39d51b7e3612f43a74eee4313c0efba96c47974e29150722`, `promptTemplateVersion`
+  `phase7-v14-no-template-systems`, matched in `composer.py` and the `scene-code-proposal` enum.
+
+Re-measured static-gate corpus (ManimCE 0.22.0 in the repository `.venv`): **160 constructor
+calls, 118 keyword arguments** — unchanged, because the four moved files are byte-identical.
+Per file: circle_transformation 11/11, equation_reveal 13/5, logarithms 69/59,
+permutations_combinations 63/41, `examples/basic-circle/scene.py` 4/2.
+
+Verification performed:
+
+- `pnpm check` with the repository `.venv` on PATH: lint 0 errors (1 pre-existing
+  `react-refresh` warning in `SequenceWorkspace.tsx`), `tsc --noEmit` clean, vitest 17 files
+  / 95 tests passed, pytest 224 passed and 1 skipped (the opt-in Manim end-to-end smoke test).
+- From `apps/desktop/src-tauri`: `cargo fmt --check` clean, `cargo clippy --all-targets
+  --all-features -- -D warnings` clean, `cargo test` 64 passed.
+- `npx likec4@1.53.0 validate --json --no-layout docs/likec4`: valid, 0 errors.
+- Offline charter rehearsal with `PYTHONPATH=renderer`:
+  `python -m renderer_agent.planning.charters validate` reports valid over 6 stages with 0 model
+  calls; `evaluate` reports passed over all 12 cases with 0 model calls.
+- Charter manifest read-back: version 14, `documentHash` equal to the SHA-256 of the edited
+  charter file, `promptTemplateVersion` equal to `composer.py` `PROMPT_VERSION` and present in
+  the closed enum of `schemas/scene-code-proposal.schema.json`.
+- Template-era project walkthrough (task 10.3/10.4): a project record in the exact shape the
+  previous build wrote — `templateLibrary` on the project, `templateOrigin` on its scene, and a
+  leftover `templates/` directory in the project root — validates against
+  `schemas/project.schema.json`, its scene renders at preview resolution through the isolated
+  render controller in 4.5s, renders again at final quality, and exports to a 1280x720 h264
+  yuv420p MP4 through the real FFmpeg normalize/concat/install/probe path
+  (`ffprobe`: 1280x720, 30fps, h264, yuv420p, 6209 bytes). The leftover `templates/` directory
+  in the project root is neither read nor deleted. `cargo test
+  a_template_era_project_opens_and_the_next_save_drops_the_tombstoned_keys` covers the Rust half:
+  the record opens, its scene code is readable and writable, and the first ordinary save writes
+  neither `templateLibrary` nor `templateOrigin`.
+  `project_open_rejects_unknown_schema_fields` still passes, so the tombstones did not weaken
+  `deny_unknown_fields` for any other field.
+- One AI composition end to end through the real Codex CLI (task 10.6): the composer prompt
+  carries no `templateOrigin`, no `referenceTemplate` and no occurrence of the word template
+  outside the `promptTemplateVersion` key; the proposal materialized with producer
+  `{adapter: codex-cli, model: gpt-5.6-sol, promptTemplateVersion: phase7-v14-no-template-systems}`
+  and the pre-render gate reported `passed`; the same proposal with `import socket` substituted
+  was refused with `CODE_SAFETY_INVALID`.
+- `grep -rn "MANIM_VERSION" apps renderer` returns `python_runtime.rs` (the constant and its four
+  readers) and the one `project_manager.rs:391` engine-version site, which is what A1 changes.
+  The renderer-side `PINNED_MANIM_VERSION` in `planning/sol.py` also matches that grep; it is a
+  renderer pin rather than a template descriptor and is likewise A1's to change. No template
+  descriptor path reaches the constant any more.
+- `openspec validate remove-template-system --strict`: valid. `openspec validate --all --strict`:
+  7 passed, 0 failed before the archive.
+
+Notes and limitations:
+
+- The user loses the only non-AI way to start a scene from working Manim code. The blank starter
+  scene and the AI path remain; nothing replaces the catalog, and a replacement would be a new
+  change.
+- An old task manifest that records `referenceTemplateRef` still validates and opens, but its
+  reference is not resolved, so regenerating that task composes without the template context it
+  originally had.
+- `FORBIDDEN_TEMPLATE_IMPORT` still reaches the interface as an issue category on generated code,
+  and the composer manifest still declares `templateMutation: false`. Both are stale names kept on
+  purpose; the rename is the named follow-up in Decision 0039.
+- **Pre-existing defect found while verifying, outside C1's scope.** Driving the same render
+  through the persistent agent over JSONL never produces a terminal event: Manim writes the MP4
+  and logs `Rendered GenScene`, and the agent keeps emitting `progress` until the caller gives up
+  (observed past 20 minutes on a 1-second scene). The same probe against the renderer extracted
+  from commit 6b4d8e6 — the commit before this change — hangs identically, so it is not a C1
+  regression. `renderer/tests/test_persistent_agent_e2e.py` reproduces it when run with
+  `EVS_RUN_MANIM_E2E=1`, which is why no suite has caught it: that test is opt-in and skipped by
+  default. The walkthrough above therefore drives the isolated render controller and the FFmpeg
+  export helpers the agent delegates to, rather than the agent loop. **This needs its own
+  change**; it blocks the native acceptance of any render path, C1 or not.
+- A second pre-existing path-length defect: with a project root long enough that Manim's
+  `media/videos/<scene>/480p15/partial_movie_files/<Class>` exceeds MAX_PATH, the render fails
+  with `WinError 206` rather than a bounded error. Reproduced at a 140-character root and
+  resolved by shortening it; also outside C1's scope.
+- The Tauri desktop window itself was not driven by hand in this increment, so the native
+  click-through of Templates-free navigation is still worth one manual pass.
+- `MANIM_VERSION` is deliberately untouched. C1's scope ended at removing every template
+  descriptor path into it.
+
+## Fix: a render driven through the persistent agent never completed — 2026-10-21
+
+Status: **Implemented on `feat/editor`.** Bug fix against existing requirements; no PRD divergence.
+Recorded in [Decision 0041](decisions/0041-the-gate-never-imports-manim-in-the-agent.md), which
+amends Decision 0034.
+
+Affected identifiers: **RE-12**, **FR-127** (the pre-render static validation gate — what it checks
+is unchanged; two facts now come from the keyword surface and from distribution metadata instead of
+from an in-process ManimCE import), RE-01, RE-09, NFR-01. Found while verifying ladder step C1 and
+recorded there as pre-existing: it reproduces on commit `6b4d8e6`, before C1.
+
+The symptom: a `renderScene` request produced `queued`, `started`, then `progress` indefinitely —
+observed past 20 minutes on a one-second scene — while the same scene rendered in 4.5 s through
+`render_cli`, which does not go through the agent. Two independent causes, both in `static_gate.py`,
+both measured on the render-worker thread inside a real agent over JSONL:
+
+| step | before | after |
+| --- | --- | --- |
+| the gate's type-checker stage | 45.0 s — its entire budget, every render | 1.4 s |
+| the gate's Mobject check (`_mobject_variables`) | 98.3 s | 0.0 s |
+| fresh agent, first render, warm caches | never completed | **8.0 s** |
+| fresh agent, first render, cold keyword surface | never completed | **24.6 s** |
+| second render in the same agent | 50.3 s | 5.9 s |
+
+1. **The type-checker stage captured mypy through pipes.** `subprocess.run(capture_output=True)`
+   drains the child on reader threads and waits for end-of-file; `sys.executable` in a virtual
+   environment is a launcher, so the process the gate can kill is not the one holding the pipe. A
+   run that crossed the budget never returned at all, because CPython collects a timed-out Windows
+   child with a second, unbounded `communicate()` after a `kill()` that reaches only the launcher.
+   That is the endless-`progress` path. The stage now writes to files and tree-kills on timeout.
+2. **`_mobject_variables` imported ManimCE** to ask which classes are Mobjects, and the same import
+   sat behind `installed_manim_version()` (so every surface *cache hit* paid for it first) and
+   `type_checker_version()`. `KeywordSurface` now records `mobject_classes` (`SURFACE_VERSION`
+   3 → 4), a cold surface is generated in a child interpreter through the module's existing
+   operator entry point, and both version strings come from `importlib.metadata`. The agent's own
+   process no longer imports ManimCE at any point.
+
+Also fixed: `warm()` raised the module-global type-checker budget from 45 s to 180 s on a background
+thread for the duration of its own probe, silently giving any concurrent render the warmup's budget.
+The budget is now a parameter.
+
+Changed files: `renderer/renderer_agent/static_gate.py`,
+`renderer/renderer_agent/keyword_surface.py`, `renderer/tests/test_static_gate.py`,
+`renderer/tests/test_keyword_surface.py`, `renderer/tests/test_persistent_agent_e2e.py`.
+
+Verification performed:
+
+- `renderer/tests/test_persistent_agent_e2e.py` — the one test that drives a render through the
+  agent — **now passes, and now runs by default**. It was opt-in behind `EVS_RUN_MANIM_E2E=1`, which
+  is exactly where this defect hid: no suite that ran by default could see it. It runs wherever the
+  renderer extra and FFmpeg are present, with `EVS_SKIP_MANIM_E2E=1` as the opt-out. Before the fix
+  it failed its own 90-second deadline with `{'event': 'progress'}`.
+- New `test_a_cold_surface_is_generated_without_importing_manim_here`: a child interpreter loads a
+  cold surface into a fresh cache directory and reports `"manim" in sys.modules` as false, 212
+  checkable classes and 134 Mobject classes.
+- New `test_the_gate_imports_no_manim_in_this_process` and
+  `test_the_type_checker_never_captures_through_pipes`: the two mechanisms that caused this are
+  asserted against the source, so a reintroduction fails a default test run.
+- `test_a_type_checker_that_times_out_is_skipped_rather_than_fatal` rewritten against `Popen` and
+  extended to assert the tree kill; `test_an_internal_type_checker_failure_is_skipped_rather_than_fatal`
+  rewritten the same way. The degradation contract is unchanged.
+- `pnpm check` with the repository `.venv` on PATH: lint 0 errors (1 pre-existing `react-refresh`
+  warning in `SequenceWorkspace.tsx`), `tsc --noEmit` clean, vitest 17 files / 95 tests, pytest 228 passed,
+  0 skipped (up from 224 passed and 1 skipped: the smoke test now runs, plus three new cases).
+- `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test`
+  from `apps/desktop/src-tauri`: all clean, 64 tests passed. No Rust changed in this increment.
+- End-to-end timings in the table above come from a probe that starts the agent exactly as
+  `agent_manager.rs` does — one JSONL request over stdin, stdout read continuously, stderr to null —
+  against a scene of `Text` plus `wait(1)`.
+
+Notes and limitations:
+
+- Why an in-process import is about 50× slower *inside the agent* than in an ordinary process is not
+  explained. Established: it is specific to work on a non-main thread while the agent serves
+  requests, and it is not CPU starvation — a CPU-bound worker thread runs at full speed under the
+  same conditions (measured: identical iteration counts with the main thread sleeping, blocked in
+  `os.read`, and blocked in a text `readline`). Removing the import removes the symptom; the next
+  in-process import on that path should be measured before it is added.
+- Still open, found in the same investigation and deliberately not fixed here: a project root long
+  enough to push Manim's `media/videos/<scene>/480p15/partial_movie_files/<Class>` past MAX_PATH
+  fails with an unbounded `WinError 206` instead of a structured RE-09 error.
+- `agent_manager.rs` sends the agent's stderr to `Stdio::null()`, so anything the agent writes there
+  — including a Python traceback from a thread the protocol cannot report on — is discarded. Worth
+  revisiting when the host's diagnostics are next touched.
+- The desktop window was not driven by hand for this fix; the verification drives the same agent
+  over the same protocol the host uses.
+
+## Fix: a render output path the system refuses is now a structured RE-09 failure — 2026-10-21
+
+Status: **Implemented on `feat/editor`.** Recorded in
+[Decision 0042](decisions/0042-a-refused-output-path-is-its-own-render-error.md), which amends
+RE-09's fixed vocabulary with one category.
+
+Affected identifiers: **RE-09 (amended — `OUTPUT_PATH_TOO_LONG` added, with a named mapping rule)**,
+RE-01 (the failure is reported before a scene subprocess starts), the Phase 7 repair boundary
+(§19 — the new category is diagnostic-only), NFR-04. The second of the two findings left open by
+the agent-render-hang fix earlier today.
+
+Manim writes each animation to
+`media/videos/scene/<height>p<fps>/partial_movie_files/<Class>/uncached_00000.mp4` under the job
+root, about sixty characters below `<project>/logs/render-jobs/<jobId>`. A project folder deep
+enough to push that past MAX_PATH failed inside Manim's own file writer, and the user was told:
+
+| | before | after |
+| --- | --- | --- |
+| category | `MISSING_ASSET` | `OUTPUT_PATH_TOO_LONG` |
+| evidence phase | `asset-load` | `output-path` |
+| message | "Manim could not render the scene." | "The render output path is too long for this system." |
+| details | a 40-line Manim traceback ending in a localized `[WinError 206]` | the path, its length, the system's refusal, and "Move the project to a shorter path and render again." |
+| eligible for AI repair | **yes** — a model was offered an unfixable cause, consuming one of two attempts | no, diagnostic-only |
+| time to the failure | ~5 s, after a render was paid for | **29 ms**, before Manim starts |
+
+What changed, all in `renderer/renderer_agent/rendering/engine.py`:
+
+- A pre-flight probe creates the exact deepest file Manim is about to need — at the path Manim
+  resolves, with the extended-length prefix stripped the way the child sees it — and removes it
+  again. A system that accepts long paths creates it and the render proceeds untouched, so no
+  render is refused that would have worked. The probe runs before the media directory is created,
+  because it creates that chain itself.
+- A refusal counts as a length problem when the error number says so (`WinError 206`, or POSIX
+  `ENAMETOOLONG`) or when the refused path is at least MAX_PATH. Windows reports an over-long path
+  as `WinError 206` but as `WinError 3` when the component it could not create is an intermediate
+  one, so the number alone cannot decide; the length is consulted only *after* the system has
+  refused the exact file, which is why it never pre-judges a path.
+- `classify_render_error` learns the same cause before its missing-asset rule, by error number
+  rather than by message, because the system's description of it is localized.
+- `repairable_render_category` in `project_manager.rs` does not list the new category, which is now
+  asserted by test.
+
+Verification performed:
+
+- The original real-world failure, reproduced through `render_cli` with the same long output root
+  that produced it: `status failed`, `category OUTPUT_PATH_TOO_LONG`, `phase output-path`,
+  `duration_ms 19-29`, details naming the 280-character path and the remedy. The same scene into
+  `C:\evs-c1\cli2` still renders: `completed` in 5426 ms.
+- New `test_a_refused_output_path_is_reported_before_manim_runs`: a refused path injected into the
+  engine (a fixture long enough to trigger it cannot be built through the API that refuses it)
+  produces the category, message, phase and remedy text, in under 5 s. Windows-only, because only
+  Windows refuses a path for its total length.
+- New `test_a_usable_output_path_is_not_refused`: the probe returns `None` for an ordinary path,
+  leaves the directory chain Manim needs, and leaves no probe file behind. Platform-independent.
+- `test_classifies_common_render_failures` extended with both error numbers, including the French
+  `[WinError 206]` text, so the rule is proved not to depend on the message.
+- `cargo test` 64 passed, including the new non-repairable assertion; `cargo fmt --check` and
+  `cargo clippy --all-targets --all-features -- -D warnings` clean.
+- `pnpm check` with the repository `.venv` on PATH: lint 0 errors (1 pre-existing `react-refresh`
+  warning), `tsc --noEmit` clean, vitest 17 files / 95 tests, pytest 230 passed
+  (228 plus the two new engine cases).
+
+Notes and limitations:
+
+- A project root so long that even `<project>/logs/render-jobs/<jobId>` cannot be created still
+  surfaces as the job wrapper's `AGENT_ERROR`. The probe covers every root that can create a job
+  directory at all, and the media path is strictly deeper, so it always fails first as a root grows.
+  Reporting that outer case through the same category would require `RenderResult`'s required
+  stdout and stderr paths to become optional.
+- `OUTPUT_PATH_TOO_LONG` is a new string on the wire. Nothing validates render-error categories
+  against a closed enum — the frontend types `category` as `string` and no JSON schema carries the
+  list — so an older build shows it as an unrecognised, non-repairable failure with its message
+  intact.
+- Shortening the engine's own path layout (hashing the job id, dropping a level) would buy about
+  forty characters. It was rejected here because it moves the paths RE-11's cache identity is built
+  on; Decision 0042 records it as the option to take if the limit is ever hit at ordinary project
+  depths.
+
+## Fix: the renderer agent's stderr is drained instead of discarded — 2026-10-22
+
+Status: **Implemented on `feat/editor`.** Recorded in
+[Decision 0043](decisions/0043-the-agent-s-stderr-is-drained-not-discarded.md), which settles
+something the PRD does not specify. No PRD requirement changes.
+
+Affected identifiers: RE-09 (vocabulary unchanged; a failure the protocol could not carry now
+quotes what the agent said), NFR-05 (boundary unchanged — stderr is host-owned and no path or
+handle reaches React), NFR-06. The last of the three findings opened by the C1 verification and the
+agent-render-hang investigation.
+
+`agent_manager.rs` started the agent with `.stderr(Stdio::null())`, so everything the agent wrote
+there was discarded by the operating system: a traceback from a worker thread no request was waiting
+on, an interpreter dying on `MemoryError`, a Manim logger line that escaped a redirect. The user got
+"Renderer agent timed out waiting for renderScene." with no cause, and an investigation got nothing
+— the Decision 0041 hang had to be diagnosed by attaching a probe to the agent for exactly this
+reason.
+
+The reason it was null is real: stdout is the JSONL protocol, and a *piped* stream with no reader
+fills its 64 KiB buffer and blocks the writer. An undrained stderr pipe does not lose output, it
+stops the agent. That was demonstrated accidentally yesterday — a probe that piped stderr without
+draining it made a one-second render appear to take five minutes, because the agent blocked on a
+full pipe.
+
+What changed, all in `apps/desktop/src-tauri/src/agent_manager.rs`:
+
+- Stderr is piped and drained on its own thread, which is what keeps the pipe from filling. The
+  handle is taken unconditionally: a missing stderr handle fails the start rather than leaving an
+  undrained pipe.
+- Two best-effort sinks. The last 200 lines stay in memory, each bounded to 2 000 bytes, oldest
+  dropped first; everything is appended to `<app data>/runtime/logs/renderer-agent.log`, truncated
+  once per agent run, in the folder the existing `reveal_runtime_log` action already opens. A log
+  that cannot be written does not stop the agent.
+- Two failures now quote the tail — a request that timed out, and a request made when the agent is
+  not running — as "… Its last output was:" plus the final 24 lines, bounded to 4 000 bytes. A
+  silent agent adds nothing, and whitespace is not an explanation.
+- The tail is cleared when a new agent starts, not when handles are cleared: `is_running` clears
+  handles the moment the child is gone, which is precisely when the dead agent's last words are the
+  only evidence there is.
+
+Verification performed:
+
+- Eight new Rust tests in `agent_manager`: the tail is bounded and drops oldest first; the log file
+  receives the lines; an over-long line is bounded without splitting a character; more than a pipe
+  buffer's worth (over 64 KiB, 20 000 lines) is drained with memory still bounded to the ring; the
+  quote keeps the last lines in order and returns nothing for an empty or whitespace-only tail; a
+  protocol-less failure quotes the agent and a silent agent adds nothing; byte bounds cut on
+  character boundaries; and the drain keeps going past bytes that are not UTF-8, because a drain that stops is a pipe that fills. `cargo test` 72 passed, up from 64 (eight new cases).
+- `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings` clean.
+- A render driven through the real agent with stderr **piped and drained in a thread**, mirroring
+  the new host design, completes in 11.6 s. The same probe with stderr piped and *undrained* is what
+  produced the five-minute stall yesterday, so this is the regression the drain prevents, measured
+  on both sides.
+- `pnpm check` with the repository `.venv` on PATH: lint 0 errors (1 pre-existing `react-refresh`
+  warning), `tsc --noEmit` clean, vitest 17 files / 95 tests, pytest 230 passed.
+
+Notes and limitations:
+
+- Quoted stderr can contain absolute paths from a Python traceback. Render failures already carry
+  paths in their RE-09 details and in `stdoutPath`/`stderrPath`, so this is not a new class of
+  disclosure; nothing is passed *to* React as a handle and nothing in the quoted text is
+  interpreted.
+- The agent's stderr is no longer free: anything written there is kept for the run. The ring buffer
+  bounds what a failure can quote, and the file is bounded by being truncated per run, but a
+  component that wrote to stderr in a loop would fill that file.
+- The host path was exercised through unit tests and through an equivalent Python harness, not by
+  driving the Tauri window by hand. `agent_log_file` needs an `AppHandle`, so the log's location is
+  covered by reading the code rather than by a test.

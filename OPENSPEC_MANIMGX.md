@@ -3,8 +3,10 @@
 Status: **in flight.** OpenSpec is initialized (`openspec/config.yaml` carries the project
 context, the authority split of §7 and per-artifact rules). Two changes are open:
 `amend-planning-scope-decision` (B0, all artifacts written, `validate --strict` passes) and
-`remove-template-system` (C1). Nothing is implemented yet. The A0 spike has run **five of its
-six gates, all passed**; only gate 5, on the client's machine, is outstanding and it still
+`remove-template-system` (C1), which is now implemented and archived — see
+[Decision 0039](docs/decisions/0039-retire-the-template-systems.md) and the C1 entry in the
+implementation ledger. Nothing else on the ladder is implemented. The A0 spike has run **five of
+its six gates, all passed**; only gate 5, on the client's machine, is outstanding and it still
 blocks A1. Measured results are in §2. This file is the agreed shape of the work, the exact
 commands, and the order to run them in. It is not a PRD and not a decision record; both of
 those still get written where `CLAUDE.md` says they go.
@@ -240,8 +242,10 @@ renamed — no `ShowCreation`, `ApplyMethod`, `ScaleInPlace`, `FadeToColor`,
 `MovingCameraScene`, `Group`, `arrange_submobjects`, `get_edge_center`,
 `rotate_about_origin`, `add_foreground_mobjects`, `tex_template`, TikZ, `\def`,
 manim-voiceover or manim-slides. The port therefore exercised the rename surface not at all.
-And **C1 deletes four of the five sources**, leaving a 10-line example as the whole
-denominator. 100% says the content the product ships today ports cleanly; it says nothing
+And **C1 removes four of the five sources from the shipped product**; as implemented they move
+to `renderer/tests/fixtures/static_gate/corpus/` as byte-identical test fixtures, so the gate's
+measurement corpus stays at five sources and 160/118, while the content the product *ships* is
+down to the 10-line example. 100% says what shipped ported cleanly; it says nothing
 about ManimGX's class surface, so §10's "no published list of unsupported ManimGX classes"
 row **stays open** and A3 remains the mitigation for what the composer will emit.
 

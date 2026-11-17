@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "checkRunId": "check_abc123",
+  "codeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "className": "Demo",
+  "engine": {
+    "manimVersion": "0.22.0",
+    "pythonVersion": "3.13.15",
+    "surfaceHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "surfaceClassCount": 412,
+    "typeCheckerVersion": "1.11.2"
+  },
+  "status": "passed_with_warnings",
+  "findings": [
+    {
+      "ruleId": "SCENE_TIME_NEVER_ADVANCES",
+      "severity": "warning",
+      "message": "SCENE_TIME_NEVER_ADVANCES occurred.",
+      "line": 7,
+      "source": "ast"
+    }
+  ],
+  "createdAt": "2026-09-01T10:00:00Z"
+}

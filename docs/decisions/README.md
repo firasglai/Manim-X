@@ -7,12 +7,10 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 - [0001: Generative Manim reuse](0001-generative-manim-reuse.md)
 - [0002: Typed AI planning pipeline](0002-typed-ai-planning-pipeline.md)
 - [0003: Offline specialist charters](0003-offline-specialist-charters.md)
-- [0004: Project-local copy-on-creation template libraries](0004-portable-project-template-library.md)
 - [0005: Staged Codex CLI adapter and Manim Scene Composer](0005-staged-codex-cli-and-scene-composer-boundary.md)
 - [0006: Sol checkpoints and Phase 5 evaluation](0006-sol-checkpoints-and-phase5-evaluation.md)
 - [0007: Task-scoped single-scene planning, composition, and rendering](0007-task-scoped-single-scene-workflow.md)
 - [0008: Project-scoped style and phased scene specifications](0008-project-style-and-phased-scene-specs.md)
-- [0009: Separate global AI references from project templates](0009-global-reference-templates-and-task-category.md)
 - [0010: Task-owned model/effort and scene-grouped chat navigation](0010-task-model-effort-and-scene-chat-navigation.md)
 - [0011: Codex-style project tree and main-sidebar toggle](0011-codex-project-tree-and-main-sidebar-toggle.md)
 - [0012: Compact sidebar scene deletion](0012-compact-sidebar-scene-delete.md)
@@ -24,7 +22,6 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 - [0019: Pinned Preview moments on Sol/Terra code follow-ups](0019-sol-terra-pinned-follow-up-frames.md)
 - [0020: Chat hides Manim source](0020-chat-hides-manim-source.md)
 - [0022: Conversational Plan mode before typed artifacts](0022-conversational-plan-mode.md)
-- [0023: User-initiated global reference video preview](0023-reference-template-video-preview.md)
 - [0025: Scene-owned files use the operating-system trash](0025-scene-files-use-os-trash.md)
 - [0028: Tagged release channel and private-repository client distribution](0028-release-channel-and-client-distribution.md)
 - [0030: Bounded first-run probing, a component stepper, and bundled `uv`](0030-bounded-first-run-setup-and-bundled-uv.md)
@@ -32,14 +29,24 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 - [0032: Retire the visual QA critic, keep pin-current-frame](0032-retire-the-visual-qa-critic.md)
 - [0033: Retire the manim-physics capability; Physics scenes compute their own motion](0033-retire-the-manim-physics-capability.md)
 - [0038: A0 gate 5 is assumed, not measured; the install probe and the ManimCE fallback carry the risk](0038-gate-5-client-device-assumption.md)
+- [0039: Retire both template systems; tombstone their persisted keys](0039-retire-the-template-systems.md)
+- [0040: A1 implementation proceeds on the owner's decision; the recorded gates it does not close](0040-a1-implementation-gates.md)
+- [0041: The pre-render gate never imports ManimCE in the agent's process](0041-the-gate-never-imports-manim-in-the-agent.md)
+- [0042: A refused output path is its own render error, proved before the render](0042-a-refused-output-path-is-its-own-render-error.md)
+- [0043: The renderer agent's stderr is drained, not discarded](0043-the-agent-s-stderr-is-drained-not-discarded.md)
+- [0044: A2 as shipped: engine-dispatched rendering, a `ty` static gate and a v2 findings contract](0044-a2-render-backend-and-static-gate-as-shipped.md)
+- [0045: Engine API evidence is application-prepared technical provenance, not an educational source](0045-engine-api-evidence-is-application-prepared-technical-provenance.md) — A3; PRD absorption deferred to archive; J1 charter rewrite stays an open release gate
 
 ## Open — awaiting a decision
 
-- [0036: The licensing position of the provisioned ManimGX wheel](0036-manimgx-wheel-licensing-position.md) — decides nothing; blocks A1 implementation and distribution until the application owner answers it
+- [0036: The licensing position of the provisioned ManimGX wheel](0036-manimgx-wheel-licensing-position.md) — decides nothing; blocks distribution of any build that provisions ManimGX until the application owner answers it. Implementation proceeds under [0040](0040-a1-implementation-gates.md)
 
 ## Superseded
 
+- [0004: Project-local copy-on-creation template libraries](0004-portable-project-template-library.md) — superseded by [0039](0039-retire-the-template-systems.md)
+- [0009: Separate global AI references from project templates](0009-global-reference-templates-and-task-category.md) — superseded by [0039](0039-retire-the-template-systems.md)
 - [0018: Experimental render-aware visual QA critic](0018-render-aware-visual-qa-critic.md) — superseded by [0032](0032-retire-the-visual-qa-critic.md)
+- [0023: User-initiated global reference video preview](0023-reference-template-video-preview.md) — superseded by [0039](0039-retire-the-template-systems.md)
 
 ## Specified, not yet implemented
 

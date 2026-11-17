@@ -34,7 +34,6 @@ describe("project AI chat", () => {
     expect(screen.getByRole("button",{name:"English"})).toHaveAttribute("aria-pressed","false");
     expect(screen.queryByRole("button",{name:"Create"})).not.toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Modify"})).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Reference template")).not.toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Start scene task"})).toBeDisabled();
     expect(screen.queryByLabelText(/notes/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Toggle plan mode"})).toHaveAttribute("aria-pressed","true");
@@ -42,19 +41,15 @@ describe("project AI chat", () => {
     expect(screen.getByRole("button",{name:"Reasoning effort: Medium"})).toBeInTheDocument();
   });
 
-  it("resolves a copied template reference code into the bounded task request", async () => {
+  it("submits a reference-shaped token as ordinary prose without resolving it", async () => {
     const onStart=vi.fn(async()=>{});
-    const reference={id:"permutations-combinations",version:"1.0.0",title:"Permutations vs combinations",description:"Phased tree",category:"Math" as const,tags:["phases"],sceneClass:"PermutationsCombinations",manimVersion:"0.22.0",sourceHash:"a".repeat(64)};
-    render(<EditWorkspace {...baseProps} onStart={onStart} referenceTemplates={[reference]}/>);
-    fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
-    fireEvent.change(screen.getByLabelText("Video category"),{target:{value:"Math"}});
-    fireEvent.click(screen.getByRole("button",{name:"French"}));
-    fireEvent.click(screen.getByRole("button",{name:"Model: GPT-5.6 Sol"}));
-    fireEvent.click(screen.getByRole("button",{name:"Reasoning effort: Medium"}));
-    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:`@reference:${reference.id}\nExplain combinations`}});
-    expect(screen.getByText(reference.title)).toBeInTheDocument();
+    render(<EditWorkspace {...baseProps} onStart={onStart}/>);
+    const prompt="@reference:permutations-combinations and @reference:never-existed explain combinations";
+    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:prompt}});
+    expect(screen.queryByText(/unknown template reference/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
-    expect(onStart).toHaveBeenCalledWith({operation:"create",prompt:"Explain combinations",durationSeconds:30,videoCategory:"Math",outputLanguage:"French",referenceTemplateId:reference.id,model:"gpt-5.6-terra",reasoningEffort:"high",planMode:true});
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({prompt}));
+    expect(onStart).toHaveBeenCalledWith(expect.not.objectContaining({referenceTemplateId:expect.anything()}));
   });
 
   it("starts from the saved Claude Code default and cycles only that engine's models", async () => {
@@ -199,6 +194,32 @@ describe("project AI chat", () => {
     expect(callbacks.onReject).toHaveBeenCalledWith("task_1");
   });
 
+  it("keeps v1 and grounded v2 proposals reviewable and preserves their API provenance", () => {
+    const base = {proposalId:"proposal_2",rootProposalId:"proposal_2",taskId:"task_1",projectId:"project_1",sceneId:"scene_1",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"class Revised(Scene): pass",className:"Revised",summary:"Grounded update",assumptions:[],attempt:0,status:"needs_review" as const};
+    const bundle={bundleId:"evidence_"+"a".repeat(24),contentHash:"c".repeat(64)};
+    const v2: SceneTask = {...task,operation:"modify",targetSceneId:"scene_1",status:"waitingCodeReview",apiEvidenceRefs:[bundle],latestProposal:{...base,schemaVersion:2,engineIdentity:{engineId:"manimgx",engineVersion:"0.1.1"},apiEvidenceRefs:[bundle],apiCitations:[{bundleId:bundle.bundleId,chunkId:"chunk_"+"b".repeat(16),citationId:"API_MANIMGX_"+"c".repeat(12)}]}};
+    const view = render(<EditWorkspace {...baseProps} activeTask={v2} status="Code review"/>);
+    expect(screen.getByText("Grounded update")).toBeInTheDocument();
+    expect(v2.latestProposal?.apiCitations).toHaveLength(1);
+    expect(v2.apiEvidenceRefs?.[0].bundleId).toBe(v2.latestProposal?.apiEvidenceRefs?.[0].bundleId);
+    // Reopening a task as plain JSON keeps the typed provenance intact (no silent source replacement).
+    const reopened = JSON.parse(JSON.stringify(v2)) as SceneTask;
+    expect(reopened.latestProposal?.schemaVersion).toBe(2);
+    expect(reopened.latestProposal?.sourceCode).toBe("class Revised(Scene): pass");
+    view.unmount();
+    const v1: SceneTask = {...task,operation:"modify",targetSceneId:"scene_1",status:"waitingCodeReview",latestProposal:{...base,summary:"Historical update"}};
+    render(<EditWorkspace {...baseProps} activeTask={v1} status="Code review"/>);
+    expect(screen.getByText("Historical update")).toBeInTheDocument();
+    expect(v1.latestProposal?.apiCitations).toBeUndefined();
+  });
+
+  it("surfaces an API preparation failure through the existing diagnostics without a launch", () => {
+    const failed: SceneTask = {...task,operation:"modify",targetSceneId:"scene_1",status:"failed",approvalGates:{educational:"approved",production:"approved"},diagnostics:[{code:"API_SNAPSHOT_MISSING",message:"No bundled API snapshot exists for manimgx 0.1.1.",createdAt:"2026-08-05T00:00:00Z"}]};
+    render(<EditWorkspace {...baseProps} activeTask={failed} status="Failed"/>);
+    expect(screen.getByText("Diagnostics")).toBeInTheDocument();
+    expect(screen.getByText(/API_SNAPSHOT_MISSING: No bundled API snapshot exists/)).toBeInTheDocument();
+  });
+
   it("offers reviewed repair only for eligible stored failures", () => {
     const failedTask: SceneTask = {...task,status:"failed",repairAttempts:1,latestProposal:{proposalId:"proposal_1",rootProposalId:"proposal_1",taskId:"task_1",projectId:"project_1",sceneId:"scene_new",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"class Revised(Scene): pass",className:"Revised",summary:"Repair",assumptions:[],attempt:0,status:"accepted"},lastRenderFailure:{category:"LATEX_ERROR",message:"Formula failed"}};
     render(<EditWorkspace {...baseProps} activeTask={failedTask} status="Failed"/>);
@@ -216,7 +237,7 @@ describe("project AI chat", () => {
     const onDeleteTask=vi.fn();
     const sceneTask:SceneTask={...task,operation:"modify",targetSceneId:"scene_1",status:"completed"};
     const olderTask:SceneTask={...sceneTask,taskId:"task_older",runId:"task_older",createdAt:"2026-08-04T00:00:00Z",updatedAt:"2026-08-04T00:00:00Z"};
-    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen templatesActive={false} recentPaths={["C:\\Projects\\Physics","C:\\Projects\\Biology"]} scenes={[scene]} tasks={[sceneTask,olderTask]} activeWorkTaskIds={[]} legacyAvailable legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenTemplates={vi.fn()} onOpenRecent={onOpenRecent} onNewChat={onNewChat} onSelectScene={onSelectScene} onDeleteScene={onDeleteScene} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
+    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen recentPaths={["C:\\Projects\\Physics","C:\\Projects\\Biology"]} scenes={[scene]} tasks={[sceneTask,olderTask]} activeWorkTaskIds={[]} legacyAvailable legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={onOpenRecent} onNewChat={onNewChat} onSelectScene={onSelectScene} onDeleteScene={onDeleteScene} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
 
     const physics=screen.getByRole("button",{name:"Physics"});
     expect(physics).toHaveAttribute("aria-expanded","true");
@@ -241,7 +262,7 @@ describe("project AI chat", () => {
   it("opens Sequence from Play without collapsing the folder and names Trash as recents removal", () => {
     const onOpenSequence=vi.fn();
     const onRemoveProject=vi.fn();
-    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen templatesActive={false} recentPaths={["C:\\Projects\\Physics"]} scenes={[scene]} tasks={[]} activeWorkTaskIds={[]} legacyAvailable={false} legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenTemplates={vi.fn()} onOpenSequence={onOpenSequence} onRemoveProject={onRemoveProject} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
+    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen recentPaths={["C:\\Projects\\Physics"]} scenes={[scene]} tasks={[]} activeWorkTaskIds={[]} legacyAvailable={false} legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenSequence={onOpenSequence} onRemoveProject={onRemoveProject} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
     const physics=screen.getByRole("button",{name:"Physics"});
     expect(physics).toHaveAttribute("aria-expanded","true");
     fireEvent.click(screen.getByRole("button",{name:"Open sequence layout"}));

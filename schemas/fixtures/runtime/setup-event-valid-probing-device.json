@@ -1,0 +1,10 @@
+{
+  "stage": "probingDevice",
+  "percentage": 80,
+  "engineId": "manimgx",
+  "message": "Checking whether ManimGX can use this machine's graphics device\u2026",
+  "error": null,
+  "components": [
+    "engine"
+  ]
+}

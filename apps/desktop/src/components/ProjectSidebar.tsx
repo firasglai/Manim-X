@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Folder, FolderOpen, FolderSearch, LayoutTemplate, LoaderCircle, MessageSquareText, PanelLeftClose, Play, Plus, Settings2, Trash2 } from "lucide-react";
+import { Folder, FolderOpen, FolderSearch, LoaderCircle, MessageSquareText, PanelLeftClose, Play, Plus, Settings2, Trash2 } from "lucide-react";
 import type { SceneSummary } from "../state/studioStore";
 import type { SceneTask } from "../types/agent";
 
@@ -10,7 +10,6 @@ interface Props {
   activeTaskId: string | null;
   rendererReady?: boolean;
   projectOpen?: boolean;
-  templatesActive?: boolean;
   recentPaths: string[];
   scenes: SceneSummary[];
   tasks: SceneTask[];
@@ -19,7 +18,6 @@ interface Props {
   legacyOpen: boolean;
   onCreateProject: () => void;
   onOpenProject: () => void;
-  onOpenTemplates?: () => void;
   onOpenSequence?: () => void;
   onRemoveProject?: (path: string) => void;
   sequenceActive?: boolean;
@@ -155,7 +153,6 @@ export function ProjectSidebar(props: Props) {
 
     <footer className="sidebar-footer-actions">
       <button type="button" aria-label="Open Parameters" onClick={props.onOpenSettings}><Settings2 size={16}/><span>Parameters</span></button>
-      <button type="button" className={props.templatesActive ? "is-active" : ""} aria-label="Open Templates" aria-pressed={props.templatesActive} onClick={props.onOpenTemplates}><LayoutTemplate size={16}/><span>Templates</span></button>
     </footer>
   </aside>;
 }
