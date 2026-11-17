@@ -39,7 +39,13 @@ export interface RuntimeSetupEvent { stage: RuntimeSetupStage; percentage: numbe
 /** Display names for the engines, so the UI never prints a bare identifier. */
 export const ENGINE_LABELS: Record<EngineId, string> = { manimgx: "ManimGX", "manim-ce": "Manim CE" };
 export interface RenderRequest { sceneId: string; codePath: string; className: string; mode: "preview" | "final"; timeoutSeconds?: number; jobId?: string; }
-export interface RenderEvidence { schemaVersion: number; phase: string; fingerprint: string; exceptionType?: string; exceptionMessage?: string; sourceLine?: number; sourceExcerpt?: string; timeoutSeconds?: number; }
+/**
+ * `error.evidence` has two producers. A render failure carries bounded render evidence
+ * (`phase` + `fingerprint`). A pre-render gate block carries the whole
+ * `scene-code-findings` document (v1 or v2: `checkRunId`, `status`, `findings`), which
+ * has neither field. Consumers must not assume `fingerprint` or `phase` exist.
+ */
+export interface RenderEvidence { schemaVersion: number; phase?: string; fingerprint?: string; exceptionType?: string; exceptionMessage?: string; sourceLine?: number; sourceExcerpt?: string; timeoutSeconds?: number; checkRunId?: string; status?: string; findings?: Array<{ ruleId?: string; severity?: string; line?: number | null }>; }
 export interface RenderError { category: string; message: string; details?: string | null; file?: string | null; line?: number | null; stdout?: string | null; stderr?: string | null; evidence?: RenderEvidence | null; }
 export interface RenderEvent { id: string; event: "queued" | "started" | "progress" | "completed" | "failed"; result?: { jobId?: string; sceneId?: string; elapsedMs?: number; animationIndex?: number; percentage?: number; videoPath?: string; thumbnailPath?: string | null; renderHash?: string; stdoutPath?: string; stderrPath?: string; durationMs?: number; mediaDurationMs?: number | null; }; error?: RenderError; }
 export type ExportStage = "queued" | "validating" | "renderingScene" | "normalizingScene" | "concatenating" | "completed";

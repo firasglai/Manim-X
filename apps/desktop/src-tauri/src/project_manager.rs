@@ -4579,6 +4579,25 @@ mod tests {
     }
 
     #[test]
+    fn gate_findings_evidence_without_fingerprint_gets_a_stable_fallback_fingerprint() {
+        // A pre-render gate block carries a v2 scene-code-findings document as
+        // evidence. It has no `fingerprint`, so the host must derive one.
+        let error = json!({
+            "category": "SCENE_CLASS_NOT_FOUND", "message": "No scene class", "details": "d",
+            "evidence": {"schemaVersion": 2, "checkRunId": "check_1", "status": "blocked", "findings": []}
+        });
+        let first = render_error_fingerprint(&error);
+        assert_eq!(first.len(), 64);
+        assert_eq!(first, render_error_fingerprint(&error));
+        let with_fingerprint = json!({"category":"LATEX_ERROR","message":"m",
+            "evidence":{"schemaVersion":1,"phase":"latex","fingerprint":"f".repeat(64)}});
+        assert_eq!(render_error_fingerprint(&with_fingerprint), "f".repeat(64));
+        // ManimGX categories the classifier now emits stay repairable.
+        assert!(repairable_render_category("SCENE_CLASS_NOT_FOUND"));
+        assert!(repairable_render_category("PYTHON_RUNTIME_ERROR"));
+    }
+
+    #[test]
     fn render_record_request_accepts_the_frontend_camel_case_contract() {
         let request: RenderRecordRequest = serde_json::from_value(json!({
             "sceneId": "scene_1",
