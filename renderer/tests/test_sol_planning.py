@@ -90,7 +90,7 @@ def test_codex_command_is_schema_bound_and_never_uses_last(tmp_path):
     assert "--output-schema" in initial and ["--sandbox", "read-only"] == initial[initial.index("--sandbox"):initial.index("--sandbox") + 2]
     assert 'web_search="disabled"' in initial
     assert 'model_reasoning_effort="medium"' in initial
-    assert initial[initial.index("--model") + 1] == "gpt-5.6-sol"
+    assert initial[initial.index("--model") + 1] == "gpt-6.1-sol"
     assert "plugins" in initial and "apps" in initial and "mcp_servers={}" in initial
     assert resumed[:3] == ["codex", "exec", "resume"]
     assert "session-123" in resumed and "--last" not in resumed
@@ -253,10 +253,28 @@ def test_checkpoint_prompt_exposes_the_application_owned_manim_pin():
     assert "resources.manimVersion must equal engineVersion exactly" in " ".join(payload["rules"])
 
 
-def test_project_manim_version_rejects_a_project_outside_the_evs_pin():
-    with pytest.raises(SolFailure, match="requires Manim 0.22.0") as failure:
+def test_project_manim_version_rejects_a_project_outside_the_evs_pin(monkeypatch):
+    monkeypatch.delenv("EVS_RENDER_ENGINE_ID", raising=False)
+    monkeypatch.delenv("EVS_RENDER_ENGINE_VERSION", raising=False)
+    with pytest.raises(SolFailure, match="requires engine version") as failure:
         project_manim_version({"engineVersion": "0.19.1"})
     assert failure.value.code == "PROJECT_MANIM_VERSION_UNSUPPORTED"
+
+
+def test_project_manim_version_accepts_manimgx_when_host_selected_it(monkeypatch):
+    monkeypatch.setenv("EVS_RENDER_ENGINE_ID", "manimgx")
+    monkeypatch.setenv("EVS_RENDER_ENGINE_VERSION", "0.1.1")
+    assert project_manim_version({"engineVersion": "0.1.1"}) == "0.1.1"
+    assert project_manim_version({}) == "0.1.1"
+    with pytest.raises(SolFailure):
+        project_manim_version({"engineVersion": "0.22.0"})
+
+
+def test_project_manim_version_accepts_either_engine_without_selection(monkeypatch):
+    monkeypatch.delenv("EVS_RENDER_ENGINE_ID", raising=False)
+    monkeypatch.delenv("EVS_RENDER_ENGINE_VERSION", raising=False)
+    assert project_manim_version({"engineVersion": "0.1.1"}) == "0.1.1"
+    assert project_manim_version({"engineVersion": "0.22.0"}) == "0.22.0"
 
 
 def test_codex_environment_keeps_home_but_strips_secrets():

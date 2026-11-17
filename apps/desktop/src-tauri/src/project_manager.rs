@@ -1445,12 +1445,12 @@ impl ProjectManager {
         let model = request
             .model
             .as_deref()
-            .unwrap_or(DEFAULT_AI_MODEL)
+            .unwrap_or("gpt-6.1-sol")
             .trim()
             .to_owned();
         if !crate::app_settings::is_planning_model(&model) {
             return Err(
-                "Model must be gpt-5.6-sol, gpt-5.6-terra, claude-sonnet, or claude-opus.".into(),
+                "Model must be gpt-6.1-sol, gpt-5.6-sol, gpt-5.6-terra, claude-sonnet, or claude-opus.".into(),
             );
         }
         let reasoning_effort = request

@@ -1,4 +1,4 @@
-"""Schema-bound GPT-5.6 Sol planning through the installed Codex CLI."""
+"""Schema-bound Codex planning through the installed Codex CLI."""
 from __future__ import annotations
 
 import hashlib
@@ -21,13 +21,13 @@ from renderer_agent.planning.composer import (
     ComposerFailure, api_evidence_refs, build_scene_code_prompt, gx_producer_output_schema,
     materialize_scene_code, verify_api_grounding,
 )
-from renderer_agent.engine_selection import selected_engine
+from renderer_agent.engine_selection import ENGINES, selected_engine
 from renderer_agent.planning.engines import CLAUDE_CODE_ADAPTER, PLANNING_MODELS, adapter_for_model
 from renderer_agent.planning.validation import ROOT, validate, validate_artifact_chain
 from renderer_agent.protocol import AgentError, event, failed
 
-MODEL = "gpt-5.6-sol"
-ALLOWED_MODELS = ("gpt-5.6-sol", "gpt-5.6-terra")
+MODEL = "gpt-6.1-sol"
+ALLOWED_MODELS = ("gpt-6.1-sol", "gpt-5.6-sol", "gpt-5.6-terra")
 DEFAULT_REASONING_EFFORT = "medium"
 ALLOWED_REASONING_EFFORTS = ("low", "medium", "high")
 PLANNING_PROMPT_VERSION = "phase5-v11-plan-mode"
@@ -267,7 +267,7 @@ def check_codex() -> dict[str, Any]:
 
 def _doctor_message(version_ok: bool, authenticated: bool, missing: list[str]) -> str:
     if not version_ok:
-        return "Codex CLI 0.144.4 or newer (and below 1.0.0) is required for gpt-5.6-sol. Upgrade Codex manually, then repeat the model-access probe."
+        return "Codex CLI 0.144.4 or newer (and below 1.0.0) is required for Codex planning. Upgrade Codex manually, then repeat the model-access probe."
     if missing:
         return f"Codex CLI is missing required features: {', '.join(missing)}."
     if not authenticated:
@@ -1022,13 +1022,22 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
 
 
 def project_manim_version(params: dict[str, Any]) -> str:
-    configured = str(params.get("engineVersion") or PINNED_MANIM_VERSION)
-    if configured != PINNED_MANIM_VERSION:
+    """The project's engine version, accepted only if one supported engine pins it.
+
+    Two engines are supported (ManimGX and Manim CE). When the host selected one,
+    the project must match that engine; otherwise any supported pin is accepted.
+    """
+    selected, _raw_id, _raw_version = selected_engine()
+    default = selected.version if selected is not None else PINNED_MANIM_VERSION
+    configured = str(params.get("engineVersion") or default)
+    supported = {engine.version for engine in ENGINES.values()}
+    if configured not in supported or (selected is not None and configured != selected.version):
+        expected = selected.version if selected is not None else " or ".join(sorted(supported))
         raise SolFailure(
             "PROJECT_MANIM_VERSION_UNSUPPORTED",
-            f"This EVS build requires Manim {PINNED_MANIM_VERSION}; the project declares {configured}.",
+            f"This EVS build requires engine version {expected}; the project declares {configured}.",
         )
-    return PINNED_MANIM_VERSION
+    return configured
 
 
 def stamp_scene_spec_manim_version(content: dict[str, Any], engine_version: str) -> None:

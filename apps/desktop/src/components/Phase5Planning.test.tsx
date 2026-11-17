@@ -37,7 +37,7 @@ describe("project AI chat", () => {
     expect(screen.getByRole("button",{name:"Start scene task"})).toBeDisabled();
     expect(screen.queryByLabelText(/notes/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Toggle plan mode"})).toHaveAttribute("aria-pressed","true");
-    expect(screen.getByRole("button",{name:"Model: GPT-5.6 Sol"})).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Model: GPT-6.1 Sol"})).toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Reasoning effort: Medium"})).toBeInTheDocument();
   });
 
@@ -69,7 +69,7 @@ describe("project AI chat", () => {
     const proposal={proposalId:"proposal_1",rootProposalId:"proposal_1",taskId:"task_1",projectId:"project_1",sceneId:"scene_1",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"class ExistingScene(Scene): pass",className:"ExistingScene",summary:"Accepted",assumptions:[],attempt:0,status:"accepted" as const};
     const completed:SceneTask={...task,schemaVersion:4,operation:"modify",targetSceneId:"scene_1",status:"completed",approvalGates:{educational:"approved",production:"approved"},latestProposal:proposal};
     const view = render(<EditWorkspace {...baseProps} activeTask={completed} currentPreviewTimeSeconds={4.25} onStart={onStart}/>);
-    expect(screen.getByRole("button",{name:"Model: GPT-5.6 Sol"})).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Model: GPT-6.1 Sol"})).toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Pin current preview frame"})).toBeEnabled();
     fireEvent.click(screen.getByRole("button",{name:"Pin current preview frame"}));
     expect(screen.getByText("00:04.250")).toBeInTheDocument();
@@ -80,7 +80,7 @@ describe("project AI chat", () => {
     expect(screen.getByText("00:08.100")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Move the equation, then brighten the later label"}});
     fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
-    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({operation:"modify",prompt:"Move the equation, then brighten the later label",targetSceneId:"scene_1",model:"gpt-5.6-sol",visualFocusTimestampsMs:[4250,8100],planMode:false}));
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({operation:"modify",prompt:"Move the equation, then brighten the later label",targetSceneId:"scene_1",model:"gpt-6.1-sol",visualFocusTimestampsMs:[4250,8100],planMode:false}));
   });
 
   it("inspects, explicitly confirms, replaces, and submits an approved LaTeX attachment", async()=>{
@@ -471,7 +471,7 @@ describe("project AI chat", () => {
     const onProbeModel = vi.fn(async (model: string) => ({ok:true, model, adapter:"codex-cli" as const, configured:true, message:"Codex CLI is ready for Phase 5 planning.", latencyMs:12, replyPreview:null}));
     render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={null} execution={null}
       onProbeModel={onProbeModel} onCheckCodex={vi.fn()} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
-    expect(screen.getByRole("button",{name:"Select GPT-5.6 Sol"})).toHaveAttribute("aria-pressed","true");
+    expect(screen.getByRole("button",{name:"Select GPT-6.1 Sol"})).toHaveAttribute("aria-pressed","true");
     fireEvent.click(screen.getByRole("button",{name:"Select GPT-5.6 Terra"}));
     fireEvent.click(screen.getByRole("button",{name:"Test model"}));
     await waitFor(()=>expect(onProbeModel).toHaveBeenCalledWith("gpt-5.6-terra"));

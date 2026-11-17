@@ -53,13 +53,13 @@ export interface ExportEvent { id: string; event: "queued" | "started" | "progre
 export interface SequencePreviewEvent { id: string; event: "queued" | "started" | "progress" | "completed" | "failed"; result?: { jobId?: string; kind?: "sequencePreview"; projectId?: string; stage?: string; sceneId?: string; sceneIndex?: number; totalScenes?: number; percentage?: number; videoPath?: string; durationSeconds?: number; width?: number; height?: number; fps?: number; durationMs?: number; }; error?: RenderError; }
 
 export type AgentEngine = "codex-cli" | "claude-code-cli";
-export type CodexModel = "gpt-5.6-sol" | "gpt-5.6-terra";
+export type CodexModel = "gpt-6.1-sol" | "gpt-5.6-sol" | "gpt-5.6-terra";
 export type ClaudeCodeModel = "claude-sonnet" | "claude-opus";
 export type AiModel = CodexModel | ClaudeCodeModel;
 export type ReasoningEffort = "low" | "medium" | "high";
-export const ENGINE_MODELS: Record<AgentEngine, AiModel[]> = { "codex-cli": ["gpt-5.6-sol", "gpt-5.6-terra"], "claude-code-cli": ["claude-sonnet", "claude-opus"] };
+export const ENGINE_MODELS: Record<AgentEngine, AiModel[]> = { "codex-cli": ["gpt-6.1-sol", "gpt-5.6-sol", "gpt-5.6-terra"], "claude-code-cli": ["claude-sonnet", "claude-opus"] };
 export const engineForModel = (model: AiModel): AgentEngine => model.startsWith("claude-") ? "claude-code-cli" : "codex-cli";
-export interface AppSettings { schemaVersion: 1; engine: AgentEngine; model: AiModel; reasoningEffort: ReasoningEffort; }
+export interface AppSettings { schemaVersion: 1 | 2; engine: AgentEngine; model: AiModel; reasoningEffort: ReasoningEffort; }
 export interface EngineDoctor { available: boolean; ready: boolean; adapter?: AgentEngine; binary: string | null; version: string | null; versionSupported: boolean; authenticated: boolean; authMethod: string | null; missingFeatures: string[]; model: AiModel; models?: AiModel[]; reasoningEfforts?: ReasoningEffort[]; defaultReasoningEffort?: ReasoningEffort; message: string; manualCommands: string[]; }
 export type CodexDoctor = EngineDoctor;
 export interface PlanningUsage { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; }

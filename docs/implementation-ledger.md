@@ -1917,6 +1917,37 @@ Notes and limitations:
   on; Decision 0042 records it as the option to take if the limit is ever hit at ordinary project
   depths.
 
+## ManimGX open-source register — 2026-10-22
+
+Status: **Documentation only.** [`docs/open-source-references.md`](open-source-references.md) now
+records ManimGX the way the other reviewed upstreams are recorded: pin, license split, adopted
+boundary and explicit exclusions. No product code, schema, charter or runtime pin changed.
+
+Affected identifiers: **ENG-02** (the pinned ManimGX package set), **ENG-01** and **ENG-04**
+(provisioning and the ManimCE fallback), **RE-01** / **RE-02** (isolated `manimgx render` child),
+**RE-13** (layout findings), sections 17.3–17.4. Related records already in force: Decisions
+[0036](decisions/0036-manimgx-wheel-licensing-position.md) (open),
+[0037](decisions/0037-manimgx-unknown-keyword-severity.md),
+[0038](decisions/0038-gate-5-client-device-assumption.md),
+[0040](decisions/0040-a1-implementation-gates.md). No new PRD divergence.
+
+What was recorded:
+
+- Repository <https://github.com/academa-labs/manimgx>, PyPI `manimgx`, reviewed release `0.1.1`
+  at tag commit `0507708dc5d731478786de2f46ca8a1660d514d6`.
+- MIT for ManimGX's own source; native wheels GPL-3.0-or-later as a whole because they bundle
+  x264. That split was already the subject of Decision 0036; the register now cites it as the
+  license boundary rather than leaving ManimGX unnamed in the open-source file.
+- Adopted concepts are the ones A0 measured and the PRD already specifies: the exact pin, the
+  isolated CLI, shipped types via `ty`, Typst fonts, layout inspect as advisory evidence, the
+  install-time GPU probe and engine identity in the cache key.
+- Exclusions include the browser/Pyodide path, speech-sync, unpinned `main`, a Windows CPU
+  renderer and any claim that ManimGX replaces EVS isolation or approval gates.
+
+The BM25S, Generative Manim and Math-To-Manim pins are unchanged from the 2026-08-13 review.
+Verification is source inspection of the public repository, the `v0.1.1` tag and the existing
+A0 / decision records; no install, render or model call was required.
+
 ## Fix: the renderer agent's stderr is drained instead of discarded — 2026-10-22
 
 Status: **Implemented on `feat/editor`.** Recorded in
@@ -1985,3 +2016,15 @@ Notes and limitations:
 - The host path was exercised through unit tests and through an equivalent Python harness, not by
   driving the Tauri window by hand. `agent_log_file` needs an `AppHandle`, so the log's location is
   covered by reading the code rather than by a test.
+
+
+## 2026-11-17 - GPT-6.1 Sol as the Codex default
+
+Scope: FR-093, FR-126, PRD section 22.3 and existing Phase 5/7 model selection only. [Decision 0046](decisions/0046-gpt-6-1-sol-codex-default.md).
+
+- Implemented: `gpt-6.1-sol` / medium is the default for new Codex scene chats, planning and composition. Frontend model names/selectors, Rust validation/defaults, Python allowlists/argv defaults and task/execution/checkpoint/proposal schemas agree. Continuations and repair retain task-frozen selections.
+- Implemented: settings schema v2 upgrades a v1 Codex/Sol-5.6 preference in memory on load while preserving effort. Subsequent saves persist v2. Explicit v2 legacy selections survive reload; historical tasks and their legacy fallback remain unchanged. Claude and Terra preferences remain available.
+- Identity evidence: the installed Codex `models_cache.json` lists `gpt-6.1-sol` as GPT-6.1-Sol with low/medium/high effort. The ambiguous bare `gpt-6.1` ID is not used. Catalogue identity is not evidence of successful service access.
+- Verified: `pnpm typecheck` passed; `pnpm lint` passed with the existing SequenceWorkspace fast-refresh warning; frontend Vitest suite passed 131/131 across 19 files; focused Python planning/composer/model-health/schema suites passed 78/78 using the workspace `.venv`; `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml app_settings::tests --offline` passed 4/4, including old-preference migration, legacy explicit selection round trips and rejection of the bare model alias. `git diff --check` passed.
+- Environment evidence: system Python lacked bm25s; the workspace virtual environment contains it. Python temporary-directory access and esbuild subprocess startup required tests outside the sandbox. Existing jsdom canvas diagnostics were emitted by passing sequence tests.
+- Remaining acceptance: no live GPT-6.1 generation, desktop interaction or installer rebuild performed. Model health checks CLI version/features/login only. Prior working-tree changes to Manim version handling and reference documentation were preserved.

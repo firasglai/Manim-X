@@ -4,8 +4,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const SCHEMA_VERSION: u32 = 1;
-const CODEX_MODELS: [&str; 2] = ["gpt-5.6-sol", "gpt-5.6-terra"];
+const SCHEMA_VERSION: u32 = 2;
+const CODEX_MODELS: [&str; 3] = ["gpt-6.1-sol", "gpt-5.6-sol", "gpt-5.6-terra"];
 const CLAUDE_CODE_MODELS: [&str; 2] = ["claude-sonnet", "claude-opus"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,7 +22,7 @@ impl Default for AppSettings {
         Self {
             schema_version: SCHEMA_VERSION,
             engine: "codex-cli".into(),
-            model: "gpt-5.6-sol".into(),
+            model: "gpt-6.1-sol".into(),
             reasoning_effort: "medium".into(),
         }
     }
@@ -67,6 +67,17 @@ pub fn load(file: &Path) -> AppSettings {
         .ok()
         .and_then(|text| serde_json::from_str::<AppSettings>(&text).ok())
         .filter(|settings| validate(settings).is_ok())
+        .map(|mut settings| {
+            // Upgrade the former Sol default; task-owned frozen models are untouched.
+            if settings.schema_version == 1
+                && settings.engine == "codex-cli"
+                && settings.model == "gpt-5.6-sol"
+            {
+                settings.model = "gpt-6.1-sol".into();
+            }
+            settings.schema_version = SCHEMA_VERSION;
+            settings
+        })
         .unwrap_or_default()
 }
 
@@ -120,6 +131,23 @@ mod tests {
         let file = settings_file(&temp_root());
         let saved = save(&file, settings("claude-code-cli", "claude-opus")).unwrap();
         assert_eq!(load(&file), saved);
+    }
+
+    #[test]
+    fn upgrades_old_sol_preference_but_preserves_current_explicit_selections() {
+        let file = settings_file(&temp_root());
+        let mut old = settings("codex-cli", "gpt-5.6-sol");
+        old.schema_version = 1;
+        fs::write(&file, serde_json::to_string(&old).unwrap()).unwrap();
+        let upgraded = load(&file);
+        assert_eq!(upgraded.model, "gpt-6.1-sol");
+        assert_eq!(upgraded.reasoning_effort, "high");
+        assert_eq!(upgraded.schema_version, 2);
+        for model in CODEX_MODELS {
+            let saved = save(&file, settings("codex-cli", model)).unwrap();
+            assert_eq!(load(&file), saved);
+        }
+        assert!(!is_planning_model("gpt-6.1"));
     }
 
     #[test]

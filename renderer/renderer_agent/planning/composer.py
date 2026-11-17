@@ -18,7 +18,7 @@ from renderer_agent.engine_selection import require_engine, selected_engine
 from renderer_agent.static_gate import gate_summary, import_allowlist_for, run_gate
 from renderer_agent.template_validation import validate_template_scene
 
-MODEL = "gpt-5.6-sol"
+MODEL = "gpt-6.1-sol"
 DEFAULT_REASONING_EFFORT = "medium"
 PROMPT_VERSION = "phase7-v14-no-template-systems"
 #: A3: the grounded ManimGX branch. A distinct version, because its engine-fact rules and

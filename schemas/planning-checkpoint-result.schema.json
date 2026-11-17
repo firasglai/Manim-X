@@ -14,7 +14,7 @@
     "sessionId": { "type": ["string", "null"] },
     "resumeMode": { "enum": ["new-session", "same-session", "fresh-context"] },
     "adapter": { "enum": ["codex-cli", "claude-code-cli"] },
-    "model": { "enum": ["gpt-5.6-sol", "gpt-5.6-terra", "claude-sonnet", "claude-opus"] },
+    "model": { "enum": ["gpt-6.1-sol", "gpt-5.6-sol", "gpt-5.6-terra", "claude-sonnet", "claude-opus"] },
     "reasoningEffort": { "enum": ["low", "medium", "high"] },
     "cliVersion": { "type": "string", "minLength": 1 },
     "usage": { "type": "object" },

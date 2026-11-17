@@ -18,17 +18,18 @@ const ratios: Array<{ value: AspectRatio; title: string; subtitle: string }> = [
   { value: "9:16", title: "Reels & Shorts", subtitle: "9:16 vertical" },
   { value: "1:1", title: "Square", subtitle: "1:1 social" },
 ];
-const modelNames: Record<AiModel, string> = { "gpt-5.6-sol": "GPT-5.6 Sol", "gpt-5.6-terra": "GPT-5.6 Terra", "claude-sonnet": "Claude Sonnet", "claude-opus": "Claude Opus" };
+const modelNames: Record<AiModel, string> = { "gpt-6.1-sol": "GPT-6.1 Sol", "gpt-5.6-sol": "GPT-5.6 Sol", "gpt-5.6-terra": "GPT-5.6 Terra", "claude-sonnet": "Claude Sonnet", "claude-opus": "Claude Opus" };
 const engines: Array<{ id: AgentEngine; label: string; subtitle: string }> = [
-  { id: "codex-cli", label: "Codex CLI", subtitle: "GPT-5.6 Sol or Terra" },
+  { id: "codex-cli", label: "Codex CLI", subtitle: "GPT-6.1 Sol (default)" },
   { id: "claude-code-cli", label: "Claude Code CLI", subtitle: "Claude Sonnet or Opus" },
 ];
-const defaultAppSettings: AppSettings = { schemaVersion: 1, engine: "codex-cli", model: "gpt-5.6-sol", reasoningEffort: "medium" };
+const defaultAppSettings: AppSettings = { schemaVersion: 2, engine: "codex-cli", model: "gpt-6.1-sol", reasoningEffort: "medium" };
 const defaultCommands: Record<AgentEngine, string[]> = {
   "codex-cli": ["codex --version","codex login status","codex login","codex login --device-auth"],
   "claude-code-cli": ["claude --version","claude auth status","claude auth login"],
 };
 const healthModels: Array<{ id: AiModel; label: string; subtitle: string }> = [
+  { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", subtitle: "Codex planning and composition" },
   { id: "gpt-5.6-sol", label: "GPT-5.6 Sol", subtitle: "Codex planning" },
   { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", subtitle: "Codex planning" },
   { id: "claude-sonnet", label: "Claude Sonnet", subtitle: "Claude Code planning" },
@@ -36,7 +37,7 @@ const healthModels: Array<{ id: AiModel; label: string; subtitle: string }> = [
 ];
 export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, exportFps, doctor, claudeDoctor, appSettings, execution, onCheckCodex, onCheckClaudeCode, onSaveAppSettings, onProbeModel, onAspectRatioChange, onExportQualityChange, onExportFpsChange }: Props) {
   const usage = execution?.usage;
-  const [healthModel, setHealthModel] = useState<AiModel>("gpt-5.6-sol");
+  const [healthModel, setHealthModel] = useState<AiModel>("gpt-6.1-sol");
   const [healthTesting, setHealthTesting] = useState(false);
   const [healthResult, setHealthResult] = useState<ModelHealthResult | null>(null);
   const [checking, setChecking] = useState<AgentEngine | null>(null);
@@ -74,7 +75,7 @@ export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, expo
         <label>Default effort<select value={draft.reasoningEffort} onChange={(event)=>setDraft((current)=>({...current,reasoningEffort:event.target.value as ReasoningEffort}))}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
       </div>
       <button type="button" className="settings-save" disabled={engineSaving || !onSaveAppSettings || !engineDirty} onClick={()=>void saveEngine()}>{engineSaving?"Saving…":"Save engine default"}</button>
-      <p><ShieldCheck size={13}/> Saved: {appSettings ? `${modelNames[appSettings.model]} / ${appSettings.reasoningEffort}` : "gpt-5.6-sol / medium"} · CLI: {engineDoctor?.version ?? "unknown"} · Login: {engineDoctor?.authenticated ? engineDoctor.authMethod ?? "authenticated" : "missing"}</p>
+      <p><ShieldCheck size={13}/> Saved: {appSettings ? `${modelNames[appSettings.model]} / ${appSettings.reasoningEffort}` : "GPT-6.1 Sol / medium"} · CLI: {engineDoctor?.version ?? "unknown"} · Login: {engineDoctor?.authenticated ? engineDoctor.authMethod ?? "authenticated" : "missing"}</p>
       <button type="button" className="settings-save" disabled={checking !== null || (draft.engine==="claude-code-cli" && !onCheckClaudeCode)} onClick={()=>void checkEngine()}>{checking===draft.engine ? <Loader2 size={15} className="is-spinning"/> : <Terminal size={15}/>} {checking===draft.engine ? `Checking ${engineLabel}…` : `Check ${engineLabel}`}</button>
       {checking!==draft.engine && (checkError
         ? <p className="health-result engine-check-result is-fail" role="status"><XCircle size={14} aria-label="Check failed"/> {checkError}</p>

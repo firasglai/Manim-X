@@ -56,6 +56,7 @@ const suggestionPageCount = Math.ceil(suggestedPrompts.length / suggestionPageSi
 const repairableCategories = new Set(["SYNTAX_ERROR","INVALID_SCENE_CLASS","SCENE_CLASS_NOT_FOUND","UNSAFE_CODE","REMOTE_ASSET","MISSING_ASSET","PYTHON_RUNTIME_ERROR","MANIM_RUNTIME_ERROR","LATEX_ERROR","TIMEOUT"]);
 type ComposerModel = AiModel;
 const composerModelLabels: Record<ComposerModel, [string, string]> = {
+  "gpt-6.1-sol": ["GPT-6.1 Sol", "Sol 6.1"],
   "gpt-5.6-sol": ["GPT-5.6 Sol", "Sol"], "gpt-5.6-terra": ["GPT-5.6 Terra", "Terra"],
   "claude-sonnet": ["Claude Sonnet", "Sonnet"], "claude-opus": ["Claude Opus", "Opus"],
 };
@@ -89,8 +90,8 @@ export function EditWorkspace(props: Props) {
   const [duration, setDuration] = useState<(typeof durations)[number]>(30);
   const [videoCategory,setVideoCategory] = useState<VideoCategory>("General");
   const [outputLanguage,setOutputLanguage] = useState<OutputLanguage>("French");
-  const engineModels = ENGINE_MODELS[engineForModel(props.defaultModel ?? "gpt-5.6-sol")];
-  const [model,setModel] = useState<ComposerModel>(props.defaultModel ?? "gpt-5.6-sol");
+  const engineModels = ENGINE_MODELS[engineForModel(props.defaultModel ?? "gpt-6.1-sol")];
+  const [model,setModel] = useState<ComposerModel>(props.defaultModel ?? "gpt-6.1-sol");
   const [pinnedTimestampsMs,setPinnedTimestampsMs] = useState<number[]>([]);
   const [reasoningEffort,setReasoningEffort] = useState<ReasoningEffort>(props.defaultReasoningEffort ?? "medium");
   useEffect(() => { if (props.defaultModel) setModel(props.defaultModel); }, [props.defaultModel]);
