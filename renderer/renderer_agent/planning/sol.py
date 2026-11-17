@@ -17,7 +17,11 @@ from typing import Any, Callable
 from uuid import uuid4
 
 from renderer_agent.planning.charters import load_manifest
-from renderer_agent.planning.composer import ComposerFailure, build_scene_code_prompt, materialize_scene_code
+from renderer_agent.planning.composer import (
+    ComposerFailure, api_evidence_refs, build_scene_code_prompt, gx_producer_output_schema,
+    materialize_scene_code, verify_api_grounding,
+)
+from renderer_agent.engine_selection import selected_engine
 from renderer_agent.planning.engines import CLAUDE_CODE_ADAPTER, PLANNING_MODELS, adapter_for_model
 from renderer_agent.planning.validation import ROOT, validate, validate_artifact_chain
 from renderer_agent.protocol import AgentError, event, failed
@@ -87,6 +91,21 @@ def utc_now() -> str:
 def canonical_hash(value: Any) -> str:
     payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def invocation_input_hash(params: dict[str, Any]) -> str:
+    """The hash of everything that defines one invocation, minus the job identity.
+
+    For a grounded GX attempt the frozen bundle (evidence + its query inputs) is part of the hash,
+    so a different query, snapshot or engine is a different attempt. The host-owned resource
+    *location* is not: an install path is not an input of the attempt, only its verified bytes
+    are, and those are already pinned by the bundle's snapshot hashes.
+    """
+    hashed = {key: value for key, value in params.items() if key != "jobId"}
+    grounding = hashed.get("apiGrounding")
+    if isinstance(grounding, dict):
+        hashed["apiGrounding"] = {key: value for key, value in grounding.items() if key != "resourceRoot"}
+    return canonical_hash(hashed)
 
 
 def redact_sensitive_text(value: str) -> str:
@@ -1364,7 +1383,7 @@ class PlanningJobManager:
             if not project.is_dir() or not (project / "project.json").is_file():
                 raise SolFailure("PROJECT_NOT_FOUND", "Planning requires an open portable project.")
             job_dir.mkdir(parents=True, exist_ok=False)
-            input_hash = canonical_hash({key: value for key, value in params.items() if key != "jobId"})
+            input_hash = invocation_input_hash(params)
             doctor = check_engine(model)
             execution = {
                 "schemaVersion": 1, "executionId": f"execution_{uuid4().hex}", "jobId": job.job_id,
@@ -1375,6 +1394,9 @@ class PlanningJobManager:
                 "inputHash": input_hash, "resumeMode": "same-session" if params.get("sessionId") else "new-session",
                 "retrievalEvidenceRefs": params.get("retrievalEvidenceRefs", []),
             }
+            if checkpoint == "code" and "apiGrounding" in params:
+                # Recorded before verification so a rejected attempt still names the bundle it carried.
+                execution["apiEvidenceRefs"] = api_evidence_refs(params)
             write_execution(execution_path, execution)
             self._emit(event(job.request_id, "started", {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint}))
             self._emit(event(job.request_id, "stage", {
@@ -1382,6 +1404,13 @@ class PlanningJobManager:
                 "checkpoint": checkpoint, "stage": "context",
             }))
             if checkpoint == "code":
+                gx_selected = (selected_engine()[0] is not None and selected_engine()[0].identifier == "manimgx")
+                if "apiGrounding" in params or gx_selected:
+                    # A3: revalidate the frozen evidence against the verified snapshot, engine and
+                    # query inputs *before* any model child exists. No fallback to a CE prompt.
+                    if "apiGrounding" not in params:
+                        raise ComposerFailure("API_GROUNDING_REQUIRED", "ManimGX composition requires frozen API grounding; it never falls back to a Manim CE prompt.")
+                    verify_api_grounding(params)
                 prompt = build_scene_code_prompt(params)
             elif checkpoint == "interview":
                 prompt = build_interview_prompt(params)
@@ -1395,14 +1424,19 @@ class PlanningJobManager:
             def hook(process: subprocess.Popen[str] | None) -> None:
                 job.process = process
 
+            grounded_code = checkpoint == "code" and "apiGrounding" in params
+            if grounded_code:
+                # The GX producer contract (required nonempty apiCitations), derived from the base schema.
+                (job_dir / "scene-code-output.gx.schema.json").write_text(json.dumps(gx_producer_output_schema(), indent=2), encoding="utf-8")
             output_schema = (
-                "scene-code-output.schema.json" if checkpoint == "code"
+                "scene-code-output.gx.schema.json" if grounded_code
+                else "scene-code-output.schema.json" if checkpoint == "code"
                 else "planning-interview.schema.json" if checkpoint == "interview"
                 else "planning-checkpoint-proposal.schema.json"
             )
             try:
                 codex_run = run_engine_json(
-                    prompt, job_dir, SCHEMA_ROOT / output_schema, job.cancelled,
+                    prompt, job_dir, (job_dir if grounded_code else SCHEMA_ROOT) / output_schema, job.cancelled,
                     params.get("sessionId"), model=model, reasoning_effort=reasoning_effort,
                     process_hook=hook,
                 )
@@ -1497,10 +1531,12 @@ class PlanningJobManager:
             "adapter": adapter_for_model(model), "model": model, "reasoningEffort": reasoning_effort,
             "cliVersion": str(check_engine(model).get("version") or "unknown"),
             "sessionId": params.get("sessionId"), "status": status, "startedAt": started, "completedAt": utc_now(),
-            "inputHash": canonical_hash({key: value for key, value in params.items() if key != "jobId"}),
+            "inputHash": invocation_input_hash(params),
             "resumeMode": "same-session" if params.get("sessionId") else "new-session",
             "retrievalEvidenceRefs": params.get("retrievalEvidenceRefs", []),
             "error": {"code": exc.code, "message": str(exc)},
         }
+        if checkpoint == "code" and "apiGrounding" in params:
+            payload["apiEvidenceRefs"] = api_evidence_refs(params)
         write_execution(path, payload)
         write_execution(path.parent.parent.parent / "latest-execution.json", payload)

@@ -14,6 +14,7 @@ from renderer_agent.template_validation import validate_template_scene
 from renderer_agent.planning.validation import validate_artifact, validate_artifact_chain, validate_run
 from renderer_agent.planning.sol import PlanningJobManager, check_codex
 from renderer_agent.planning.claude_code import check_claude_code
+from renderer_agent.planning.api_retrieval import PREPARATION_DEADLINE_SECONDS, ApiRetrievalFailure, prepare_api_retrieval
 from renderer_agent.planning.latex_retrieval import LatexRetrievalFailure, prepare_latex_retrieval
 from renderer_agent.model_health import probe_model_health
 
@@ -27,6 +28,53 @@ class JsonlWriter:
         with self._lock:
             self._stream.write(json.dumps(message, separators=(",", ":")) + "\n")
             self._stream.flush()
+
+
+#: Deadline of one `prepareApiRetrieval` (design decision 2). A module attribute so a test can
+#: shrink it; the production value is the one the schema-documented contract names.
+API_PREPARATION_DEADLINE_SECONDS: float = PREPARATION_DEADLINE_SECONDS
+
+
+class ApiPreparation:
+    """At most one in-flight `prepareApiRetrieval`, off the JSONL loop.
+
+    Preparation reads local bytes and ranks a lexical index: it starts no model child and no scene
+    process, and writes nothing to stdout except the one protocol event the shared writer emits.
+    It runs on a worker thread so the loop keeps reading stdin, which is what lets `shutdown` (or
+    the host closing stdin) cancel it at its next checkpoint instead of waiting out the deadline.
+    The method has no cancel message of its own: the contract registers only `prepareApiRetrieval`.
+    """
+
+    def __init__(self, emit: Any) -> None:
+        self._emit = emit
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+        self._cancel = threading.Event()
+
+    def submit(self, request_id: str, params: Any) -> None:
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                self._emit(failed(request_id, AgentError("API_RETRIEVAL_BUSY", "Another API preparation is already running.")))
+                return
+            self._cancel.clear()
+            self._thread = threading.Thread(target=self._run, args=(request_id, params), name="api-retrieval", daemon=True)
+            self._thread.start()
+
+    def _run(self, request_id: str, params: Any) -> None:
+        try:
+            result = prepare_api_retrieval(params, deadline_seconds=API_PREPARATION_DEADLINE_SECONDS, cancelled=self._cancel.is_set)
+            self._emit(completed(request_id, result))
+        except ApiRetrievalFailure as exc:
+            details = json.dumps(exc.details, ensure_ascii=False) if exc.details is not None else None
+            self._emit(failed(request_id, AgentError(exc.code, str(exc), details)))
+        except Exception as exc:  # defensive agent boundary: a worker must always answer its request
+            self._emit(failed(request_id, AgentError("AGENT_ERROR", "API preparation failed.", str(exc))))
+
+    def shutdown(self) -> None:
+        self._cancel.set()
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout=10)
 
 
 def request_identity(message: Any) -> tuple[str, str]:
@@ -45,6 +93,7 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
     writer = JsonlWriter(output_stream)
     jobs = RenderJobManager(writer.emit)
     planning = PlanningJobManager(writer.emit)
+    api_preparation = ApiPreparation(writer.emit)
     try:
         for raw_line in input_stream:
             line = raw_line.strip()
@@ -83,6 +132,8 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                     writer.emit(completed(request_id, probe_model_health(params)))
                 elif method == "prepareLatexRetrieval":
                     writer.emit(completed(request_id, prepare_latex_retrieval(params)))
+                elif method == "prepareApiRetrieval":
+                    api_preparation.submit(request_id, params)
                 elif method in {"startPlanningRun", "resumePlanningRun", "regeneratePlanningStage", "generateSceneCode", "repairSceneCode", "startPlanningInterview", "continuePlanningInterview"}:
                     planning.submit(request_id, params)
                 elif method == "cancelPlanningJob":
@@ -109,6 +160,7 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                         raise ValueError("cancelJob requires a jobId string.")
                     writer.emit(completed(request_id, jobs.cancel(params["jobId"])))
                 elif method == "shutdown":
+                    api_preparation.shutdown()
                     planning.shutdown()
                     jobs.shutdown()
                     writer.emit(completed(request_id, {"stopped": True}))
@@ -126,6 +178,7 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                 request_id = message.get("id", "unknown") if isinstance(message, dict) else "unknown"
                 writer.emit(failed(str(request_id), AgentError("AGENT_ERROR", "Renderer agent failed.", str(exc))))
     finally:
+        api_preparation.shutdown()
         planning.shutdown()
         jobs.shutdown()
     return 0

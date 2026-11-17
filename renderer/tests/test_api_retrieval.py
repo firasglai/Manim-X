@@ -399,7 +399,7 @@ def test_tampered_forged_or_mixed_evidence_is_rejected(mini_snapshot_text: str, 
     mixed = copy.deepcopy(good); mixed["sourcePackRef"] = {"artifactId": "a", "revision": 1, "contentHash": "a" * 64}
     for bad in (unknown, missing, legacy, mixed):
         assert not validate("retrieval-evidence-api.schema.json", bad)["valid"]
-    assert not validate("retrieval-evidence.schema.json", good)["valid"]  # the historical v1 contract never accepts the API branch
+    assert validate("retrieval-evidence.schema.json", good)["valid"]  # the discriminated contract accepts the v2 API branch (task 2.1)
 
 
 def test_historical_latex_evidence_validation_is_unchanged() -> None:

@@ -826,3 +826,210 @@ def test_reuse_production_binds_authoritative_style_when_envelope_fields_differ(
         "revision": active_style["revision"],
         "contentHash": active_style["contentHash"],
     } in scene_spec["upstreamArtifacts"]
+
+
+# ---------------------------------------------------------------------------------------------
+# A3 tasks 5.2 / 5.4: the code checkpoint revalidates frozen API evidence before any model child,
+# records exact references, and keeps retry/resume and repair provenance apart.
+#
+# Retry versus new attempt: a retry or resume of one attempt re-sends the SAME params (same
+# bundle, same query inputs, therefore the same invocation input hash) and may continue the
+# session; a repair or follow-up is a NEW attempt with its own prepared bundle, its own hash and
+# its own execution record, and never rewrites an earlier one.
+# ---------------------------------------------------------------------------------------------
+import hashlib  # noqa: E402
+import sys  # noqa: E402
+
+import renderer_agent.planning.sol as sol_module  # noqa: E402
+from api_grounding_fixtures import GX_SOURCE, citation, gx_output, grounding_for, make_resource, prepare, use_gx  # noqa: E402
+from renderer_agent.planning.sol import PlanningJob, PlanningJobManager, invocation_input_hash  # noqa: E402
+from renderer_agent.planning.validation import validate  # noqa: E402
+
+
+def _approved() -> list[dict]:
+    return [{"artifactId": f"artifact_{i}", "revision": 2, "contentHash": f"{i:064x}", "status": "approved"} for i in range(1, 9)]
+
+
+class _Harness:
+    """Runs PlanningJobManager._run synchronously with a stand-in model child."""
+
+    def __init__(self, tmp_path: Path, monkeypatch) -> None:
+        self.tmp_path = tmp_path
+        self.events: list[dict] = []
+        self.engine_calls: list[dict] = []
+        self.project = tmp_path / "project"
+        self.project.mkdir(exist_ok=True)
+        (self.project / "project.json").write_text('{"id":"project_test"}', encoding="utf-8")
+        self.manager = PlanningJobManager(self.events.append)
+        self.reply: dict = {}
+        monkeypatch.setattr(sol_module, "check_engine", lambda model: {"version": "0.150.0"})
+
+        def fake_engine(prompt, cwd, schema, cancelled, session_id=None, **kwargs):
+            self.engine_calls.append({"prompt": prompt, "schema": Path(schema), "schemaText": Path(schema).read_text(encoding="utf-8"), "sessionId": session_id})
+            return CodexRun(self.reply["output"], "019f0000-0000-7000-8000-0000000000aa", {"inputTokens": 1, "outputTokens": 1}, "0.150.0", "same-session" if session_id else "new-session")
+
+        monkeypatch.setattr(sol_module, "run_engine_json", fake_engine)
+
+    def params(self, grounding, *, operation="generate", repair_attempt=0, session_id=None, run_id="run_a3") -> dict:
+        value = {
+            "projectPath": str(self.project), "projectId": "project_test", "runId": run_id, "checkpoint": "code",
+            "currentArtifacts": _approved(), "currentScenes": [], "taskId": "task_composer", "targetSceneId": "scene_1",
+            "currentSource": "from manimgx import *\nclass Existing(Scene):\n    def construct(self):\n        self.wait(1)\n",
+            "baseCodeHash": "a" * 64, "operation": operation, "durationSeconds": 30, "renderSettings": {"aspectRatio": "16:9"},
+            "repairAttempt": repair_attempt, "rootProposalId": None, "sessionId": session_id,
+        }
+        if grounding is not None:
+            value["apiGrounding"] = grounding
+        if repair_attempt:
+            value["renderError"] = {"category": "RENDER_ERROR", "message": "failed", "evidence": {"schemaVersion": 1, "phase": "render", "fingerprint": "f" * 64}}
+            value["repairHistory"] = [{"attempt": 0, "proposalId": "proposal_original", "proposedCodeHash": "c" * 64, "errorFingerprint": "f" * 64}]
+            value["previousProposalHashes"] = ["c" * 64]
+        return value
+
+    def run(self, params: dict, job_id: str) -> dict:
+        job = PlanningJob(f"request_{job_id}", job_id, dict(params))
+        self.manager._active = job
+        self.manager._run(job)
+        job_dir = self.project / ".cache" / "planning-runs" / params["runId"] / "jobs" / job_id
+        return {
+            "dir": job_dir,
+            "execution": json.loads((job_dir / "execution.json").read_text(encoding="utf-8")) if (job_dir / "execution.json").exists() else None,
+            "proposal": json.loads((job_dir / "proposal.json").read_text(encoding="utf-8")) if (job_dir / "proposal.json").exists() else None,
+        }
+
+
+def _grounded(tmp_path: Path, kind: str = "generate", text: str = ""):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    result, resource, _ = prepare(tmp_path, kind=kind, text=text)
+    return result["evidence"], grounding_for(result, resource, kind=kind, text=text)
+
+
+def test_a_grounded_code_job_records_its_bundle_launches_one_child_with_the_gx_contract(tmp_path, monkeypatch) -> None:
+    use_gx(monkeypatch)
+    harness = _Harness(tmp_path, monkeypatch)
+    evidence, grounding = _grounded(tmp_path / "g")
+    harness.reply["output"] = gx_output(evidence)
+    outcome = harness.run(harness.params(grounding), "job_1")
+    assert len(harness.engine_calls) == 1
+    call = harness.engine_calls[0]
+    assert call["schema"].name == "scene-code-output.gx.schema.json" and "apiCitations" in json.loads(call["schemaText"])["required"]
+    prompt = json.loads(call["prompt"])
+    assert prompt["promptTemplateVersion"] == "phase7-v15-gx-api-grounded" and prompt["apiContext"]["bundleId"] == evidence["bundleId"]
+    execution = outcome["execution"]
+    assert execution["status"] == "waitingApproval"
+    assert execution["apiEvidenceRefs"] == [{"bundleId": evidence["bundleId"], "contentHash": evidence["contentHash"]}]
+    assert "retrievalEvidenceRefs" in execution and validate("planning-execution.schema.json", execution)["valid"]
+    assert outcome["proposal"]["schemaVersion"] == 2 and outcome["proposal"]["apiEvidenceRefs"] == execution["apiEvidenceRefs"]
+    assert [event["event"] for event in harness.events if event["event"] in {"failed", "completed"}] == ["completed"]
+
+
+def test_the_invocation_hash_pins_the_bundle_not_the_install_path_and_retry_reuses_it(tmp_path, monkeypatch) -> None:
+    use_gx(monkeypatch)
+    harness = _Harness(tmp_path, monkeypatch)
+    evidence, grounding = _grounded(tmp_path / "g")
+    request = harness.params(grounding)
+    ungrounded = {key: value for key, value in request.items() if key != "apiGrounding"}
+    relocated = copy.deepcopy(request)
+    relocated["apiGrounding"]["resourceRoot"] = str(make_resource(tmp_path / "e"))
+    assert invocation_input_hash(request) == invocation_input_hash(relocated) == invocation_input_hash(copy.deepcopy(request))  # retry/resume: same attempt
+    assert invocation_input_hash(request) != invocation_input_hash(ungrounded)
+    other_evidence, other_grounding = _grounded(tmp_path / "o", text="")  # same inputs => same bundle (deterministic)
+    assert other_evidence["bundleId"] == evidence["bundleId"]
+    different = _grounded(tmp_path / "d", kind="repair", text="a different failure")[1]
+    assert invocation_input_hash(harness.params(different, operation="modify", repair_attempt=1)) != invocation_input_hash(request)
+    # jobId never enters the hash (it is the job identity, not an input).
+    assert invocation_input_hash({**request, "jobId": "x"}) == invocation_input_hash(request)
+    # The CE/no-grounding hash is the historical one: every parameter but jobId.
+    assert invocation_input_hash(ungrounded) == sol_module.canonical_hash(ungrounded)
+
+
+def test_unverifiable_evidence_blocks_launch_and_is_recorded_without_a_child(tmp_path, monkeypatch) -> None:
+    use_gx(monkeypatch)
+    harness = _Harness(tmp_path, monkeypatch)
+    evidence, grounding = _grounded(tmp_path / "g")
+    harness.reply["output"] = gx_output(evidence)
+
+    forged = copy.deepcopy(grounding)
+    forged["evidence"]["orderedChunks"][0]["excerpt"] += " forged"
+    other_source = copy.deepcopy(grounding)
+    other_source["resourceRoot"] = str(make_resource(tmp_path / "s", "# Other\n\nUnrelated text.\n"))
+    query_changed = copy.deepcopy(grounding)
+    query_changed["queryInputs"]["objectives"] = ["something else"]
+    lost = copy.deepcopy(grounding)
+    lost["resourceRoot"] = str(tmp_path / "gone" / "engine-api" / "manimgx" / "0.1.1")
+    for index, (name, bad) in enumerate({"forged": forged, "source": other_source, "query": query_changed, "snapshot lost": lost}.items()):
+        outcome = harness.run(harness.params(bad), f"job_block_{index}")
+        assert harness.engine_calls == [], name
+        assert outcome["execution"]["status"] == "failed" and outcome["proposal"] is None, name
+        assert outcome["execution"]["apiEvidenceRefs"] == [{"bundleId": evidence["bundleId"], "contentHash": evidence["contentHash"]}]
+        assert validate("planning-execution.schema.json", outcome["execution"])["valid"]
+    failures = [event for event in harness.events if event["event"] == "failed"]
+    assert len(failures) == 4 and all(event["error"]["category"].startswith("API_") for event in failures)
+
+
+def test_a_missing_or_foreign_engine_never_falls_back_to_a_ce_prompt(tmp_path, monkeypatch) -> None:
+    use_gx(monkeypatch)
+    harness = _Harness(tmp_path, monkeypatch)
+    evidence, grounding = _grounded(tmp_path / "g")
+    harness.reply["output"] = gx_output(evidence)
+    missing = harness.run(harness.params(None), "job_missing")
+    assert missing["execution"]["status"] == "failed" and missing["execution"]["error"]["code"] == "API_GROUNDING_REQUIRED"
+    assert "apiEvidenceRefs" not in missing["execution"]
+    monkeypatch.setenv("EVS_RENDER_ENGINE_ID", "manim-ce")
+    monkeypatch.setenv("EVS_RENDER_ENGINE_VERSION", "0.22.0")
+    foreign = harness.run(harness.params(grounding), "job_ce_with_gx_evidence")
+    assert foreign["execution"]["error"]["code"] == "API_ENGINE_MISMATCH"
+    assert harness.engine_calls == []
+
+
+def test_ce_code_jobs_are_unchanged_and_carry_no_api_fields(tmp_path, monkeypatch) -> None:
+    harness = _Harness(tmp_path, monkeypatch)  # default fixture selection: Manim CE 0.22.0
+    harness.reply["output"] = {"sourceCode": "from manim import *\n\nclass Generated(Scene):\n    def construct(self):\n        self.wait(30)\n", "summary": "s", "assumptions": []}
+    request = harness.params(None)
+    request["currentSource"] = "from manim import *\nclass Existing(Scene):\n    def construct(self):\n        self.wait(1)\n"
+    outcome = harness.run(request, "job_ce")
+    assert outcome["execution"]["status"] == "waitingApproval" and "apiEvidenceRefs" not in outcome["execution"]
+    assert harness.engine_calls[0]["schema"].name == "scene-code-output.schema.json"
+    assert json.loads(harness.engine_calls[0]["prompt"])["promptTemplateVersion"] == "phase7-v14-no-template-systems"
+    assert outcome["proposal"]["schemaVersion"] == 1 and outcome["execution"]["inputHash"] == sol_module.canonical_hash({k: v for k, v in request.items()})
+
+
+def test_resume_of_one_attempt_uses_its_frozen_context_and_a_lost_snapshot_fails_resume(tmp_path, monkeypatch) -> None:
+    use_gx(monkeypatch)
+    harness = _Harness(tmp_path, monkeypatch)
+    evidence, grounding = _grounded(tmp_path / "g")
+    harness.reply["output"] = gx_output(evidence)
+    first = harness.run(harness.params(grounding), "job_attempt")
+    resumed = harness.run(harness.params(grounding, session_id="019f0000-0000-7000-8000-0000000000aa"), "job_resume")
+    assert harness.engine_calls[1]["sessionId"] == "019f0000-0000-7000-8000-0000000000aa"
+    assert resumed["execution"]["apiEvidenceRefs"] == first["execution"]["apiEvidenceRefs"]
+    assert resumed["execution"]["resumeMode"] == "same-session"
+    lost = copy.deepcopy(grounding)
+    lost["resourceRoot"] = str(tmp_path / "gone" / "engine-api" / "manimgx" / "0.1.1")
+    calls_before = len(harness.engine_calls)
+    failed_resume = harness.run(harness.params(lost, session_id="019f0000-0000-7000-8000-0000000000aa"), "job_resume_lost")
+    assert len(harness.engine_calls) == calls_before  # the old session is not silently resumed with other context
+    assert failed_resume["execution"]["status"] == "failed" and failed_resume["execution"]["error"]["code"] == "API_SNAPSHOT_MISSING"
+
+
+def test_a_repair_is_a_new_attempt_with_its_own_bundle_and_history_is_not_rewritten(tmp_path, monkeypatch) -> None:
+    use_gx(monkeypatch)
+    harness = _Harness(tmp_path, monkeypatch)
+    evidence, grounding = _grounded(tmp_path / "g")
+    harness.reply["output"] = gx_output(evidence)
+    original = harness.run(harness.params(grounding), "job_original")
+    snapshot_of_original = (original["dir"] / "execution.json").read_bytes()
+    repair_evidence, repair_grounding = _grounded(tmp_path / "r", kind="repair", text="the circle failed")
+    assert repair_evidence["bundleId"] != evidence["bundleId"]
+    harness.reply["output"] = gx_output(repair_evidence, source=GX_SOURCE.replace("self.wait(30)", "self.wait(29)\n        self.wait(1)"))
+    repaired = harness.run(harness.params(repair_grounding, operation="modify", repair_attempt=1), "job_repair")
+    assert repaired["execution"]["apiEvidenceRefs"][0]["bundleId"] == repair_evidence["bundleId"]
+    assert repaired["proposal"]["attempt"] == 1 and repaired["proposal"]["apiEvidenceRefs"][0]["bundleId"] == repair_evidence["bundleId"]
+    assert repaired["execution"]["inputHash"] != original["execution"]["inputHash"]
+    assert (original["dir"] / "execution.json").read_bytes() == snapshot_of_original  # old evidence/ref untouched
+    # The original attempt's frozen query cannot be reused for the repair: the host must prepare a new one.
+    stale = harness.run(harness.params(grounding, operation="modify", repair_attempt=1), "job_repair_stale")
+    assert stale["execution"]["status"] == "failed" and stale["execution"]["error"]["code"] in {"API_QUERY_MISMATCH", "API_OPERATION_MISMATCH"}
+    # The two-repair bound is unchanged: a third attempt is still refused after launch-time grounding passes.
+    over = harness.run(harness.params(repair_grounding, operation="modify", repair_attempt=3), "job_repair_over")
+    assert over["execution"]["status"] == "failed" and over["execution"]["error"]["code"] == "REPAIR_LIMIT"

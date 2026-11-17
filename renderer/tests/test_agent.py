@@ -241,3 +241,178 @@ def test_arbitrary_probe_output_never_becomes_protocol_output(monkeypatch):
     # host reads, so no message carries its id.
     assert [message["id"] for message in messages] == ["request_1", "bye"]
     assert all(message["id"] != "spoofed" for message in messages)
+
+
+# ---------------------------------------------------------------------------------------------
+# A3 tasks 2.2 / 3.4: the internal `prepareApiRetrieval` method.
+# ---------------------------------------------------------------------------------------------
+import copy  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+
+import pytest  # noqa: E402
+from api_grounding_fixtures import make_project, make_resource, query_inputs  # noqa: E402
+from renderer_agent.planning.api_retrieval import ApiRetrievalFailure  # noqa: E402
+from renderer_agent.planning.validation import validate  # noqa: E402
+
+
+def api_request(tmp_path: Path, **overrides) -> dict:
+    project = make_project(tmp_path)
+    resource = make_resource(tmp_path)
+    value = {
+        "schemaVersion": 1, "taskId": "task_agent", "projectPath": str(project), "resourceRoot": str(resource),
+        "engineIdentity": {"engineId": "manimgx", "engineVersion": "0.1.1"}, "queryInputs": query_inputs(),
+    }
+    value.update(overrides)
+    return value
+
+
+def envelope(request_id: str, params: dict) -> str:
+    return json.dumps({"id": request_id, "method": "prepareApiRetrieval", "params": params}, ensure_ascii=False) + "\n"
+
+
+SHUTDOWN = json.dumps({"id": "bye", "method": "shutdown", "params": {}}) + "\n"
+
+
+def run_api(monkeypatch, request_id: str, params: dict) -> list[dict]:
+    """Send one prepareApiRetrieval, wait for its answer (as the host does), then shut down."""
+    monkeypatch.setattr(agent, "check_dependencies", lambda: {"readyForRendering": False})
+    output = io.StringIO()
+
+    def lines():
+        yield envelope(request_id, params)
+        deadline = time.monotonic() + 60
+        while f'"id":"{request_id}"' not in output.getvalue() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        yield SHUTDOWN
+
+    assert agent.run(lines(), output) == 0
+    return [json.loads(line) for line in output.getvalue().splitlines()]
+
+
+def test_agent_message_schema_registers_prepare_api_retrieval_with_its_parameter_condition(tmp_path) -> None:
+    good = {"id": "r1", "method": "prepareApiRetrieval", "params": api_request(tmp_path)}
+    assert validate("agent-message.schema.json", good)["valid"]
+    for mutate in (
+        lambda m: m["params"].__setitem__("url", "https://manimgx.academa.ai/llms-full.txt"),
+        lambda m: m["params"].__setitem__("sourcePath", "C:/x/llms-full.txt"),
+        lambda m: m["params"]["queryInputs"]["operation"].__setitem__("text", "x" * 8001),
+        lambda m: m["params"].__delitem__("resourceRoot"),
+        lambda m: m["params"].__setitem__("engineIdentity", {"engineId": "manim-ce", "engineVersion": "0.22.0"}),
+        lambda m: m.__setitem__("params", {}),
+    ):
+        bad = copy.deepcopy(good)
+        mutate(bad)
+        assert not validate("agent-message.schema.json", bad)["valid"]
+    # Existing methods and requests stay valid and unconstrained by the new condition.
+    assert validate("agent-message.schema.json", {"id": "r2", "method": "checkDependencies", "params": {}})["valid"]
+    assert validate("agent-message.schema.json", {"id": "r3", "method": "cancelJob", "params": {"jobId": "j"}})["valid"]
+    assert not validate("agent-message.schema.json", {"id": "r4", "method": "prepareApiRetrievalX", "params": {}})["valid"]
+
+
+def test_prepare_api_retrieval_completes_over_jsonl_without_any_child(monkeypatch, tmp_path) -> None:
+    def forbidden(*args, **kwargs):
+        raise AssertionError("API preparation must start no model or scene child")
+
+    monkeypatch.setattr(subprocess, "Popen", forbidden)
+    monkeypatch.setattr(agent.PlanningJobManager, "submit", forbidden)
+    monkeypatch.setattr(agent.RenderJobManager, "submit", forbidden)
+    messages = run_api(monkeypatch, "api1", api_request(tmp_path))
+    assert [m["event"] for m in messages] == ["completed", "completed"]
+    result = messages[0]["result"]
+    assert messages[0]["id"] == "api1" and result["taskId"] == "task_agent"
+    assert validate("api-retrieval-result.schema.json", result)["valid"]
+    assert result["evidence"]["sourceKind"] == "engine-api" and result["modelContext"]
+    assert messages[1]["result"]["stopped"] is True
+
+
+@pytest.mark.parametrize("mutate,category", [
+    (lambda r: r.__setitem__("url", "https://example.invalid/x"), "API_REQUEST_INVALID"),
+    (lambda r: r["queryInputs"]["operation"].__setitem__("text", "x" * 9000), "API_REQUEST_INVALID"),
+    (lambda r: r["queryInputs"]["objectives"].extend(["o"] * 40), "API_REQUEST_INVALID"),
+    (lambda r: r["queryInputs"].__setitem__("objectives", ["zzzqqq"]) or r["queryInputs"].__setitem__("objectTypes", []), "API_CONTEXT_UNAVAILABLE"),
+])
+def test_malformed_or_zero_hit_requests_fail_structurally_without_stdout_pollution(monkeypatch, tmp_path, mutate, category, capsys) -> None:
+    request = api_request(tmp_path)
+    mutate(request)
+    messages = run_api(monkeypatch, "api2", request)
+    assert messages[0]["event"] == "failed" and messages[0]["id"] == "api2" and messages[0]["error"]["category"] == category
+    assert messages[-1]["result"]["stopped"] is True
+    assert capsys.readouterr().out == ""  # nothing but the protocol stream (a StringIO here) was written to stdout
+
+
+def test_a_changed_source_is_rejected_as_a_checksum_failure(monkeypatch, tmp_path) -> None:
+    request = api_request(tmp_path)
+    source = Path(request["resourceRoot"]) / "llms-full.txt"
+    source.write_bytes(source.read_bytes() + b"\nappended after verification\n")
+    messages = run_api(monkeypatch, "api3", request)
+    assert messages[0]["event"] == "failed" and messages[0]["error"]["category"] == "API_SNAPSHOT_CHECKSUM_MISMATCH"
+
+
+def test_the_preparation_deadline_produces_a_timeout_failure(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(agent, "API_PREPARATION_DEADLINE_SECONDS", 0.0)
+    messages = run_api(monkeypatch, "api4", api_request(tmp_path))
+    assert messages[0]["event"] == "failed" and messages[0]["error"]["category"] == "API_RETRIEVAL_TIMEOUT"
+    assert agent.PREPARATION_DEADLINE_SECONDS == 60  # the production deadline is the specified 60 seconds
+
+
+def test_shutdown_cancels_an_in_flight_preparation_and_a_second_start_is_refused(monkeypatch, tmp_path) -> None:
+    started = threading.Event()
+
+    def slow(params, *, deadline_seconds, cancelled):
+        started.set()
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            if cancelled():
+                raise ApiRetrievalFailure("API_RETRIEVAL_CANCELLED", "API preparation was cancelled.")
+            time.sleep(0.01)
+        raise AssertionError("never cancelled")
+
+    monkeypatch.setattr(agent, "prepare_api_retrieval", slow)
+    monkeypatch.setattr(agent, "check_dependencies", lambda: {"readyForRendering": False})
+
+    first = envelope("api5", api_request(tmp_path))
+    second = envelope("api6", json.loads(first.strip())["params"])
+
+    class Lines:
+        def __iter__(self):
+            yield first
+            assert started.wait(5)
+            yield second
+            time.sleep(0.05)
+            yield SHUTDOWN
+
+    output = io.StringIO()
+    began = time.monotonic()
+    assert agent.run(Lines(), output) == 0
+    assert time.monotonic() - began < 10  # cancelled promptly, not after its deadline
+    messages = [json.loads(line) for line in output.getvalue().splitlines()]
+    by_id = {m["id"]: m for m in messages}
+    assert by_id["api6"]["error"]["category"] == "API_RETRIEVAL_BUSY"
+    assert by_id["api5"]["event"] == "failed" and by_id["api5"]["error"]["category"] == "API_RETRIEVAL_CANCELLED"
+    assert messages.index(by_id["api5"]) < messages.index(by_id["bye"])  # answered before the shutdown acknowledgement
+
+
+def test_persistent_agent_prepares_api_context_over_strict_utf8_jsonl(tmp_path) -> None:
+    renderer_root = Path(__file__).resolve().parents[1]
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = str(renderer_root)
+    environment["PYTHONIOENCODING"] = "cp1252:surrogateescape"
+    environment["PYTHONUTF8"] = "0"
+    request = api_request(tmp_path)
+    request["queryInputs"]["objectives"] = ["transform a square into a circle with path_arc \u2014 \u0394x \u2192 0"]
+    process = subprocess.Popen(
+        [sys.executable, "-m", "renderer_agent"], cwd=renderer_root, env=environment,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    process.stdin.write(envelope("api7", request).encode("utf-8"))
+    process.stdin.flush()
+    first_line = process.stdout.readline()  # the host awaits the answer before shutting the agent down
+    rest, stderr = process.communicate(SHUTDOWN.encode("utf-8"), timeout=60)
+    assert process.returncode == 0, stderr.decode("utf-8", errors="replace")
+    lines = (first_line + rest).decode("utf-8").splitlines()
+    messages = [json.loads(line) for line in lines]  # every stdout line is a protocol message
+    assert [m["event"] for m in messages] == ["completed", "completed"]
+    result = messages[0]["result"]
+    assert validate("api-retrieval-result.schema.json", result)["valid"]
+    assert "\u0394x \u2192 0" in result["evidence"]["query"]  # Unicode survived the strict UTF-8 transport

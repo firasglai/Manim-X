@@ -276,6 +276,12 @@
                            "type": "array",
                            "items": { "$ref": "planning-artifact.schema.json#/$defs/retrievalEvidenceReference" },
                            "uniqueItems": true
+                       },
+                       "apiEvidenceRefs": {
+                           "description": "A3: every engine-API bundle (retrieval-evidence v2) prepared for this task, one per GX composition attempt, in order. Append-only history: a repair or follow-up adds its own bundle and never overwrites an earlier one. Each planning execution and proposal names the one bundle it used. Distinct from the educational retrievalEvidenceRefs.",
+                           "type": "array",
+                           "items": { "$ref": "planning-artifact.schema.json#/$defs/retrievalEvidenceReference" },
+                           "uniqueItems": true
                        }
                    },
     "additionalProperties":  false,
