@@ -19,7 +19,7 @@ model {
       Scene code executes only in an isolated Manim subprocess. Cloud,
       authentication, billing and collaboration are out of scope.
     """
-    technology "Tauri v2, React, Python, ManimCE 0.22.0"
+    technology "Tauri v2, React, Python, ManimGX (ManimCE 0.22.0 fallback)"
     link ../prd.md "Product requirements"
     link ../architecture.md "Architecture notes"
 
@@ -255,9 +255,12 @@ model {
       render-queue = component "FIFO render queue" {
         summary "One isolated Manim job at a time, with cancel and timeout."
         description """
-          Duration-aware preview timeout (Decision 0021). Cache identity includes
-          saved code, class, mode/preset, Manim version and asset metadata.
-          Exact hits reuse the installed preview.
+          Duration-aware preview timeout (Decision 0021). The static gate runs
+          before the cache is consulted, on previews and on every export scene.
+          Cache identity includes saved code, class, mode/preset, width, height,
+          frame rate, the engine id and version, asset metadata and, for
+          ManimGX, the frozen encoder settings (RE-11, Decision 0044). Exact
+          hits reuse the installed preview; an unverified engine is a miss.
         """
         technology "Python"
         link ../../renderer/renderer_agent/jobs.py
@@ -269,10 +272,27 @@ model {
         description """
           Detects scene classes and validates proposal source. No third-party
           plugin import is allowed, in any category. Execution remains in the
-          Manim child.
+          engine child.
         """
         technology "Python AST"
         link ../../renderer/renderer_agent/scene_analysis.py
+      }
+
+      static-gate = component "Pre-render static gate" {
+        #never-executes-code
+        summary "AST checks, then the pinned ty checker over the engine's own types."
+        description """
+          RE-12, Decisions 0034, 0037 and 0044. Imports nothing from the engine
+          and executes no scene code. On ManimGX it runs ty 0.0.89 against the
+          engine's shipped declarations; findings are a v2 scene-code-findings
+          document with per-stage completion, so a stage that did not run is
+          never reported as a clean pass. An unknown ManimGX keyword is a
+          warning and renders; unknown attributes and classes block. The
+          ManimCE fallback cannot detect unknown keywords statically and
+          reports that stage as degraded.
+        """
+        technology "Python, ty"
+        link ../../renderer/renderer_agent/static_gate.py
       }
 
       exporter = component "Export assembler" {
@@ -375,14 +395,16 @@ model {
       the user-owned CODEX_HOME.
     """
 
-    manim = component "Isolated Manim subprocess" {
+    manim = component "Isolated engine subprocess" {
       #isolated
       summary "Loads one scene file, runs one class, writes one video."
       description """
-        Manim Community Edition 0.22.0 only. No third-party plugin is
-        installed or importable.
+        The host-selected engine: ManimGX (`manimgx render ... -r WxH --fps N
+        -o scene.mp4`, resolved from the selected environment) or the Manim
+        Community Edition 0.22.0 fallback. PYTHONUTF8=1 is forced. No
+        third-party plugin is installed or importable.
       """
-      technology "ManimCE 0.22.0"
+      technology "ManimGX / ManimCE 0.22.0"
       icon tech:python
     }
 
@@ -450,13 +472,14 @@ model {
   evs.python.protocol -> evs.python.ast-check "detectSceneClasses / validateTemplateScene"
   evs.python.protocol -> evs.python.deps "checkDependencies"
   evs.python.planning -> evs.python.composer "Phase 7 after production approval"
-  evs.python.render-queue -> evs.python.ast-check "AST-check source before spawn"
+  evs.python.render-queue -> evs.python.static-gate "validate before cache lookup and spawn"
+  evs.python.static-gate -> evs.python.ast-check "RE-07 AST checks"
   evs.python.render-queue -> evs.python.exporter "ordered final export"
 
   // Isolated children.
   evs.python.planning -[spawns]-> tools.codex "schema-bound planning child"
   evs.python.composer -[spawns]-> tools.codex "schema-bound composition child"
-  evs.python.render-queue -[spawns]-> tools.manim "one Manim subprocess at a time"
+  evs.python.render-queue -[spawns]-> tools.manim "one engine subprocess at a time"
   evs.python.exporter -[spawns]-> tools.ffmpeg "concatenate final MP4"
   tools.codex -> tools.auth-cache "uses user-owned credentials"
 
