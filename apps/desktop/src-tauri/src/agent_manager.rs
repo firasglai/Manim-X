@@ -270,6 +270,12 @@ impl AgentManager {
         self.request("prepareLatexRetrieval", params, Duration::from_secs(60))
     }
 
+    /// Local, bounded engine-API preparation (A3). The request is built only by the host from
+    /// owned state; the agent starts no model child and touches no network to answer it.
+    pub fn prepare_api_retrieval(&mut self, params: Value) -> Result<Value, String> {
+        self.request("prepareApiRetrieval", params, Duration::from_secs(60))
+    }
+
     pub fn start_planning(&mut self, method: &str, params: Value) -> Result<Value, String> {
         if !matches!(
             method,

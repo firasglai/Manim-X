@@ -13,6 +13,9 @@ use crate::latex_source::{self, ApprovedLatexSourceRef};
 use crate::python_runtime;
 use crate::recent_projects;
 
+mod api_evidence;
+pub use api_evidence::ApiPreparation;
+
 const ARTIFACT_TYPES: [&str; 8] = [
     "intent-brief",
     "source-pack",
@@ -337,6 +340,8 @@ pub struct ProjectManager {
     /// engine this build prefers. Defaults to that preferred engine, which is
     /// what an unprovisioned machine would get anyway.
     active_engine: Option<Engine>,
+    /// Host-resolved `engine-api` resource root (A3). Never set from a request.
+    engine_api_root: Option<PathBuf>,
 }
 
 impl ProjectManager {
@@ -2577,7 +2582,7 @@ impl ProjectManager {
             .iter()
             .filter_map(|proposal| proposal["proposedCodeHash"].as_str())
             .collect();
-        Ok(json!({
+        let params = json!({
             "projectPath": self.root()?.to_string_lossy(),
             "projectId": self.document()?.id,
             "runId": task_id,
@@ -2606,7 +2611,8 @@ impl ProjectManager {
             "previousProposalHashes": previous_proposal_hashes,
             "rootProposalId": task.pointer("/latestProposal/rootProposalId").cloned().unwrap_or(Value::Null),
             "sessionId": Value::Null,
-        }))
+        });
+        self.with_api_context(task_id, params)
     }
 
     pub fn begin_repair(&mut self, task_id: &str) -> Result<Value, String> {
@@ -2712,6 +2718,7 @@ impl ProjectManager {
                     .into(),
             );
         }
+        self.verify_proposal_api_provenance(task_id, &proposal)?;
         write_json_atomic(
             &self
                 .root()?
@@ -2739,6 +2746,7 @@ impl ProjectManager {
             return Err("No code proposal is waiting for review.".into());
         }
         let proposal = task["latestProposal"].clone();
+        self.verify_proposal_api_provenance(task_id, &proposal)?;
         let scene_id = proposal["sceneId"]
             .as_str()
             .ok_or("Proposal scene ID is missing.")?
@@ -6140,5 +6148,386 @@ class GenScene(Scene):
         manager.clear_soundtrack().unwrap();
         assert!(manager.snapshot().unwrap().project.soundtrack.is_none());
         assert!(!stored.exists());
+    }
+
+    // ---- A3: host-owned API evidence orchestration (tasks 4.1-4.4) ----
+
+    fn repo_api_root() -> PathBuf {
+        crate::engine_api::tests::repo_resource_root()
+            .canonicalize()
+            .unwrap()
+    }
+
+    /// A GX project with an approved plan awaiting code generation and the real snapshot wired in.
+    fn grounded_fixture() -> (TestRoot, ProjectManager, String) {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "API grounding")
+            .unwrap();
+        assert_eq!(manager.document().unwrap().engine.name, "manimgx");
+        let scene_id = snapshot.project.scene_order[0].clone();
+        let params = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Draw a circle and morph it into a square",
+                None,
+                Some(scene_id),
+            ))
+            .unwrap();
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        let mut task = manager.read_scene_task(&task_id).unwrap();
+        let mut artifacts = serde_json::Map::new();
+        for (index, kind) in ARTIFACT_TYPES.iter().enumerate() {
+            let content = if *kind == "scene-spec" {
+                json!({"sceneClass":"Scene","phases":[{"phaseNumber":1,"name":"Intro","durationSeconds":3.0,"description":"Show a circle"}],
+                    "objects":[{"id":"c","kind":"Circle","specification":{}}],
+                    "timeline":[{"step":1,"action":"Create the circle","targetIds":["c"],"seconds":1.0,"motionRecipe":"guided-reveal"}],
+                    "constraints":["x"],"acceptanceChecks":["y"]})
+            } else {
+                json!({})
+            };
+            artifacts.insert(
+                (*kind).into(),
+                json!({"artifactId":format!("artifact_{index}"),"artifactType":kind,"revision":1,
+                    "contentHash":format!("{:064x}", index + 1),"status":"approved","content":content}),
+            );
+        }
+        task["artifacts"] = Value::Object(artifacts);
+        task["approvalGates"] = json!({"educational":"approved","production":"approved"});
+        task["status"] = Value::String("generatingCode".into());
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        manager.set_engine_api_root(Some(repo_api_root()));
+        (temp, manager, task_id)
+    }
+
+    fn prepared_result(
+        manager: &ProjectManager,
+        task_id: &str,
+        render_error: Option<&Value>,
+    ) -> Value {
+        let ApiPreparation::Prepare(request) =
+            manager.api_preparation(task_id, render_error).unwrap()
+        else {
+            panic!("expected a preparation request");
+        };
+        let snapshot =
+            crate::engine_api::verify_snapshot(&repo_api_root(), "manimgx", "0.1.1").unwrap();
+        let evidence =
+            crate::engine_api::tests::sealed_evidence(&snapshot, &request["queryInputs"]);
+        let context = crate::engine_api::model_context(&evidence).unwrap();
+        json!({"schemaVersion":1,"taskId":task_id,"cacheKey":"a".repeat(64),"cacheHit":false,"evidence":evidence,"modelContext":context})
+    }
+
+    #[test]
+    fn gx_preparation_request_is_closed_host_owned_and_commits_immutably() {
+        let (_temp, mut manager, task_id) = grounded_fixture();
+        let ApiPreparation::Prepare(request) = manager.api_preparation(&task_id, None).unwrap()
+        else {
+            panic!("a GX code checkpoint must prepare before launch");
+        };
+        let mut keys: Vec<&str> = request
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "engineIdentity",
+                "projectPath",
+                "queryInputs",
+                "resourceRoot",
+                "schemaVersion",
+                "taskId"
+            ]
+        );
+        assert!(request["resourceRoot"]
+            .as_str()
+            .unwrap()
+            .replace('\\', "/")
+            .ends_with("engine-api/manimgx/0.1.1"));
+        assert_eq!(request["queryInputs"]["operation"]["kind"], "modify");
+        assert_eq!(
+            request["queryInputs"]["objectTypes"],
+            json!(["Scene", "Circle"])
+        );
+        // Nothing frozen yet: the request carries no grounding.
+        assert!(manager
+            .scene_code_request(&task_id, None)
+            .unwrap()
+            .get("apiGrounding")
+            .is_none());
+
+        let result = prepared_result(&manager, &task_id, None);
+        manager
+            .commit_api_retrieval(&task_id, None, &result)
+            .unwrap();
+        manager
+            .commit_api_retrieval(&task_id, None, &result)
+            .unwrap();
+        let task = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(task["apiEvidenceRefs"].as_array().unwrap().len(), 1);
+        assert!(task["retrievalEvidenceRefs"].as_array().unwrap().is_empty());
+        assert_eq!(
+            manager.api_preparation(&task_id, None).unwrap(),
+            ApiPreparation::Frozen
+        );
+        let request = manager.scene_code_request(&task_id, None).unwrap();
+        assert_eq!(
+            request["apiGrounding"]["evidence"]["bundleId"],
+            result["evidence"]["bundleId"]
+        );
+        assert_eq!(
+            request["apiGrounding"]["queryInputs"]["operation"]["kind"],
+            "modify"
+        );
+        let bundle = result["evidence"]["bundleId"].as_str().unwrap();
+        manager.read_task_api_evidence(&task_id, bundle).unwrap();
+        // Deleting derived indexes cannot change what a stored bundle resolves to.
+        let _ = fs::remove_dir_all(manager.root().unwrap().join(".cache/rag/api"));
+        manager.read_task_api_evidence(&task_id, bundle).unwrap();
+        // A tampered stored file is rejected on read, never trusted.
+        let path = manager
+            .root()
+            .unwrap()
+            .join("planning/tasks")
+            .join(&task_id)
+            .join("retrieval-evidence")
+            .join(format!("{bundle}.json"));
+        let mut stored: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        stored["orderedChunks"][0]["excerpt"] = json!("forged");
+        fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+        assert!(manager.read_task_api_evidence(&task_id, bundle).is_err());
+    }
+
+    #[test]
+    fn gx_commit_rejects_forged_stale_foreign_and_unowned_evidence_without_writing() {
+        let (_temp, mut manager, task_id) = grounded_fixture();
+        let good = prepared_result(&manager, &task_id, None);
+        let mut forged = good.clone();
+        forged["evidence"]["orderedChunks"][0]["excerpt"] = json!("forged excerpt");
+        assert!(manager
+            .commit_api_retrieval(&task_id, None, &forged)
+            .unwrap_err()
+            .starts_with("API_EVIDENCE_TAMPERED"));
+        let mut foreign = good.clone();
+        foreign["taskId"] = json!("task_other");
+        assert!(manager
+            .commit_api_retrieval(&task_id, None, &foreign)
+            .unwrap_err()
+            .starts_with("API_PREPARATION_INVALID"));
+        let mut context = good.clone();
+        context["modelContext"] = json!("not derived from the evidence");
+        assert!(manager
+            .commit_api_retrieval(&task_id, None, &context)
+            .unwrap_err()
+            .starts_with("API_EVIDENCE_TAMPERED"));
+        // A request edited after preparation changes the frozen inputs: the commit is stale.
+        let mut task = manager.read_scene_task(&task_id).unwrap();
+        task["prompt"] = json!("A completely different change");
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        assert!(manager
+            .commit_api_retrieval(&task_id, None, &good)
+            .unwrap_err()
+            .starts_with("API_PREPARATION_STALE"));
+        // Gates revoked mid-flight: no commit and no launch-ready plan.
+        task["status"] = json!("waitingCodeReview");
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        assert!(manager
+            .api_preparation(&task_id, None)
+            .unwrap_err()
+            .starts_with("API_PREPARATION_STALE"));
+        assert!(manager.commit_api_retrieval(&task_id, None, &good).is_err());
+        // An override pointing anywhere but the owned snapshot tree cannot supply the snapshot.
+        task["status"] = json!("generatingCode");
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        let project_root = manager.root().unwrap().to_owned();
+        manager.set_engine_api_root(Some(project_root));
+        assert!(manager
+            .api_preparation(&task_id, None)
+            .unwrap_err()
+            .starts_with("API_SNAPSHOT_MISSING"));
+        manager.set_engine_api_root(None);
+        assert!(manager
+            .api_preparation(&task_id, None)
+            .unwrap_err()
+            .starts_with("API_SNAPSHOT_MISSING"));
+        let after = manager.read_scene_task(&task_id).unwrap();
+        assert!(after.get("apiEvidenceRefs").is_none_or(Value::is_null));
+        let directory = manager
+            .root()
+            .unwrap()
+            .join("planning/tasks")
+            .join(&task_id)
+            .join("retrieval-evidence");
+        assert_eq!(fs::read_dir(directory).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn gx_engine_mismatch_and_ce_projects_are_handled_by_engine_identity() {
+        let (_temp, mut manager, task_id) = grounded_fixture();
+        manager.set_active_engine("manim-ce", "0.22.0");
+        assert!(manager
+            .api_preparation(&task_id, None)
+            .unwrap_err()
+            .starts_with("API_ENGINE_MISMATCH"));
+        manager.set_active_engine("manimgx", "0.1.1");
+        assert!(matches!(
+            manager.api_preparation(&task_id, None).unwrap(),
+            ApiPreparation::Prepare(_)
+        ));
+        // A CE project skips GX preparation entirely and never carries API grounding.
+        manager.set_active_engine("manim-ce", "0.22.0");
+        manager.document_mut().unwrap().engine = Engine {
+            name: "manim-ce".into(),
+            version: "0.22.0".into(),
+        };
+        assert_eq!(
+            manager.api_preparation(&task_id, None).unwrap(),
+            ApiPreparation::NotApplicable
+        );
+        assert!(manager
+            .scene_code_request(&task_id, None)
+            .unwrap()
+            .get("apiGrounding")
+            .is_none());
+        assert!(manager
+            .frozen_api_context(&task_id, None)
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn a_repair_gets_its_own_bundle_and_old_evidence_survives() {
+        let (_temp, mut manager, task_id) = grounded_fixture();
+        let first = prepared_result(&manager, &task_id, None);
+        manager
+            .commit_api_retrieval(&task_id, None, &first)
+            .unwrap();
+        let failure =
+            json!({"category":"STATIC_GATE_FAILED","message":"Unknown keyword 'foo' for Circle"});
+        let ApiPreparation::Prepare(request) =
+            manager.api_preparation(&task_id, Some(&failure)).unwrap()
+        else {
+            panic!("a repair is a new attempt and must prepare its own bundle");
+        };
+        assert_eq!(request["queryInputs"]["operation"]["kind"], "repair");
+        let second = prepared_result(&manager, &task_id, Some(&failure));
+        assert_ne!(
+            second["evidence"]["bundleId"],
+            first["evidence"]["bundleId"]
+        );
+        manager
+            .commit_api_retrieval(&task_id, Some(&failure), &second)
+            .unwrap();
+        let task = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(task["apiEvidenceRefs"].as_array().unwrap().len(), 2);
+        // Same-attempt resume reuses its frozen bundle; the original attempt still resolves its own.
+        assert_eq!(
+            manager.api_preparation(&task_id, Some(&failure)).unwrap(),
+            ApiPreparation::Frozen
+        );
+        assert_eq!(
+            manager.api_preparation(&task_id, None).unwrap(),
+            ApiPreparation::Frozen
+        );
+        let repaired = manager
+            .with_api_context(&task_id, json!({"renderError": failure}))
+            .unwrap();
+        assert_eq!(
+            repaired["apiGrounding"]["evidence"]["bundleId"],
+            second["evidence"]["bundleId"]
+        );
+        let original = manager.with_api_context(&task_id, json!({})).unwrap();
+        assert_eq!(
+            original["apiGrounding"]["evidence"]["bundleId"],
+            first["evidence"]["bundleId"]
+        );
+    }
+
+    fn v2_proposal(manager: &ProjectManager, task_id: &str) -> Value {
+        let task = manager.read_scene_task(task_id).unwrap();
+        let reference = task["apiEvidenceRefs"][0].clone();
+        let evidence = manager
+            .read_task_api_evidence(task_id, reference["bundleId"].as_str().unwrap())
+            .unwrap();
+        let chunk = &evidence["orderedChunks"][0];
+        json!({"schemaVersion":2,"taskId":task_id,"attempt":0,
+            "engineIdentity":{"engineId":"manimgx","engineVersion":"0.1.1"},
+            "apiEvidenceRefs":[reference],
+            "apiCitations":[{"bundleId":evidence["bundleId"],"chunkId":chunk["chunkId"],"citationId":chunk["citationId"]}]})
+    }
+
+    #[test]
+    fn proposal_citations_and_engine_binding_are_verified_on_the_host() {
+        let (_temp, mut manager, task_id) = grounded_fixture();
+        // An ungrounded task rejects API provenance and accepts a plain v1 proposal.
+        assert!(manager
+            .verify_proposal_api_provenance(&task_id, &json!({"schemaVersion":1,"attempt":0}))
+            .is_ok());
+        assert!(manager
+            .verify_proposal_api_provenance(&task_id, &json!({"schemaVersion":2,"attempt":0}))
+            .is_err());
+        let result = prepared_result(&manager, &task_id, None);
+        manager
+            .commit_api_retrieval(&task_id, None, &result)
+            .unwrap();
+        let good = v2_proposal(&manager, &task_id);
+        manager
+            .verify_proposal_api_provenance(&task_id, &good)
+            .unwrap();
+        type Mutation = Box<dyn Fn(&mut Value)>;
+        let cases: Vec<(&str, Mutation)> = vec![
+            (
+                "v1 on a grounded task",
+                Box::new(|p| p["schemaVersion"] = json!(1)),
+            ),
+            (
+                "missing citations",
+                Box::new(|p| p["apiCitations"] = json!([])),
+            ),
+            (
+                "unknown chunk",
+                Box::new(|p| p["apiCitations"][0]["chunkId"] = json!("chunk_0000000000000000")),
+            ),
+            (
+                "foreign bundle",
+                Box::new(|p| {
+                    p["apiCitations"][0]["bundleId"] = json!("evidence_000000000000000000000000")
+                }),
+            ),
+            (
+                "duplicate",
+                Box::new(|p| {
+                    let c = p["apiCitations"][0].clone();
+                    p["apiCitations"] = json!([c.clone(), c]);
+                }),
+            ),
+            (
+                "wrong engine",
+                Box::new(|p| p["engineIdentity"]["engineVersion"] = json!("9.9.9")),
+            ),
+            (
+                "forged evidence ref",
+                Box::new(|p| p["apiEvidenceRefs"][0]["contentHash"] = json!("f".repeat(64))),
+            ),
+            (
+                "no evidence ref",
+                Box::new(|p| p["apiEvidenceRefs"] = json!([])),
+            ),
+        ];
+        for (name, mutate) in cases {
+            let mut forged = good.clone();
+            mutate(&mut forged);
+            assert!(
+                manager
+                    .verify_proposal_api_provenance(&task_id, &forged)
+                    .is_err(),
+                "{name}"
+            );
+        }
     }
 }

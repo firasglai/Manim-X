@@ -194,6 +194,32 @@ describe("project AI chat", () => {
     expect(callbacks.onReject).toHaveBeenCalledWith("task_1");
   });
 
+  it("keeps v1 and grounded v2 proposals reviewable and preserves their API provenance", () => {
+    const base = {proposalId:"proposal_2",rootProposalId:"proposal_2",taskId:"task_1",projectId:"project_1",sceneId:"scene_1",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"class Revised(Scene): pass",className:"Revised",summary:"Grounded update",assumptions:[],attempt:0,status:"needs_review" as const};
+    const bundle={bundleId:"evidence_"+"a".repeat(24),contentHash:"c".repeat(64)};
+    const v2: SceneTask = {...task,operation:"modify",targetSceneId:"scene_1",status:"waitingCodeReview",apiEvidenceRefs:[bundle],latestProposal:{...base,schemaVersion:2,engineIdentity:{engineId:"manimgx",engineVersion:"0.1.1"},apiEvidenceRefs:[bundle],apiCitations:[{bundleId:bundle.bundleId,chunkId:"chunk_"+"b".repeat(16),citationId:"API_MANIMGX_"+"c".repeat(12)}]}};
+    const view = render(<EditWorkspace {...baseProps} activeTask={v2} status="Code review"/>);
+    expect(screen.getByText("Grounded update")).toBeInTheDocument();
+    expect(v2.latestProposal?.apiCitations).toHaveLength(1);
+    expect(v2.apiEvidenceRefs?.[0].bundleId).toBe(v2.latestProposal?.apiEvidenceRefs?.[0].bundleId);
+    // Reopening a task as plain JSON keeps the typed provenance intact (no silent source replacement).
+    const reopened = JSON.parse(JSON.stringify(v2)) as SceneTask;
+    expect(reopened.latestProposal?.schemaVersion).toBe(2);
+    expect(reopened.latestProposal?.sourceCode).toBe("class Revised(Scene): pass");
+    view.unmount();
+    const v1: SceneTask = {...task,operation:"modify",targetSceneId:"scene_1",status:"waitingCodeReview",latestProposal:{...base,summary:"Historical update"}};
+    render(<EditWorkspace {...baseProps} activeTask={v1} status="Code review"/>);
+    expect(screen.getByText("Historical update")).toBeInTheDocument();
+    expect(v1.latestProposal?.apiCitations).toBeUndefined();
+  });
+
+  it("surfaces an API preparation failure through the existing diagnostics without a launch", () => {
+    const failed: SceneTask = {...task,operation:"modify",targetSceneId:"scene_1",status:"failed",approvalGates:{educational:"approved",production:"approved"},diagnostics:[{code:"API_SNAPSHOT_MISSING",message:"No bundled API snapshot exists for manimgx 0.1.1.",createdAt:"2026-08-05T00:00:00Z"}]};
+    render(<EditWorkspace {...baseProps} activeTask={failed} status="Failed"/>);
+    expect(screen.getByText("Diagnostics")).toBeInTheDocument();
+    expect(screen.getByText(/API_SNAPSHOT_MISSING: No bundled API snapshot exists/)).toBeInTheDocument();
+  });
+
   it("offers reviewed repair only for eligible stored failures", () => {
     const failedTask: SceneTask = {...task,status:"failed",repairAttempts:1,latestProposal:{proposalId:"proposal_1",rootProposalId:"proposal_1",taskId:"task_1",projectId:"project_1",sceneId:"scene_new",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"class Revised(Scene): pass",className:"Revised",summary:"Repair",assumptions:[],attempt:0,status:"accepted"},lastRenderFailure:{category:"LATEX_ERROR",message:"Formula failed"}};
     render(<EditWorkspace {...baseProps} activeTask={failedTask} status="Failed"/>);
