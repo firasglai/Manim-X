@@ -39,16 +39,46 @@ def normalize_video(
     cancelled: Callable[[], bool],
 ) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
+    # ManimGX writes variable-frame-rate MP4s whose final hold is a frame with no packets
+    # after it (a wait-only scene is a single frame). `fps=` alone ends at the last packet,
+    # silently dropping that hold. Pad the tail by cloning the last frame, then trim to the
+    # container duration; for constant-frame-rate input this is a no-op.
+    container_seconds = probe_container_duration(source)
+    tail = ""
+    if container_seconds is not None:
+        tail = f"tpad=stop_mode=clone:stop_duration={container_seconds + 1.0:.3f},"
     filter_graph = (
         f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
-        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps={fps}"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,{tail}fps={fps}"
     )
     command = [
         "ffmpeg", "-y", "-i", strip_windows_extended_prefix(source), "-an", "-vf", filter_graph,
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(fps),
-        "-movflags", "+faststart", strip_windows_extended_prefix(destination),
     ]
+    if container_seconds is not None:
+        command += ["-t", f"{container_seconds:.3f}"]
+    command += ["-movflags", "+faststart", strip_windows_extended_prefix(destination)]
     _run_ffmpeg(command, destination.parent, cancelled, "normalization")
+
+
+def probe_container_duration(path: Path) -> float | None:
+    """Container duration in seconds, or `None` if it cannot be probed."""
+    command = [
+        "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json",
+        strip_windows_extended_prefix(path),
+    ]
+    try:
+        process = subprocess.run(
+            command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            cwd=strip_windows_extended_prefix(path.parent),
+            env=build_render_environment(), shell=False, timeout=20, check=False,
+        )
+        if process.returncode != 0:
+            return None
+        value = float(json.loads(process.stdout).get("format", {}).get("duration"))
+    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired):
+        return None
+    return value if value > 0 else None
 
 
 def concatenate_videos(

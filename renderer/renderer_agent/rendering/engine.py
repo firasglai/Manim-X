@@ -694,6 +694,10 @@ def _terminate_process_tree(process: subprocess.Popen[str]) -> None:
             ["taskkill", "/PID", str(process.pid), "/T", "/F"],
             capture_output=True,
             text=True,
+            # taskkill prints in the console code page (e.g. cp850), but the host forces
+            # PYTHONUTF8=1, so strict UTF-8 decoding would raise in the reader thread.
+            encoding="utf-8",
+            errors="replace",
             check=False,
             shell=False,
         )
