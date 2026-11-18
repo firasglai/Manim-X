@@ -103,6 +103,21 @@ def ref(index: int) -> dict:
     return {"bundleId": f"evidence_{index:024x}", "contentHash": f"{index:064x}"}
 
 
+def test_project_plan_preset_draft_round_trips_the_closed_task_contract():
+    import json
+    from pathlib import Path
+    style = json.loads((Path(__file__).resolve().parents[2]/"presets/fractions-dark/style-charter.content.json").read_text(encoding="utf-8"))
+    preset = {"id":"fractions-dark", "name":"Dark grid", "version":"1.0.0", "manifestHash":"a"*64,
+              "backgroundPath":"assets/images/presets/fractions-dark/"+"a"*64+"/background.png", "backgroundHash":"b"*64,
+              "renderRecipe":{}, "generationRules":"Keep the project style."}
+    style["visualPreset"] = preset
+    task = _task(workflowMode="project-education", durationSeconds=1800, presetSelectionRequired=True, presetSelectionApplied=False,
+                 presetSelection=preset, presetStyleContent=style, presetBaseStyleRef=None)
+    assert validate("scene-task.schema.json", task)["valid"]
+    task["presetSelection"]["backgroundPath"] = "../../outside.png"
+    assert not validate("scene-task.schema.json", task)["valid"]
+
+
 def test_historical_tasks_without_api_fields_stay_valid_and_attempt_refs_accumulate() -> None:
     for version in (3, 5):
         assert validate("scene-task.schema.json", _task(version))["valid"], version

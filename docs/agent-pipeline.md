@@ -76,7 +76,7 @@ Current frozen prompt versions:
 
 | Surface | Constant | Value | Source |
 | --- | --- | --- | --- |
-| Plan-mode interview + both checkpoints | `PLANNING_PROMPT_VERSION` | `phase5-v11-plan-mode` | `renderer/renderer_agent/planning/sol.py` |
+| Plan-mode interview + both checkpoints | `PLANNING_PROMPT_VERSION` | `phase5-v12-project-plan` | `renderer/renderer_agent/planning/sol.py` |
 | Manim composer | `PROMPT_VERSION` | `phase7-v12-no-visual-critic` | `renderer/renderer_agent/planning/composer.py` |
 | Live eval suite (historical) | `generatorPromptVersion` | `phase5-v3-single-scene` | `evals/phase5-prompt-suite.yaml` |
 
@@ -403,7 +403,7 @@ Behavior worth knowing when tuning:
 
 Release bars (PRD 22.3): binary checks = 1; subjective average ≥ 0.80; no category < 0.60; no unapproved frozen-case regression > 0.10.
 
-**Highest-priority process enhancement:** refresh the live suite and baselines from `phase5-v3-single-scene` to `phase5-v11-plan-mode` (and composer to `phase7-v10-pinned-follow-up`) before treating new charter wording as release evidence.
+**Highest-priority process enhancement:** refresh the live suite and baselines from `phase5-v3-single-scene` to `phase5-v12-project-plan` (and composer to `phase7-v10-pinned-follow-up`) before treating new charter wording as release evidence.
 
 ---
 

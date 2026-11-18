@@ -1,0 +1,238 @@
+{
+  "typography": {
+    "fontFamily": "Times New Roman",
+    "headlineSize": 54,
+    "bodySize": 42,
+    "mathSize": 70,
+    "mathRenderer": "latex",
+    "roles": [
+      {
+        "id": "display",
+        "fontFamily": "Times New Roman",
+        "fontSize": 54,
+        "weight": "bold",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 88
+      },
+      {
+        "id": "headline",
+        "fontFamily": "Times New Roman",
+        "fontSize": 54,
+        "weight": "bold",
+        "colorToken": "primary",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 88
+      },
+      {
+        "id": "body",
+        "fontFamily": "Times New Roman",
+        "fontSize": 42,
+        "weight": "normal",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 88
+      },
+      {
+        "id": "caption",
+        "fontFamily": "Times New Roman",
+        "fontSize": 28,
+        "weight": "normal",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 72
+      },
+      {
+        "id": "annotation",
+        "fontFamily": "Times New Roman",
+        "fontSize": 34,
+        "weight": "bold",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 72
+      },
+      {
+        "id": "objectLabel",
+        "fontFamily": "Times New Roman",
+        "fontSize": 54,
+        "weight": "bold",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 72
+      },
+      {
+        "id": "mathPrimary",
+        "fontFamily": "Times New Roman",
+        "fontSize": 70,
+        "weight": "normal",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 72
+      },
+      {
+        "id": "mathSecondary",
+        "fontFamily": "Times New Roman",
+        "fontSize": 48,
+        "weight": "normal",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 72
+      }
+    ]
+  },
+  "palette": {
+    "background": "#F7F7F7",
+    "text": "#080808",
+    "accents": [
+      "#3714F6",
+      "#F06104",
+      "#ED2220",
+      "#428AF9",
+      "#0BA43C",
+      "#2AD0FA",
+      "#FCFF42",
+      "#EE2069"
+    ],
+    "tokens": [
+      {
+        "id": "text",
+        "label": "Text",
+        "color": "#080808"
+      },
+      {
+        "id": "guide",
+        "label": "Guide",
+        "color": "#B9B9B9"
+      },
+      {
+        "id": "primary",
+        "label": "Primary",
+        "color": "#3714F6"
+      },
+      {
+        "id": "orange",
+        "label": "Orange",
+        "color": "#F06104"
+      },
+      {
+        "id": "red",
+        "label": "Red",
+        "color": "#ED2220"
+      },
+      {
+        "id": "blue",
+        "label": "Blue",
+        "color": "#428AF9"
+      },
+      {
+        "id": "green",
+        "label": "Green",
+        "color": "#0BA43C"
+      },
+      {
+        "id": "cyan",
+        "label": "Cyan",
+        "color": "#2AD0FA"
+      },
+      {
+        "id": "yellow",
+        "label": "Yellow",
+        "color": "#FCFF42"
+      },
+      {
+        "id": "pink",
+        "label": "Pink",
+        "color": "#EE2069"
+      }
+    ]
+  },
+  "layout": {
+    "safeMarginPercent": 5,
+    "rules": [
+      "Use the exact package background asset; do not replace it with a flat fill or freshly designed grid.",
+      "Keep a fixed frontal 16:9 stage. Resolve the preset manifest before scene planning.",
+      "Use semantic colors consistently within each teaching comparison.",
+      "Keep approved educational content authoritative; reference topic examples are not a curriculum.",
+      "Use bold Times New Roman headings and labels, soft same-color glows, and regular serif connective prose.",
+      "Use rounded photographic/example panels only when approved assets exist; do not reuse the source video's subject pictures as universal style assets.",
+      "Center the term above its example, or show one large state-to-state arrow across the middle."
+    ]
+  },
+  "shapeLanguage": {
+    "primaryStrokeWidth": 3,
+    "secondaryStrokeWidth": 2,
+    "guideStrokeWidth": 1,
+    "focalFillOpacity": 1,
+    "supportingFillOpacity": 1,
+    "dotRadius": 0.06,
+    "arrowStrokeWidth": 5,
+    "maxArrowTipRatio": 0.18,
+    "cornerRadius": 0.18,
+    "rules": [
+      "Example panels have rounded corners and subtle soft shadows/glow.",
+      "The source uses supplied illustrations and photos, not wireframe-only science diagrams."
+    ]
+  },
+  "composition": {
+    "density": "sparse",
+    "maxSimultaneousTextBlocks": 4,
+    "maxDominantObjects": 2,
+    "layerOrder": [
+      "background",
+      "guide",
+      "supporting",
+      "focal",
+      "annotation"
+    ],
+    "cleanupPolicy": "transform",
+    "layouts": [
+      "central-demonstration",
+      "split-comparison",
+      "diagram-panel"
+    ],
+    "rules": [
+      "Use the exact package background asset; do not replace it with a flat fill or freshly designed grid.",
+      "Keep a fixed frontal 16:9 stage. Resolve the preset manifest before scene planning.",
+      "Use semantic colors consistently within each teaching comparison.",
+      "Keep approved educational content authoritative; reference topic examples are not a curriculum.",
+      "Use bold Times New Roman headings and labels, soft same-color glows, and regular serif connective prose.",
+      "Use rounded photographic/example panels only when approved assets exist; do not reuse the source video's subject pictures as universal style assets.",
+      "Center the term above its example, or show one large state-to-state arrow across the middle."
+    ]
+  },
+  "motionGrammar": {
+    "recipes": [
+      "guided-reveal",
+      "parameter-morph",
+      "progressive-accumulation",
+      "object-transfer",
+      "reading-hold"
+    ],
+    "revealSeconds": 0.65,
+    "transitionSeconds": 0.5,
+    "holdSeconds": 2,
+    "rateFunction": "smooth",
+    "continuityPolicy": "preserve-transform",
+    "rules": [
+      "Opening text reveals progressively left to right in approximately 0.5-0.75 seconds; preserve an intact readable endpoint.",
+      "Reveal one teaching step at a time; keep symbols or examples visible across the explanatory hold.",
+      "Fade out or relocate the previous group before the next comparison. Do not add decorative camera motion.",
+      "Timing values are inferred starting defaults from quarter-second strips, not recovered keyframes. Longer narration holds may exceed six seconds; the style field is only a minimum reading hold."
+    ]
+  },
+  "camera": [
+    "Fixed frontal full-stage composition. Do not introduce perspective, 3D camera travel or zooms on the teaching objects."
+  ],
+  "pacing": [
+    "Reveal, explain, hold, then transform. Derivation may accumulate over several beats.",
+    "Do not infer narration duration from a single reference hold; use the approved scene plan."
+  ],
+  "captions": [
+    "French learner-facing text follows the project language setting.",
+    "No permanent subtitle strip, logo or progress bar is part of either reference style."
+  ],
+  "accessibility": [
+    "Preserve the reference palette but also convey comparisons with symbols, position and wording.",
+    "Do not shrink text to resolve overlap; simplify the current beat."
+  ]
+}

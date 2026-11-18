@@ -687,6 +687,11 @@ def test_reuse_production_materializes_without_requesting_a_new_style_charter() 
     active_style = next(item for item in bootstrap["artifacts"] if item["artifactType"] == "style-charter")
     active_style = copy.deepcopy(active_style)
     active_style["status"] = "approved"
+    preset_path = "assets/images/presets/fractions-dark/" + "a" * 64 + "/background.png"
+    active_style["content"]["visualPreset"] = {
+        "id":"fractions-dark", "name":"Dark grid", "version":"1.0.0", "manifestHash":"a"*64,
+        "backgroundPath":preset_path, "backgroundHash":"b"*64, "renderRecipe":{}, "generationRules":"Keep the grid and serif type.",
+    }
     for index, upstream in enumerate(active_style["upstreamArtifacts"]):
         upstream["artifactId"] = f"artifact_historical_task_{index}"
 
@@ -703,6 +708,8 @@ def test_reuse_production_materializes_without_requesting_a_new_style_charter() 
 
     assert [item["artifactType"] for item in reused["artifacts"]] == ["storyboard", "scene-spec"]
     assert all(item["artifactType"] != "style-charter" for item in reused["artifacts"])
+    spec = next(item for item in reused["artifacts"] if item["artifactType"] == "scene-spec")
+    assert any(asset["projectRelativePath"] == preset_path and asset["required"] for asset in spec["content"]["resources"]["assets"])
 
 
 def _timed_production_run(kinds: list[str]) -> CodexRun:
@@ -932,7 +939,7 @@ def test_a_grounded_code_job_records_its_bundle_launches_one_child_with_the_gx_c
     call = harness.engine_calls[0]
     assert call["schema"].name == "scene-code-output.gx.schema.json" and "apiCitations" in json.loads(call["schemaText"])["required"]
     prompt = json.loads(call["prompt"])
-    assert prompt["promptTemplateVersion"] == "phase7-v15-gx-api-grounded" and prompt["apiContext"]["bundleId"] == evidence["bundleId"]
+    assert prompt["promptTemplateVersion"] == "phase7-v17-gx-project-preset" and prompt["apiContext"]["bundleId"] == evidence["bundleId"]
     execution = outcome["execution"]
     assert execution["status"] == "waitingApproval"
     assert execution["apiEvidenceRefs"] == [{"bundleId": evidence["bundleId"], "contentHash": evidence["contentHash"]}]
@@ -1008,7 +1015,7 @@ def test_ce_code_jobs_are_unchanged_and_carry_no_api_fields(tmp_path, monkeypatc
     outcome = harness.run(request, "job_ce")
     assert outcome["execution"]["status"] == "waitingApproval" and "apiEvidenceRefs" not in outcome["execution"]
     assert harness.engine_calls[0]["schema"].name == "scene-code-output.schema.json"
-    assert json.loads(harness.engine_calls[0]["prompt"])["promptTemplateVersion"] == "phase7-v14-no-template-systems"
+    assert json.loads(harness.engine_calls[0]["prompt"])["promptTemplateVersion"] == "phase7-v16-project-preset"
     assert outcome["proposal"]["schemaVersion"] == 1 and outcome["execution"]["inputHash"] == sol_module.canonical_hash({k: v for k, v in request.items()})
 
 
@@ -1051,3 +1058,97 @@ def test_a_repair_is_a_new_attempt_with_its_own_bundle_and_history_is_not_rewrit
     # The two-repair bound is unchanged: a third attempt is still refused after launch-time grounding passes.
     over = harness.run(harness.params(repair_grounding, operation="modify", repair_attempt=3), "job_repair_over")
     assert over["execution"]["status"] == "failed" and over["execution"]["error"]["code"] == "REPAIR_LIMIT"
+
+
+def test_derived_gx_schema_outside_the_shared_set_validates_a_real_engine_result(tmp_path) -> None:
+    """Regression: the engine adapters validated by schema *name*, so the per-job GX schema raised KeyError."""
+    from renderer_agent.planning.composer import gx_producer_output_schema
+    from renderer_agent.planning.validation import validate_with_schema_file
+
+    schema_path = tmp_path / "scene-code-output.gx.schema.json"
+    schema_path.write_text(json.dumps(gx_producer_output_schema()), encoding="utf-8")
+    ok = {"sourceCode": "x", "summary": "s", "assumptions": [], "apiCitations": [{"bundleId": "evidence_" + "a" * 24, "chunkId": "chunk_" + "b" * 16, "citationId": "API_MANIMGX_" + "c" * 12}]}
+    assert validate_with_schema_file(schema_path, ok)["valid"]
+    missing = {key: value for key, value in ok.items() if key != "apiCitations"}
+    assert not validate_with_schema_file(schema_path, missing)["valid"]
+
+
+def test_scene_spec_contract_is_narrowed_to_the_styles_approved_motion_recipes() -> None:
+    from renderer_agent.planning.sol import _approved_motion_recipes, _narrow_motion_recipes
+
+    base = json.loads((sol_module.SCHEMA_ROOT / "scene-spec.schema.json").read_text(encoding="utf-8"))
+    approved = _approved_motion_recipes({"content": {"motionGrammar": {"recipes": ["guided-reveal", "reading-hold", "projection-mapping"]}}})
+    narrowed = _narrow_motion_recipes(base, approved)
+    found: list[list[str]] = []
+
+    def walk(node) -> None:
+        if isinstance(node, dict):
+            if isinstance(node.get("properties"), dict) and "motionRecipe" in node["properties"]:
+                found.append(node["properties"]["motionRecipe"]["enum"])
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(narrowed)
+    assert found == [approved]
+    assert _approved_motion_recipes(None) == []
+    assert "emphasis-pulse" in json.dumps(base)  # the shared schema itself is untouched
+
+
+def test_scene_id_on_a_non_scene_spec_proposal_is_ignored() -> None:
+    """Regression: a storyboard tagged with a sceneId was rejected as 'Missing storyboard proposal'."""
+    decoded = sol_module._decode_proposed_artifacts([
+        {"artifactType": "storyboard", "sceneId": "scene_1", "contentJson": "{}"},
+        {"artifactType": "scene-spec", "sceneId": "scene_1", "contentJson": "{}"},
+    ])
+    assert [(item["artifactType"], item["sceneId"]) for item in decoded] == [("storyboard", None), ("scene-spec", "scene_1")]
+
+
+def test_project_plan_prompt_plans_the_whole_video_once():
+    request = params()
+    request.update({"planScope": "project", "durationSeconds": 180})
+    payload = json.loads(build_checkpoint_prompt(request, "educational"))
+    rules = " ".join(payload["rules"])
+    assert payload["planScope"] == "project" and payload["educationMode"] == "none"
+    assert "WHOLE video" in rules and "5 percent" in rules
+    assert "single-scene educational plan" not in rules
+    interview = json.loads(build_interview_prompt(request))
+    assert "whole educational video" in interview["task"]
+    assert "Do not ask about phases" in " ".join(interview["rules"])
+
+
+def test_scene_reusing_the_project_plan_skips_education_and_sees_a_plan_digest():
+    request = params()
+    curriculum = {"artifactType": "curriculum", "content": {"acts": [{"actNumber": 2, "title": "Relax an edge", "estimatedSeconds": 20}]}}
+    intent = {"artifactType": "intent-brief", "content": {"coreClaim": "Dijkstra", "audience": "beginners", "learningObjectives": ["relax"]}}
+    request.update({"educationMode": "reuse", "sceneRequest": "Show one relaxation", "currentArtifacts": [intent, curriculum]})
+    payload = json.loads(build_checkpoint_prompt(request, "production"))
+    rules = " ".join(payload["rules"])
+    assert payload["educationMode"] == "reuse" and payload["sceneRequest"] == "Show one relaxation"
+    assert "curriculumActs" in rules and "immutable" in rules
+    interview = json.loads(build_interview_prompt(request))
+    assert interview["approvedProjectPlan"]["acts"] == [{"actNumber": 2, "title": "Relax an edge", "estimatedSeconds": 20}]
+    assert "Do not ask about audience" in " ".join(interview["rules"])
+
+
+def test_scene_spec_must_name_the_approved_curriculum_acts_it_teaches():
+    from renderer_agent.planning.sol import validate_curriculum_lineage
+
+    accumulated = [{"artifactType": "curriculum", "content": {"acts": [{"actNumber": 1}, {"actNumber": 2}]}}]
+    validate_curriculum_lineage({"curriculumActs": [2]}, accumulated)
+    for bad, code in (({}, "CURRICULUM_LINEAGE_REQUIRED"), ({"curriculumActs": []}, "CURRICULUM_LINEAGE_REQUIRED"), ({"curriculumActs": [9]}, "CURRICULUM_LINEAGE_INVALID")):
+        with pytest.raises(SolFailure) as failure:
+            validate_curriculum_lineage(bad, accumulated)
+        assert failure.value.code == code
+
+
+def test_project_plan_interview_sees_the_latex_excerpts_and_a_revision_is_incremental():
+    request = params()
+    request.update({"planScope": "project", "frozenRetrievalEvidence": {"modelContext": "Theorem 1: relaxation never increases a distance."}})
+    interview = json.loads(build_interview_prompt(request))
+    assert "Theorem 1" in json.dumps(interview["frozenRetrievalEvidence"])
+    assert "never ask what they already answer" in " ".join(interview["rules"])
+    plan = json.loads(build_checkpoint_prompt(request, "educational"))
+    assert "REVISING that plan" in " ".join(plan["rules"])

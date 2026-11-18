@@ -23,7 +23,7 @@ from renderer_agent.planning.sol import (
     redact_sensitive_text,
     utc_now,
 )
-from renderer_agent.planning.validation import validate
+from renderer_agent.planning.validation import validate_with_schema_file
 
 MODEL = "claude-sonnet"
 CLI_MODEL_ALIASES = {
@@ -259,7 +259,7 @@ def run_claude_json(
     result = envelope.get("structured_output")
     if not isinstance(result, dict):
         raise SolFailure("CLAUDE_OUTPUT_MISSING", "Claude Code completed without a structured final response.")
-    validation = validate(schema_path.name, result)
+    validation = validate_with_schema_file(schema_path, result)
     if not validation["valid"]:
         raise SolFailure("CLAUDE_OUTPUT_SCHEMA", json.dumps(validation["errors"], ensure_ascii=False))
     return CodexRun(

@@ -20,10 +20,10 @@ from renderer_agent.template_validation import validate_template_scene
 
 MODEL = "gpt-6.1-sol"
 DEFAULT_REASONING_EFFORT = "medium"
-PROMPT_VERSION = "phase7-v14-no-template-systems"
+PROMPT_VERSION = "phase7-v16-project-preset"
 #: A3: the grounded ManimGX branch. A distinct version, because its engine-fact rules and
-#: its required citation contract differ from the CE prompt; v14 stays the CE/historical one.
-GX_PROMPT_VERSION = "phase7-v15-gx-api-grounded"
+#: its required citation contract differ from the CE prompt; historical versions remain readable.
+GX_PROMPT_VERSION = "phase7-v17-gx-project-preset"
 SCHEMA_ROOT = ROOT / "schemas"
 CHARTER = ROOT / "charters" / "07-manim-scene-composer.md"
 
@@ -192,6 +192,7 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
         "sceneId": params["targetSceneId"],
         "durationSeconds": params["durationSeconds"],
         "approvedArtifacts": artifacts,
+        "projectVisualPreset": next((item.get("content", {}).get("visualPreset") for item in artifacts if item.get("artifactType") == "style-charter"), None),
         "acceptedSource": params["currentSource"],
         "acceptedSourceHash": params["baseCodeHash"],
         "renderSettings": params.get("renderSettings", {}),
@@ -207,9 +208,10 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
             _ENGINE_RULE_SCENE_CLASS_GX if grounded else _ENGINE_RULE_SCENE_CLASS_CE,
             "Keep the total planned animation and wait time aligned with durationSeconds and the approved phase plan.",
             "Use the approved area bounds, typography roles, and theme-token color aliases exactly.",
+            "If projectVisualPreset is present, obey its renderRecipe and generationRules. Load its exact backgroundPath relative to the render working directory and keep it full-frame behind all teaching objects, including after scene cleanup. The host stages that verified asset in the isolated subprocess job. Use its declared text font; never silently substitute an engine-default font or a flat background. Simple numeral fractions may use separately styled upright Text glyphs and a horizontal rule per its math recipe; use the approved equation renderer for other mathematics. Missing engine APIs or font support must be reported rather than claiming an exact clone.",
             "Implement the approved shapeLanguage, composition, and motionGrammar exactly. Keep guides subordinate, focal objects visually dominant, and obsolete layers removed, transformed, or dimmed according to each timeline lifecycle.",
             "Treat each motionRecipe as an educational relationship: use ValueTracker/updaters/always_redraw or traced paths for continuous causality, Transform for state continuity, and explicit reading holds after completed ideas. Do not add decorative motion that is absent from the approved plan.",
-            "Use the exact text font family, size, weight, width, and semantic color role from the approved style. Use MathTex for approved mathematics and Text for prose; do not treat LaTeX as a text font family.",
+            "Use the exact text font family, size, weight, width, and semantic color role from the approved style. Use MathTex for approved mathematics except when the project's visual preset requires simple fractions built from separate Text glyphs and rules. Use Text for prose; do not treat LaTeX as a text font family.",
             "Use outputLanguage for every learner-visible Manim Text string, title, label, caption, annotation, and narration. French means natural French with correct accents; English means natural English. Preserve mathematical notation, identifiers, citations, Python names, and Manim API names.",
             "For code follow-ups and repairs, preserve outputLanguage and do not reintroduce learner-visible text in another language.",
             "Import no third-party Manim plugin. A Physics scene computes its own positions, velocities and collisions in Python and animates them with ordinary Manim mobjects and updaters.",

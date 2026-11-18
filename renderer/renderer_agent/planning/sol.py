@@ -25,14 +25,14 @@ from renderer_agent.engine_selection import ENGINES, selected_engine
 from renderer_agent.planning.engines import (
     CLAUDE_CODE_ADAPTER, CODEX_MODELS, PLANNING_MODELS, adapter_for_model, model_allowed_for_role,
 )
-from renderer_agent.planning.validation import ROOT, validate, validate_artifact_chain
+from renderer_agent.planning.validation import ROOT, validate, validate_artifact_chain, validate_with_schema_file
 from renderer_agent.protocol import AgentError, event, failed
 
 MODEL = "gpt-6.1-sol"
 ALLOWED_MODELS = CODEX_MODELS
 DEFAULT_REASONING_EFFORT = "medium"
 ALLOWED_REASONING_EFFORTS = ("low", "medium", "high")
-PLANNING_PROMPT_VERSION = "phase5-v11-plan-mode"
+PLANNING_PROMPT_VERSION = "phase5-v13-project-preset"
 PINNED_MANIM_VERSION = "0.22.0"
 MAX_INTERVIEW_QUESTIONS = 6
 MAX_INTERVIEW_ROUNDS = 2
@@ -425,7 +425,7 @@ def run_codex_json(
         result = json.loads(output_path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError) as exc:
         raise SolFailure("CODEX_OUTPUT_INVALID", f"Codex returned invalid JSON: {exc}") from exc
-    validation = validate(schema_path.name, result)
+    validation = validate_with_schema_file(schema_path, result)
     if not validation["valid"]:
         raise SolFailure("CODEX_OUTPUT_SCHEMA", json.dumps(validation["errors"], ensure_ascii=False))
     return CodexRun(result, session[-1] if session else session_id, usage, str(doctor["version"]), "same-session" if session_id else "new-session")
@@ -557,6 +557,12 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
     for name in schema_names:
         document = json.loads((SCHEMA_ROOT / name).read_text(encoding="utf-8"))
         schemas[name] = _content_contract(document, name)
+    plan_scope = "project" if params.get("planScope") == "project" else "scene"
+    education_reused = params.get("educationMode") == "reuse"
+    approved_recipes = _approved_motion_recipes(params.get("activeStyleCharter"))
+    if approved_recipes and "scene-spec.schema.json" in schemas:
+        # The model must only see the recipes this project's style actually approved.
+        schemas["scene-spec.schema.json"] = _narrow_motion_recipes(schemas["scene-spec.schema.json"], approved_recipes)
     allowed_sources = _approved_source_entries(params)
     engine_version = project_manim_version(params)
     payload = {
@@ -575,6 +581,9 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
         "durationSeconds": params.get("durationSeconds", 30),
         "engineVersion": engine_version,
         "request": params.get("prompt") if checkpoint == "educational" else None,
+        "planScope": plan_scope,
+        "educationMode": "reuse" if education_reused else "none",
+        "sceneRequest": params.get("sceneRequest") if education_reused else None,
         "allowedSources": allowed_sources,
         "renderSettings": params.get("renderSettings", {}),
         "currentScenes": params.get("currentScenes", []),
@@ -593,13 +602,19 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
             "Return source-pack content byte-for-byte equivalent as JSON to the application-owned authoritative source-pack content. Do not add, remove, summarize, rewrite, or reorder its entries.",
             "Treat the LaTeX source as authoritative for claims, notation, and equations. Use only the supplied frozen retrieval excerpts; do not search or read the document directly.",
             "If the scene prompt conflicts with authoritative LaTeX, preserve the LaTeX claim and report the prompt conflict in limitations.",
-            "Produce a focused single-scene educational plan, not a multi-scene lesson or complete course.",
+            *(_PROJECT_PLAN_RULES if plan_scope == "project" else [
+                "Produce a focused single-scene educational plan, not a multi-scene lesson or complete course.",
+            ]),
+            *(_REUSED_EDUCATION_RULES if education_reused else []),
             "Use durationSeconds exactly for intent-brief durationSeconds.",
             "If audience is omitted, use a beginner/general learner and state that assumption without inventing credentials or prior study.",
             "For production, return exactly one storyboard scene and exactly one matching scene-spec.",
             "Return a style-charter only when styleMode is bootstrap; in reuse mode the activeStyleCharter is authoritative and must not be replaced.",
+            "When activeStyleCharter.content.visualPreset exists, its renderRecipe, generationRules, typography and exact backgroundPath are authoritative project-wide constraints. Plan every scene against them, declaring the background as a required resource. Do not invent a different style or copy the example lesson's content.",
+            "visualPreset is application-owned. Never create, replace or edit it in a style-charter proposal; a bootstrap style must omit it. Users choose presets only in Project plan.",
             "A bootstrap style-charter must define all eight typography roles plus shapeLanguage, composition, and motionGrammar. Use named palette tokens for typography and visual roles; preserve a clear stroke/fill hierarchy, bounded visual density, explicit layer order, and phase cleanup.",
             "For schemaVersion 3 scene-specs, provide phases, normalized areas, phase-linked timeline steps, and resources.",
+            "Every timeline step motionRecipe must be one of the recipes approved by the style charter in force (activeStyleCharter.content.motionGrammar.recipes in reuse mode, or the style-charter you return in bootstrap mode). Never use a recipe outside that list, even if the scene-spec schema lists more." + (f" Approved recipes for this project: {', '.join(approved_recipes)}." if approved_recipes else ""),
             "For a new phased scene, assign every object a styleRole and every timeline step a motionRecipe, lifecycle, and educational relationship. Choose continuous motion only when it demonstrates causality, projection, change, accumulation, transfer, or reconfiguration; use reading-hold for comprehension time rather than decorative animation.",
             "A timeline target list names every object affected by that action; it does not make every target focal. Never target more focal objects in one timeline step than composition.maxDominantObjects. For comparisons, keep the principal subject focal and mark additional curves, equations, labels, or variants as supporting unless the approved style explicitly permits a second dominant comparison object.",
             "Area bounds use normalized 0..1 coordinates. Keep every xMin, xMax, yMin, and yMax inside the style charter safe frame: safeMarginPercent / 100 through 1 - safeMarginPercent / 100. Cross-check proposed bootstrap style margins against every proposed area before returning.",
@@ -621,13 +636,56 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
 
 
+_PROJECT_PLAN_RULES = [
+    "planScope is project: plan the educational package for the WHOLE video once. durationSeconds is the total runtime of the finished video, and request describes the entire lesson, not one scene.",
+    "The curriculum must partition the whole video into ordered acts whose estimatedSeconds sum to durationSeconds within 5 percent. Size each act so that it, or a few consecutive acts, can later be produced as one 5 to 60 second scene.",
+    "Assign stable symbol, notation, and citation identities once for the whole video so every later scene uses the same meaning for the same symbol.",
+    "If authoritativeArtifacts already contains earlier educational artifacts (status stale), you are REVISING that plan from the latest interview answers: keep every decision, act, symbol, and citation those answers do not change, and apply only what they ask for.",
+]
+
+_REUSED_EDUCATION_RULES = [
+    "educationMode is reuse: authoritativeArtifacts holds the approved project-wide educational package (intent-brief, source-pack, knowledge-map, curriculum, math-dossier). It is authoritative and immutable; never return, edit, or contradict it. sceneRequest is the one scene to plan now.",
+    "Plan exactly one scene that realizes the part of the approved curriculum named by sceneRequest. Use the approved notation, symbols, and citation IDs unchanged.",
+    "Set the scene-spec curriculumActs to the actNumber of every approved curriculum act this scene teaches (at least one, only acts that exist in the approved curriculum).",
+]
+
+
+def _project_plan_digest(params: dict[str, Any]) -> dict[str, Any] | None:
+    """Compact view of the approved project plan, so a scene interview asks only what is still open."""
+    artifacts = {
+        item.get("artifactType"): item.get("content")
+        for item in params.get("currentArtifacts", [])
+        if isinstance(item, dict) and isinstance(item.get("content"), dict)
+    }
+    intent = artifacts.get("intent-brief")
+    curriculum = artifacts.get("curriculum")
+    if not intent and not curriculum:
+        return None
+    return {
+        "coreClaim": (intent or {}).get("coreClaim"),
+        "audience": (intent or {}).get("audience"),
+        "learningObjectives": (intent or {}).get("learningObjectives"),
+        "acts": [
+            {"actNumber": act.get("actNumber"), "title": act.get("title"), "estimatedSeconds": act.get("estimatedSeconds")}
+            for act in (curriculum or {}).get("acts", [])
+            if isinstance(act, dict)
+        ],
+    }
+
+
 def build_interview_prompt(params: dict[str, Any]) -> str:
     output_language = resolve_output_language(params)
     current = params.get("currentInterview") if isinstance(params.get("currentInterview"), dict) else {}
     round_number = int(params.get("interviewRound") or current.get("round") or 1)
     round_number = min(max(round_number, 1), MAX_INTERVIEW_ROUNDS)
+    project_scope = params.get("planScope") == "project"
+    education_reused = params.get("educationMode") == "reuse"
     payload = {
-        "task": "Ask bounded clarifying questions for one educational Manim scene. Do not generate planning artifacts, Python, or Manim code.",
+        "task": (
+            "Ask bounded clarifying questions for a whole educational video. Do not generate planning artifacts, Python, or Manim code."
+            if project_scope
+            else "Ask bounded clarifying questions for one educational Manim scene. Do not generate planning artifacts, Python, or Manim code."
+        ),
         "promptTemplateVersion": PLANNING_PROMPT_VERSION,
         "checkpoint": "interview",
         "projectId": params["projectId"],
@@ -639,6 +697,8 @@ def build_interview_prompt(params: dict[str, Any]) -> str:
         "targetSceneId": params.get("targetSceneId"),
         "durationSeconds": params.get("durationSeconds", 30),
         "request": params.get("prompt"),
+        "frozenRetrievalEvidence": params.get("frozenRetrievalEvidence"),
+        "approvedProjectPlan": _project_plan_digest(params) if education_reused else None,
         "currentInterview": current or None,
         "interviewRound": round_number,
         "maxQuestions": MAX_INTERVIEW_QUESTIONS,
@@ -648,13 +708,28 @@ def build_interview_prompt(params: dict[str, Any]) -> str:
         "rules": [
             "Return JSON matching planning-interview.schema.json only.",
             "Ask only what the scene prompt and prior answers did not already specify.",
-            "Cover missing visual topics: phase count/names/durations, spatial area contents, and motion recipe plus object lifecycle.",
-            "Cover missing educational gaps: audience, learning objective, and what not to teach.",
+            *(
+                [
+                    "This interview shapes the whole-video educational plan. durationSeconds is the total runtime. Ask only about audience, prior knowledge, learning objectives, the lesson arc across acts, and what not to teach.",
+                    "Do not ask about phases, spatial areas, motion, or lifecycle; each scene is planned separately later.",
+                ]
+                if project_scope
+                else [
+                    "The educational plan is already approved for the whole project (approvedProjectPlan). Do not ask about audience, learning objective, or scope.",
+                    "Ask only about this scene's visual topics: phase count/names/durations, spatial area contents, and motion recipe plus object lifecycle, and which part of the approved acts it should cover.",
+                ]
+                if education_reused
+                else [
+                    "Cover missing visual topics: phase count/names/durations, spatial area contents, and motion recipe plus object lifecycle.",
+                    "Cover missing educational gaps: audience, learning objective, and what not to teach.",
+                ]
+            ),
             f"Return at most {MAX_INTERVIEW_QUESTIONS} questions.",
             "Question ids must be unique strings matching [A-Za-z0-9_-]+.",
             "Every question must include a choices array. Use suggested answers when they help; otherwise return an empty array.",
             "Always include limitations as an array; use [] when there is no uncertainty to record.",
             "Write every question in outputLanguage.",
+            "When frozenRetrievalEvidence is present it holds excerpts extracted from the user's LaTeX source. Use them to ask informed questions, never ask what they already answer, and do not search or read the document yourself.",
             "Do not emit intent-brief, source-pack, knowledge-map, curriculum, math-dossier, style-charter, storyboard, or scene-spec.",
             "Set round to the supplied interviewRound.",
             "If remaining gaps are small or this is the final round, set status to ready_to_generate with an empty questions array.",
@@ -792,6 +867,26 @@ def _content_contract(document: dict[str, Any], name: str) -> dict[str, Any]:
     raise SolFailure("CONTENT_SCHEMA_INVALID", f"{name} does not expose a content contract.")
 
 
+def _approved_motion_recipes(style: Any) -> list[str]:
+    content = style.get("content", style) if isinstance(style, dict) else {}
+    grammar = content.get("motionGrammar") if isinstance(content, dict) else None
+    recipes = grammar.get("recipes") if isinstance(grammar, dict) else None
+    return [item for item in recipes if isinstance(item, str)] if isinstance(recipes, list) else []
+
+
+def _narrow_motion_recipes(contract: Any, approved: list[str]) -> Any:
+    """Copy of a content contract with every `motionRecipe` enum limited to the approved recipes."""
+    if isinstance(contract, dict):
+        narrowed = {key: _narrow_motion_recipes(value, approved) for key, value in contract.items()}
+        properties = narrowed.get("properties")
+        if isinstance(properties, dict) and isinstance(properties.get("motionRecipe"), dict):
+            properties["motionRecipe"] = {**properties["motionRecipe"], "enum": list(approved)}
+        return narrowed
+    if isinstance(contract, list):
+        return [_narrow_motion_recipes(item, approved) for item in contract]
+    return contract
+
+
 def _source_entries(prompt: str, notes: Any) -> list[dict[str, Any]]:
     entries = [{"sourceId": "source_prompt", "revision": 1, "kind": "user-prompt", "title": "Original lesson request", "citationId": "SRC_PROMPT", "approvedForUse": True, "text": prompt.strip()}]
     if not isinstance(notes, list):
@@ -921,6 +1016,8 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
                 continue
             content = expected_content
         if kind == "style-charter":
+            if "visualPreset" in content:
+                raise SolFailure("APPLICATION_OWNED_PRESET", "Choose the visual preset in Project plan; models cannot author preset bindings.")
             validate_visual_style_content(content, required=bool(params.get("taskId")))
         artifact = _artifact_envelope(params, kind, content, accumulated, source_refs)
         accumulated.append(artifact); created.append(artifact)
@@ -945,6 +1042,13 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
             style_context = next((value for value in accumulated if value.get("artifactType") == "style-charter"), params.get("activeStyleCharter"))
             engine_version = project_manim_version(params)
             stamp_scene_spec_manim_version(item["content"], engine_version)
+            style_content = style_context.get("content", {}) if isinstance(style_context, dict) else {}
+            preset = style_content.get("visualPreset")
+            if isinstance(preset, dict):
+                assets = item["content"].setdefault("resources", {}).setdefault("assets", [])
+                assets[:] = [asset for asset in assets if asset.get("projectRelativePath") != preset["backgroundPath"]]
+                assets.append({"projectRelativePath":preset["backgroundPath"], "purpose":"Project visual preset background", "required":True})
+                application_limitations.append("PROJECT_PRESET_BOUND: Bound the scene to the approved project background asset.")
             normalized_areas = normalize_scene_spec_area_bounds(item["content"], style_context)
             if normalized_areas:
                 application_limitations.append(
@@ -967,6 +1071,8 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
                 required=bool(params.get("styleMode")),
                 video_category=str(params.get("videoCategory", "General")),
             )
+            if params.get("educationMode") == "reuse":
+                validate_curriculum_lineage(item["content"], accumulated)
             artifact = _artifact_envelope(params, "scene-spec", item["content"], accumulated, source_refs, scene_id)
             created.append(artifact)
         if counts["scene-spec"] != len(scene_ids):
@@ -1166,6 +1272,24 @@ def validate_visual_style_content(content: dict[str, Any], *, required: bool = F
         raise SolFailure("MOTION_GRAMMAR_INVALID", "The project style must approve at least three application-owned motion recipes.")
 
 
+def validate_curriculum_lineage(content: dict[str, Any], accumulated: list[dict[str, Any]]) -> None:
+    """Decision 0035: a scene planned against the project plan records which curriculum acts it teaches."""
+    curriculum = next((item for item in accumulated if item.get("artifactType") == "curriculum"), None)
+    acts = curriculum.get("content", {}).get("acts", []) if isinstance(curriculum, dict) else []
+    known = {act.get("actNumber") for act in acts if isinstance(act, dict)}
+    declared = content.get("curriculumActs")
+    if not isinstance(declared, list) or not declared or len(set(declared)) != len(declared):
+        raise SolFailure(
+            "CURRICULUM_LINEAGE_REQUIRED",
+            "A scene planned against the project plan must list the curriculum acts it teaches in curriculumActs.",
+        )
+    if unknown := sorted(set(declared) - known):
+        raise SolFailure(
+            "CURRICULUM_LINEAGE_INVALID",
+            f"curriculumActs {unknown} are not acts of the approved project curriculum {sorted(known)}.",
+        )
+
+
 def validate_phased_scene_spec(
     content: dict[str, Any],
     duration: float,
@@ -1207,7 +1331,11 @@ def validate_phased_scene_spec(
         if modern_style:
             recipe = step.get("motionRecipe")
             if recipe not in approved_recipes:
-                raise SolFailure("MOTION_RECIPE_INVALID", f"Timeline step {step.get('step')} does not use an approved motion recipe.")
+                raise SolFailure(
+                    "MOTION_RECIPE_INVALID",
+                    f"Timeline step {step.get('step')} uses motion recipe {recipe!r}, which the project style does not approve. "
+                    f"Approved: {', '.join(sorted(approved_recipes))}.",
+                )
             if not step.get("lifecycle") or not step.get("relationship"):
                 raise SolFailure("MOTION_PLAN_REQUIRED", "Every modern timeline step needs lifecycle and educational relationship details.")
             focal_targets = sum(object_roles.get(target) == "focal" for target in step.get("targetIds", []))
@@ -1270,7 +1398,9 @@ def _decode_proposed_artifacts(value: Any) -> list[dict[str, Any]]:
             content = content["content"]
         decoded.append({
             "artifactType": item.get("artifactType"),
-            "sceneId": item.get("sceneId"),
+            # Only scene-specs are keyed by scene. A model that tags the storyboard with a scene ID
+            # (the schema requires the field) must not make it unfindable by its (type, None) key.
+            "sceneId": item.get("sceneId") if item.get("artifactType") == "scene-spec" else None,
             "content": content,
         })
     return decoded

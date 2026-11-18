@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Folder, FolderOpen, FolderSearch, LoaderCircle, MessageSquareText, PanelLeftClose, Play, Plus, Settings2, Trash2 } from "lucide-react";
+import { ClipboardCheck, ClipboardList, Folder, FolderOpen, FolderSearch, LoaderCircle, MessageSquareText, PanelLeftClose, Play, Plus, Settings2, Trash2 } from "lucide-react";
 import type { SceneSummary } from "../state/studioStore";
 import type { SceneTask } from "../types/agent";
 
@@ -14,8 +14,10 @@ interface Props {
   scenes: SceneSummary[];
   tasks: SceneTask[];
   activeWorkTaskIds: string[];
-  legacyAvailable: boolean;
-  legacyOpen: boolean;
+  /** Decision 0035: the project-wide educational plan row. */
+  projectPlanStatus?: "none" | "working" | "review" | "approved";
+  projectPlanActive?: boolean;
+  onOpenProjectPlan?: () => void;
   onCreateProject: () => void;
   onOpenProject: () => void;
   onOpenSequence?: () => void;
@@ -28,7 +30,6 @@ interface Props {
   onDeleteScene: (sceneId: string) => void;
   onDeleteTask: (taskId: string) => void;
   onSelectTask: (taskId: string) => void;
-  onSelectLegacy: () => void;
   onToggleSidebar?: () => void;
   onOpenSettings?: () => void;
 }
@@ -46,7 +47,7 @@ export function ProjectSidebar(props: Props) {
     return localPaths.length > 0 ? localPaths : [SAMPLE_PATH];
   }, [props.activePath, props.recentPaths]);
   const activeProjectPath = props.activePath ?? SAMPLE_PATH;
-  const sortedTasks = useMemo(() => [...props.tasks].sort((left, right) => timestamp(right.createdAt) - timestamp(left.createdAt) || timestamp(right.updatedAt) - timestamp(left.updatedAt) || right.taskId.localeCompare(left.taskId)), [props.tasks]);
+  const sortedTasks = useMemo(() => props.tasks.filter((task) => task.workflowMode !== "project-education").sort((left, right) => timestamp(right.createdAt) - timestamp(left.createdAt) || timestamp(right.updatedAt) - timestamp(left.updatedAt) || right.taskId.localeCompare(left.taskId)), [props.tasks]);
   const [expandedPath, setExpandedPath] = useState<string | null>(activeProjectPath);
 
   useEffect(() => { setExpandedPath(activeProjectPath); }, [activeProjectPath]);
@@ -112,7 +113,11 @@ export function ProjectSidebar(props: Props) {
           {expanded && <div className="project-scene-chats">
             {!active && <p>Opening project…</p>}
             {active && <>
-              <button type="button" className={`scene-chat-row new-scene-chat ${props.activeTaskId === null && !props.legacyOpen ? "is-active" : ""}`} onClick={props.onNewChat}>
+              {props.onOpenProjectPlan && <button type="button" className={`scene-chat-row project-plan-row ${props.projectPlanActive ? "is-active" : ""}`} onClick={props.onOpenProjectPlan}>
+                {props.projectPlanStatus === "working" ? <LoaderCircle className="is-spinning" size={14}/> : props.projectPlanStatus === "approved" ? <ClipboardCheck size={14}/> : <ClipboardList size={14}/>}
+                <span><strong>Project plan</strong><small>{props.projectPlanStatus === "approved" ? "Approved - scenes reuse it" : props.projectPlanStatus === "review" ? "Waiting for your review" : props.projectPlanStatus === "working" ? "Planning the video" : "Plan the whole video once"}</small></span>
+              </button>}
+              <button type="button" className={`scene-chat-row new-scene-chat ${props.activeTaskId === null ? "is-active" : ""}`} onClick={props.onNewChat}>
                 <Plus size={14}/><span><strong>New scene chat</strong></span>
               </button>
               {chatItems.map((item) => {
@@ -144,7 +149,6 @@ export function ProjectSidebar(props: Props) {
                   <button type="button" className="scene-delete-button" aria-label={`Delete ${scene.title}`} title={`Delete ${scene.title}`} onClick={() => props.onDeleteScene(scene.id)}><Trash2 size={12}/></button>
                 </div>;
               })}
-              {props.legacyAvailable && <button type="button" className={`scene-chat-row ${props.legacyOpen ? "is-active" : ""}`} onClick={props.onSelectLegacy}><MessageSquareText size={14}/><span><strong>Legacy planning</strong></span></button>}
             </>}
           </div>}
         </section>;

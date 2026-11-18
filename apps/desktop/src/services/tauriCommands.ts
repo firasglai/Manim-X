@@ -78,6 +78,8 @@ export function localMediaUrl(path: string, version: string | null = null): stri
 }
 
 export async function getProjectStyle():Promise<ProjectStyleState> { return invoke("get_project_style"); }
+export async function selectProjectPlanPreset(taskId:string,presetId:string):Promise<SceneTask> { return invoke("select_project_plan_preset",{taskId,presetId}); }
+export async function applyProjectPlanPreset(taskId:string):Promise<SceneTaskJobResult> { return invoke("apply_project_plan_preset",{taskId}); }
 export async function activateProjectStyle(content:ProjectStyleContent,baseRevision:number|null):Promise<ProjectSnapshot> { return invoke("activate_project_style",{content,baseRevision}); }
 export async function createProject(parentPath: string, title: string): Promise<ProjectSnapshot> { return invoke("create_project", { parentPath, title }); }
 export async function openProject(projectPath: string): Promise<ProjectSnapshot> { return invoke("open_project", { projectPath }); }

@@ -577,6 +577,18 @@ fn approve_educational_and_continue(
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .approve_educational_task(&task_id)?;
+    if params
+        .get("deferred")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        // A project plan has no production checkpoint behind it; approval only activates it.
+        let manager = project
+            .lock()
+            .map_err(|_| "Project state is unavailable.".to_owned())?;
+        let task = manager.read_scene_task(&task_id)?;
+        return Ok(json!({"task": task, "snapshot": manager.snapshot()?}));
+    }
     let job = start_scene_task_job(app, &agent, &project, &task_id, "resumePlanningRun", params)?;
     let task = project
         .lock()
@@ -927,6 +939,34 @@ fn get_project_style(project: State<'_, ProjectState>) -> Result<Value, String> 
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .project_style_state()
+}
+
+#[tauri::command]
+fn list_visual_presets() -> Result<Value, String> {
+    project_manager::list_visual_presets()
+}
+
+#[tauri::command]
+fn select_project_plan_preset(
+    project: State<'_, ProjectState>,
+    task_id: String,
+    preset_id: String,
+) -> Result<Value, String> {
+    project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .select_project_plan_preset(&task_id, &preset_id)
+}
+
+#[tauri::command]
+fn apply_project_plan_preset(
+    project: State<'_, ProjectState>,
+    task_id: String,
+) -> Result<Value, String> {
+    project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .apply_project_plan_preset(&task_id)
 }
 
 #[tauri::command]
@@ -1532,6 +1572,9 @@ pub fn run() {
             render_scene,
             export_project,
             get_project_style,
+            list_visual_presets,
+            select_project_plan_preset,
+            apply_project_plan_preset,
             activate_project_style,
             cancel_render,
             cancel_export,

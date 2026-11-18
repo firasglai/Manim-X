@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "presets": [
+    {
+      "id": "fractions-dark",
+      "version": "1.0.0",
+      "manifest": "fractions-dark/manifest.json",
+      "sha256": "fe09a9cff9d01e94d20e21f08483d8cddc119e4558ee700c77492c423f35a92a"
+    },
+    {
+      "id": "matter-light",
+      "version": "1.0.0",
+      "manifest": "matter-light/manifest.json",
+      "sha256": "0941007f66b564cfd25ac3747604583cda8fd8ba6e741b47a4b00771f55248d5"
+    }
+  ]
+}

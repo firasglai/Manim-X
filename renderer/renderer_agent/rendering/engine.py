@@ -108,7 +108,9 @@ class RenderController:
                 raise OSError(f"Scene path is not a file: {source}")
             code = source.read_text(encoding="utf-8")
             shutil.copy2(source, scene_copy)
-        except (OSError, UnicodeError) as exc:
+            from .preset_assets import stage_preset_background
+            stage_preset_background(source, job_root)
+        except (OSError, UnicodeError, ValueError, KeyError, TypeError) as exc:
             details = str(exc)
             return _failure(
                 request,

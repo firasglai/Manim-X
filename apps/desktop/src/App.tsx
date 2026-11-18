@@ -30,9 +30,9 @@ import { Button } from "./components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import type { AiModel, AppSettings, CodexDoctor, EngineDoctor, PlanningExecution, SceneTask, StartSceneTaskRequest } from "./types/agent";
 import {
-  acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, attachProjectSoundtrack, cancelExport, cancelPlanningJob, cancelRender, checkClaudeCode, checkCodex, getAppSettings, updateAppSettings, clearProjectSoundtrack, createProject, deleteScene, exportScenePreviewToProject, exportProject, getPlanningExecution, getPlanningRun, probeModelHealth, revealProjectPath,
-  getProjectStyle, isDesktopRuntime, listenToExportEvents, listenToRenderEvents, listenToSequencePreviewEvents, listExportHistory, listRecentProjects, removeProjectFromRecents, renderScene, renderSequencePreview,
-  deleteSceneTask, listSceneTasks, listenToPlanningEvents, localMediaUrl, openProject, readPlanningArtifact, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, repairSceneCode, retrySceneTaskRender, 
+  acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, attachProjectSoundtrack, cancelExport, cancelPlanningJob, cancelRender, checkClaudeCode, checkCodex, getAppSettings, updateAppSettings, clearProjectSoundtrack, createProject, deleteScene, exportScenePreviewToProject, exportProject, getPlanningExecution, probeModelHealth, revealProjectPath,
+  getProjectStyle, selectProjectPlanPreset, applyProjectPlanPreset, isDesktopRuntime, listenToExportEvents, listenToRenderEvents, listenToSequencePreviewEvents, listExportHistory, listRecentProjects, removeProjectFromRecents, renderScene, renderSequencePreview,
+  deleteSceneTask, listSceneTasks, listenToPlanningEvents, localMediaUrl, openProject, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, repairSceneCode, retrySceneTaskRender,
   reorderScenes, saveProject, setCoveragePolicy, setSceneSlotStart, setSceneTransition, setSoundtrackOffset, startSceneTask, answerSceneTaskInterview, finishSceneTaskInterview, reviseSceneTaskPlan, updateRenderSettings, updateScene, writeSceneCode, revealExport,
 } from "./services/tauriCommands";
 
@@ -52,7 +52,6 @@ const setNotice = (message: string | null, kind: "success" | "error" | "info" = 
   else toast(message);
 };
 
-interface LegacyPlanningSnapshot { run: Record<string, unknown>; prompt: string; }
 const planningStageLabel = (stage: string | undefined) => ({
   "interview-reasoning": "Asking what the scene should teach and how it should move",
   "interview-validating": "Checking the interview questions",
@@ -99,9 +98,7 @@ export default function App() {
   const [planningTrace, setPlanningTrace] = useState<string[]>([]);
   const [sceneTasks, setSceneTasks] = useState<SceneTask[]>([]);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
-  const [legacyPromptSeed, setLegacyPromptSeed] = useState("");
-  const [legacyOpen, setLegacyOpen] = useState(false);
-  const [legacyPlanning, setLegacyPlanning] = useState<LegacyPlanningSnapshot | null>(null);
+  const [projectPlanOpen, setProjectPlanOpen] = useState(false);
   const [newChatKey, setNewChatKey] = useState(0);
   const [pendingDelete, setPendingDelete] = useState<
     | { kind: "project"; path: string; name: string }
@@ -113,6 +110,12 @@ export default function App() {
   });
   const active = studio.scenes.find((scene) => scene.id === studio.activeSceneId) ?? studio.scenes[0];
   const activeTask = sceneTasks.find((task) => task.taskId === activeTaskId) ?? null;
+  // Decision 0035: the whole-video plan is a task of its own, shown beside the scene chats, never inside one.
+  const latestProjectPlanTask = sceneTasks.filter((task) => task.workflowMode === "project-education").sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0] ?? null;
+  const projectPlanStatus: "none" | "working" | "review" | "approved" = project?.project.activeEducationPackage
+    ? "approved"
+    : !latestProjectPlanTask ? "none"
+    : latestProjectPlanTask.status === "waitingEducationalApproval" || latestProjectPlanTask.status === "waitingInterview" ? "review" : "working";
   const segments = useMemo(() => buildTimelineSegments(studio.scenes, playback.mediaDurations), [studio.scenes, playback.mediaDurations]);
   const activeSegment = segments.find((segment) => segment.sceneId === active?.id) ?? null;
 
@@ -310,6 +313,7 @@ export default function App() {
     studio.replaceScenes(snapshot.project.scenes, Object.fromEntries(entries), preferredSceneId);
     if (["16:9", "9:16", "1:1"].includes(snapshot.project.renderSettings.aspectRatio)) studio.setAspectRatio(snapshot.project.renderSettings.aspectRatio as "16:9" | "9:16" | "1:1");
     setProject(snapshot);
+    setProjectStyle(null);
     try { setProjectStyle(await getProjectStyle()); } catch { setProjectStyle(null); }
     try {
       const execution = await getPlanningExecution();
@@ -322,13 +326,6 @@ export default function App() {
       setSceneTasks(tasks);
       setActiveTaskId((current) => !resetRender && current && tasks.some((task) => task.taskId === current) ? current : tasks[0]?.taskId ?? null);
     } catch { setSceneTasks([]); setActiveTaskId(null); }
-    if (resetRender) setLegacyOpen(false);
-    try {
-      const [run, sources, intent] = await Promise.all([getPlanningRun(), readPlanningArtifact("source-pack"), readPlanningArtifact("intent-brief")]);
-      const entries = (sources as {content?: {entries?: Array<{kind?: string; text?: string}>}})?.content?.entries ?? [];
-      const prompt = entries.find((entry) => entry.kind === "user-prompt")?.text ?? String((intent as {content?: {coreClaim?: string}})?.content?.coreClaim ?? "");
-      setLegacyPlanning({run,prompt});
-    } catch { setLegacyPlanning(null); }
     const selectedId = useStudioStore.getState().activeSceneId;
     const selected = snapshot.project.scenes.find((scene) => scene.id === selectedId);
     const loadedSegments = buildTimelineSegments(useStudioStore.getState().scenes);
@@ -508,10 +505,10 @@ export default function App() {
     if (!project) throw new Error("Open or create a project first.");
     const result = await startSceneTask(request);
     setSceneTasks((tasks) => [result.task, ...tasks.filter((task) => task.taskId !== result.task.taskId)]);
-    setActiveTaskId(result.task.taskId); setLegacyOpen(false);
+    setActiveTaskId(result.task.taskId); setProjectPlanOpen(result.task.workflowMode === "project-education");
     if (result.job) {
       setActivePlanningTaskId(result.task.taskId); setPlanningJobId(result.job.jobId);
-      setPlanningStatus(result.task.workflowMode === "code-follow-up" ? "Generating focused Manim update" : result.task.planMode ? "Asking plan questions" : "Building educational plan");
+      setPlanningStatus(result.task.workflowMode === "code-follow-up" ? "Generating focused Manim update" : result.task.planMode ? "Asking plan questions" : result.task.educationMode === "reuse" ? "Building visual production plan" : "Building educational plan");
     } else {
       setActivePlanningTaskId(null); setPlanningJobId(null); setPlanningStatus("Source preparation failed");
     }
@@ -527,7 +524,7 @@ export default function App() {
     const result = await finishSceneTaskInterview(taskId, skip);
     if (!result.job) throw new Error("Educational planning did not start.");
     setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
-    setActivePlanningTaskId(taskId); setPlanningJobId(result.job.jobId); setPlanningStatus("Building educational plan");
+    setActivePlanningTaskId(taskId); setPlanningJobId(result.job.jobId); setPlanningStatus(result.job.checkpoint === "production" ? "Building visual production plan" : "Building educational plan");
   };
   const revisePlan = async (taskId: string, text: string) => {
     const result = await reviseSceneTaskPlan(taskId, text);
@@ -542,6 +539,14 @@ export default function App() {
   };
   const approveEducational = async (taskId: string) => {
     const result = await approveEducationalAndContinue(taskId);
+    if (!result.job && result.task.workflowMode === "project-education") {
+      // Approving a project plan only activates it; each scene plans its own production later.
+      setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
+      if (result.snapshot) applyProjectSnapshot(result.snapshot);
+      setProjectStyle(await getProjectStyle());
+      setNotice("Project plan approved. New scenes reuse it and start at their production review.", "success");
+      return;
+    }
     if (!result.job) throw new Error("Production planning did not start.");
     setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
     setActivePlanningTaskId(taskId); setPlanningJobId(result.job.jobId); setPlanningStatus("Building visual production plan");
@@ -557,7 +562,7 @@ export default function App() {
     const result = await approveProductionAndGenerate(taskId);
     await loadSnapshot(result.snapshot, result.task.targetSceneId, false);
     setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
-    setActiveTaskId(taskId); setLegacyOpen(false); setActivePlanningTaskId(taskId);
+    setActiveTaskId(taskId); setActivePlanningTaskId(taskId);
     setPlanningJobId(result.job.jobId); setPlanningStatus("Generating Manim proposal");
   };
   const acceptProposal = async (taskId: string) => {
@@ -680,25 +685,28 @@ export default function App() {
     window.addEventListener("keydown", handleSidebarShortcut);
     return () => window.removeEventListener("keydown", handleSidebarShortcut);
   }, []);
-  function openNewChat(seed = "") {
-    setActiveTaskId(null); setSceneSessionId(null); setLegacyOpen(false); setLegacyPromptSeed(seed); setNewChatKey((value) => value + 1); setSequenceOpen(false);
+  function openNewChat() {
+    setProjectPlanOpen(false); setActiveTaskId(null); setSceneSessionId(null); setNewChatKey((value) => value + 1); setSequenceOpen(false);
     studio.setActiveTab("chat");
   }
+  const openProjectPlan = () => {
+    setProjectPlanOpen(true); setActiveTaskId(latestProjectPlanTask?.taskId ?? null); setSceneSessionId(null); setSequenceOpen(false);
+    setNewChatKey((value) => value + 1); studio.setActiveTab("chat");
+  };
   const openTaskHistory = (taskId: string) => {
+    setProjectPlanOpen(false);
     const task = sceneTasks.find((item) => item.taskId === taskId);
     if (task && studio.scenes.some((scene) => scene.id === task.targetSceneId)) {
       if (active?.id !== task.targetSceneId) setSceneSwitching(true);
       selectScene(task.targetSceneId);
     }
-    setActiveTaskId(taskId); setSceneSessionId(task && studio.scenes.some((scene) => scene.id === task.targetSceneId) ? task.targetSceneId : null); setLegacyOpen(false); setSequenceOpen(false); studio.setActiveTab("chat");
+    setActiveTaskId(taskId); setSceneSessionId(task && studio.scenes.some((scene) => scene.id === task.targetSceneId) ? task.targetSceneId : null); setSequenceOpen(false); studio.setActiveTab("chat");
   };
   const openSceneChat = (sceneId: string, taskId: string | null) => {
+    setProjectPlanOpen(false);
     if (active?.id !== sceneId) setSceneSwitching(true);
     selectScene(sceneId);
-    setActiveTaskId(taskId); setSceneSessionId(sceneId); setLegacyOpen(false); setSequenceOpen(false); studio.setActiveTab("chat");
-  };
-  const openLegacyHistory = () => {
-    setActiveTaskId(null); setSceneSessionId(null); setLegacyOpen(true); setSequenceOpen(false); studio.setActiveTab("chat");
+    setActiveTaskId(taskId); setSceneSessionId(sceneId); setSequenceOpen(false); studio.setActiveTab("chat");
   };
   const applyProjectSnapshot = (snapshot: ProjectSnapshot) => {
     setProject(snapshot);
@@ -841,8 +849,9 @@ export default function App() {
       scenes={studio.scenes}
       tasks={sceneTasks}
       activeWorkTaskIds={activeWorkTaskIds}
-      legacyAvailable={Boolean(legacyPlanning)}
-      legacyOpen={legacyOpen}
+      projectPlanStatus={projectPlanStatus}
+      projectPlanActive={projectPlanOpen}
+      onOpenProjectPlan={openProjectPlan}
       onCreateProject={() => void createLocal()}
       onOpenProject={() => void openLocal()}
       onOpenRecent={(path) => void openLocalPath(path)}
@@ -851,7 +860,6 @@ export default function App() {
       onDeleteScene={(id) => setPendingDelete({ kind: "scene", id, title: studio.scenes.find((scene) => scene.id === id)?.title ?? "Scene" })}
       onDeleteTask={(id) => void removeTask(id)}
       onSelectTask={openTaskHistory}
-      onSelectLegacy={openLegacyHistory}
       onToggleSidebar={toggleSidebar}
       onOpenSequence={() => { setParametersOpen(false); setSequenceOpen(true); }}
       onRemoveProject={(path) => setPendingDelete({ kind: "project", path, name: path.split(/[\\/]/).filter(Boolean).slice(-1)[0] || path })}
@@ -886,7 +894,22 @@ export default function App() {
       /> : <><div className={`studio-top${finalVideoOpen ? " final-video-open" : ""}${!previewOpen ? " preview-hidden" : ""}`}>
         <div className="workbench-panel">
           <EditWorkspace
-            key={legacyOpen ? "legacy" : activeTaskId ?? (sceneSessionId ? `scene-${sceneSessionId}-${newChatKey}` : `new-${newChatKey}`)}
+            key={activeTaskId ?? (projectPlanOpen ? `project-plan-${newChatKey}` : sceneSessionId ? `scene-${sceneSessionId}-${newChatKey}` : `new-${newChatKey}`)}
+            projectPlanMode={projectPlanOpen}
+            projectVisualPreset={projectStyle?.active?.content.visualPreset ?? null}
+            onSelectProjectPreset={async (taskId,presetId)=>{
+              const updated = await selectProjectPlanPreset(taskId,presetId);
+              setSceneTasks(tasks=>tasks.map(task=>task.taskId===taskId ? updated : task));
+            }}
+            onApplyProjectPreset={async taskId=>{
+              const result = await applyProjectPlanPreset(taskId);
+              if (result.snapshot) applyProjectSnapshot(result.snapshot);
+              setSceneTasks(tasks=>tasks.map(task=>task.taskId===taskId ? result.task : task));
+              setProjectStyle(await getProjectStyle());
+              setNotice("Project style updated. New scenes inherit it; existing scenes keep their accepted style.","success");
+            }}
+            hasProjectPlan={Boolean(project?.project.activeEducationPackage)}
+            onOpenProjectPlan={openProjectPlan}
             projectOpen={Boolean(project)}
             defaultModel={activeRoleModels?.planning}
             defaultCompositionModel={activeRoleModels?.composition}
@@ -894,13 +917,10 @@ export default function App() {
             scenes={studio.scenes}
             activeTask={activeTask}
             sceneTaskHistory={activeSceneConversation.tasks}
-            legacyOpen={legacyOpen}
-            legacyPlanning={legacyPlanning}
             sidebarOpen={sidebarOpen}
             previewOpen={previewOpen}
             onToggleSidebar={toggleSidebar}
             onTogglePreview={togglePreview}
-            seedPrompt={legacyPromptSeed}
             sceneSessionId={activeSceneConversation.sceneId}
             runningTaskId={activePlanningTaskId}
             status={planningStatus}
@@ -925,7 +945,6 @@ export default function App() {
             onRegenerate={regenerateStage}
             onCancelPlanning={cancelPlanning}
             onCancelRender={() => render.activeJobId ? cancelRender(render.activeJobId).then(() => undefined) : Promise.resolve()}
-            onCopyLegacyPrompt={openNewChat}
           />
         </div>
 

@@ -50,8 +50,13 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 
 ## Specified, not yet implemented
 
+- [0049: Project plan preset selection](0049-project-plan-preset-selection.md) — implemented locally; native/live acceptance pending.
+
+- [0048: Source-derived visual preset packages](0048-source-derived-visual-preset-packages.md) — authoring packages delivered; project/runtime activation deferred.
+
 - [0024: Project soundtrack and sequence layout](0024-project-soundtrack-and-sequence-layout.md)
 - [0034: A pre-render static validation gate, generated per pinned Manim version](0034-pre-render-static-validation-gate.md)
 - [0035: Project-scoped educational planning, amending Decision 0003 on stage ownership and gate placement](0035-project-scoped-educational-planning.md)
 - [0037: An unsupported ManimGX constructor keyword is a warning, not a blocker](0037-manimgx-unknown-keyword-severity.md)
+- [0047: The project educational plan, first slice of Decision 0035 (B2) as shipped](0047-project-educational-plan-first-slice.md)
 - [0039: Per-role model selection, an unverified GPT-6.1, and a Tailwind/Radix Settings surface](0039-per-role-model-selection-and-settings-redesign.md)

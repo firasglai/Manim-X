@@ -1,0 +1,106 @@
+{
+  "text": "5",
+  "crop": [
+    500,
+    350,
+    750,
+    700
+  ],
+  "method": "Binary glyph IoU after independent x/y normalization; indicative only, not font identification or pixel equivalence.",
+  "referenceInkBox": [
+    123,
+    215
+  ],
+  "candidates": [
+    {
+      "file": "times.ttf",
+      "family": [
+        "Times New Roman",
+        "Regular"
+      ],
+      "normalizedMaskIoU": 0.9278,
+      "nativeAspect": 0.5648
+    },
+    {
+      "file": "timesbd.ttf",
+      "family": [
+        "Times New Roman",
+        "Bold"
+      ],
+      "normalizedMaskIoU": 0.569,
+      "nativeAspect": 0.6296
+    },
+    {
+      "file": "georgia.ttf",
+      "family": [
+        "Georgia",
+        "Regular"
+      ],
+      "normalizedMaskIoU": 0.5421,
+      "nativeAspect": 0.646
+    },
+    {
+      "file": "timesi.ttf",
+      "family": [
+        "Times New Roman",
+        "Italic"
+      ],
+      "normalizedMaskIoU": 0.4667,
+      "nativeAspect": 0.6481
+    },
+    {
+      "file": "arialbd.ttf",
+      "family": [
+        "Arial",
+        "Bold"
+      ],
+      "normalizedMaskIoU": 0.4638,
+      "nativeAspect": 0.6638
+    },
+    {
+      "file": "georgiai.ttf",
+      "family": [
+        "Georgia",
+        "Italic"
+      ],
+      "normalizedMaskIoU": 0.4524,
+      "nativeAspect": 0.7876
+    },
+    {
+      "file": "georgiab.ttf",
+      "family": [
+        "Georgia",
+        "Bold"
+      ],
+      "normalizedMaskIoU": 0.4495,
+      "nativeAspect": 0.7522
+    },
+    {
+      "file": "timesbi.ttf",
+      "family": [
+        "Times New Roman",
+        "Bold Italic"
+      ],
+      "normalizedMaskIoU": 0.4378,
+      "nativeAspect": 0.6852
+    },
+    {
+      "file": "calibrib.ttf",
+      "family": [
+        "Calibri",
+        "Bold"
+      ],
+      "normalizedMaskIoU": 0.4337,
+      "nativeAspect": 0.6408
+    },
+    {
+      "file": "cambriab.ttf",
+      "family": [
+        "Cambria",
+        "Bold"
+      ],
+      "normalizedMaskIoU": 0.3469,
+      "nativeAspect": 0.6372
+    }
+  ]
+}

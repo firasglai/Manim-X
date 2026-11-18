@@ -1,0 +1,151 @@
+{
+  "coordinateSystem": "1920x1080 decoded RGB; top-left origin",
+  "titleInkBounds": [
+    496,
+    474,
+    1420,
+    581
+  ],
+  "titleInkHeightPercent": 9.907407407407407,
+  "colorMethod": "Most common exact decoded RGB among 4-neighbor eroded foreground pixels. Video compression/color conversion can differ from source swatches.",
+  "measuredColors": {
+    "primary": {
+      "hex": "#3714F6",
+      "rgb": [
+        55,
+        20,
+        246
+      ],
+      "modalCount": 12074,
+      "interiorPixels": 22942,
+      "frame": "frame-004.png",
+      "crop": [
+        496,
+        474,
+        1420,
+        581
+      ]
+    },
+    "orange": {
+      "hex": "#F06104",
+      "rgb": [
+        240,
+        97,
+        4
+      ],
+      "modalCount": 16382,
+      "interiorPixels": 29385,
+      "frame": "frame-076.png",
+      "crop": [
+        200,
+        50,
+        1500,
+        260
+      ]
+    },
+    "red": {
+      "hex": "#ED2220",
+      "rgb": [
+        237,
+        34,
+        32
+      ],
+      "modalCount": 17013,
+      "interiorPixels": 25829,
+      "frame": "frame-060.png",
+      "crop": [
+        400,
+        800,
+        1500,
+        1000
+      ]
+    },
+    "blue": {
+      "hex": "#428AF9",
+      "rgb": [
+        66,
+        138,
+        249
+      ],
+      "modalCount": 6937,
+      "interiorPixels": 15864,
+      "frame": "frame-020.png",
+      "crop": [
+        200,
+        0,
+        1700,
+        350
+      ]
+    },
+    "yellow": {
+      "hex": "#FCFF42",
+      "rgb": [
+        252,
+        255,
+        66
+      ],
+      "modalCount": 15885,
+      "interiorPixels": 23600,
+      "frame": "frame-044.png",
+      "crop": [
+        200,
+        350,
+        1700,
+        750
+      ]
+    },
+    "green": {
+      "hex": "#0BA43C",
+      "rgb": [
+        11,
+        164,
+        60
+      ],
+      "modalCount": 28622,
+      "interiorPixels": 46821,
+      "frame": "frame-100.png",
+      "crop": [
+        100,
+        0,
+        1800,
+        400
+      ]
+    },
+    "pink": {
+      "hex": "#EE2069",
+      "rgb": [
+        238,
+        32,
+        105
+      ],
+      "modalCount": 8911,
+      "interiorPixels": 14301,
+      "frame": "frame-012.png",
+      "crop": [
+        200,
+        100,
+        1700,
+        650
+      ]
+    },
+    "cyan": {
+      "hex": "#2AD0FA",
+      "rgb": [
+        42,
+        208,
+        250
+      ],
+      "modalCount": 5096,
+      "interiorPixels": 6845,
+      "frame": "frame-102.png",
+      "crop": [
+        400,
+        350,
+        1400,
+        800
+      ]
+    }
+  },
+  "otherColors": "Other sidecar tokens are visually inferred targets; see ANALYSIS.md.",
+  "background": "background.png preserves the opening texture; animated grid motion is not captured by a still plate."
+}

@@ -14,7 +14,9 @@ use crate::python_runtime;
 use crate::recent_projects;
 
 mod api_evidence;
+mod visual_presets;
 pub use api_evidence::ApiPreparation;
+pub use visual_presets::list as list_visual_presets;
 
 const ARTIFACT_TYPES: [&str; 8] = [
     "intent-brief",
@@ -70,6 +72,15 @@ pub struct ArtifactRef {
     pub revision: u64,
     pub content_hash: String,
 }
+
+/// The approved project-wide educational plan (Decision 0035): the five project-scoped artifacts
+/// in `ARTIFACT_TYPES[..5]` order, frozen by exact revision and content hash.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EducationPackageRef {
+    pub task_id: String,
+    pub artifacts: Vec<ArtifactRef>,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SceneRecord {
@@ -122,6 +133,8 @@ pub struct ProjectDocument {
     pub template_library: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_style_charter: Option<ArtifactRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_education_package: Option<EducationPackageRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soundtrack: Option<ProjectSoundtrack>,
     pub scene_order: Vec<String>,
@@ -181,6 +194,9 @@ pub struct StartSceneTaskRequest {
     pub visual_focus_timestamps_ms: Option<Vec<u64>>,
     #[serde(default)]
     pub plan_mode: Option<bool>,
+    /// Plan the whole video once (Decision 0035) instead of one scene.
+    #[serde(default)]
+    pub project_plan: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -426,6 +442,7 @@ impl ProjectManager {
             },
             template_library: None,
             active_style_charter: None,
+            active_education_package: None,
             soundtrack: None,
             scene_order: vec![scene.id.clone()],
             scenes: vec![scene],
@@ -671,6 +688,7 @@ impl ProjectManager {
         let artifact: Value =
             serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)?;
         validate_project_style_revision(&artifact, reference)?;
+        visual_presets::verify_asset(self.root()?, &artifact["content"])?;
         Ok(artifact)
     }
 
@@ -729,6 +747,9 @@ impl ProjectManager {
         }
         for scene_id in &doc.scene_order {
             let scene = find_scene(doc, scene_id)?;
+            if let Some(reference) = &scene.style_charter_ref {
+                self.read_project_style(reference)?;
+            }
             let source = safe_join(root, &scene.code_path)?;
             let code = fs::read_to_string(&source).map_err(io_error)?;
             if sha256(code.as_bytes()) != scene.current_code_hash {
@@ -779,6 +800,9 @@ impl ProjectManager {
         class_name: &str,
     ) -> Result<String, String> {
         let scene = find_scene(self.document()?, scene_id)?;
+        if let Some(reference) = &scene.style_charter_ref {
+            self.read_project_style(reference)?;
+        }
         if scene.code_path != code_path || scene.class_name != class_name {
             return Err("Render target must match the saved scene metadata.".into());
         }
@@ -1440,9 +1464,18 @@ impl ProjectManager {
         if !matches!(operation.as_str(), "create" | "modify") {
             return Err("Scene task operation must be create or modify.".into());
         }
+        let project_plan = request.project_plan.unwrap_or(false);
+        if project_plan && operation != "create" {
+            return Err("A project plan can only be created, not modified.".into());
+        }
         let prompt = request.prompt.trim().to_owned();
         if prompt.is_empty() {
-            return Err("Describe the scene you want to create or modify.".into());
+            return Err(if project_plan {
+                "Describe the video you want to plan."
+            } else {
+                "Describe the scene you want to create or modify."
+            }
+            .into());
         }
         let model = request
             .model
@@ -1507,13 +1540,26 @@ impl ProjectManager {
             let duration = request
                 .duration_seconds
                 .ok_or("Create mode requires a duration.")?;
-            if ![5, 10, 15, 30, 45, 60].contains(&duration) {
+            if project_plan {
+                if !(30..=1800).contains(&duration) {
+                    return Err(
+                        "A project plan must cover between 30 seconds and 30 minutes.".into(),
+                    );
+                }
+            } else if ![5, 10, 15, 30, 45, 60].contains(&duration) {
                 return Err("Create duration must be 5, 10, 15, 30, 45, or 60 seconds.".into());
             }
             if request.target_scene_id.is_some() {
                 return Err("Create mode cannot reference an existing scene.".into());
             }
-            (format!("plan_{}_scene", task_id), duration as f64)
+            (
+                if project_plan {
+                    format!("plan_{}_project", task_id)
+                } else {
+                    format!("plan_{}_scene", task_id)
+                },
+                duration as f64,
+            )
         } else {
             if request.duration_seconds.is_some() {
                 return Err("Modify mode preserves the referenced scene duration.".into());
@@ -1637,7 +1683,11 @@ impl ProjectManager {
                 "Pinned Preview frames can only attach to a code-only scene follow-up.".into(),
             );
         }
-        let active_style_ref = self.document()?.active_style_charter.clone();
+        let active_style_ref = if project_plan {
+            None
+        } else {
+            self.document()?.active_style_charter.clone()
+        };
         let active_style = active_style_ref
             .as_ref()
             .map(|reference| self.read_project_style(reference))
@@ -1652,6 +1702,23 @@ impl ProjectManager {
             values.insert("style-charter".into(), artifact);
             values
         });
+        // Decision 0035: once the project owns an approved educational plan, a scene task
+        // inherits it and starts at its own production review.
+        let education_package = if project_plan {
+            None
+        } else {
+            self.document()?.active_education_package.clone()
+        };
+        if education_package.is_some() && latex_source_ref.is_some() {
+            return Err(
+                "Attach LaTeX sources to the project plan; scene chats reuse its approved sources."
+                    .into(),
+            );
+        }
+        let education_artifacts = education_package
+            .as_ref()
+            .map(|package| read_education_package(self.root()?, package))
+            .transpose()?;
         let mut source_entries = vec![json!({
             "sourceId": "source_prompt",
             "revision": 1,
@@ -1692,16 +1759,26 @@ impl ProjectManager {
             "retrievalEvidenceRefs": [],
             "content": source_content,
         });
-        initial_artifacts.insert("source-pack".into(), source_pack.clone());
         let plan_mode = request.plan_mode.unwrap_or(true);
+        let reuse_education = education_artifacts.is_some();
+        if let Some(artifacts) = education_artifacts {
+            for artifact in artifacts {
+                let kind = artifact["artifactType"].as_str().unwrap_or("").to_owned();
+                initial_artifacts.insert(kind, artifact);
+            }
+        } else {
+            initial_artifacts.insert("source-pack".into(), source_pack.clone());
+        }
         let initial_status = if latex_source_ref.is_some() {
             "preparingSources"
         } else if plan_mode {
             "planningInterview"
+        } else if reuse_education {
+            "planningProduction"
         } else {
             "planningEducational"
         };
-        let task = json!({
+        let mut task = json!({
             "schemaVersion": 5,
             "taskId": task_id,
             "runId": task_id,
@@ -1724,7 +1801,7 @@ impl ProjectManager {
             "createdAt": now,
             "updatedAt": now,
             "sessionId": Value::Null,
-            "approvalGates": {"educational": "pending", "production": "pending"},
+            "approvalGates": {"educational": if reuse_education { "approved" } else { "pending" }, "production": "pending"},
             "artifacts": initial_artifacts,
             "latestJobId": Value::Null,
             "latestProposal": Value::Null,
@@ -1735,6 +1812,16 @@ impl ProjectManager {
             "repairHistory": [],
             "diagnostics": []
         });
+        if project_plan {
+            task["workflowMode"] = Value::String("project-education".into());
+            task["presetSelectionRequired"] =
+                json!(self.document()?.active_style_charter.is_none());
+        }
+        if reuse_education {
+            task["educationMode"] = Value::String("reuse".into());
+            task["educationPackageRef"] =
+                serde_json::to_value(&education_package).map_err(io_error)?;
+        }
         let root = self.root()?.to_owned();
         let directory = root.join("planning/tasks").join(&task_id);
         fs::create_dir_all(directory.join("revisions")).map_err(io_error)?;
@@ -1744,10 +1831,12 @@ impl ProjectManager {
         fs::create_dir_all(directory.join("source-revisions")).map_err(io_error)?;
         fs::create_dir_all(directory.join("sources")).map_err(io_error)?;
         fs::create_dir_all(directory.join("retrieval-evidence")).map_err(io_error)?;
-        write_immutable_json(
-            &task_revision_path(&root, &task_id, &source_pack)?,
-            &source_pack,
-        )?;
+        if !reuse_education {
+            write_immutable_json(
+                &task_revision_path(&root, &task_id, &source_pack)?,
+                &source_pack,
+            )?;
+        }
         write_json_atomic(&directory.join("task.json"), &task)?;
         fs::create_dir_all(root.join("planning/tasks")).map_err(io_error)?;
         write_json_atomic(
@@ -1758,6 +1847,8 @@ impl ProjectManager {
             self.latex_retrieval_request(task["taskId"].as_str().unwrap())
         } else if plan_mode {
             self.scene_task_planning_request(task["taskId"].as_str().unwrap(), "interview", None)
+        } else if reuse_education {
+            self.scene_task_planning_request(task["taskId"].as_str().unwrap(), "production", None)
         } else {
             self.scene_task_planning_request(task["taskId"].as_str().unwrap(), "educational", None)
         }
@@ -2228,6 +2319,9 @@ impl ProjectManager {
             "targetSceneId": target,
             "durationSeconds": task["durationSeconds"],
             "prompt": if checkpoint == "production" { Value::String(String::new()) } else { task["prompt"].clone() },
+            "sceneRequest": if checkpoint != "educational" && task["educationMode"] == "reuse" { task["prompt"].clone() } else { Value::Null },
+            "planScope": if task["workflowMode"] == "project-education" { "project" } else { "scene" },
+            "educationMode": task.get("educationMode").cloned().unwrap_or(Value::Null),
             "model": task.get("model").cloned().unwrap_or_else(|| Value::String(DEFAULT_AI_MODEL.into())),
             "reasoningEffort": task.get("reasoningEffort").cloned().unwrap_or_else(|| Value::String(DEFAULT_REASONING_EFFORT.into())),
             "videoCategory": task["videoCategory"],
@@ -2241,7 +2335,21 @@ impl ProjectManager {
             "retrievalEvidenceRefs": evidence_refs,
             "frozenRetrievalEvidence": frozen_evidence,
             "currentScenes": current_scenes,
-            "currentArtifacts": if checkpoint == "educational" { vec![task["artifacts"]["source-pack"].clone()] } else { artifacts },
+            "currentArtifacts": if checkpoint == "educational" {
+                if task["workflowMode"] == "project-education" {
+                    // A revision of the project plan starts from what it already says.
+                    artifacts
+                        .into_iter()
+                        .filter(|artifact| {
+                            ARTIFACT_TYPES[..5].contains(&artifact["artifactType"].as_str().unwrap_or(""))
+                        })
+                        .collect()
+                } else {
+                    vec![task["artifacts"]["source-pack"].clone()]
+                }
+            } else {
+                artifacts
+            },
             "currentInterview": task.get("interview").cloned().unwrap_or(Value::Null),
             "authoritativeInterview": task.get("interview").cloned().unwrap_or(Value::Null),
             "interviewRound": interview_round,
@@ -2319,15 +2427,67 @@ impl ProjectManager {
         Ok(task)
     }
 
+    /// Promote a just-approved project plan's five artifacts to immutable project-scoped revisions
+    /// and make them the project's active educational package (mirrors `activate_project_style`).
+    fn activate_education_package(&mut self, task: &mut Value) -> Result<(), String> {
+        let task_id = task["taskId"].as_str().ok_or("Scene task ID is missing.")?;
+        let root = self.root()?.to_owned();
+        let mut references = Vec::with_capacity(5);
+        for kind in &ARTIFACT_TYPES[..5] {
+            let mut artifact = task
+                .pointer(&format!("/artifacts/{kind}"))
+                .cloned()
+                .ok_or_else(|| format!("The approved {kind} is unavailable."))?;
+            if artifact["status"] != "approved" {
+                return Err(format!(
+                    "The {kind} must be approved before it becomes the project plan."
+                ));
+            }
+            artifact["scope"] = Value::String("project".into());
+            let reference = artifact_ref(&artifact)?;
+            write_immutable_json(&education_revision_path(&root, kind, &reference), &artifact)?;
+            references.push(reference);
+        }
+        let package = EducationPackageRef {
+            task_id: task_id.to_owned(),
+            artifacts: references,
+        };
+        read_education_package(&root, &package)?;
+        write_json_atomic(
+            &root.join("planning/project-education/current.json"),
+            &serde_json::to_value(&package).map_err(io_error)?,
+        )?;
+        let previous = self.document()?.clone();
+        self.apply_selected_preset(task)?;
+        self.document_mut()?.active_education_package = Some(package);
+        if let Err(error) = self.persist() {
+            self.project = Some(previous);
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub fn approve_educational_task(&mut self, task_id: &str) -> Result<Value, String> {
         let mut task = self.read_scene_task(task_id)?;
         validate_reused_task_style(self.root()?, &task)?;
         if task["status"] != "waitingEducationalApproval" {
             return Err("The educational planning package is not ready for approval.".into());
         }
+        if task["workflowMode"] == "project-education" {
+            self.selected_preset_artifact(&task)?;
+        }
         approve_task_artifact_batch(self.root()?, &mut task, &ARTIFACT_TYPES[..5])?;
         write_task_approval(self.root()?, &task, "educational", &ARTIFACT_TYPES[..5])?;
         task["approvalGates"]["educational"] = Value::String("approved".into());
+        if task["workflowMode"] == "project-education" {
+            // Decision 0035: this approval activates the plan for the whole project. There is no
+            // production checkpoint behind it; each scene plans its own.
+            self.activate_education_package(&mut task)?;
+            task["status"] = Value::String("completed".into());
+            task["updatedAt"] = Value::String(timestamp());
+            write_scene_task(self.root()?, &task)?;
+            return Ok(json!({"deferred": true, "taskId": task_id}));
+        }
         task["approvalGates"]["production"] = Value::String("pending".into());
         task["status"] = Value::String("planningProduction".into());
         task["updatedAt"] = Value::String(timestamp());
@@ -2354,6 +2514,12 @@ impl ProjectManager {
             "production"
         };
         let mut task = self.read_scene_task(task_id)?;
+        if task["educationMode"] == "reuse" && from_index < 5 {
+            return Err(
+                "This scene reuses the project educational plan. Revise the project plan instead."
+                    .into(),
+            );
+        }
         validate_reused_task_style(self.root()?, &task)?;
         let mut artifacts = task["artifacts"].as_object().cloned().unwrap_or_default();
         for kind in ARTIFACT_TYPES.iter().skip(from_index) {
@@ -2442,10 +2608,26 @@ impl ProjectManager {
             interview["round"] = Value::Number(1.into());
         }
         task["interview"] = interview;
-        task["status"] = Value::String("planningEducational".into());
+        let reuse_education = task["educationMode"] == "reuse";
+        task["status"] = Value::String(
+            if reuse_education {
+                "planningProduction"
+            } else {
+                "planningEducational"
+            }
+            .into(),
+        );
         task["updatedAt"] = Value::String(timestamp());
         write_scene_task(self.root()?, &task)?;
-        self.scene_task_planning_request(task_id, "educational", None)
+        self.scene_task_planning_request(
+            task_id,
+            if reuse_education {
+                "production"
+            } else {
+                "educational"
+            },
+            None,
+        )
     }
 
     pub fn revise_scene_task_plan(&mut self, task_id: &str, text: &str) -> Result<Value, String> {
@@ -2454,12 +2636,17 @@ impl ProjectManager {
             return Err("Describe the plan change before regenerating.".into());
         }
         let mut task = self.read_scene_task(task_id)?;
-        if task["planMode"] != true {
+        let project_plan = task["workflowMode"] == "project-education";
+        if task["planMode"] != true && !project_plan {
             return Err("Turn on Plan mode to revise the typed plan from chat.".into());
         }
         let status = task["status"].as_str().unwrap_or("");
         let from = match status {
             "waitingEducationalApproval" => "intent-brief",
+            // The project plan stays editable after approval. The active package is untouched
+            // until the revised plan is approved, and scenes keep the revisions they were
+            // approved against.
+            "completed" if project_plan => "intent-brief",
             "waitingProductionApproval" if task["styleMode"] == "reuse" => "storyboard",
             "waitingProductionApproval" => "style-charter",
             _ => {
@@ -2540,7 +2727,12 @@ impl ProjectManager {
             task["styleCharterRef"] = serde_json::to_value(reference).map_err(io_error)?;
             self.persist()?;
         }
-        write_task_approval(self.root()?, &task, "production", &ARTIFACT_TYPES[5..])?;
+        let approval_set: &[&str] = if task["educationMode"] == "reuse" {
+            &ARTIFACT_TYPES[..]
+        } else {
+            &ARTIFACT_TYPES[5..]
+        };
+        write_task_approval(self.root()?, &task, "production", approval_set)?;
         task["approvalGates"]["production"] = Value::String("approved".into());
         task["status"] = Value::String("generatingCode".into());
         task["updatedAt"] = Value::String(timestamp());
@@ -2807,7 +2999,16 @@ impl ProjectManager {
                 class_name: Some(class_name),
             },
         )?;
-        let active_style = self.document()?.active_style_charter.clone();
+        let active_style = task
+            .get("styleCharterRef")
+            .filter(|value| !value.is_null())
+            .map(|value| serde_json::from_value::<ArtifactRef>(value.clone()).map_err(io_error))
+            .transpose()?
+            .or_else(|| {
+                self.document()
+                    .ok()
+                    .and_then(|doc| doc.active_style_charter.clone())
+            });
         find_scene_mut(self.document_mut()?, &scene_id)?.style_charter_ref = active_style;
         self.persist()?;
         task["latestProposal"]["status"] = Value::String("accepted".into());
@@ -3480,7 +3681,7 @@ impl ProjectManager {
     fn document_mut(&mut self) -> Result<&mut ProjectDocument, String> {
         self.project.as_mut().ok_or("No project is open.".into())
     }
-    fn snapshot(&self) -> Result<ProjectSnapshot, String> {
+    pub fn snapshot(&self) -> Result<ProjectSnapshot, String> {
         Ok(ProjectSnapshot {
             root_path: self.root()?.to_string_lossy().into_owned(),
             project: self.document()?.clone(),
@@ -3543,7 +3744,80 @@ fn validate_project_style_revision(
     validate_project_style_content(&artifact["content"])
 }
 
+fn education_revision_path(root: &Path, kind: &str, reference: &ArtifactRef) -> PathBuf {
+    root.join("planning/project-education/revisions")
+        .join(kind)
+        .join(&reference.artifact_id)
+        .join(format!("{:04}.json", reference.revision))
+}
+
+/// Read and verify the project's approved educational package: five immutable, approved,
+/// project-scoped revisions in `ARTIFACT_TYPES[..5]` order whose refs and hashes match the project.
+fn read_education_package(
+    root: &Path,
+    package: &EducationPackageRef,
+) -> Result<Vec<Value>, String> {
+    if package.artifacts.len() != 5 {
+        return Err("The project educational plan must reference exactly five artifacts.".into());
+    }
+    let mut artifacts = Vec::with_capacity(5);
+    for (kind, reference) in ARTIFACT_TYPES[..5].iter().zip(&package.artifacts) {
+        let artifact: Value = serde_json::from_str(
+            &fs::read_to_string(education_revision_path(root, kind, reference))
+                .map_err(io_error)?,
+        )
+        .map_err(io_error)?;
+        if artifact["schemaVersion"] != 3
+            || artifact["scope"] != "project"
+            || artifact["artifactType"] != *kind
+            || artifact["status"] != "approved"
+            || artifact["content"].as_object().is_none()
+        {
+            return Err(format!(
+                "The project educational plan revision for {kind} is invalid."
+            ));
+        }
+        if artifact_ref(&artifact)? != *reference {
+            return Err(format!(
+                "The project educational plan revision for {kind} does not match project metadata."
+            ));
+        }
+        let content = serde_json::to_vec(&artifact["content"]).map_err(io_error)?;
+        if artifact["contentHash"].as_str() != Some(&sha256(&content)) {
+            return Err(format!(
+                "The project educational plan content hash for {kind} is invalid."
+            ));
+        }
+        artifacts.push(artifact);
+    }
+    Ok(artifacts)
+}
+
+fn validate_reused_task_education(root: &Path, task: &Value) -> Result<(), String> {
+    if task["educationMode"] != "reuse" {
+        return Ok(());
+    }
+    let package: EducationPackageRef = serde_json::from_value(
+        task.get("educationPackageRef")
+            .cloned()
+            .ok_or("The reused project educational plan reference is missing.")?,
+    )
+    .map_err(io_error)?;
+    for (kind, authoritative) in ARTIFACT_TYPES[..5]
+        .iter()
+        .zip(read_education_package(root, &package)?)
+    {
+        if task.pointer(&format!("/artifacts/{kind}")) != Some(&authoritative) {
+            return Err(format!(
+                "The reused project educational plan does not match its immutable revision for {kind}."
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn validate_reused_task_style(root: &Path, task: &Value) -> Result<(), String> {
+    validate_reused_task_education(root, task)?;
     if task["styleMode"] != "reuse" {
         return Ok(());
     }
@@ -3560,6 +3834,7 @@ fn validate_reused_task_style(root: &Path, task: &Value) -> Result<(), String> {
     let authoritative: Value =
         serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)?;
     validate_project_style_revision(&authoritative, &reference)?;
+    visual_presets::verify_asset(root, &authoritative["content"])?;
     if task_style != &authoritative {
         return Err(
             "The reused project theme does not match its immutable project revision.".into(),
@@ -3949,10 +4224,9 @@ fn validate_task_chain(
         ) {
             return Err(format!("{kind} is stale and must be regenerated."));
         }
-        let is_reused_project_style = kind == "style-charter"
-            && artifact["scope"] == "project"
-            && artifact["taskId"].as_str() != Some(task_id);
-        if is_reused_project_style {
+        let is_reused_project_artifact =
+            artifact["scope"] == "project" && artifact["taskId"].as_str() != Some(task_id);
+        if is_reused_project_artifact {
             continue;
         }
         for dependency in artifact["upstreamArtifacts"]
@@ -4003,6 +4277,27 @@ fn commit_task_artifact_batch(
                 || artifact.get("revision") != authoritative.get("revision")
             {
                 return Err("The model did not return the exact authoritative source pack.".into());
+            }
+            // A source pack approved earlier descends from the previous intent brief. When a revised
+            // plan replaces that brief, the pack gets a new revision that points at the new one.
+            let authoritative = authoritative.clone();
+            if authoritative["upstreamArtifacts"]
+                .as_array()
+                .is_some_and(|upstream| !upstream.is_empty())
+            {
+                let mut refreshed = authoritative.clone();
+                rebind_task_upstream(&mut refreshed, &artifacts)?;
+                if refreshed["upstreamArtifacts"] != authoritative["upstreamArtifacts"] {
+                    refreshed["revision"] =
+                        Value::Number((authoritative["revision"].as_u64().unwrap_or(0) + 1).into());
+                    refreshed["status"] = Value::String("needs_review".into());
+                    validate_task_artifact_contract(&refreshed, &task_id, kind)?;
+                    pending.push((
+                        task_revision_path(root, &task_id, &refreshed)?,
+                        refreshed.clone(),
+                    ));
+                    artifacts.insert((*kind).to_owned(), refreshed);
+                }
             }
             continue;
         }
@@ -4699,6 +4994,7 @@ mod tests {
             latex_source_ref: None,
             visual_focus_timestamps_ms: None,
             plan_mode: Some(false),
+            project_plan: None,
         }
     }
 
@@ -4814,6 +5110,7 @@ mod tests {
                 latex_source_ref: None,
                 visual_focus_timestamps_ms: None,
                 plan_mode: Some(false),
+                project_plan: None,
             })
             .unwrap();
         assert_eq!(referenced_params["videoCategory"], "Math");
@@ -5299,6 +5596,306 @@ mod tests {
             validate_reused_task_style(manager.root().unwrap(), &tampered)
                 .unwrap_err()
                 .contains("immutable project revision")
+        );
+    }
+
+    #[test]
+    fn project_plan_activates_one_educational_package_that_scene_tasks_reuse() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Project plan")
+            .unwrap();
+        let project_id = snapshot.project.id.clone();
+
+        // A project plan covers the whole video, so it may exceed the 60 second scene limit.
+        let mut plan_request =
+            scene_task_request("create", "Teach Dijkstra in 3 minutes", Some(180), None);
+        plan_request.project_plan = Some(true);
+        let plan_params = manager.begin_scene_task(plan_request).unwrap();
+        assert_eq!(plan_params["checkpoint"], "educational");
+        assert_eq!(plan_params["planScope"], "project");
+        let plan_id = plan_params["taskId"].as_str().unwrap().to_owned();
+        let mut plan = manager.read_scene_task(&plan_id).unwrap();
+        assert_eq!(plan["workflowMode"], "project-education");
+        let mut too_long = scene_task_request("create", "Too long", Some(3600), None);
+        too_long.project_plan = Some(true);
+        assert!(manager.begin_scene_task(too_long).is_err());
+
+        let mut educational: Vec<Value> = ARTIFACT_TYPES[..5]
+            .iter()
+            .map(|kind| task_artifact(&project_id, kind, json!({"kind":kind})))
+            .collect();
+        educational[1] = plan["artifacts"]["source-pack"].clone();
+        commit_task_artifact_batch(
+            manager.root().unwrap(),
+            &mut plan,
+            &educational,
+            &ARTIFACT_TYPES[..5],
+        )
+        .unwrap();
+        plan["status"] = Value::String("waitingEducationalApproval".into());
+        write_scene_task(manager.root().unwrap(), &plan).unwrap();
+
+        // Approval activates the package and starts no further checkpoint.
+        assert!(manager
+            .approve_educational_task(&plan_id)
+            .unwrap_err()
+            .contains("Choose a visual preset"));
+        manager
+            .select_project_plan_preset(&plan_id, "fractions-dark")
+            .unwrap();
+        assert!(manager.document().unwrap().active_style_charter.is_none());
+        let outcome = manager.approve_educational_task(&plan_id).unwrap();
+        assert_eq!(outcome["deferred"], true);
+        let plan = manager.read_scene_task(&plan_id).unwrap();
+        assert_eq!(plan["status"], "completed");
+        let package = manager
+            .document()
+            .unwrap()
+            .active_education_package
+            .clone()
+            .unwrap();
+        assert_eq!(package.task_id, plan_id);
+        assert_eq!(package.artifacts.len(), 5);
+        let original_style = manager
+            .document()
+            .unwrap()
+            .active_style_charter
+            .clone()
+            .unwrap();
+        assert_eq!(
+            manager.project_style_state().unwrap()["active"]["content"]["visualPreset"]["id"],
+            "fractions-dark"
+        );
+
+        // A scene task now starts at its own production review and never re-plans education.
+        let params = manager
+            .begin_scene_task(scene_task_request(
+                "create",
+                "Show relaxing one edge",
+                Some(30),
+                None,
+            ))
+            .unwrap();
+        assert_eq!(params["checkpoint"], "production");
+        assert_eq!(params["educationMode"], "reuse");
+        assert_eq!(params["styleMode"], "reuse");
+        assert_eq!(
+            params["activeStyleCharter"]["content"]["visualPreset"]["id"],
+            "fractions-dark"
+        );
+        assert!(manager
+            .select_project_plan_preset(params["taskId"].as_str().unwrap(), "matter-light")
+            .is_err());
+        let frozen_style = params["activeStyleCharter"].clone();
+        manager
+            .select_project_plan_preset(&plan_id, "matter-light")
+            .unwrap();
+        manager.apply_project_plan_preset(&plan_id).unwrap();
+        assert_eq!(
+            manager
+                .document()
+                .unwrap()
+                .active_education_package
+                .as_ref(),
+            Some(&package)
+        );
+        assert_ne!(
+            manager.document().unwrap().active_style_charter.as_ref(),
+            Some(&original_style)
+        );
+        assert_eq!(params["activeStyleCharter"], frozen_style);
+        let reopened = ProjectManager::default().open(&snapshot.root_path).unwrap();
+        assert_eq!(
+            reopened.project.active_style_charter,
+            manager.document().unwrap().active_style_charter
+        );
+        let mut other = ProjectManager::default();
+        other
+            .create(temp.0.to_str().unwrap(), "Other project")
+            .unwrap();
+        assert!(other.document().unwrap().active_style_charter.is_none());
+        assert_eq!(params["sceneRequest"], "Show relaxing one edge");
+        assert_eq!(params["planScope"], "scene");
+        let scene_id = params["taskId"].as_str().unwrap().to_owned();
+        let mut scene = manager.read_scene_task(&scene_id).unwrap();
+        assert_eq!(scene["status"], "planningProduction");
+        assert_eq!(scene["approvalGates"]["educational"], "approved");
+        for kind in &ARTIFACT_TYPES[..5] {
+            assert_eq!(scene["artifacts"][*kind]["scope"], "project");
+            assert_eq!(scene["artifacts"][*kind]["status"], "approved");
+        }
+        assert_eq!(params["currentArtifacts"].as_array().unwrap().len(), 6);
+        validate_reused_task_style(manager.root().unwrap(), &scene).unwrap();
+        assert!(manager
+            .regenerate_scene_task(&scene_id, "intent-brief")
+            .unwrap_err()
+            .contains("project plan"));
+
+        // Production commits and approval freeze the project revisions alongside the scene's own.
+        let production: Vec<Value> = ARTIFACT_TYPES[5..]
+            .iter()
+            .map(|kind| task_artifact(&project_id, kind, json!({"kind":kind})))
+            .collect();
+        commit_task_artifact_batch(
+            manager.root().unwrap(),
+            &mut scene,
+            &production,
+            &ARTIFACT_TYPES[5..],
+        )
+        .unwrap();
+        approve_task_artifact_batch(manager.root().unwrap(), &mut scene, &ARTIFACT_TYPES[5..])
+            .unwrap();
+        assert_eq!(
+            scene["artifacts"]["storyboard"]["upstreamArtifacts"]
+                .as_array()
+                .unwrap()
+                .len(),
+            6
+        );
+
+        // The reused plan is immutable: any drift from the project revision is refused.
+        let mut tampered = scene.clone();
+        tampered["artifacts"]["curriculum"]["content"]["kind"] = Value::String("edited".into());
+        assert!(
+            validate_reused_task_style(manager.root().unwrap(), &tampered)
+                .unwrap_err()
+                .contains("immutable revision")
+        );
+
+        // Without LaTeX attachments allowed per scene, the plan owns its sources.
+        let mut with_latex = scene_task_request("create", "x", Some(30), None);
+        with_latex.latex_source_ref = serde_json::from_value(json!({
+            "sourceId":"source_1","title":"t","citationId":"SRC_1","checksum":"a".repeat(64),
+            "storedRelativePath":"assets/sources/t.tex","lineCount":1,"byteSize":1
+        }))
+        .ok();
+        if with_latex.latex_source_ref.is_some() {
+            assert!(manager.begin_scene_task(with_latex).is_err());
+        }
+    }
+
+    #[test]
+    fn approved_project_plan_is_revised_from_chat_without_disturbing_existing_scenes() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Revisable plan")
+            .unwrap();
+        let project_id = snapshot.project.id.clone();
+        let mut plan_request = scene_task_request("create", "Teach Dijkstra", Some(120), None);
+        plan_request.project_plan = Some(true);
+        let plan_id = manager.begin_scene_task(plan_request).unwrap()["taskId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let mut plan = manager.read_scene_task(&plan_id).unwrap();
+        // The project theme never rides along with a project plan.
+        assert!(plan["artifacts"].get("style-charter").is_none());
+        let mut educational: Vec<Value> = ARTIFACT_TYPES[..5]
+            .iter()
+            .map(|kind| task_artifact(&project_id, kind, json!({"kind":kind,"v":1})))
+            .collect();
+        educational[1] = plan["artifacts"]["source-pack"].clone();
+        commit_task_artifact_batch(
+            manager.root().unwrap(),
+            &mut plan,
+            &educational,
+            &ARTIFACT_TYPES[..5],
+        )
+        .unwrap();
+        plan["status"] = Value::String("waitingEducationalApproval".into());
+        write_scene_task(manager.root().unwrap(), &plan).unwrap();
+        manager
+            .select_project_plan_preset(&plan_id, "fractions-dark")
+            .unwrap();
+        manager.approve_educational_task(&plan_id).unwrap();
+        let first = manager
+            .document()
+            .unwrap()
+            .active_education_package
+            .clone()
+            .unwrap();
+
+        let scene_id = manager
+            .begin_scene_task(scene_task_request(
+                "create",
+                "Relax one edge",
+                Some(30),
+                None,
+            ))
+            .unwrap()["taskId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        // A chat message after approval regenerates from the plan's own previous revision...
+        let params = manager
+            .revise_scene_task_plan(&plan_id, "Add a section on negative weights")
+            .unwrap();
+        assert_eq!(params["checkpoint"], "educational");
+        let context = params["currentArtifacts"].as_array().unwrap();
+        assert_eq!(context.len(), 5);
+        assert!(context
+            .iter()
+            .any(|artifact| artifact["artifactType"] == "curriculum"
+                && artifact["status"] == "stale"));
+        // ...and nothing the project or an existing scene uses changes until it is approved.
+        assert_eq!(
+            manager
+                .document()
+                .unwrap()
+                .active_education_package
+                .as_ref(),
+            Some(&first)
+        );
+        let existing_scene = manager.read_scene_task(&scene_id).unwrap();
+        validate_reused_task_style(manager.root().unwrap(), &existing_scene).unwrap();
+
+        let mut plan = manager.read_scene_task(&plan_id).unwrap();
+        assert_eq!(plan["status"], "planningEducational");
+        let mut revised: Vec<Value> = ARTIFACT_TYPES[..5]
+            .iter()
+            .map(|kind| task_artifact(&project_id, kind, json!({"kind":kind,"v":2})))
+            .collect();
+        revised[1] = plan["artifacts"]["source-pack"].clone();
+        commit_task_artifact_batch(
+            manager.root().unwrap(),
+            &mut plan,
+            &revised,
+            &ARTIFACT_TYPES[..5],
+        )
+        .unwrap();
+        plan["status"] = Value::String("waitingEducationalApproval".into());
+        write_scene_task(manager.root().unwrap(), &plan).unwrap();
+        manager.approve_educational_task(&plan_id).unwrap();
+
+        let second = manager
+            .document()
+            .unwrap()
+            .active_education_package
+            .clone()
+            .unwrap();
+        assert_ne!(first, second);
+        assert!(second.artifacts[3].revision > first.artifacts[3].revision);
+        // The old revisions stay on disk, so the scene planned earlier still verifies, while a
+        // scene created now inherits the revised plan.
+        validate_reused_task_style(manager.root().unwrap(), &existing_scene).unwrap();
+        let newer = manager
+            .begin_scene_task(scene_task_request(
+                "create",
+                "Show negative weights",
+                Some(30),
+                None,
+            ))
+            .unwrap();
+        let newer = manager
+            .read_scene_task(newer["taskId"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(
+            newer["educationPackageRef"]["artifacts"][3]["revision"],
+            second.artifacts[3].revision
         );
     }
 

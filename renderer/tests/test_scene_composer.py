@@ -57,6 +57,17 @@ def params(*, repair_attempt: int = 0) -> dict[str, object]:
     return value
 
 
+def test_composer_inherits_exact_project_preset_on_followups_and_repairs():
+    preset = {"id":"matter-light", "backgroundPath":"assets/images/presets/matter-light/"+"a"*64+"/background.png", "renderRecipe":{"fonts":{"primaryFamily":"Times New Roman"}}, "generationRules":"Keep the approved graph paper."}
+    for attempt in (0, 1):
+        request = params(repair_attempt=attempt)
+        request["workflowMode"] = "code-follow-up"
+        request["currentArtifacts"][5].update({"artifactType":"style-charter", "content":{"visualPreset":preset}})
+        payload = json.loads(build_scene_code_prompt(request))
+        assert payload["projectVisualPreset"] == preset
+        assert any("relative to the render working directory" in rule for rule in payload["rules"])
+
+
 def output() -> dict[str, object]:
     return {
         "sourceCode": "from manim import *\n\nclass Generated(Scene):\n    def construct(self):\n        self.wait(30)\n",
@@ -69,7 +80,7 @@ def test_composer_prompt_requires_exact_approved_context_and_bounded_inputs() ->
     request = params()
     request.update({"videoCategory": "Math", "outputLanguage": "French"})
     payload = json.loads(build_scene_code_prompt(request))
-    assert payload["promptTemplateVersion"] == "phase7-v14-no-template-systems"
+    assert payload["promptTemplateVersion"] == "phase7-v16-project-preset"
     assert payload["sceneId"] == "scene_1"
     assert payload["durationSeconds"] == 30
     assert payload["videoCategory"] == "Math"
@@ -77,7 +88,7 @@ def test_composer_prompt_requires_exact_approved_context_and_bounded_inputs() ->
     assert any("learner-visible" in rule for rule in payload["rules"])
     assert "templateOrigin" not in payload
     assert "referenceTemplate" not in payload
-    assert PLANNING_PROMPT_VERSION == "phase5-v11-plan-mode"
+    assert PLANNING_PROMPT_VERSION == "phase5-v13-project-preset"
 
     invalid_language = params()
     invalid_language["outputLanguage"] = "Arabic"
@@ -307,7 +318,7 @@ def test_grounded_prompt_supplies_exactly_the_frozen_slices_and_no_ce_engine_rul
     use_gx(monkeypatch)
     request, evidence = grounded_params(tmp_path)
     payload = json.loads(build_scene_code_prompt(request))
-    assert payload["promptTemplateVersion"] == GX_PROMPT_VERSION == "phase7-v15-gx-api-grounded"
+    assert payload["promptTemplateVersion"] == GX_PROMPT_VERSION == "phase7-v17-gx-project-preset"
     assert "ManimGX 0.1.1" in payload["task"] and "0.22.0" not in payload["task"]
     assert payload["engine"] == {"engineId": "manimgx", "engineVersion": "0.1.1"}
     chunks = payload["apiContext"]["chunks"]
@@ -479,7 +490,7 @@ def test_proposal_schema_v2_branch_is_required_closed_and_v1_cannot_borrow_it(tm
     for mutate in (
         lambda d: d.__setitem__("apiCitations", []),
         lambda d: d.__setitem__("unknownField", 1),
-        lambda d: d["producer"].__setitem__("promptTemplateVersion", "phase7-v14-no-template-systems"),
+        lambda d: d["producer"].__setitem__("promptTemplateVersion", "phase7-v16-project-preset"),
         lambda d: d["engineIdentity"].__setitem__("engineId", "manim-ce"),
         lambda d: d["apiEvidenceRefs"].append({"bundleId": "evidence_" + "b" * 24, "contentHash": "b" * 64}),
     ):
