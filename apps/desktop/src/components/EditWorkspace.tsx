@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { describeFailureEvidence } from "../state/failureEvidence";
 import { open } from "@tauri-apps/plugin-dialog";
 import { ArrowUp, BrainCircuit, Check, ChevronLeft, ChevronRight, ClipboardList, Crosshair, FileText, LoaderCircle, PanelLeftOpen, PanelRightClose, PanelRightOpen, Paperclip, RotateCcw, SlidersHorizontal, Square, X, Zap } from "lucide-react";
-import { ENGINE_MODELS, engineForModel } from "../types/agent";
+import { ROLE_MODELS, engineOfModel, modelLabel as catalogModelLabel, modelShortLabel as modelShortLabel_ } from "../settings/modelCatalog";
 import type { AiModel, ApprovedLatexSourceRef, LatexAttachmentInspection, OutputLanguage, PlanningInterview, PlanningInterviewTopic, ReasoningEffort, RetrievalEvidence, SceneTask, StartSceneTaskRequest } from "../types/agent";
 import type { SceneSummary } from "../state/studioStore";
 import type { ProjectSoundtrack, SceneRecord, VideoCategory } from "../types/project";
@@ -55,13 +55,8 @@ const suggestedPrompts = [
 const suggestionPageCount = Math.ceil(suggestedPrompts.length / suggestionPageSize);
 const repairableCategories = new Set(["SYNTAX_ERROR","INVALID_SCENE_CLASS","SCENE_CLASS_NOT_FOUND","UNSAFE_CODE","REMOTE_ASSET","MISSING_ASSET","PYTHON_RUNTIME_ERROR","MANIM_RUNTIME_ERROR","LATEX_ERROR","TIMEOUT"]);
 type ComposerModel = AiModel;
-const composerModelLabels: Record<ComposerModel, [string, string]> = {
-  "gpt-6.1-sol": ["GPT-6.1 Sol", "Sol 6.1"],
-  "gpt-5.6-sol": ["GPT-5.6 Sol", "Sol"], "gpt-5.6-terra": ["GPT-5.6 Terra", "Terra"],
-  "claude-sonnet": ["Claude Sonnet", "Sonnet"], "claude-opus": ["Claude Opus", "Opus"],
-};
-const modelLabel = (model:ComposerModel) => composerModelLabels[model][0];
-const modelShortLabel = (model:ComposerModel) => composerModelLabels[model][1];
+const modelLabel = (model:ComposerModel) => catalogModelLabel(model);
+const modelShortLabel = (model:ComposerModel) => modelShortLabel_(model);
 const timestampLabel = (timestampMs:number) => `${Math.floor(timestampMs/60000).toString().padStart(2,"0")}:${((timestampMs%60000)/1000).toFixed(3).padStart(6,"0")}`;
 const maxPinnedFrames = 2;
 
@@ -69,7 +64,7 @@ interface LegacyPlanning { run: Record<string, unknown>; prompt: string; }
 interface Props {
   projectOpen: boolean; scenes: SceneSummary[]; activeTask: SceneTask | null; sceneTaskHistory?: SceneTask[]; legacyOpen: boolean; legacyPlanning: LegacyPlanning | null;
   sidebarOpen?: boolean; previewOpen?: boolean; onToggleSidebar?: () => void; onTogglePreview?: () => void;
-  defaultModel?: AiModel; defaultReasoningEffort?: ReasoningEffort;
+  defaultModel?: AiModel; defaultCompositionModel?: AiModel; defaultReasoningEffort?: ReasoningEffort;
   seedPrompt?: string; sceneSessionId?: string | null; runningTaskId: string | null; status: string; reasoningTrace?: string[]; renderActive: boolean; renderPercentage: number | null; renderElapsedMs: number; currentPreviewTimeSeconds?:number;
   onStart: (request: StartSceneTaskRequest) => Promise<void>;
   onAnswerInterview?: (taskId: string, text: string, questionId?: string) => Promise<void>;
@@ -90,7 +85,7 @@ export function EditWorkspace(props: Props) {
   const [duration, setDuration] = useState<(typeof durations)[number]>(30);
   const [videoCategory,setVideoCategory] = useState<VideoCategory>("General");
   const [outputLanguage,setOutputLanguage] = useState<OutputLanguage>("French");
-  const engineModels = ENGINE_MODELS[engineForModel(props.defaultModel ?? "gpt-6.1-sol")];
+  const engineModels = ROLE_MODELS[engineOfModel(props.defaultModel ?? "gpt-6.1-sol")].planning;
   const [model,setModel] = useState<ComposerModel>(props.defaultModel ?? "gpt-6.1-sol");
   const [pinnedTimestampsMs,setPinnedTimestampsMs] = useState<number[]>([]);
   const [reasoningEffort,setReasoningEffort] = useState<ReasoningEffort>(props.defaultReasoningEffort ?? "medium");
@@ -191,7 +186,7 @@ export function EditWorkspace(props: Props) {
       setPrompt("");
       return;
     }
-    await props.onStart(operation === "create" ? {operation,prompt:promptForTask,durationSeconds:duration,videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,model,reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{})} : {operation,prompt:promptForTask,targetSceneId,videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,model,reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{}),...(pinnedTimestampsMs.length?{visualFocusTimestampsMs:pinnedTimestampsMs}:{})});
+    await props.onStart(operation === "create" ? {operation,prompt:promptForTask,durationSeconds:duration,videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,model,...(props.defaultCompositionModel&&engineOfModel(props.defaultCompositionModel)===engineOfModel(model)?{compositionModel:props.defaultCompositionModel}:{}),reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{})} : {operation,prompt:promptForTask,targetSceneId,videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,model,...(props.defaultCompositionModel&&engineOfModel(props.defaultCompositionModel)===engineOfModel(model)?{compositionModel:props.defaultCompositionModel}:{}),reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{}),...(pinnedTimestampsMs.length?{visualFocusTimestampsMs:pinnedTimestampsMs}:{})});
     setPrompt(""); setLatexSourceRef(null); setPendingLatex(null); setPinnedTimestampsMs([]);
   });
   const cycleModel = () => setModel((current) => {
