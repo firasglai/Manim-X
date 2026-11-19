@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { AgentStatus, AppSettings, ApprovedLatexSourceRef, CodexDoctor, EngineDoctor, DependencyReport, PythonRuntimeStatus, RuntimeSetupEvent, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, SequencePreviewEvent, StartSceneTaskRequest } from "../types/agent";
+import type { AgentStatus, AppSettings, ApprovedLatexSourceRef, CodexDoctor, EngineDoctor, DependencyReport, PythonRuntimeStatus, RuntimeSetupEvent, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RejectedSceneCode, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, SequencePreviewEvent, StartSceneTaskRequest } from "../types/agent";
 import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, ProjectStyleContent, ProjectStyleState, RenderRecordRequest, RenderSettings, SceneUpdate, StyleExportAcknowledgement } from "../types/project";
 
 export function isDesktopRuntime(): boolean { return "__TAURI_INTERNALS__" in window; }
@@ -59,6 +59,15 @@ export async function regenerateSceneTask(taskId: string, fromArtifactType: stri
 export async function acceptSceneCodeProposal(taskId: string): Promise<{snapshot: ProjectSnapshot; task: SceneTask; renderJob: {jobId: string; sceneId: string}}> { return invoke("accept_scene_code_proposal", {taskId}); }
 export async function rejectSceneCodeProposal(taskId: string): Promise<SceneTask> { return invoke("reject_scene_code_proposal", {taskId}); }
 export async function repairSceneCode(taskId: string): Promise<SceneTaskJobResult> { return invoke("repair_scene_code", {taskId}); }
+/**
+ * Manual "Fix with AI" for scene code rejected before any render (FR-074, FR-127, Decision 0050). It names the
+ * task, the failed job and the rejected attempt by ID, plus an optional free-text note; the host re-reads its own
+ * copy of the source, so no code or path ever leaves the UI. Not the post-render {@link repairSceneCode}.
+ */
+export async function fixRejectedSceneCode(taskId: string, jobId: string, attempt: number, note?: string): Promise<SceneTaskJobResult> {
+  const trimmed = note?.trim();
+  return invoke("fix_rejected_scene_code", { taskId, jobId, attempt, ...(trimmed ? { note: trimmed } : {}) });
+}
 export async function retrySceneTaskRender(taskId: string): Promise<{task: SceneTask; renderJob: {jobId: string; sceneId?: string}}> { return invoke("retry_scene_task_render", {taskId}); }
 export async function revealExport(exportId:string):Promise<void> { await invoke("reveal_export", {exportId}); }
 export async function downloadScenePreview(sceneId:string,destinationPath:string):Promise<void> { await invoke("download_scene_preview", {sceneId,destinationPath}); }
@@ -91,6 +100,8 @@ export async function duplicateScene(sceneId: string): Promise<ProjectSnapshot> 
 export async function deleteScene(sceneId: string): Promise<ProjectSnapshot> { return invoke("delete_scene", { sceneId }); }
 export async function reorderScenes(sceneOrder: string[]): Promise<ProjectSnapshot> { return invoke("reorder_scenes", { sceneOrder }); }
 export async function readSceneCode(sceneId: string): Promise<string> { return invoke("read_scene_code", { sceneId }); }
+/** Rejected (never applied) model code kept as evidence for a failed or cancelled scene task. Takes the task ID only; the host resolves the job and file. */
+export async function readRejectedSceneCode(taskId: string): Promise<RejectedSceneCode | null> { return invoke("read_rejected_scene_code", { taskId }); }
 export async function writeSceneCode(sceneId: string, code: string): Promise<ProjectSnapshot> { return invoke("write_scene_code", { sceneId, code }); }
 export async function detectSceneClasses(code: string): Promise<{ classes: string[]; syntaxError: { message: string; line: number | null; column: number | null } | null }> { return invoke("detect_scene_classes", { code }); }
 export async function validatePlanningArtifact(artifact: Record<string, unknown>): Promise<{ valid: boolean; errors: Array<{path:string;message:string}> }> { return invoke("validate_planning_artifact", { artifact }); }

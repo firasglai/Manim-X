@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Check, ChevronDown, GraduationCap, Clapperboard } from "lucide-react";
+import { ChevronDown, GraduationCap, Clapperboard } from "lucide-react";
 import type { RetrievalEvidence, SceneTask } from "../types/agent";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,15 +17,15 @@ const productionArtifacts = ["style-charter", "storyboard", "scene-spec"];
 function MetaTile({ label, children }: { label: string; children: ReactNode }) {
   if (!children) return null;
   return (
-    <div className="min-w-0 rounded-md border border-solid border-line bg-surface-2/70 px-2.5 py-2">
-      <div className="text-[9px] font-medium uppercase tracking-[0.06em] text-subtle">{label}</div>
-      <div className="mt-1 text-[11px] leading-4 text-foreground">{children}</div>
+    <div className="min-w-0 rounded-lg border border-solid border-line bg-surface-2/50 px-3 py-2">
+      <div className="text-[10px] font-medium uppercase tracking-[0.06em] text-subtle">{label}</div>
+      <div className="mt-1 text-[12px] leading-4 text-foreground">{children}</div>
     </div>
   );
 }
 
 function SectionLabel({ children }: { children: ReactNode }) {
-  return <div className="text-[9px] font-medium uppercase tracking-[0.06em] text-subtle">{children}</div>;
+  return <div className="text-[10px] font-medium uppercase tracking-[0.06em] text-subtle">{children}</div>;
 }
 
 function ReviewShell({
@@ -43,18 +43,15 @@ function ReviewShell({
 }) {
   return (
     <Card className="plan-review-card overflow-hidden bg-surface" data-evs-theme="dark">
-      <CardHeader className="bg-surface-2/40">
+      <CardHeader>
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-solid border-line bg-surface text-accent">{icon}</span>
           <CardTitle>{title}</CardTitle>
         </div>
         {approved ? (
-          <Badge variant="ok" className="shrink-0 gap-1">
-            <Check size={11} aria-hidden />
-            Approved
-          </Badge>
+          <Badge variant="ok" dot className="shrink-0">Approved</Badge>
         ) : (
-          <Badge variant="warn" className="shrink-0">Needs review</Badge>
+          <Badge variant="warn" dot className="shrink-0">Needs review</Badge>
         )}
       </CardHeader>
       <CardContent>{children}</CardContent>
@@ -147,7 +144,7 @@ export function EducationalReviewCard({
 
       <div className="grid gap-1.5">
         <SectionLabel>Objective</SectionLabel>
-        <p className="m-0 rounded-md border border-solid border-line bg-background/40 px-2.5 py-2 text-[11px] leading-4 text-foreground">{objective}</p>
+        <p className="m-0 rounded-lg border border-solid border-line bg-background/40 px-3 py-2 text-[12px] leading-[1.55] text-foreground">{objective}</p>
       </div>
 
       {assumptions.length > 0 && (

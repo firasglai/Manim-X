@@ -30,17 +30,18 @@ describe("project AI chat", () => {
   it("shows category, language, and timer in the new-scene planning options", () => {
     render(<EditWorkspace {...baseProps}/>);
     fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
-    expect(screen.getByRole("button",{name:"30s"})).toHaveClass("is-active");
-    expect(screen.getByText("Timer")).toBeInTheDocument();
     expect(screen.getByText("Language")).toBeInTheDocument();
-    expect(screen.getByRole("button",{name:"French"})).toHaveAttribute("aria-pressed","true");
-    expect(screen.getByRole("button",{name:"English"})).toHaveAttribute("aria-pressed","false");
+    expect(screen.getByRole("radio",{name:"French"})).toBeChecked();
+    expect(screen.getByRole("radio",{name:"English"})).not.toBeChecked();
+    fireEvent.click(screen.getByRole("button",{name:"Timer: 30s"}));
+    expect(screen.getByRole("radio",{name:"30s"})).toBeChecked();
+    expect(screen.getByText("Timer")).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Create"})).not.toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Modify"})).not.toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Start scene task"})).toBeDisabled();
     expect(screen.queryByLabelText(/notes/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Toggle plan mode"})).toHaveAttribute("aria-pressed","true");
-    expect(screen.getByRole("button",{name:"Model: GPT-6.1 Sol"})).toBeInTheDocument();
+    expect(screen.getByRole("combobox",{name:"Model: GPT-6.1 Sol"})).toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Reasoning effort: Medium"})).toBeInTheDocument();
   });
 
@@ -59,9 +60,13 @@ describe("project AI chat", () => {
     const onStart=vi.fn(async()=>{});
     render(<EditWorkspace {...baseProps} onStart={onStart} defaultModel="claude-haiku-5-5" defaultCompositionModel="claude-opus-5-5" defaultReasoningEffort="low"/>);
     expect(screen.getByRole("button",{name:"Reasoning effort: Low"})).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button",{name:"Model: Claude Haiku 5.5"}));
-    fireEvent.click(screen.getByRole("button",{name:"Model: Claude Sonnet 5.5"}));
-    expect(screen.queryByRole("button",{name:/GPT-5\.6/})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("combobox",{name:"Model: Claude Haiku 5.5"}));
+    expect(screen.queryByRole("option",{name:/GPT/})).not.toBeInTheDocument();
+    expect(screen.getAllByRole("option").map((item)=>item.textContent)).toEqual(["Claude Haiku 5.5","Claude Sonnet 5.5"]);
+    fireEvent.click(screen.getByRole("option",{name:"Claude Sonnet 5.5"}));
+    expect(screen.getByRole("combobox",{name:"Model: Claude Sonnet 5.5"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("combobox",{name:"Model: Claude Sonnet 5.5"}));
+    fireEvent.click(screen.getByRole("option",{name:"Claude Haiku 5.5"}));
     fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Explain limits"}});
     fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({model:"claude-haiku-5-5",compositionModel:"claude-opus-5-5",reasoningEffort:"low"}));
@@ -72,7 +77,7 @@ describe("project AI chat", () => {
     const proposal={proposalId:"proposal_1",rootProposalId:"proposal_1",taskId:"task_1",projectId:"project_1",sceneId:"scene_1",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"class ExistingScene(Scene): pass",className:"ExistingScene",summary:"Accepted",assumptions:[],attempt:0,status:"accepted" as const};
     const completed:SceneTask={...task,schemaVersion:4,operation:"modify",targetSceneId:"scene_1",status:"completed",approvalGates:{educational:"approved",production:"approved"},latestProposal:proposal};
     const view = render(<EditWorkspace {...baseProps} activeTask={completed} currentPreviewTimeSeconds={4.25} onStart={onStart}/>);
-    expect(screen.getByRole("button",{name:"Model: GPT-6.1 Sol"})).toBeInTheDocument();
+    expect(screen.getByRole("combobox",{name:"Model: GPT-6.1 Sol"})).toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Pin current preview frame"})).toBeEnabled();
     fireEvent.click(screen.getByRole("button",{name:"Pin current preview frame"}));
     expect(screen.getByText("00:04.250")).toBeInTheDocument();
@@ -121,11 +126,12 @@ describe("project AI chat", () => {
     const completedTask:SceneTask={...task,operation:"modify",targetSceneId:"scene_1",status:"completed",approvalGates:{educational:"approved",production:"approved"}};
     const view = render(<EditWorkspace {...baseProps} activeTask={completedTask} sceneSessionId="scene_1" onStart={onStart}/>);
     fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
-    expect(screen.getByText("12s")).toBeInTheDocument();
-    expect(screen.getByText("kept from this scene")).toBeInTheDocument();
     expect(screen.getByText("Code-only follow-up")).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Toggle plan mode"})).not.toBeInTheDocument();
     expect(screen.getByText("English (kept)")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Timer: 12s"}));
+    expect(screen.getByText("12s")).toBeInTheDocument();
+    expect(screen.getByText("kept from this scene")).toBeInTheDocument();
     expect(screen.queryByLabelText("Video category")).not.toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Attach LaTeX source"})).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Attach scene")).not.toBeInTheDocument();
@@ -537,8 +543,8 @@ describe("project-wide educational plan (Decision 0035)", () => {
     const onStart=vi.fn(async()=>{});
     render(<EditWorkspace {...baseProps} projectPlanMode onStart={onStart}/>);
     expect(screen.getByText("Plan the whole video")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
-    fireEvent.click(screen.getByRole("button",{name:"3 min"}));
+    fireEvent.click(screen.getByRole("button",{name:/^Timer:/}));
+    fireEvent.click(screen.getByRole("radio",{name:"3 min"}));
     fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Teach Dijkstra"}});
     fireEvent.click(screen.getByRole("button",{name:"Start project plan"}));
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({operation:"create",projectPlan:true,durationSeconds:180}));

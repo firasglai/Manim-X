@@ -43,7 +43,7 @@ describe("Academia Studio workflow", () => {
     fireEvent.click(screen.getByRole("button",{name:"Lancer un projectile et décomposer son mouvement"}));
     expect(screen.getByRole("textbox",{name:"Scene task prompt"})).toHaveValue("Lancer un projectile et décomposer son mouvement");
     expect(screen.getByRole("button",{name:"Attach LaTeX source"})).toBeInTheDocument();
-    expect(screen.getByRole("button",{name:"Model: GPT-6.1 Sol"})).toBeInTheDocument();
+    expect(screen.getByRole("combobox",{name:"Model: GPT-6.1 Sol"})).toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Reasoning effort: Medium"})).toBeInTheDocument();
     expect((screen.getByRole("textbox",{name:"Manim code editor"}) as HTMLTextAreaElement).value).toContain("class GenScene");
     expect(screen.queryByLabelText("Timeline playhead")).not.toBeInTheDocument();

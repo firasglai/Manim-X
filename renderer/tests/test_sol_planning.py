@@ -939,7 +939,7 @@ def test_a_grounded_code_job_records_its_bundle_launches_one_child_with_the_gx_c
     call = harness.engine_calls[0]
     assert call["schema"].name == "scene-code-output.gx.schema.json" and "apiCitations" in json.loads(call["schemaText"])["required"]
     prompt = json.loads(call["prompt"])
-    assert prompt["promptTemplateVersion"] == "phase7-v17-gx-project-preset" and prompt["apiContext"]["bundleId"] == evidence["bundleId"]
+    assert prompt["promptTemplateVersion"] == "phase7-v19-gx-import-allowlist" and prompt["apiContext"]["bundleId"] == evidence["bundleId"]
     execution = outcome["execution"]
     assert execution["status"] == "waitingApproval"
     assert execution["apiEvidenceRefs"] == [{"bundleId": evidence["bundleId"], "contentHash": evidence["contentHash"]}]
@@ -1015,7 +1015,7 @@ def test_ce_code_jobs_are_unchanged_and_carry_no_api_fields(tmp_path, monkeypatc
     outcome = harness.run(request, "job_ce")
     assert outcome["execution"]["status"] == "waitingApproval" and "apiEvidenceRefs" not in outcome["execution"]
     assert harness.engine_calls[0]["schema"].name == "scene-code-output.schema.json"
-    assert json.loads(harness.engine_calls[0]["prompt"])["promptTemplateVersion"] == "phase7-v16-project-preset"
+    assert json.loads(harness.engine_calls[0]["prompt"])["promptTemplateVersion"] == "phase7-v18-import-allowlist"
     assert outcome["proposal"]["schemaVersion"] == 1 and outcome["execution"]["inputHash"] == sol_module.canonical_hash({k: v for k, v in request.items()})
 
 

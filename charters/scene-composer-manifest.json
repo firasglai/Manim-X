@@ -5,7 +5,7 @@
     "document":  "07-manim-scene-composer.md",
     "version":  16,
     "documentHash":  "c7a4b69e681a2b9b39d51b7e3612f43a74eee4313c0efba96c47974e29150722",
-    "promptTemplateVersion":  "phase7-v16-project-preset",
+    "promptTemplateVersion":  "phase7-v18-import-allowlist",
     "inputArtifactTypes":  [
                                "intent-brief",
                                "source-pack",

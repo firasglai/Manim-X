@@ -219,6 +219,35 @@
                                                               "null"
                                                           ]
                                              },
+                       "lastFailedJobId": {
+                           "description": "The planning job that last failed or was cancelled for this task (Decision 0050, FR-127). It is the only key the host uses to locate that job's rejected-proposal.json evidence; absent on tasks that never failed a planning job or that predate it.",
+                           "type": ["string", "null"],
+                           "pattern": "^planning_[A-Za-z0-9_]+$"
+                       },
+                       "manualFixAttempts": {
+                           "description": "How many times the user asked AI to fix this task's rejected scene code (Decision 0050, FR-074, PRD 22.4). Enforced by the host at three; absent on tasks that never used it.",
+                           "type": "integer",
+                           "minimum": 0,
+                           "maximum": 3
+                       },
+                       "manualFixes": {
+                           "description": "One source-free record per manual fix, shown in the scene chat. The rejected source itself is never stored here; the host re-reads it from the failed job's rejected-proposal.json.",
+                           "type": "array",
+                           "maxItems": 3,
+                           "items": {
+                               "type": "object",
+                               "required": ["requestedAt", "fromJobId", "attempt", "summary", "rejectedSourceHashes"],
+                               "properties": {
+                                   "requestedAt": { "type": "string" },
+                                   "fromJobId": { "type": "string", "pattern": "^planning_[A-Za-z0-9_]+$" },
+                                   "attempt": { "type": "integer", "minimum": 0, "maximum": 2 },
+                                   "summary": { "type": "string", "maxLength": 600 },
+                                   "note": { "type": "string", "maxLength": 2000 },
+                                   "rejectedSourceHashes": { "type": "array", "maxItems": 40, "items": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+                               },
+                               "additionalProperties": false
+                           }
+                       },
                        "repairAttempts":  {
                                               "type":  "integer",
                                               "minimum":  0,

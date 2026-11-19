@@ -9,6 +9,7 @@ import { SequencePreviewPanel } from "./components/SequencePreviewPanel";
 import { EditWorkspace } from "./components/EditWorkspace";
 import { FinalVideoPreview } from "./components/FinalVideoPreview";
 import { ManimCodePanel } from "./components/ManimCodePanel";
+import { useRejectedSceneCode } from "./hooks/useRejectedSceneCode";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { ProjectSidebar } from "./components/ProjectSidebar";
 import { SequenceWorkspace } from "./components/SequenceWorkspace";
@@ -28,11 +29,12 @@ import type { ProjectSnapshot, ProjectStyleState } from "./types/project";
 import { normalizeSettings } from "./settings/modelCatalog";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
-import type { AiModel, AppSettings, CodexDoctor, EngineDoctor, PlanningExecution, SceneTask, StartSceneTaskRequest } from "./types/agent";
+import { MAX_MANUAL_FIX_ATTEMPTS, type AiModel, type AppSettings, type CodexDoctor, type EngineDoctor, type PlanningExecution, type SceneTask, type StartSceneTaskRequest } from "./types/agent";
+import type { FixWithAiPayload } from "./components/RejectedCodeView";
 import {
   acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, attachProjectSoundtrack, cancelExport, cancelPlanningJob, cancelRender, checkClaudeCode, checkCodex, getAppSettings, updateAppSettings, clearProjectSoundtrack, createProject, deleteScene, exportScenePreviewToProject, exportProject, getPlanningExecution, probeModelHealth, revealProjectPath,
   getProjectStyle, selectProjectPlanPreset, applyProjectPlanPreset, isDesktopRuntime, listenToExportEvents, listenToRenderEvents, listenToSequencePreviewEvents, listExportHistory, listRecentProjects, removeProjectFromRecents, renderScene, renderSequencePreview,
-  deleteSceneTask, listSceneTasks, listenToPlanningEvents, localMediaUrl, openProject, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, repairSceneCode, retrySceneTaskRender,
+  deleteSceneTask, listSceneTasks, listenToPlanningEvents, localMediaUrl, openProject, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, repairSceneCode, fixRejectedSceneCode, retrySceneTaskRender,
   reorderScenes, saveProject, setCoveragePolicy, setSceneSlotStart, setSceneTransition, setSoundtrackOffset, startSceneTask, answerSceneTaskInterview, finishSceneTaskInterview, reviseSceneTaskPlan, updateRenderSettings, updateScene, writeSceneCode, revealExport,
 } from "./services/tauriCommands";
 
@@ -52,7 +54,9 @@ const setNotice = (message: string | null, kind: "success" | "error" | "info" = 
   else toast(message);
 };
 
-const planningStageLabel = (stage: string | undefined) => ({
+const planningStageLabel = (stage: string | undefined, result?: { attempt?: number; maxAttempts?: number }) => stage === "auto-repair"
+  ? `Fixing validation error — attempt ${result?.attempt ?? 1}/${result?.maxAttempts ?? 2}`
+  : ({
   "interview-reasoning": "Asking what the scene should teach and how it should move",
   "interview-validating": "Checking the interview questions",
   interview: "Preparing plan questions",
@@ -110,6 +114,12 @@ export default function App() {
   });
   const active = studio.scenes.find((scene) => scene.id === studio.activeSceneId) ?? studio.scenes[0];
   const activeTask = sceneTasks.find((task) => task.taskId === activeTaskId) ?? null;
+  // The task whose failure explains the scene code on screen: the open chat task when it targets this scene, otherwise the scene's latest.
+  const codeTask = active ? (activeTask?.targetSceneId === active.id ? activeTask : sceneTasks.filter((task) => task.targetSceneId === active.id).sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0] ?? null) : null;
+  const rejectedCode = useRejectedSceneCode(codeTask);
+  // Manual "Fix with AI" (Decision 0050): offered only while the scene has rejected-code evidence, no AI job is running and the per-task limit is not spent.
+  const fixesLeft = Math.max(0, MAX_MANUAL_FIX_ATTEMPTS - (codeTask?.manualFixAttempts ?? 0));
+  const canFixRejected = Boolean(rejectedCode && codeTask && !planningJobId && fixesLeft > 0);
   // Decision 0035: the whole-video plan is a task of its own, shown beside the scene chats, never inside one.
   const latestProjectPlanTask = sceneTasks.filter((task) => task.workflowMode === "project-education").sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0] ?? null;
   const projectPlanStatus: "none" | "working" | "review" | "approved" = project?.project.activeEducationPackage
@@ -173,7 +183,7 @@ export default function App() {
       const jobId = event.result?.jobId;
       if (jobId) setPlanningJobId(jobId);
       if (event.result?.runId?.startsWith("task_")) setActivePlanningTaskId(event.result.runId);
-      const nextStatus = event.event === "stage" ? planningStageLabel(event.result?.stage)
+      const nextStatus = event.event === "stage" ? planningStageLabel(event.result?.stage, event.result)
         : event.event === "started" || event.event === "queued" ? "Starting AI task"
           : event.event;
       setPlanningStatus(nextStatus);
@@ -585,6 +595,13 @@ export default function App() {
     setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
     setActivePlanningTaskId(taskId); setPlanningJobId(result.job.jobId); setPlanningStatus("Generating reviewed repair proposal");
   };
+  const fixRejectedCode = async (payload: FixWithAiPayload, note?: string) => {
+    const result = await fixRejectedSceneCode(payload.taskId, payload.jobId, payload.attempt, note);
+    if (!result.job) throw new Error("The AI fix did not start.");
+    setSceneTasks((tasks) => tasks.map((task) => task.taskId === payload.taskId ? result.task : task));
+    setActiveTaskId(payload.taskId); setActivePlanningTaskId(payload.taskId); setPlanningJobId(result.job.jobId);
+    setPlanningStatus("Fixing the rejected Manim code"); setPlanningTrace(["Fixing the rejected Manim code"]);
+  };
   const retryTaskRender = async (taskId: string) => {
     const result = await retrySceneTaskRender(taskId);
     setFinalVideoOpen(false); playback.markOutdated();
@@ -940,6 +957,8 @@ export default function App() {
             onAccept={acceptProposal}
             onReject={rejectProposal}
             onRepair={repairProposal}
+            rejectedCode={rejectedCode}
+            onFixRejected={fixRejectedCode}
             onRetryRender={retryTaskRender}
             projectRootPath={project?.rootPath ?? null}
             onRegenerate={regenerateStage}
@@ -974,7 +993,9 @@ export default function App() {
               onCancel={() => render.activeJobId && void cancelRender(render.activeJobId)}
               onPlaybackError={(message) => setNotice(message, "error")}
             />}
-          <ManimCodePanel scene={active} proposedCode={activeTask?.status === "waitingCodeReview" ? activeTask.latestProposal?.sourceCode : null} switching={sceneSwitching}/>
+          <ManimCodePanel scene={active} proposedCode={activeTask?.status === "waitingCodeReview" ? activeTask.latestProposal?.sourceCode : null} switching={sceneSwitching} rejectedCode={rejectedCode} fixesLeft={fixesLeft}
+            onFixWithAi={canFixRejected ? (payload) => { void fixRejectedCode(payload).catch((error) => setNotice(error instanceof Error ? error.message : String(error), "error")); } : undefined}
+            fixUnavailableReason={rejectedCode && fixesLeft === 0 ? `AI fix limit reached (${MAX_MANUAL_FIX_ATTEMPTS} of ${MAX_MANUAL_FIX_ATTEMPTS}). Edit the code yourself or start a new request.` : undefined}/>
         </aside>}
       </div>
 

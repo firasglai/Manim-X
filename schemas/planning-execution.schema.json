@@ -33,6 +33,19 @@
       "items": { "$ref": "planning-artifact.schema.json#/$defs/retrievalEvidenceReference" },
       "uniqueItems": true
     },
+    "preProposalRepair": {
+      "description": "Decision 0050: the offline pre-proposal self-correction a code-checkpoint execution used. Absent when none was requested. It is not the post-render repair (`repairAttempt`), has its own bound of two, and never spent a render.",
+      "type": "object",
+      "required": ["autoRepairAttempts", "maxAutoRepairAttempts"],
+      "properties": {
+        "autoRepairAttempts": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "maxAutoRepairAttempts": { "const": 2 },
+        "rejectedAttempts": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "rejectedProposalFile": { "const": "rejected-proposal.json" },
+        "manualFix": { "description": "True when the job was started by the user's Fix with AI action from the host's own copy of a rejected proposal. The automatic corrections counted above stay bounded independently.", "const": true }
+      },
+      "additionalProperties": false
+    },
     "usage": {
       "type": "object",
       "properties": {

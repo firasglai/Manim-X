@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
 import source from "./tauriCommands.ts?raw";
-import { normalizeLocalMediaPath, versionLocalMediaUrl } from "./tauriCommands";
+import { fixRejectedSceneCode, normalizeLocalMediaPath, readRejectedSceneCode, versionLocalMediaUrl } from "./tauriCommands";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), convertFileSrc: (path: string) => path }));
 
 describe("normalizeLocalMediaPath", () => {
   it("removes a Windows verbatim drive prefix", () => {
@@ -31,5 +34,28 @@ describe("A3 API grounding stays host-owned", () => {
     // The proposal accept/reject/repair paths still take a task ID only.
     expect(source).toMatch(/acceptSceneCodeProposal\(taskId: string\)/);
     expect(source).toMatch(/rejectSceneCodeProposal\(taskId: string\)/);
+  });
+});
+
+describe("rejected scene code evidence stays host-owned", () => {
+  it("asks for it by task ID alone and never sends a path, job ID or source", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    await expect(readRejectedSceneCode("task_1")).resolves.toBeNull();
+    expect(invoke).toHaveBeenCalledWith("read_rejected_scene_code", { taskId: "task_1" });
+    expect(source).toMatch(/readRejectedSceneCode\(taskId: string\)/);
+  });
+});
+
+describe("manual Fix with AI stays IDs-only", () => {
+  it("sends the task, job and attempt IDs plus an optional trimmed note, and nothing else", async () => {
+    vi.mocked(invoke).mockResolvedValue({ task: { taskId: "task_1" }, job: { jobId: "planning_2" } });
+    await fixRejectedSceneCode("task_1", "planning_1", 2, "  keep it blue ");
+    expect(invoke).toHaveBeenLastCalledWith("fix_rejected_scene_code", { taskId: "task_1", jobId: "planning_1", attempt: 2, note: "keep it blue" });
+    await fixRejectedSceneCode("task_1", "planning_1", 0, "   ");
+    expect(invoke).toHaveBeenLastCalledWith("fix_rejected_scene_code", { taskId: "task_1", jobId: "planning_1", attempt: 0 });
+    await fixRejectedSceneCode("task_1", "planning_1", 0);
+    const args = vi.mocked(invoke).mock.calls[vi.mocked(invoke).mock.calls.length - 1][1] as Record<string, unknown>;
+    expect(Object.keys(args).sort()).toEqual(["attempt", "jobId", "taskId"]);
+    expect(source).toMatch(/fixRejectedSceneCode\(taskId: string, jobId: string, attempt: number, note\?: string\)/);
   });
 });

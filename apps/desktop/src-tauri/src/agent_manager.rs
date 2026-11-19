@@ -683,8 +683,9 @@ fn spawn_reader(
                         .filter(|id| id.starts_with("task_"))
                     {
                         if let Ok(mut project) = app.state::<Mutex<ProjectManager>>().lock() {
-                            let _ = project.record_scene_task_job_outcome(
+                            let _ = project.record_scene_task_job_outcome_for_job(
                                 task_id,
+                                message.pointer("/result/jobId").and_then(Value::as_str),
                                 event_name,
                                 message.get("error"),
                             );

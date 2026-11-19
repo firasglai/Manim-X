@@ -10,6 +10,7 @@ const buttonVariants = cva(
       variant: {
         default: "border-accent bg-accent text-accent-fg hover:brightness-110",
         outline: "border-line-strong bg-transparent text-foreground hover:bg-surface-2",
+        secondary: "border-line bg-surface-2 text-foreground hover:border-line-strong hover:bg-surface-2/60",
         ghost: "border-transparent bg-transparent text-muted hover:bg-surface-2 hover:text-foreground",
       },
       size: { default: "h-7 px-2.5", sm: "h-6 px-2 text-[11px]", icon: "h-7 w-7 p-0" },

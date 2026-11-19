@@ -22,6 +22,8 @@ from renderer_agent.planning.composer import (
     materialize_scene_code, verify_api_grounding,
 )
 from renderer_agent.engine_selection import ENGINES, selected_engine
+from renderer_agent.planning import pre_proposal_repair
+from renderer_agent.planning.pre_proposal_repair import RejectionLog
 from renderer_agent.planning.engines import (
     CLAUDE_CODE_ADAPTER, CODEX_MODELS, PLANNING_MODELS, adapter_for_model, model_allowed_for_role,
 )
@@ -108,6 +110,11 @@ def invocation_input_hash(params: dict[str, Any]) -> str:
     if isinstance(grounding, dict):
         hashed["apiGrounding"] = {key: value for key, value in grounding.items() if key != "resourceRoot"}
     return canonical_hash(hashed)
+
+
+def _merge_usage(first: dict[str, int], second: dict[str, int]) -> dict[str, int]:
+    """Token usage summed across the model replies of one job (a self-correction is a further reply)."""
+    return {key: int(first.get(key, 0)) + int(second.get(key, 0)) for key in {*first, *second}}
 
 
 def redact_sensitive_text(value: str) -> str:
@@ -1523,6 +1530,8 @@ class PlanningJobManager:
         execution_path = job_dir / "execution.json"
         staged_path = job_dir / "checkpoint.json"
         started = utc_now()
+        # Decision 0050: every source the offline validation rejected before a proposal existed.
+        rejections = RejectionLog()
         try:
             if not project.is_dir() or not (project / "project.json").is_file():
                 raise SolFailure("PROJECT_NOT_FOUND", "Planning requires an open portable project.")
@@ -1555,7 +1564,14 @@ class PlanningJobManager:
                     if "apiGrounding" not in params:
                         raise ComposerFailure("API_GROUNDING_REQUIRED", "ManimGX composition requires frozen API grounding; it never falls back to a Manim CE prompt.")
                     verify_api_grounding(params)
-                prompt = build_scene_code_prompt(params)
+                # A manual "Fix with AI" job (Decision 0050) arrives with the host's `preProposalCorrection`: validate
+                # it, seed the duplicate guard with the hashes already refused, and show the first call the findings.
+                manual = pre_proposal_repair.manual_correction(params)
+                if manual is not None:
+                    rejections.seed(manual)
+                    prompt = build_scene_code_prompt(pre_proposal_repair.manual_prompt_params(params, manual))
+                else:
+                    prompt = build_scene_code_prompt(params)
             elif checkpoint == "interview":
                 prompt = build_interview_prompt(params)
             else:
@@ -1598,7 +1614,15 @@ class PlanningJobManager:
                 "checkpoint": checkpoint, "stage": f"{checkpoint}-validating",
             }))
             if checkpoint == "code":
-                proposal, findings = materialize_scene_code(params, codex_run.result)
+                def relaunch(correction_prompt: str) -> CodexRun:
+                    # The same isolated child launch (and environment filter) as the first call.
+                    return run_engine_json(
+                        correction_prompt, job_dir, (job_dir if grounded_code else SCHEMA_ROOT) / output_schema, job.cancelled,
+                        params.get("sessionId"), model=model, reasoning_effort=reasoning_effort,
+                        process_hook=hook,
+                    )
+
+                proposal, findings, codex_run = self._materialize_with_self_correction(job, params, codex_run, rejections, relaunch)
                 (job_dir / "proposal.json").write_text(json.dumps(proposal, indent=2, ensure_ascii=False), encoding="utf-8")
                 # RE-12: the gate's result travels with the proposal, so the
                 # warnings reach the composer as advisory evidence even when
@@ -1623,6 +1647,8 @@ class PlanningJobManager:
                         "checkpoint": checkpoint, "stage": "safe-frame-adjusted",
                     }))
             execution.update({"sessionId": codex_run.session_id, "cliVersion": codex_run.cli_version, "usage": codex_run.usage, "resumeMode": codex_run.resume_mode, "status": "waitingApproval", "completedAt": utc_now()})
+            if (repair_summary := rejections.summary()) is not None:
+                execution["preProposalRepair"] = repair_summary
             write_execution(execution_path, execution)
             write_execution(run_root / "latest-execution.json", execution)
             result = {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint, "sessionId": codex_run.session_id, "resumeMode": codex_run.resume_mode, "usage": codex_run.usage}
@@ -1634,12 +1660,28 @@ class PlanningJobManager:
                 (job_dir / "scene-code-findings.json").write_text(
                     json.dumps(gate_findings, indent=2, ensure_ascii=False), encoding="utf-8"
                 )
-            self._record_failure(execution_path, params, job, checkpoint, started, exc)
             result = {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint}
+            # Decision 0050: persist what the offline validation rejected, so the desktop can show it.
+            wrote_rejected = rejections.write(job_dir, params, job.job_id, exc.code, str(exc))
+            repair_summary = rejections.summary()
+            if repair_summary is not None:
+                if wrote_rejected:
+                    repair_summary["rejectedProposalFile"] = pre_proposal_repair.REJECTED_FILE
+                result["autoRepairAttempts"] = repair_summary["autoRepairAttempts"]
+                result["rejectedProposalAvailable"] = wrote_rejected
+            self._record_failure(execution_path, params, job, checkpoint, started, exc, repair_summary)
             if exc.code == "CANCELLED":
                 message = event(job.request_id, "cancelled", result)
             else:
-                message = failed(job.request_id, AgentError(exc.code, str(exc)))
+                evidence = None
+                if wrote_rejected:
+                    last = rejections.attempts[-1]
+                    evidence = {
+                        "schemaVersion": 1, "phase": "pre-proposal-validation", "jobId": job.job_id,
+                        "autoRepairAttempts": rejections.corrections_requested, "rejectedAttempts": len(rejections.attempts),
+                        "issues": last["issues"][:20],
+                    }
+                message = failed(job.request_id, AgentError(exc.code, str(exc), evidence=evidence))
                 message["result"] = result
             self._emit(message)
         except Exception as exc:  # pragma: no cover - defensive agent boundary
@@ -1663,8 +1705,80 @@ class PlanningJobManager:
                 if self._active is job:
                     self._active = None
 
+    def _stage(self, job: PlanningJob, stage: str, **extra: Any) -> None:
+        self._emit(event(job.request_id, "stage", {
+            "jobId": job.job_id, "kind": "planning", "runId": job.params["runId"],
+            "checkpoint": job.params["checkpoint"], "stage": stage, **extra,
+        }))
+
+    def _materialize_with_self_correction(
+        self,
+        job: PlanningJob,
+        params: dict[str, Any],
+        codex_run: CodexRun,
+        rejections: RejectionLog,
+        relaunch: Callable[[str], CodexRun],
+    ) -> tuple[dict[str, Any], dict[str, Any], CodexRun]:
+        """Validate a code proposal; on a deterministic source defect, let the model fix it, at most twice (Decision 0050).
+
+        Every reply, original or corrected, goes through the full `materialize_scene_code` against the job's
+        *original* parameters, so the safety gate is neither bypassed nor loosened and the post-render
+        repair accounting (`repairAttempt`, `repairHistory`) is never touched. No render is queued and no
+        scene code is executed: a rejected source is hashed, parsed and quoted back to the model, nothing
+        more. A defect that is not a defect of the source (output contract, grounding, citations, repair
+        evidence, cancellation, infrastructure) is not retried, and the last failure is the one surfaced.
+        """
+        while True:
+            output = codex_run.result
+            source = output.get("sourceCode") if isinstance(output, dict) else None
+            if (rejections.attempts or rejections.prior_hashes) and isinstance(source, str) and source.strip():
+                digest = pre_proposal_repair.source_hash(source)
+                earlier = next((item for item in rejections.attempts if item["sourceHash"] == digest), None)
+                if earlier is None and digest in rejections.prior_hashes:
+                    # A manual fix that returns source an earlier job already had refused (Decision 0050).
+                    rejections.record(source, pre_proposal_repair.DUPLICATE_CODE, list(rejections.prior_issues))
+                    raise ComposerFailure(
+                        pre_proposal_repair.DUPLICATE_CODE,
+                        "The fix repeats source that was already rejected before this request; nothing was changed.",
+                    )
+                if earlier is not None:
+                    rejections.record(source, pre_proposal_repair.DUPLICATE_CODE, list(earlier["issues"]), duplicate_of=earlier["attempt"])
+                    raise ComposerFailure(
+                        pre_proposal_repair.DUPLICATE_CODE,
+                        "The corrected proposal repeats source that was already rejected "
+                        f"(attempt {earlier['attempt']}, {earlier['failureCode']}); nothing was changed.",
+                    )
+            try:
+                proposal, findings = materialize_scene_code(params, output)
+                return proposal, findings, codex_run
+            except ComposerFailure as failure:
+                repairable = failure.code in pre_proposal_repair.REPAIRABLE_CODES and isinstance(source, str) and bool(source.strip())
+                if not repairable:
+                    raise
+                issues = pre_proposal_repair.normalize_issues(failure)
+                rejections.record(source, failure.code, issues)
+                if rejections.corrections_requested >= pre_proposal_repair.MAX_AUTO_REPAIRS:
+                    raise
+                if job.cancelled.is_set():
+                    raise SolFailure("CANCELLED", "Planning was cancelled.") from failure
+                rejections.corrections_requested += 1
+                attempt = rejections.corrections_requested
+                self._stage(
+                    job, "auto-repair", attempt=attempt, maxAttempts=pre_proposal_repair.MAX_AUTO_REPAIRS,
+                    failureCode=failure.code, categories=sorted({item["category"] for item in issues}),
+                    lines=sorted({item["line"] for item in issues if "line" in item}),
+                )
+                prompt = build_scene_code_prompt(pre_proposal_repair.correction_params(params, rejections, attempt, failure, issues))
+                corrected = relaunch(prompt)
+                corrected.usage = _merge_usage(codex_run.usage, corrected.usage)
+                codex_run = corrected
+                self._stage(job, "code-validating")
+
     @staticmethod
-    def _record_failure(path: Path, params: dict[str, Any], job: PlanningJob, checkpoint: str, started: str, exc: SolFailure | ComposerFailure) -> None:
+    def _record_failure(
+        path: Path, params: dict[str, Any], job: PlanningJob, checkpoint: str, started: str, exc: SolFailure | ComposerFailure,
+        repair_summary: dict[str, Any] | None = None,
+    ) -> None:
         if not path.parent.exists():
             return
         status = "cancelled" if exc.code == "CANCELLED" else "failed"
@@ -1682,5 +1796,7 @@ class PlanningJobManager:
         }
         if checkpoint == "code" and "apiGrounding" in params:
             payload["apiEvidenceRefs"] = api_evidence_refs(params)
+        if repair_summary is not None:
+            payload["preProposalRepair"] = repair_summary
         write_execution(path, payload)
         write_execution(path.parent.parent.parent / "latest-execution.json", payload)

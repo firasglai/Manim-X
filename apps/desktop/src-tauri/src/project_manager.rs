@@ -28,6 +28,10 @@ const ARTIFACT_TYPES: [&str; 8] = [
     "storyboard",
     "scene-spec",
 ];
+const MAX_REJECTED_PROPOSAL_BYTES: u64 = 2 * 1024 * 1024;
+/// Manual "Fix with AI" requests per scene task (Decision 0050): PRD 22.4 forbids unbounded repair loops.
+const MAX_MANUAL_FIX_ATTEMPTS: u64 = 3;
+const MAX_FIX_NOTE_CHARS: usize = 2000;
 const DEFAULT_AI_MODEL: &str = "gpt-5.6-sol";
 const DEFAULT_REASONING_EFFORT: &str = "medium";
 const PREVIEW_TIMEOUT_FLOOR_SECONDS: f64 = 60.0;
@@ -3089,10 +3093,26 @@ impl ProjectManager {
         event_name: &str,
         error: Option<&Value>,
     ) -> Result<(), String> {
+        self.record_scene_task_job_outcome_for_job(task_id, None, event_name, error)
+    }
+
+    /// Records a failed or cancelled planning job and remembers which job it was, so the
+    /// rejected-proposal evidence that job wrote can be found again (Decision 0050, FR-127).
+    /// A job ID that is not a planning job ID is dropped rather than stored.
+    pub fn record_scene_task_job_outcome_for_job(
+        &mut self,
+        task_id: &str,
+        job_id: Option<&str>,
+        event_name: &str,
+        error: Option<&Value>,
+    ) -> Result<(), String> {
         if !task_id.starts_with("task_") || !matches!(event_name, "failed" | "cancelled") {
             return Ok(());
         }
         let mut task = self.read_scene_task(task_id)?;
+        if let Some(job_id) = job_id.filter(|id| validate_planning_job_id(id).is_ok()) {
+            task["lastFailedJobId"] = Value::String(job_id.to_owned());
+        }
         task["status"] = Value::String(if event_name == "cancelled" {
             "cancelled".into()
         } else {
@@ -3125,6 +3145,9 @@ impl ProjectManager {
         };
         task["status"] = Value::String("failed".into());
         task["lastRenderFailure"] = error.clone();
+        // This failure is a render, not an offline code rejection: stale rejected-code
+        // evidence from an earlier planning job must not be presented as its cause.
+        task["lastFailedJobId"] = Value::Null;
         task["updatedAt"] = Value::String(timestamp());
         let repair_record = json!({
             "attempt": task.pointer("/latestProposal/attempt").and_then(Value::as_u64).unwrap_or(0),
@@ -3168,25 +3191,208 @@ impl ProjectManager {
         }))
     }
 
-    fn read_task_job_file(&self, job_id: &str, name: &str) -> Result<Value, String> {
-        if !job_id.starts_with("planning_")
-            || !job_id
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    /// The offline-rejected scene code of a failed or cancelled scene task, if the failed
+    /// planning job left any (FR-074, FR-127, RE-12, Decision 0050). The frontend supplies
+    /// only the task ID; the job ID is the one the host recorded and the file is read from
+    /// the task's own job directory. The returned sources are untrusted model output meant
+    /// for display: nothing here installs, accepts or executes them.
+    pub fn read_rejected_scene_code(&self, task_id: &str) -> Result<Option<Value>, String> {
+        let task = self.read_scene_task(task_id)?;
+        if !matches!(task["status"].as_str(), Some("failed" | "cancelled"))
+            || !task["lastRenderFailure"].is_null()
         {
-            return Err("Planning job ID is invalid.".into());
+            return Ok(None);
         }
+        let Some(job_id) = task["lastFailedJobId"].as_str() else {
+            return Ok(None);
+        };
+        let path = self.task_job_file_path(task_id, job_id, "rejected-proposal.json")?;
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let metadata = fs::metadata(&path).map_err(io_error)?;
+        if metadata.len() > MAX_REJECTED_PROPOSAL_BYTES {
+            return Err("Rejected scene code evidence is too large to display.".into());
+        }
+        let value = self.read_job_file_for_task(task_id, job_id, "rejected-proposal.json")?;
+        if value["jobId"].as_str() != Some(job_id) {
+            return Err("Rejected scene code evidence does not belong to the failed job.".into());
+        }
+        validate_rejected_scene_code(&value)?;
+        Ok(Some(value))
+    }
+
+    /// Starts a manual "Fix with AI" for a scene task whose code was rejected offline before any
+    /// render (FR-074, FR-079, FR-127, RE-12, PRD 22.4, Decision 0050). The caller names the task, the
+    /// failed job and the rejected attempt by ID only. The host re-reads its own
+    /// `rejected-proposal.json`, checks that the job is the one it recorded as the task's last
+    /// failure, enforces `MAX_MANUAL_FIX_ATTEMPTS` per task, and returns the ordinary code-checkpoint
+    /// request with a `preProposalCorrection` built from its own copy of the evidence. The result is
+    /// a normal proposal that still waits for the user's review: nothing is installed or rendered.
+    pub fn begin_fix_rejected_scene_code(
+        &mut self,
+        task_id: &str,
+        job_id: &str,
+        attempt: u64,
+        note: Option<&str>,
+    ) -> Result<Value, String> {
+        validate_task_id(task_id)?;
+        validate_planning_job_id(job_id)?;
+        let note = note.map(str::trim).filter(|text| !text.is_empty());
+        if note.is_some_and(|text| text.chars().count() > MAX_FIX_NOTE_CHARS) {
+            return Err(format!(
+                "The note for the AI fix is limited to {MAX_FIX_NOTE_CHARS} characters."
+            ));
+        }
+        let mut task = self.read_scene_task(task_id)?;
+        let used = task["manualFixAttempts"].as_u64().unwrap_or(0);
+        if used >= MAX_MANUAL_FIX_ATTEMPTS {
+            return Err(format!(
+                "This task has used all {MAX_MANUAL_FIX_ATTEMPTS} AI fix attempts. Edit the code yourself or start a new request."
+            ));
+        }
+        if task["lastFailedJobId"].as_str() != Some(job_id) {
+            return Err(
+                "The rejected code changed since it was shown. Reopen the task and try again."
+                    .into(),
+            );
+        }
+        let Some(evidence) = self.read_rejected_scene_code(task_id)? else {
+            return Err("No rejected scene code is available to fix for this task.".into());
+        };
+        let attempts = evidence["attempts"].as_array().cloned().unwrap_or_default();
+        let selected = attempts
+            .iter()
+            .find(|item| item["attempt"].as_u64() == Some(attempt))
+            .ok_or("That rejected attempt is not part of the stored evidence.")?;
+        let source = selected["sourceCode"]
+            .as_str()
+            .ok_or("Rejected scene code evidence is malformed.")?;
+        // The host's own digests: a hash written into the file is never trusted over the source.
+        let source_hash = sha256(source.as_bytes());
+        let mut hashes: Vec<String> = Vec::new();
+        for item in task["manualFixes"].as_array().into_iter().flatten() {
+            for value in item["rejectedSourceHashes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                if let Some(hash) = value.as_str() {
+                    hashes.push(hash.to_owned());
+                }
+            }
+        }
+        for item in &attempts {
+            if let Some(text) = item["sourceCode"].as_str() {
+                hashes.push(sha256(text.as_bytes()));
+            }
+        }
+        hashes.push(source_hash.clone());
+        let mut seen = std::collections::HashSet::new();
+        hashes.retain(|hash| seen.insert(hash.clone()));
+        let history: Vec<Value> = attempts
+            .iter()
+            .filter(|item| item["attempt"].as_u64() != Some(attempt))
+            .filter_map(|item| {
+                let hash = sha256(item["sourceCode"].as_str()?.as_bytes());
+                let list = item["issues"].as_array().cloned().unwrap_or_default();
+                let mut categories: Vec<&str> = list
+                    .iter()
+                    .filter_map(|issue| issue["category"].as_str())
+                    .collect();
+                categories.sort_unstable();
+                categories.dedup();
+                let mut lines: Vec<u64> = list
+                    .iter()
+                    .filter_map(|issue| issue["line"].as_u64())
+                    .collect();
+                lines.sort_unstable();
+                lines.dedup();
+                Some(json!({
+                    "sourceHash": hash,
+                    "failureCode": item["failureCode"],
+                    "categories": categories,
+                    "lines": lines,
+                }))
+            })
+            .collect();
+        let mut correction = json!({
+            "origin": "manual",
+            "attempt": 0,
+            "maxAttempts": 2,
+            "failureCode": selected["failureCode"],
+            "rejectedSource": source,
+            "rejectedSourceHash": source_hash,
+            "rejectedSourceHashes": hashes,
+            "issues": selected["issues"],
+            "history": history,
+        });
+        if let Some(text) = note {
+            correction["userNote"] = Value::String(text.to_owned());
+        }
+        let summary = summarize_rejected_issues(&selected["issues"]);
+
+        // Build the request first: it fails without touching the task when the plan is no longer approved.
+        let mut params = self.scene_code_request(task_id, None)?;
+        params["preProposalCorrection"] = correction;
+
+        let mut record = json!({
+            "requestedAt": timestamp(),
+            "fromJobId": job_id,
+            "attempt": attempt,
+            "summary": summary,
+            "rejectedSourceHashes": hashes,
+        });
+        if let Some(text) = note {
+            record["note"] = Value::String(text.to_owned());
+        }
+        if !task["manualFixes"].is_array() {
+            task["manualFixes"] = json!([]);
+        }
+        if let Some(list) = task["manualFixes"].as_array_mut() {
+            list.push(record);
+        }
+        task["manualFixAttempts"] = Value::Number((used + 1).into());
+        task["status"] = Value::String("generatingCode".into());
+        task["pendingRepairAttempt"] = Value::Null;
+        task["updatedAt"] = Value::String(timestamp());
+        write_scene_task(self.root()?, &task)?;
+        Ok(params)
+    }
+
+    fn read_task_job_file(&self, job_id: &str, name: &str) -> Result<Value, String> {
+        validate_planning_job_id(job_id)?;
         let latest = self.latest_scene_task()?;
         let task_id = latest["taskId"]
             .as_str()
             .ok_or("No active scene task is available.")?;
-        let path = self
+        self.read_job_file_for_task(task_id, job_id, name)
+    }
+
+    fn task_job_file_path(
+        &self,
+        task_id: &str,
+        job_id: &str,
+        name: &str,
+    ) -> Result<PathBuf, String> {
+        validate_task_id(task_id)?;
+        validate_planning_job_id(job_id)?;
+        Ok(self
             .root()?
             .join(".cache/planning-runs")
             .join(task_id)
             .join("jobs")
             .join(job_id)
-            .join(name);
+            .join(name))
+    }
+
+    fn read_job_file_for_task(
+        &self,
+        task_id: &str,
+        job_id: &str,
+        name: &str,
+    ) -> Result<Value, String> {
+        let path = self.task_job_file_path(task_id, job_id, name)?;
         let value: Value =
             serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)?;
         if value["taskId"].as_str().is_some_and(|id| id != task_id)
@@ -4062,6 +4268,107 @@ fn initialize_planning(root: &Path, project_id: &str, scene_id: &str) -> Result<
         .collect();
     let run = json!({"schemaVersion":1,"runId":format!("run_{}",Uuid::new_v4().simple()),"projectId":project_id,"status":"pending","createdAt":timestamp(),"stages":stages,"approvalGates":[{"gate":"educational","status":"pending","artifactRevisions":[]},{"gate":"production","status":"pending","artifactRevisions":[]}]});
     write_json_atomic(&root.join("planning/planning-run.json"), &run)
+}
+
+fn validate_planning_job_id(job_id: &str) -> Result<(), String> {
+    if !job_id.starts_with("planning_")
+        || !job_id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return Err("Planning job ID is invalid.".into());
+    }
+    Ok(())
+}
+
+/// Structural check of `schemas/rejected-scene-code.schema.json` for the fields the desktop
+/// shows. There is no Rust-side JSON Schema engine; the Python agent that wrote the file
+/// validates it against the full schema.
+fn validate_rejected_scene_code(value: &Value) -> Result<(), String> {
+    let invalid = || "Rejected scene code evidence is malformed.".to_owned();
+    if value["schemaVersion"] != 1 || value["checkpoint"] != "code" {
+        return Err(invalid());
+    }
+    for key in ["projectId", "runId", "jobId", "terminalCode", "createdAt"] {
+        if !value[key].as_str().is_some_and(|text| !text.is_empty()) {
+            return Err(invalid());
+        }
+    }
+    let attempts = value["attempts"].as_array().ok_or_else(invalid)?;
+    if attempts.is_empty() || attempts.len() > 3 {
+        return Err(invalid());
+    }
+    for key in [
+        "finalAttempt",
+        "autoRepairAttempts",
+        "maxAutoRepairAttempts",
+    ] {
+        if !value[key].as_u64().is_some_and(|number| number <= 2) {
+            return Err(invalid());
+        }
+    }
+    for attempt in attempts {
+        if !attempt["attempt"]
+            .as_u64()
+            .is_some_and(|number| number <= 2)
+            || !attempt["sourceCode"]
+                .as_str()
+                .is_some_and(|code| !code.is_empty())
+            || !attempt["failureCode"].is_string()
+        {
+            return Err(invalid());
+        }
+        let issues = attempt["issues"].as_array().ok_or_else(invalid)?;
+        if issues.len() > 50 {
+            return Err(invalid());
+        }
+        for issue in issues {
+            if !issue["category"].is_string()
+                || !issue["message"].is_string()
+                || !matches!(issue["severity"].as_str(), Some("blocking" | "warning"))
+                || (!issue["line"].is_null() && !issue["line"].as_u64().is_some_and(|n| n >= 1))
+            {
+                return Err(invalid());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One chat line naming what the offline validation refused: "1 error on line 2: <message>".
+fn summarize_rejected_issues(issues: &Value) -> String {
+    let list = issues.as_array().cloned().unwrap_or_default();
+    let blocking: Vec<&Value> = list
+        .iter()
+        .filter(|issue| issue["severity"] != "warning")
+        .collect();
+    let shown: Vec<&Value> = if blocking.is_empty() {
+        list.iter().collect()
+    } else {
+        blocking
+    };
+    let mut lines: Vec<u64> = shown
+        .iter()
+        .filter_map(|issue| issue["line"].as_u64())
+        .collect();
+    lines.sort_unstable();
+    lines.dedup();
+    let count = shown.len();
+    let mut text = format!("{count} error{}", if count == 1 { "" } else { "s" });
+    if !lines.is_empty() {
+        let numbers: Vec<String> = lines.iter().take(5).map(u64::to_string).collect();
+        text.push_str(&format!(
+            " on line{} {}{}",
+            if lines.len() == 1 { "" } else { "s" },
+            numbers.join(", "),
+            if lines.len() > 5 { ", ..." } else { "" }
+        ));
+    }
+    if let Some(message) = shown.first().and_then(|issue| issue["message"].as_str()) {
+        text.push_str(": ");
+        text.push_str(message);
+    }
+    text.chars().take(600).collect()
 }
 
 fn validate_task_id(task_id: &str) -> Result<(), String> {
@@ -5951,6 +6258,396 @@ mod tests {
             regenerated.pointer("/approvalGates/production").unwrap(),
             "revoked"
         );
+    }
+
+    fn rejected_scene_code_fixture(project_id: &str, task_id: &str, job_id: &str) -> Value {
+        json!({
+            "schemaVersion": 1,
+            "projectId": project_id,
+            "runId": task_id,
+            "jobId": job_id,
+            "taskId": task_id,
+            "checkpoint": "code",
+            "attempts": [{
+                "attempt": 0,
+                "sourceCode": "from manim import *\nimport numpy as np\n",
+                "sourceHash": "0".repeat(64),
+                "failureCode": "CODE_SAFETY_INVALID",
+                "issues": [{
+                    "category": "FORBIDDEN_TEMPLATE_IMPORT",
+                    "message": "numpy is not allowed.",
+                    "severity": "blocking",
+                    "line": 2
+                }],
+                "timestamp": "2026-01-01T00:00:00Z"
+            }],
+            "finalAttempt": 0,
+            "autoRepairAttempts": 0,
+            "maxAutoRepairAttempts": 2,
+            "terminalCode": "CODE_SAFETY_INVALID",
+            "createdAt": "2026-01-01T00:00:00Z"
+        })
+    }
+
+    fn write_rejected_fixture(
+        manager: &ProjectManager,
+        task_id: &str,
+        job_id: &str,
+        value: &Value,
+    ) {
+        let directory = manager
+            .root()
+            .unwrap()
+            .join(".cache/planning-runs")
+            .join(task_id)
+            .join("jobs")
+            .join(job_id);
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(
+            directory.join("rejected-proposal.json"),
+            serde_json::to_vec(value).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn rejected_scene_code_is_resolved_from_the_recorded_failed_job() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Rejected code")
+            .unwrap();
+        let project_id = snapshot.project.id.clone();
+        let scene_id = snapshot.project.scene_order[0].clone();
+        let params = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Rejected",
+                None,
+                Some(scene_id),
+            ))
+            .unwrap();
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        let job_id = "planning_abc123";
+        let failure = json!({"category":"CODE_SAFETY_INVALID","message":"Refused"});
+
+        // Nothing recorded yet: no evidence, not an error.
+        assert_eq!(manager.read_rejected_scene_code(&task_id).unwrap(), None);
+
+        manager
+            .record_scene_task_job_outcome_for_job(&task_id, Some(job_id), "failed", Some(&failure))
+            .unwrap();
+        assert_eq!(
+            manager.read_scene_task(&task_id).unwrap()["lastFailedJobId"],
+            job_id
+        );
+        // The job wrote no file (for example an unrelated failure): absent, not an error.
+        assert_eq!(manager.read_rejected_scene_code(&task_id).unwrap(), None);
+
+        let fixture = rejected_scene_code_fixture(&project_id, &task_id, job_id);
+        write_rejected_fixture(&manager, &task_id, job_id, &fixture);
+        assert_eq!(
+            manager.read_rejected_scene_code(&task_id).unwrap(),
+            Some(fixture.clone())
+        );
+
+        // A render failure afterwards is not caused by the rejected proposal.
+        let mut rendering = manager.read_scene_task(&task_id).unwrap();
+        rendering["status"] = "rendering".into();
+        write_scene_task(manager.root().unwrap(), &rendering).unwrap();
+        assert_eq!(manager.read_rejected_scene_code(&task_id).unwrap(), None);
+
+        // Evidence written for another project is refused.
+        let mut foreign = fixture.clone();
+        foreign["projectId"] = "project_other".into();
+        write_rejected_fixture(&manager, &task_id, job_id, &foreign);
+        let mut failed = manager.read_scene_task(&task_id).unwrap();
+        failed["status"] = "failed".into();
+        write_scene_task(manager.root().unwrap(), &failed).unwrap();
+        assert!(manager.read_rejected_scene_code(&task_id).is_err());
+
+        // So is malformed evidence and a job ID that is not a planning job ID.
+        let mut malformed = fixture;
+        malformed["attempts"] = json!([]);
+        write_rejected_fixture(&manager, &task_id, job_id, &malformed);
+        assert!(manager.read_rejected_scene_code(&task_id).is_err());
+        failed["lastFailedJobId"] = "../../escape".into();
+        write_scene_task(manager.root().unwrap(), &failed).unwrap();
+        assert!(manager.read_rejected_scene_code(&task_id).is_err());
+        assert!(manager.read_rejected_scene_code("../task_x").is_err());
+        failed["lastFailedJobId"] = job_id.into();
+        write_scene_task(manager.root().unwrap(), &failed).unwrap();
+        manager
+            .record_scene_task_job_outcome_for_job(
+                &task_id,
+                Some("../../escape"),
+                "failed",
+                Some(&failure),
+            )
+            .unwrap();
+        assert_eq!(
+            manager.read_scene_task(&task_id).unwrap()["lastFailedJobId"],
+            job_id
+        );
+    }
+
+    /// A task that finished its production approval, then had its code rejected offline by `job_id`.
+    fn task_with_rejected_code(
+        manager: &mut ProjectManager,
+        root: &str,
+        title: &str,
+        job_id: &str,
+        sources: &[&str],
+    ) -> (String, String, Value) {
+        let snapshot = manager.create(root, title).unwrap();
+        let project_id = snapshot.project.id.clone();
+        let scene_id = snapshot.project.scene_order[0].clone();
+        let params = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Rejected",
+                None,
+                Some(scene_id),
+            ))
+            .unwrap();
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        let mut task = manager.read_scene_task(&task_id).unwrap();
+        let mut artifacts = serde_json::Map::new();
+        for (index, kind) in ARTIFACT_TYPES.iter().enumerate() {
+            artifacts.insert(
+                (*kind).into(),
+                json!({
+                    "artifactId": format!("artifact_{index}"),
+                    "artifactType": kind,
+                    "revision": 1,
+                    "contentHash": format!("{:064x}", index + 1),
+                    "status": "approved"
+                }),
+            );
+        }
+        task["artifacts"] = Value::Object(artifacts);
+        task["approvalGates"]["production"] = Value::String("approved".into());
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        manager
+            .record_scene_task_job_outcome_for_job(
+                &task_id,
+                Some(job_id),
+                "failed",
+                Some(&json!({"category":"CODE_SAFETY_INVALID","message":"Refused"})),
+            )
+            .unwrap();
+        let mut evidence = rejected_scene_code_fixture(&project_id, &task_id, job_id);
+        let attempts: Vec<Value> = sources
+            .iter()
+            .enumerate()
+            .map(|(index, source)| {
+                json!({
+                    "attempt": index,
+                    "sourceCode": source,
+                    "sourceHash": "0".repeat(64),
+                    "failureCode": "CODE_SAFETY_INVALID",
+                    "issues": [{
+                        "category": "FORBIDDEN_TEMPLATE_IMPORT",
+                        "message": "Scene code cannot import 'numpy'.",
+                        "severity": "blocking",
+                        "line": index + 2
+                    }],
+                    "timestamp": "2026-01-01T00:00:00Z"
+                })
+            })
+            .collect();
+        evidence["finalAttempt"] = json!(sources.len() - 1);
+        evidence["attempts"] = Value::Array(attempts);
+        write_rejected_fixture(manager, &task_id, job_id, &evidence);
+        (task_id, project_id, evidence)
+    }
+
+    #[test]
+    fn a_manual_fix_builds_its_correction_from_the_hosts_own_copy_and_counts_against_a_limit() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let sources = [
+            "from manim import *\nimport numpy as np\n",
+            "from manim import *\n\nimport numpy as np\n",
+        ];
+        let (task_id, _project_id, _evidence) = task_with_rejected_code(
+            &mut manager,
+            temp.0.to_str().unwrap(),
+            "Fix rejected",
+            "planning_first",
+            &sources,
+        );
+
+        let params = manager
+            .begin_fix_rejected_scene_code(&task_id, "planning_first", 1, Some("  keep it blue  "))
+            .unwrap();
+        // The ordinary code-checkpoint request, plus the correction.
+        assert_eq!(params["checkpoint"], "code");
+        assert_eq!(params["repairAttempt"], 0);
+        assert!(params["renderError"].is_null());
+        let correction = &params["preProposalCorrection"];
+        assert_eq!(correction["origin"], "manual");
+        assert_eq!(correction["rejectedSource"], sources[1]);
+        assert_eq!(
+            correction["rejectedSourceHash"],
+            sha256(sources[1].as_bytes())
+        );
+        assert_eq!(
+            correction["rejectedSourceHashes"],
+            json!([sha256(sources[0].as_bytes()), sha256(sources[1].as_bytes())])
+        );
+        assert_eq!(correction["failureCode"], "CODE_SAFETY_INVALID");
+        assert_eq!(correction["issues"][0]["line"], 3);
+        assert_eq!(correction["userNote"], "keep it blue");
+        // Only source-free history of the other attempt travels.
+        assert_eq!(
+            correction["history"][0]["sourceHash"],
+            sha256(sources[0].as_bytes())
+        );
+        assert!(correction["history"][0].get("sourceCode").is_none());
+
+        let task = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(task["status"], "generatingCode");
+        assert_eq!(task["manualFixAttempts"], 1);
+        assert_eq!(task["manualFixes"][0]["fromJobId"], "planning_first");
+        assert_eq!(task["manualFixes"][0]["note"], "keep it blue");
+        assert_eq!(
+            task["manualFixes"][0]["summary"],
+            "1 error on line 3: Scene code cannot import 'numpy'."
+        );
+        // The stored record never carries source.
+        assert!(!task.to_string().contains("import numpy as np"));
+        // Evidence is hidden while the fix runs.
+        assert_eq!(manager.read_rejected_scene_code(&task_id).unwrap(), None);
+    }
+
+    #[test]
+    fn a_manual_fix_is_refused_without_evidence_for_stale_ids_and_after_three_attempts() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let source = "from manim import *\nimport numpy as np\n";
+        let (task_id, _project_id, evidence) = task_with_rejected_code(
+            &mut manager,
+            temp.0.to_str().unwrap(),
+            "Fix limit",
+            "planning_first",
+            &[source],
+        );
+
+        // IDs are validated; a different job or an unknown attempt is not the stored evidence.
+        assert!(manager
+            .begin_fix_rejected_scene_code("../task_x", "planning_first", 0, None)
+            .is_err());
+        assert!(manager
+            .begin_fix_rejected_scene_code(&task_id, "../../escape", 0, None)
+            .is_err());
+        let stale = manager
+            .begin_fix_rejected_scene_code(&task_id, "planning_other", 0, None)
+            .unwrap_err();
+        assert!(stale.contains("rejected code changed"), "{stale}");
+        let unknown = manager
+            .begin_fix_rejected_scene_code(&task_id, "planning_first", 2, None)
+            .unwrap_err();
+        assert!(
+            unknown.contains("not part of the stored evidence"),
+            "{unknown}"
+        );
+        let long_note = "x".repeat(MAX_FIX_NOTE_CHARS + 1);
+        assert!(manager
+            .begin_fix_rejected_scene_code(&task_id, "planning_first", 0, Some(&long_note))
+            .is_err());
+        // A refused request neither consumes an attempt nor changes the task.
+        let untouched = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(untouched["status"], "failed");
+        assert!(untouched["manualFixAttempts"].is_null());
+
+        // A render failure is not a rejected-code failure.
+        let mut rendering = untouched.clone();
+        rendering["lastRenderFailure"] =
+            json!({"category":"LATEX_ERROR","message":"Formula failed"});
+        write_scene_task(manager.root().unwrap(), &rendering).unwrap();
+        let no_evidence = manager
+            .begin_fix_rejected_scene_code(&task_id, "planning_first", 0, None)
+            .unwrap_err();
+        assert!(
+            no_evidence.contains("No rejected scene code"),
+            "{no_evidence}"
+        );
+        write_scene_task(manager.root().unwrap(), &untouched).unwrap();
+
+        // Three requests are allowed, a fourth is refused with a clear message; each failed job leaves
+        // its own evidence, which is the one the next request must name.
+        for round in 0..MAX_MANUAL_FIX_ATTEMPTS {
+            let job_id = if round == 0 {
+                "planning_first".to_owned()
+            } else {
+                format!("planning_retry{round}")
+            };
+            let params = manager
+                .begin_fix_rejected_scene_code(&task_id, &job_id, 0, None)
+                .unwrap();
+            assert!(params["preProposalCorrection"]["rejectedSource"].is_string());
+            assert_eq!(
+                manager.read_scene_task(&task_id).unwrap()["manualFixAttempts"],
+                round + 1
+            );
+            let next = format!("planning_retry{}", round + 1);
+            manager
+                .record_scene_task_job_outcome_for_job(
+                    &task_id,
+                    Some(&next),
+                    "failed",
+                    Some(&json!({"category":"CODE_SAFETY_INVALID","message":"Refused"})),
+                )
+                .unwrap();
+            let mut next_evidence = evidence.clone();
+            next_evidence["jobId"] = json!(next);
+            next_evidence["attempts"][0]["sourceCode"] = json!(format!(
+                "from manim import *\nimport numpy as np\n# round {round}\n"
+            ));
+            write_rejected_fixture(&manager, &task_id, &next, &next_evidence);
+        }
+        let limit = manager
+            .begin_fix_rejected_scene_code(&task_id, "planning_retry3", 0, None)
+            .unwrap_err();
+        assert!(limit.contains("all 3 AI fix attempts"), "{limit}");
+        let task = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(task["manualFixAttempts"], 3);
+        assert_eq!(task["status"], "failed");
+        // Hashes of every earlier refusal accumulate so a repeat is a duplicate in a later job.
+        assert_eq!(task["manualFixes"].as_array().unwrap().len(), 3);
+        assert!(
+            task["manualFixes"][2]["rejectedSourceHashes"]
+                .as_array()
+                .unwrap()
+                .len()
+                >= 3
+        );
+
+        // Evidence for another project is refused (the shared reader's check still applies).
+        let mut foreign = evidence;
+        foreign["projectId"] = json!("project_other");
+        write_rejected_fixture(&manager, &task_id, "planning_retry3", &foreign);
+        assert!(manager.read_rejected_scene_code(&task_id).is_err());
+    }
+
+    #[test]
+    fn rejected_issue_summaries_name_the_count_lines_and_first_message() {
+        assert_eq!(
+            summarize_rejected_issues(&json!([
+                {"category":"A","message":"First","severity":"blocking","line":5},
+                {"category":"B","message":"Second","severity":"blocking","line":2},
+                {"category":"C","message":"Hint","severity":"warning","line":9}
+            ])),
+            "2 errors on lines 2, 5: First"
+        );
+        assert_eq!(
+            summarize_rejected_issues(
+                &json!([{"category":"A","message":"No line","severity":"blocking"}])
+            ),
+            "1 error: No line"
+        );
+        assert_eq!(summarize_rejected_issues(&json!([])), "0 errors");
     }
 
     #[test]

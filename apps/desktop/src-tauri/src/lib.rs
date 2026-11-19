@@ -742,6 +742,34 @@ fn repair_scene_code(
     Ok(json!({"task":task,"job":job}))
 }
 
+/// Manual "Fix with AI" of scene code the offline validation rejected (FR-074, FR-079, FR-127,
+/// RE-12, PRD 22.4, Decision 0050). The frontend names the task, the failed job and the rejected
+/// attempt by ID, plus an optional note; the host reads its own copy of the rejected source,
+/// counts the request against a per-task limit and retries the code checkpoint. The result is an
+/// ordinary proposal awaiting review. This is not the post-render `repair_scene_code`.
+#[tauri::command]
+fn fix_rejected_scene_code(
+    app: AppHandle,
+    agent: State<'_, AgentState>,
+    project: State<'_, ProjectState>,
+    task_id: String,
+    job_id: String,
+    attempt: u32,
+    note: Option<String>,
+) -> Result<Value, String> {
+    let params = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .begin_fix_rejected_scene_code(&task_id, &job_id, u64::from(attempt), note.as_deref())?;
+    let params = ground_scene_code_params(&app, &agent, &project, &task_id, params)?;
+    let job = start_scene_task_job(app, &agent, &project, &task_id, "generateSceneCode", params)?;
+    let task = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .read_scene_task(&task_id)?;
+    Ok(json!({"task":task,"job":job}))
+}
+
 #[tauri::command]
 fn retry_scene_task_render(
     app: AppHandle,
@@ -1149,6 +1177,20 @@ fn read_scene_code(state: State<'_, ProjectState>, scene_id: String) -> Result<S
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .read_scene_code(&scene_id)
+}
+
+/// Rejected scene code kept as evidence for a failed or cancelled scene task (FR-074,
+/// FR-127, RE-12, Decision 0050). The caller names only the task; the host resolves the
+/// recorded job and the file. The code is untrusted model output, displayed and never run.
+#[tauri::command]
+fn read_rejected_scene_code(
+    state: State<'_, ProjectState>,
+    task_id: String,
+) -> Result<Option<Value>, String> {
+    state
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .read_rejected_scene_code(&task_id)
 }
 
 #[tauri::command]
@@ -1560,6 +1602,7 @@ pub fn run() {
             accept_scene_code_proposal,
             reject_scene_code_proposal,
             repair_scene_code,
+            fix_rejected_scene_code,
             retry_scene_task_render,
             start_planning_run,
             resume_planning_run,
@@ -1589,6 +1632,7 @@ pub fn run() {
             delete_scene,
             reorder_scenes,
             read_scene_code,
+            read_rejected_scene_code,
             write_scene_code,
             record_render_result,
             record_export_result,

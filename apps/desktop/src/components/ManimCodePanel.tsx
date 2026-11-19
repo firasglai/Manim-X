@@ -1,19 +1,30 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Editor from "@monaco-editor/react";
 import { Braces, Check, Copy, Maximize2, Minimize2 } from "lucide-react";
 import type { SceneSummary } from "../state/studioStore";
+import type { RejectedSceneCode } from "../types/agent";
+import { RejectedCodeView, type FixWithAiPayload } from "./RejectedCodeView";
 
 interface Props {
   scene: SceneSummary;
   proposedCode?: string | null;
   switching?: boolean;
+  /** Evidence of AI code that offline validation refused (Decision 0050). Shown instead of the accepted code until the user switches back; never applied. */
+  rejectedCode?: RejectedSceneCode | null;
+  onFixWithAi?: (payload: FixWithAiPayload) => void;
+  fixesLeft?: number;
+  fixUnavailableReason?: string;
 }
 
-export function ManimCodePanel({ scene, proposedCode = null, switching = false }: Props) {
+export function ManimCodePanel({ scene, proposedCode = null, switching = false, rejectedCode = null, onFixWithAi, fixesLeft, fixUnavailableReason }: Props) {
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const displayedCode = proposedCode ?? scene.code;
   const reviewingProposal = Boolean(proposedCode);
+  const [showAccepted, setShowAccepted] = useState(false);
+  const rejectedJobId = rejectedCode?.jobId ?? null;
+  useEffect(() => { setShowAccepted(false); }, [rejectedJobId, scene.id]);
+  const showingRejected = Boolean(rejectedCode) && !reviewingProposal && !showAccepted;
 
   const copyCode = async () => {
     await navigator.clipboard?.writeText(displayedCode);
@@ -21,15 +32,19 @@ export function ManimCodePanel({ scene, proposedCode = null, switching = false }
     window.setTimeout(() => setCopied(false), 1200);
   };
 
-  return <section className={`manim-code-panel${expanded ? " is-expanded" : ""}`} aria-label="Manim code">
+  return <section className={`manim-code-panel${expanded ? " is-expanded" : ""}${showingRejected ? " is-rejected" : ""}`} aria-label="Manim code">
     <header className="panel-heading">
-      <div><Braces size={15}/><strong>{reviewingProposal ? "Proposed Manim code" : "Manim code"}</strong><span>{scene.title}</span></div>
+      <div><Braces size={15}/><strong>{showingRejected ? "Rejected Manim code" : reviewingProposal ? "Proposed Manim code" : "Manim code"}</strong><span>{scene.title}</span></div>
       <div className="panel-heading-actions">
-        <button type="button" aria-label="Copy Manim code" onClick={() => void copyCode()}>{copied ? <Check size={14}/> : <Copy size={14}/>}</button>
+        {rejectedCode && !reviewingProposal && <div className="rejected-code-toggle" role="group" aria-label="Code shown">
+          <button type="button" aria-pressed={!showAccepted} onClick={() => setShowAccepted(false)}>Rejected</button>
+          <button type="button" aria-pressed={showAccepted} onClick={() => setShowAccepted(true)}>Scene code</button>
+        </div>}
+        {!showingRejected && <button type="button" aria-label="Copy Manim code" onClick={() => void copyCode()}>{copied ? <Check size={14}/> : <Copy size={14}/>}</button>}
         <button type="button" aria-label={expanded ? "Exit expanded code view" : "Expand Manim code"} onClick={() => setExpanded((value) => !value)}>{expanded ? <Minimize2 size={14}/> : <Maximize2 size={14}/>}</button>
       </div>
     </header>
-    <div className="manim-editor-frame">
+    {showingRejected && rejectedCode ? <RejectedCodeView rejected={rejectedCode} onFixWithAi={onFixWithAi} fixesLeft={fixesLeft} fixUnavailableReason={fixUnavailableReason}/> : <div className="manim-editor-frame">
       <Editor
         key={`${scene.id}-${reviewingProposal ? "proposed" : "accepted"}`}
         height="100%"
@@ -53,6 +68,6 @@ export function ManimCodePanel({ scene, proposedCode = null, switching = false }
         }}
       />
       {switching && <div className="panel-switch-loader" role="status"><span className="loading-spinner"/>Loading scene code…</div>}
-    </div>
+    </div>}
   </section>;
 }

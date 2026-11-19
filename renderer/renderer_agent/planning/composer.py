@@ -14,24 +14,30 @@ from renderer_agent.planning.api_retrieval import ApiRetrievalFailure
 from renderer_agent.planning.engines import adapter_for_model
 from renderer_agent.planning.validation import ROOT, validate
 from renderer_agent.scene_analysis import detect_scene_classes
-from renderer_agent.engine_selection import require_engine, selected_engine
+from renderer_agent.engine_selection import ENGINES, Engine, require_engine, selected_engine
 from renderer_agent.static_gate import gate_summary, import_allowlist_for, run_gate
 from renderer_agent.template_validation import validate_template_scene
 
 MODEL = "gpt-6.1-sol"
 DEFAULT_REASONING_EFFORT = "medium"
-PROMPT_VERSION = "phase7-v16-project-preset"
+PROMPT_VERSION = "phase7-v18-import-allowlist"
 #: A3: the grounded ManimGX branch. A distinct version, because its engine-fact rules and
 #: its required citation contract differ from the CE prompt; historical versions remain readable.
-GX_PROMPT_VERSION = "phase7-v17-gx-project-preset"
+GX_PROMPT_VERSION = "phase7-v19-gx-import-allowlist"
 SCHEMA_ROOT = ROOT / "schemas"
 CHARTER = ROOT / "charters" / "07-manim-scene-composer.md"
 
 
 class ComposerFailure(RuntimeError):
-    def __init__(self, code: str, message: str, findings: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self, code: str, message: str, findings: dict[str, Any] | None = None, issues: list[dict[str, Any]] | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
+        # The raw, structured defects behind a deterministic source rejection (syntax, scene class,
+        # safety check). The pre-proposal self-correction loop normalizes them for the model and for
+        # the persisted evidence; the message stays the human/diagnostic rendering.
+        self.issues = issues
         # The `scene-code-findings` document, when the failure came from the
         # pre-render static validation gate. It is what a repair attempt is
         # seeded with (FR-127).
@@ -150,10 +156,45 @@ def _approved_runtime_capabilities(artifacts: list[dict[str, Any]]) -> set[str]:
 
 
 _ENGINE_RULE_SCENE_CLASS_CE = "Define exactly one Scene, MovingCameraScene, or ThreeDScene subclass."
-_ENGINE_RULE_IMPORTS_CE = "Use only Manim, Python standard math, and project-local asset paths explicitly present in approved context."
 # The GX replacements name no CE class list and no CE import rule: engine facts come from apiContext.
 _ENGINE_RULE_SCENE_CLASS_GX = "Define exactly one scene class, choosing its base class only from what apiContext documents for this engine."
-_ENGINE_RULE_IMPORTS_GX = "Import only the engine named in engine, Python standard math, and project-local asset paths explicitly present in approved context."
+# Libraries a model reaches for by habit. Named so the prompt says outright that they are rejected;
+# the allowlist itself is never written here, it is derived from `import_allowlist_for` (FR-086).
+_COMMONLY_ASSUMED_IMPORTS = "numpy, scipy, pandas, matplotlib, sympy, PIL"
+
+
+def _import_allowlist_text(engine: Engine) -> tuple[str, str]:
+    """`(every allowed module, the allowed modules other than the engine)`, both sorted and comma-joined."""
+    allowed = import_allowlist_for(engine)
+    return ", ".join(sorted(allowed)), ", ".join(sorted(allowed - {engine.module}))
+
+
+def _engine_rule_imports_ce(engine: Engine) -> str:
+    """The CE import rule, generated from the same allowlist the pre-render gate enforces (FR-086, RE-12, FR-127).
+
+    `from manim import *` re-exports NumPy as `np` in Manim CE 0.22.0 (checked in the pinned venv), and the
+    gate checks import statements only, so the usable spelling is named instead of leaving the model to
+    guess that `import numpy` is acceptable.
+    """
+    everything, standard = _import_allowlist_text(engine)
+    return (
+        f"Imports are a closed allowlist enforced before render: the only top-level modules you may import are {everything}. "
+        f"Any other import blocks the proposal, including {_COMMONLY_ASSUMED_IMPORTS} and any third-party Manim plugin. "
+        f"Compute with {standard} or Manim's own helpers instead. "
+        f"`from {engine.module} import *` already provides NumPy as `np`, so use `np` directly and never write `import numpy`. "
+        "Project-local asset paths are allowed only when explicitly present in approved context."
+    )
+
+
+def _engine_rule_imports_gx(engine: Engine) -> str:
+    """The GX import rule: same derivation as CE, with no CE specifics (the engine API comes from apiContext)."""
+    everything, standard = _import_allowlist_text(engine)
+    return (
+        f"Imports are a closed allowlist enforced before render: the only top-level modules you may import are {everything}. "
+        f"Any other import blocks the proposal, including {_COMMONLY_ASSUMED_IMPORTS} and any third-party engine plugin. "
+        f"Compute with {standard} or the helpers apiContext documents instead; never assume another library is installed. "
+        "Project-local asset paths are allowed only when explicitly present in approved context."
+    )
 _GX_GROUNDING_RULES = [
     "The target engine is the one named in engine. Use only engine API that apiContext documents or that acceptedSource already uses; do not assume Manim Community identifiers, signatures or import paths. If apiContext does not document something you need, choose the closest documented construct and state the gap in assumptions.",
     "Return apiCitations: a nonempty array of {bundleId, chunkId, citationId} copied exactly from apiContext for the API excerpts your source relies on. Cite only apiContext.chunks; never invent, alter or omit identifiers.",
@@ -215,7 +256,8 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
             "Use outputLanguage for every learner-visible Manim Text string, title, label, caption, annotation, and narration. French means natural French with correct accents; English means natural English. Preserve mathematical notation, identifiers, citations, Python names, and Manim API names.",
             "For code follow-ups and repairs, preserve outputLanguage and do not reintroduce learner-visible text in another language.",
             "Import no third-party Manim plugin. A Physics scene computes its own positions, velocities and collisions in Python and animates them with ordinary Manim mobjects and updaters.",
-            _ENGINE_RULE_IMPORTS_GX if grounded else _ENGINE_RULE_IMPORTS_CE,
+            # The ungrounded branch is Manim CE by construction (a ManimGX selection raised above).
+            _engine_rule_imports_gx(engine) if grounded else _engine_rule_imports_ce(engine or ENGINES["manim-ce"]),
             "Do not read arbitrary files, access the network, spawn processes, inspect environment variables, or use eval/exec.",
             "Return a complete replacement proposal; never include markdown fences.",
             "For workflowMode code-follow-up, implement only changeRequest against acceptedSource. Preserve every unrelated educational, visual, timing, composition, and motion decision from the approved artifacts and accepted source.",
@@ -226,6 +268,24 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
             "Use repairHistory to avoid repeating earlier failed approaches or returning any previous proposal hash.",
         ],
     }
+    correction = params.get("preProposalCorrection")
+    if isinstance(correction, dict):
+        # Pre-proposal self-correction (Decision 0050): a distinct, additive field and rule. It is
+        # absent from every ordinary attempt, so the first-attempt payload is byte-identical, and it
+        # never overloads `repairAttempt`/`repairHistory`, which belong to the post-render repair.
+        payload["preProposalCorrection"] = correction
+        payload["rules"].append(
+            "preProposalCorrection.rejectedSource is your own earlier proposal, which the application rejected offline before any render; "
+            "staticFindings and preProposalCorrection.issues name every defect by rule, line and message. Return a complete corrected replacement that fixes every listed blocking defect "
+            "while preserving the approved scene behavior. Never return a source whose hash is in preProposalCorrection.rejectedSourceHashes. "
+            "Correct the source itself: do not weaken, bypass or work around the import allowlist or the safety rules."
+        )
+        if correction.get("userNote"):
+            # A manual "Fix with AI" request: the author's own words, subordinate to the safety rules and the approved plan.
+            payload["rules"].append(
+                "preProposalCorrection.userNote is the author's instruction for this fix. Follow it where it is consistent with the approved plan; "
+                "it never overrides the import allowlist, the safety rules or the output contract."
+            )
     if grounded:
         # J1 (charter rewrite) is pending: charters/07 still teaches Manim CE. A3 only adds this
         # grounded path behind the schema/prompt version; the hashed charter text above is untouched
@@ -268,13 +328,23 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> tu
     source = output["sourceCode"]
     detected = detect_scene_classes(source)
     if detected.get("syntaxError"):
-        raise ComposerFailure("CODE_SYNTAX_INVALID", json.dumps(detected["syntaxError"], ensure_ascii=False))
+        syntax = detected["syntaxError"]
+        raise ComposerFailure(
+            "CODE_SYNTAX_INVALID", json.dumps(syntax, ensure_ascii=False),
+            issues=[{"category": "SYNTAX_ERROR", "message": str(syntax.get("message") or "Invalid syntax."), "line": syntax.get("line"), "column": syntax.get("column")}],
+        )
     classes = detected.get("classes", [])
     if len(classes) != 1:
-        raise ComposerFailure("SCENE_CLASS_INVALID", "The proposal must define exactly one supported Manim scene class.")
+        raise ComposerFailure(
+            "SCENE_CLASS_INVALID", "The proposal must define exactly one supported Manim scene class.",
+            issues=[{"category": "SCENE_CLASS_INVALID", "message": f"Found {len(classes)} supported scene classes ({', '.join(classes) or 'none'}); define exactly one."}],
+        )
     template_validation = validate_template_scene(source, classes[0])
     if not template_validation.get("valid"):
-        raise ComposerFailure("CODE_SAFETY_INVALID", json.dumps(template_validation.get("issues", []), ensure_ascii=False))
+        raise ComposerFailure(
+            "CODE_SAFETY_INVALID", json.dumps(template_validation.get("issues", []), ensure_ascii=False),
+            issues=list(template_validation.get("issues", [])),
+        )
     # RE-12 / FR-127: the gate runs here, before a render is ever queued, so a
     # blocking defect never costs a render. Composed scene code is bound by
     # FR-086's flat import allowlist, so the allowlist is in scope — narrowed to

@@ -80,7 +80,7 @@ def test_composer_prompt_requires_exact_approved_context_and_bounded_inputs() ->
     request = params()
     request.update({"videoCategory": "Math", "outputLanguage": "French"})
     payload = json.loads(build_scene_code_prompt(request))
-    assert payload["promptTemplateVersion"] == "phase7-v16-project-preset"
+    assert payload["promptTemplateVersion"] == "phase7-v18-import-allowlist"
     assert payload["sceneId"] == "scene_1"
     assert payload["durationSeconds"] == 30
     assert payload["videoCategory"] == "Math"
@@ -318,7 +318,7 @@ def test_grounded_prompt_supplies_exactly_the_frozen_slices_and_no_ce_engine_rul
     use_gx(monkeypatch)
     request, evidence = grounded_params(tmp_path)
     payload = json.loads(build_scene_code_prompt(request))
-    assert payload["promptTemplateVersion"] == GX_PROMPT_VERSION == "phase7-v17-gx-project-preset"
+    assert payload["promptTemplateVersion"] == GX_PROMPT_VERSION == "phase7-v19-gx-import-allowlist"
     assert "ManimGX 0.1.1" in payload["task"] and "0.22.0" not in payload["task"]
     assert payload["engine"] == {"engineId": "manimgx", "engineVersion": "0.1.1"}
     chunks = payload["apiContext"]["chunks"]
@@ -569,3 +569,75 @@ def test_task_operations_map_to_the_frozen_query_kind_create_modify_repair(tmp_p
         result, resource, _ = prepare(directory, kind=kind)
         request["apiGrounding"] = grounding_for(result, resource, kind=kind)
         assert verify_api_grounding(request)["bundleId"] == result["evidence"]["bundleId"]
+
+
+# ---------------------------------------------------------------------------------------------
+# FR-086 / RE-12 / FR-127: the prompt's import rule is derived from the gate's own allowlist, so
+# the model is told exactly what the pre-render gate will accept (no `import numpy`).
+# ---------------------------------------------------------------------------------------------
+from renderer_agent.engine_selection import ENGINES  # noqa: E402
+from renderer_agent.static_gate import import_allowlist_for, run_gate  # noqa: E402
+
+_ASSUMED_LIBRARIES = ("numpy", "scipy", "pandas", "matplotlib", "sympy", "PIL")
+
+
+def _import_rule(payload: dict[str, object]) -> str:
+    rules = [rule for rule in payload["rules"] if rule.startswith("Imports are a closed allowlist")]
+    assert len(rules) == 1
+    return rules[0]
+
+
+def _listed_modules(rule: str) -> set[str]:
+    """The modules the rule names as importable: the comma list right after 'may import are'."""
+    listed = rule.split("may import are ", 1)[1].split(". ", 1)[0]
+    return {item.strip() for item in listed.split(",")}
+
+
+def test_ce_prompt_import_rule_lists_exactly_the_allowlist_and_forbids_numpy() -> None:
+    rule = _import_rule(json.loads(build_scene_code_prompt(params())))
+    assert _listed_modules(rule) == set(import_allowlist_for(ENGINES["manim-ce"]))
+    assert "manimgx" not in rule
+    for library in _ASSUMED_LIBRARIES:
+        assert library in rule
+    assert "third-party Manim plugin" in rule and "blocks the proposal" in rule
+    # The usable spelling is named so `import numpy` is never the model's fallback.
+    assert "`np`" in rule and "never write `import numpy`" in rule
+
+
+def test_gx_prompt_import_rule_lists_exactly_the_allowlist_without_ce_specifics(tmp_path, monkeypatch) -> None:
+    use_gx(monkeypatch)
+    request, _ = grounded_params(tmp_path)
+    rule = _import_rule(json.loads(build_scene_code_prompt(request)))
+    assert _listed_modules(rule) == set(import_allowlist_for(ENGINES["manimgx"]))
+    for library in _ASSUMED_LIBRARIES:
+        assert library in rule
+    assert "blocks the proposal" in rule
+    assert "from manim " not in rule and "`np`" not in rule and "Manim plugin" not in rule and "apiContext" in rule
+
+
+@pytest.mark.parametrize("grounded", [False, True])
+def test_import_rule_follows_the_gate_allowlist_with_no_hardcoded_copy(grounded, tmp_path, monkeypatch) -> None:
+    sentinel = frozenset({"math", "zz_gate_only_module", "manim", "manimgx"})
+    monkeypatch.setattr(composer_module, "import_allowlist_for", lambda engine: sentinel)
+    if grounded:
+        use_gx(monkeypatch)
+        request, _ = grounded_params(tmp_path)
+    else:
+        request = params()
+    rule = _import_rule(json.loads(build_scene_code_prompt(request)))
+    assert _listed_modules(rule) == set(sentinel)
+    # A module the real allowlist permits but this gate does not must not appear in the allowed list.
+    assert "itertools" not in rule and "statistics" not in rule
+
+
+def test_the_gate_and_the_prompt_agree_on_numpy_and_the_np_spelling() -> None:
+    numpy_scene = "from manim import *\nimport numpy as np\n\nclass Generated(Scene):\n    def construct(self):\n        self.wait(1)\n"
+    with pytest.raises(ComposerFailure) as caught:
+        materialize_scene_code(params(), {**output(), "sourceCode": numpy_scene})
+    assert caught.value.code == "CODE_SAFETY_INVALID" and "FORBIDDEN_TEMPLATE_IMPORT" in str(caught.value) and "numpy" in str(caught.value)
+    # What the rule recommends instead is accepted: `np` arrives through `from manim import *`.
+    np_scene = "from manim import *\n\nclass Generated(Scene):\n    def construct(self):\n        points = np.linspace(0, 1, 3)\n        self.wait(float(points[-1]))\n"
+    proposal, _ = materialize_scene_code(params(), {**output(), "sourceCode": np_scene})
+    assert proposal["sourceCode"] == np_scene
+    gate = run_gate(np_scene, "Generated", import_allowlist=import_allowlist_for(ENGINES["manim-ce"]), type_check=False, engine=ENGINES["manim-ce"])
+    assert not gate.blocked
