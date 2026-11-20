@@ -54,7 +54,10 @@ jobs:
       - name: Install JavaScript dependencies
         run: pnpm install --frozen-lockfile
       - name: Install Python package
-        run: python -m pip install -e "./renderer[dev]"
+        # The `render` extra carries the engine itself. Without it nothing can
+        # import `manim`, and every test that resolves an engine selection fails
+        # with EngineSelectionError rather than testing what it is named after.
+        run: python -m pip install -e "./renderer[dev,render]"
       - name: Frontend checks
         run: pnpm lint && pnpm typecheck && pnpm test
       - name: Python tests

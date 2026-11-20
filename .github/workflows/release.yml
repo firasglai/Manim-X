@@ -76,7 +76,10 @@ jobs:
 
       - name: Install Python package
         if: ${{ !inputs.skip_checks }}
-        run: python -m pip install -e "./renderer[dev]"
+        # The `render` extra carries the engine itself. Without it nothing can
+        # import `manim`, and every test that resolves an engine selection fails
+        # with EngineSelectionError rather than testing what it is named after.
+        run: python -m pip install -e "./renderer[dev,render]"
 
       - name: Frontend checks
         if: ${{ !inputs.skip_checks }}
@@ -93,6 +96,33 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets --all-features -- -D warnings
           cargo test
+
+      # The client's licence is gitignored, so a CI checkout has none and the
+      # built installer would ask for activation on first run. The token is not
+      # a secret — the licence endpoint serves it publicly — but it names a
+      # customer, so it is held as a repository secret rather than committed.
+      # With the secret unset the build simply ships no bundled licence, which
+      # is the right behaviour for a build that is not for one named client.
+      - name: Bundle the client licence
+        shell: bash
+        env:
+          CLIENT_LICENCE_JSON: ${{ secrets.CLIENT_LICENCE_JSON }}
+        run: |
+          if [ -z "${CLIENT_LICENCE_JSON}" ]; then
+            echo "No CLIENT_LICENCE_JSON secret set; building without a bundled licence."
+            exit 0
+          fi
+          printf '%s' "${CLIENT_LICENCE_JSON}" > licensing/bundle/licence.json
+          # Fail loudly rather than bundling something the app will reject.
+          node -e '
+            const fs = require("fs");
+            const doc = JSON.parse(fs.readFileSync("licensing/bundle/licence.json", "utf8"));
+            if (typeof doc.token !== "string" || !doc.token.includes(".")) {
+              throw new Error("CLIENT_LICENCE_JSON has no usable token field.");
+            }
+            const payload = JSON.parse(Buffer.from(doc.token.split(".")[0], "base64url").toString());
+            console.log(`Bundling licence ${payload.licenseId} for ${payload.customer}, valid to ${payload.validUntil}`);
+          '
 
       # `uv` ships as a bundled resource so a client's first run provisions
       # Python without a GitHub round-trip. The version and SHA-256 are pinned
