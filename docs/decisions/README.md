@@ -61,3 +61,6 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 - [0050: Pre-proposal automatic correction of a rejected scene-code source](0050-pre-proposal-auto-repair.md) — backend, desktop display of the rejected evidence and the bounded manual "Fix with AI" action implemented; a live model run and native acceptance are pending.
 - [0047: The project educational plan, first slice of Decision 0035 (B2) as shipped](0047-project-educational-plan-first-slice.md)
 - [0039: Per-role model selection, an unverified GPT-6.1, and a Tailwind/Radix Settings surface](0039-per-role-model-selection-and-settings-redesign.md)
+- [0051: Transition playback uses the rendered sequence preview](0051-transition-playback-uses-rendered-preview.md)
+- [0052: Licence enforcement in the Tauri host, by signed offline-verifiable token](0052-licence-enforcement-in-the-host.md) - deviates from the section 7 non-goal on auth; the gate sits at agent startup, with 16 tests including a real signed fixture checked against the verify.mjs oracle.
+- [0053: ManimGX is required; the Manim CE fallback is offered, never substituted](0053-manimgx-is-required-not-preferred.md) - amends ENG-04's automatic fallback, and sharpens the open Decision 0036 without resolving it.
