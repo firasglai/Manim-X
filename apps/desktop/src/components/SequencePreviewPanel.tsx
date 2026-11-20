@@ -9,6 +9,8 @@ interface SequencePreviewPanelProps {
   totalScenes: number;
   percentage: number;
   onCancel: () => void;
+  inline?: boolean;
+  cancellable?: boolean;
 }
 
 const stageLabel = (stage: SequencePreviewStage | string | null) => ({
@@ -24,16 +26,18 @@ export function SequencePreviewPanel({
   totalScenes,
   percentage,
   onCancel,
+  inline = false,
+  cancellable = true,
 }: SequencePreviewPanelProps) {
   if (!active) return null;
-  return <aside className="export-panel" aria-live="polite" aria-label="Sequence preview progress">
+  return <aside className={inline ? "sequence-preview-progress" : "export-panel"} aria-live="polite" aria-label="Sequence preview progress">
     <div className="export-panel-heading">
       <div>
         <strong>{stageLabel(stage)}</strong>
         {totalScenes > 0 && <span>Scene {Math.max(1, Math.min(sceneIndex || 1, totalScenes))} of {totalScenes}</span>}
       </div>
-      <button type="button" onClick={onCancel}><Square size={13} /> Cancel</button>
+      {cancellable && <button type="button" onClick={onCancel}><Square size={13} /> Cancel</button>}
     </div>
-    <progress max="100" value={Math.max(0, Math.min(100, percentage))}>{percentage}%</progress>
+    <progress aria-label="Sequence preview rendering" max="100" value={Math.max(0, Math.min(100, percentage))}>{percentage}%</progress>
   </aside>;
 }

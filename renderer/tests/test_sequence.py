@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import hashlib
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -14,6 +16,7 @@ from renderer_agent.sequence import (
     mux_soundtrack,
     parse_transition,
     verify_soundtrack_hash,
+    _filter_assemble,
 )
 
 
@@ -164,3 +167,116 @@ def test_sequence_preview_rejects_export_quality_and_non_preview_clips(tmp_path)
             **params,
             "scenes": [{**params["scenes"][0], "previewPath": "exports/export.mp4"}],
         })
+
+
+def _color_video(path, color, seconds, fps):
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+        f"color=c={color}:s=32x32:d={seconds}:r={fps}",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path),
+    ], check=True, capture_output=True, timeout=30)
+
+
+def _pixels(path):
+    decoded = subprocess.run([
+        "ffmpeg", "-v", "error", "-i", str(path), "-f", "rawvideo",
+        "-pix_fmt", "rgb24", "pipe:1",
+    ], check=True, capture_output=True, timeout=30).stdout
+    frame_bytes = 32 * 32 * 3
+    center = (16 * 32 + 16) * 3
+    return [tuple(decoded[offset + center:offset + center + 3])
+            for offset in range(0, len(decoded), frame_bytes)]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required for pixel-level transition checks")
+@pytest.mark.parametrize("fps", [15, 30])
+@pytest.mark.parametrize("transition", ["cut", "fade", "crossfade"])
+def test_encoded_join_pixels_and_duration(tmp_path, fps, transition):
+    red, blue = tmp_path / "red.mp4", tmp_path / "blue.mp4"
+    _color_video(red, "red", 2, fps)
+    _color_video(blue, "blue", 2, fps)
+    destination = tmp_path / "joined.mp4"
+    # Force the same filter path used by picture fitting and transitions.
+    _filter_assemble([
+        SequenceClip("a", red, 0, 2, 2, transition),
+        SequenceClip("b", blue, 2, 2, 2),
+    ], destination, 32, 32, fps, lambda: False)
+    frames = _pixels(destination)
+    assert len(frames) == 4 * fps
+    assert frames[0][0] > 240 and frames[-1][2] > 240
+    if transition == "cut":
+        assert frames[2 * fps - 1][0] > 240
+        assert frames[2 * fps][2] > 240
+    elif transition == "fade":
+        assert max(frames[2 * fps]) < 12  # black exactly at the join
+        for time in (1.8, 2.2):
+            pixel = frames[round(time * fps)]
+            assert 80 < max(pixel) < 180
+        # Ease starts gently: less than the 1/6 progress of a linear ramp.
+        assert frames[round(1.666667 * fps)][0] > 225
+    else:
+        red_at_join, _, blue_at_join = frames[2 * fps]
+        assert 100 < red_at_join < 155 and 100 < blue_at_join < 155
+        # A crossfade retains brightness instead of dipping through black.
+        for pixel in frames[round(1.6 * fps):round(2.4 * fps)]:
+            assert pixel[0] + pixel[2] > 235
+        assert frames[round(1.8 * fps)][0] > frames[round(1.8 * fps)][2]
+        assert frames[round(2.2 * fps)][2] > frames[round(2.2 * fps)][0]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required for pixel-level transition checks")
+@pytest.mark.parametrize("middle_transition", ["cut", "fade", "crossfade"])
+def test_consecutive_joins_hold_short_source_and_missing_preview(tmp_path, middle_transition):
+    red, blue = tmp_path / "red.mp4", tmp_path / "blue.mp4"
+    _color_video(red, "red", 0.2, 30)
+    _color_video(blue, "blue", 0.2, 30)
+    destination = tmp_path / "joined.mp4"
+    _filter_assemble([
+        SequenceClip("a", red, 0, 0.6, 0.2, "crossfade"),
+        SequenceClip("b", blue, 0.6, 0.6, 0.2, middle_transition),
+        SequenceClip("gap", None, 1.2, 0.6, 0),
+    ], destination, 32, 32, 30, lambda: False)
+    frames = _pixels(destination)
+    assert len(frames) == 54
+    assert frames[0][0] > 240
+    assert frames[27][2] > 220  # B's hold survives after its tiny source ends
+    assert max(frames[-1]) < 12  # the missing preview stays black, no stale overlay
+
+
+def test_transition_render_hash_versions_only_non_cut_joins():
+    import json
+    from renderer_agent.exporting import compute_export_hash
+    from renderer_agent.sequence import compute_sequence_hash
+
+    for compute in (compute_export_hash, compute_sequence_hash):
+        payload = {"sceneHashes": ["a", "b"], "width": 1280, "height": 720, "fps": 30,
+                   "audio": False, "transitions": ["cut"]}
+        old_cut = hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+        assert compute(["a", "b"], 1280, 720, 30, transitions=["cut"]) == old_cut
+        for transition in ("fade", "crossfade"):
+            payload["transitions"] = [transition]
+            old_hash = hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+            assert compute(["a", "b"], 1280, 720, 30, transitions=[transition]) != old_hash
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required for pixel-level transition checks")
+def test_crossfade_preserves_incoming_content_clock(tmp_path):
+    red, incoming = tmp_path / "red.mp4", tmp_path / "incoming.mp4"
+    _color_video(red, "red", 2, 30)
+    # B changes from blue to green one second into its own slot.
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=blue:s=32x32:d=1:r=30",
+        "-f", "lavfi", "-i", "color=lime:s=32x32:d=1:r=30",
+        "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(incoming),
+    ], check=True, capture_output=True, timeout=30)
+    destination = tmp_path / "joined.mp4"
+    assemble_sequence([
+        SequenceClip("a", red, 0, 2, 2, "crossfade"),
+        SequenceClip("b", incoming, 2, 2, 2),
+    ], destination, 32, 32, 30, lambda: False)
+    frames = _pixels(destination)
+    assert len(frames) == 120
+    assert frames[84][2] > 240  # 2.8 s: still blue, not advanced by the overlap
+    assert frames[90][1] > 240  # 3.0 s: changes at B's original content time
+    assert frames[-1][1] > 240

@@ -17,6 +17,8 @@ from renderer_agent.rendering.engine import (
     _terminate_process_tree,
 )
 
+TRANSITION_RENDER_VERSION = "smooth-alpha-v2"
+
 
 class ExportCancelled(RuntimeError):
     pass
@@ -162,6 +164,8 @@ def compute_export_hash(
         payload["audio"] = {"contentHash": soundtrack_hash, "offsetSeconds": offset_seconds or 0.0}
     if transitions:
         payload["transitions"] = transitions
+        if any(transition != "cut" for transition in transitions):
+            payload["transitionRenderer"] = TRANSITION_RENDER_VERSION
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
 

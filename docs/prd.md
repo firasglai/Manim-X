@@ -292,7 +292,7 @@ Phase 6 remains the silent ordered concat. Soundtrack mux and sequence audition 
 6. Dragging the audio clip sideways sets one project offset and the clip moves with the pointer. The offset never goes below zero, and the timeline scale does not change while the drag is in progress.
 7. Dragging a scene block sideways past its neighbours changes the picture order. The drop position follows block midpoints, and a press that does not travel stays a seek.
 8. The user reveals a gutter between two scene blocks and selects Cut, Fade or Crossfade. Default is Cut. There is no side inspector for transition type.
-9. Play is instant while every join is Cut. Render preview encodes a 480p/15 stitch with transitions and audio so fades can be judged. Export remains the 720p or 1080p final path.
+9. Opening the sequence prepares a retained-preview stitch immediately; the project-row Play action starts it when ready. Render preview encodes a 480p/15 stitch with transitions and audio so fades can be judged. Export remains the 720p or 1080p final path.
 10. Selecting a scene chat leaves the sequence page and restores that scene’s Preview, playhead and code.
 
 ---
@@ -1119,6 +1119,8 @@ When a project soundtrack is attached, Phase 8 export copies no frontend path. R
 
 Joins between ordered scenes are Cut, Fade or Crossfade. Default is Cut. Fade and Crossfade steal 0.25–0.5 seconds from the end of scene A and the start of scene B so total sequence duration is unchanged. The voice-over file is never crossfaded or split. Transitions that would add time are rejected.
 
+Fade eases the outgoing picture to black before the join and the incoming picture from black after it. Crossfade uses a complementary eased alpha blend across the join, with held opening/closing frames supplying overlap handles so scene content keeps its slot-relative timing. Both use smoothstep easing at the ramp endpoints. Existing gutter controls and the three allowlisted types remain unchanged; no separate transition duration or edge controls are introduced.
+
 ---
 
 ## 17. Dependency management
@@ -1458,13 +1460,17 @@ GRT-01 to GRT-06 defined the bundled global reference catalog. They are retired:
 
 **FR-111** A rendered clip shorter than its slot holds the last frame until the next marker; the hold is visible on the sequence track. A clip longer than its slot blocks export for that scene until the user retargets the scene or moves the marker. Playback-rate stretching of picture or voice-over is forbidden.
 
-**FR-112** Compact Play on the active project row opens the sequence layout. The control does not expand or collapse the folder and does not start a final-quality render.
+**FR-112** Compact Play on the active project row opens the sequence layout, prepares its retained-preview stitch if needed, and starts playback when the video is ready. The control does not expand or collapse the folder and does not start a final-quality render.
 
 **FR-113** The sequence concatenated player uses the full width remaining beside the main sidebar. It plays retained 854 × 480, 15 FPS scene previews in `sceneOrder` with the soundtrack overlaid at the stored offset. A scene without a current preview is a gap with an explicit render-this-scene action, never a 720p or 1080p job.
 
 **FR-114** Under the transport bar, a locked video track of scene blocks and hold tails sits above the soundtrack clip, with one playhead crossing both. Revealing a gutter between two blocks selects that join and lets the user choose Cut, Fade or Crossfade. Default is Cut. Transition type is not chosen from a side inspector. Decision 0026 amends the original track order, which placed the waveform above the scene blocks.
 
 **FR-115** Sequence Play stitches existing previews without Manim. Render preview encodes a bounded 480p/15 FFmpeg stitch with the chosen transitions and muxed soundtrack so Fade and Crossfade can be judged. Export remains the existing 720p or 1080p final path, then applies the same joins and muxes the same soundtrack. The two jobs are separately labelled.
+
+Per [Decision 0051](decisions/0051-transition-playback-uses-rendered-preview.md), opening Sequence prepares the retained-preview 480p stitch immediately, including cut-only sequences. Project-row Play requests playback as soon as the video metadata is ready; another press is not required. Preview and final video share the transport and one media clock, with no native controls on the stage video. Media time updates do not seek or change play/pause intent. Late play requests cannot override Pause or continue playback after the player closes.
+
+Changing a gutter transition saves it and prepares the stitch automatically. The stage shows a shadcn loading card during preparation and video loading, then the updated paused preview. There is no Cancel action inside this card. Re-selecting the current type is a no-op. Failed preparation or media loading provides an explicit retry instead of an automatic retry loop or indefinite loader. Transition changes remain disabled while the renderer is occupied.
 
 **FR-116** Project-row Trash is not scene or draft deletion. After confirmation the user may remove the project from Studio recents, leaving the folder untouched, or move the project folder to the operating-system trash. Scene-owned files use the operating-system trash as specified by FR-013 and Decision 0025; draft tasks continue to use `.trash/tasks` as specified by FR-094.
 
@@ -1474,7 +1480,7 @@ GRT-01 to GRT-06 defined the bundled global reference catalog. They are retired:
 
 **FR-119** The Sequence timeline owns exactly one `pxPerSecond` scale. The ruler, scene blocks, hold tails, the soundtrack clip and the playhead all position against that single scale. No track derives its own implicit scale from its own width.
 
-**FR-120** The Sequence page provides a transport bar between the stage and the timeline with play/pause, single-step, `mm:ss.s` elapsed and total, a scrub control, volume and fullscreen. The transport is bound to the sequence playhead across all scenes. The live sequence player does not expose native media controls, because it swaps source per scene and a native scrubber would address one clip. Playback controls do not live in the page header.
+**FR-120** The Sequence page provides a transport bar between the stage and the timeline with play/pause, single-step, `mm:ss.s` elapsed and total, a scrub control, volume and fullscreen. The transport is bound to the sequence playhead across all scenes. Neither the sequence preview nor the final video exposes native media controls in the Sequence stage; both use the shared transport. Playback controls do not live in the page header.
 
 **FR-121** The Sequence ruler accepts click-to-seek and the playhead is draggable. The playhead spans the video and audio tracks so a scene boundary and a point in the voice-over can be compared directly.
 

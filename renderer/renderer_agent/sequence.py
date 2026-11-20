@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from renderer_agent.exporting import ExportFailure, concatenate_videos, normalize_video, _run_ffmpeg
+from renderer_agent.exporting import (
+    TRANSITION_RENDER_VERSION, ExportFailure, concatenate_videos, normalize_video, _run_ffmpeg,
+)
 
 TRANSITION_SECONDS = 0.4
 TRANSITION_MIN_SECONDS = 0.25
@@ -172,6 +173,8 @@ def compute_sequence_hash(
     }
     if transitions:
         payload["transitions"] = transitions
+        if any(transition != "cut" for transition in transitions):
+            payload["transitionRenderer"] = TRANSITION_RENDER_VERSION
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
 
@@ -194,7 +197,7 @@ def _filter_assemble(
     if total <= 0:
         raise ExportFailure("EXPORT_VALIDATION_ERROR", "Sequence duration is invalid.")
     command: list[str] = ["ffmpeg", "-y"]
-    labels: list[str] = []
+    labels: list[tuple[str, float, float]] = []
     filter_parts = [f"color=c=black:s={width}x{height}:d={total:.6f}:r={fps},format=yuv420p,setsar=1[base]"]
     input_index = 0
     for index, clip in enumerate(clips):
@@ -204,45 +207,58 @@ def _filter_assemble(
             steal_in = transition_steal(clips[index - 1].slot_duration, clip.slot_duration)
         if clip.transition_out in {"fade", "crossfade"} and index < len(clips) - 1:
             steal_out = transition_steal(clip.slot_duration, clips[index + 1].slot_duration)
+        # Crossfades straddle the join. Hold B's opening before its slot and A's
+        # closing after its slot, so neither scene's content clock is shifted.
+        crossfade_tail = steal_out if clip.transition_out == "crossfade" else 0.0
         start = clip.slot_start - steal_in
-        duration = clip.slot_duration + steal_in
-        hold = max(0.0, clip.slot_duration - clip.clip_duration) if clip.source is not None else clip.slot_duration
+        duration = clip.slot_duration + steal_in + crossfade_tail
         if clip.source is None:
             command.extend(["-f", "lavfi", "-i", f"color=c=black:s={width}x{height}:d={duration:.6f}:r={fps}"])
             chain = (
                 f"[{input_index}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
-                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps={fps},format=yuv420p"
+                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps={fps},format=yuva420p"
             )
         else:
             command.extend(["-i", str(clip.source)])
+            # Keep tpad before setpts: setpts can clear the input frame-rate
+            # metadata tpad needs to timestamp its cloned tail correctly.
+            # Padding a full slot also covers VFR/single-frame Manim holds.
             chain = (
                 f"[{input_index}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
-                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps={fps},format=yuv420p,"
-                f"tpad=stop_mode=clone:stop_duration={hold:.6f}"
+                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,"
+                f"tpad=stop_mode=clone:stop_duration={clip.slot_duration + crossfade_tail:.6f},"
+                f"fps={fps},trim=duration={clip.slot_duration + crossfade_tail:.6f},"
+                f"tpad=start_mode=clone:start_duration={steal_in:.6f},format=yuva420p"
             )
         if steal_in > 0:
-            chain += f",fade=t=in:st=0:d={steal_in:.6f}"
+            # Only B's alpha changes: fading both opaque pictures to black
+            # produces a dark dip rather than a complementary picture blend.
+            chain += f",fade=t=in:st=0:d={2 * steal_in:.6f}:alpha=1"
         elif index > 0 and clips[index - 1].transition_out == "fade":
             fade_in = transition_steal(clips[index - 1].slot_duration, clip.slot_duration)
-            chain += f",fade=t=in:st=0:d={fade_in:.6f}"
+            chain += f",fade=t=in:st=0:d={fade_in:.6f}:alpha=1"
         if steal_out > 0 and clip.transition_out == "fade":
-            chain += f",fade=t=out:st={max(clip.slot_duration - steal_out, 0):.6f}:d={steal_out:.6f}"
-        elif steal_out > 0 and clip.transition_out == "crossfade":
-            chain += f",fade=t=out:st={max(duration - steal_out, 0):.6f}:d={steal_out:.6f}"
-        chain += f",setpts=PTS-STARTPTS+{start:.6f}/TB[v{index}]"
+            chain += f",fade=t=out:st={max(steal_in + clip.slot_duration - steal_out, 0):.6f}:d={steal_out:.6f}:alpha=1"
+        # Smoothstep eases both ends of each ramp; a small alpha lookup table
+        # avoids evaluating a time expression for every full-resolution pixel.
+        chain += ",lut=a='255*(val/255)*(val/255)*(3-2*val/255)'"
+        chain += f",trim=duration={duration:.6f},setpts=PTS-STARTPTS+{start:.6f}/TB[v{index}]"
         filter_parts.append(chain)
-        labels.append(f"v{index}")
+        labels.append((f"v{index}", start, start + duration))
         input_index += 1
     current = "base"
-    for index, label in enumerate(labels):
+    for index, (label, start, end) in enumerate(labels):
         nxt = "vout" if index == len(labels) - 1 else f"o{index}"
-        filter_parts.append(f"[{current}][{label}]overlay=eof_action=pass[{nxt}]")
+        filter_parts.append(
+            f"[{current}][{label}]overlay=eof_action=pass:repeatlast=0:"
+            f"enable='gte(t,{start:.6f})*lt(t,{end:.6f})'[{nxt}]"
+        )
         current = nxt
     command.extend([
         "-filter_complex", ";".join(filter_parts),
         "-map", "[vout]", "-an",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(fps),
-        "-movflags", "+faststart", str(destination),
+        "-t", f"{total:.6f}", "-movflags", "+faststart", str(destination),
     ])
     _run_ffmpeg(command, destination.parent, cancelled, "sequence-assemble")
 
