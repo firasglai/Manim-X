@@ -1,0 +1,7 @@
+# Private signing key — never commit, never ship in the installer.
+keys/*.private.pem
+keys/*.private.jwk
+keys/*.private.json
+
+# Generated tokens (regenerate from customers/*.json at any time).
+out/
