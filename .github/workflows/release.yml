@@ -98,29 +98,36 @@ jobs:
           cargo test
 
       # The client's licence is gitignored, so a CI checkout has none and the
-      # built installer would ask for activation on first run. The token is not
-      # a secret — the licence endpoint serves it publicly — but it names a
-      # customer, so it is held as a repository secret rather than committed.
-      # With the secret unset the build simply ships no bundled licence, which
-      # is the right behaviour for a build that is not for one named client.
+      # built installer would ask for activation on first run. The secret holds
+      # the bare token, not the JSON wrapper: a token is one line of base64url
+      # with no quotes, spaces or newlines, so it survives being set and read
+      # without any shell quoting hazard. The wrapper is rebuilt here.
+      #
+      # The token is not confidential -- the licence endpoint serves it
+      # publicly -- but it names a customer, so it is a secret rather than a
+      # committed file. With the secret unset the build ships no bundled
+      # licence, which is correct for a build that is not for one named client.
       - name: Bundle the client licence
         shell: bash
         env:
-          CLIENT_LICENCE_JSON: ${{ secrets.CLIENT_LICENCE_JSON }}
+          CLIENT_LICENCE_TOKEN: ${{ secrets.CLIENT_LICENCE_TOKEN }}
         run: |
-          if [ -z "${CLIENT_LICENCE_JSON}" ]; then
-            echo "No CLIENT_LICENCE_JSON secret set; building without a bundled licence."
+          if [ -z "${CLIENT_LICENCE_TOKEN}" ]; then
+            echo "No CLIENT_LICENCE_TOKEN secret set; building without a bundled licence."
             exit 0
           fi
-          printf '%s' "${CLIENT_LICENCE_JSON}" > licensing/bundle/licence.json
-          # Fail loudly rather than bundling something the app will reject.
           node -e '
             const fs = require("fs");
-            const doc = JSON.parse(fs.readFileSync("licensing/bundle/licence.json", "utf8"));
-            if (typeof doc.token !== "string" || !doc.token.includes(".")) {
-              throw new Error("CLIENT_LICENCE_JSON has no usable token field.");
+            const token = (process.env.CLIENT_LICENCE_TOKEN || "").trim();
+            const parts = token.split(".");
+            if (parts.length !== 2 || !parts[0] || !parts[1]) {
+              throw new Error("CLIENT_LICENCE_TOKEN is not a <payload>.<signature> token.");
             }
-            const payload = JSON.parse(Buffer.from(doc.token.split(".")[0], "base64url").toString());
+            // Decoded only to report what is being bundled and to fail a
+            // malformed secret early. The signature is what the app trusts,
+            // and it verifies that itself against its embedded public key.
+            const payload = JSON.parse(Buffer.from(parts[0], "base64url").toString());
+            fs.writeFileSync("licensing/bundle/licence.json", JSON.stringify({ token, payload }, null, 2));
             console.log(`Bundling licence ${payload.licenseId} for ${payload.customer}, valid to ${payload.validUntil}`);
           '
 
