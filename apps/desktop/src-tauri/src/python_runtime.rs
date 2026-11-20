@@ -1783,7 +1783,9 @@ impl RuntimeInstaller {
     }
 
     /// Returns immediately; progress arrives on [`RUNTIME_EVENT`].
-    pub fn start(&self, app: AppHandle, repair: bool) -> Result<(), String> {
+    /// `allow_fallback` is the user's explicit choice to accept Manim CE when
+    /// ManimGX cannot use the device. Left false, a device failure fails setup.
+    pub fn start(&self, app: AppHandle, repair: bool, allow_fallback: bool) -> Result<(), String> {
         if self
             .running
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -1798,7 +1800,7 @@ impl RuntimeInstaller {
         let stage = self.stage.clone();
         let engine_slot = self.engine.clone();
         thread::spawn(move || {
-            let outcome = install(&app, &cancel, &stage, &engine_slot, repair);
+            let outcome = install(&app, &cancel, &stage, &engine_slot, repair, allow_fallback);
             running.store(false, Ordering::SeqCst);
             if let Ok(mut stage) = stage.lock() {
                 *stage = None;
@@ -1918,6 +1920,7 @@ fn install(
     stage_slot: &Mutex<Option<String>>,
     engine_slot: &Mutex<Option<&'static str>>,
     repair: bool,
+    allow_fallback: bool,
 ) -> Result<Activation, String> {
     let root = managed_root(app)?;
     // Checked before anything is downloaded: the failure this prevents does not
@@ -2038,6 +2041,27 @@ fn install(
     };
 
     log.write(&format!("Device probe failed: {reason}"));
+
+    // ManimGX is the engine this product is built around: the composer writes
+    // against its API, the static gate uses its checker, and the rendering has
+    // only ever been exercised on it. Manim CE is a different engine with a
+    // different API, so silently substituting it would hand someone an
+    // application that installs cleanly and then fails on the first composed
+    // scene. A failed device probe is therefore a failed setup, and the
+    // fallback is provisioned only when it is asked for by name.
+    if !allow_fallback {
+        return Err(format!(
+            "ManimGX cannot use this machine's graphics device, so it could not be installed.
+
+             {reason}
+
+ManimGX renders through the graphics device and has no CPU renderer on              Windows. Updating the graphics driver, or running on hardware with a working device,              is the fix.
+
+Manim CE can be installed instead, but it is a different engine:              scenes written for ManimGX will not run on it unchanged."
+        ));
+    }
+
+    log.write("Fallback was explicitly requested; provisioning Manim CE.");
     set_stage("provisioningFallback", Some(FALLBACK_ENGINE.id));
     emit(
         app,

@@ -58,7 +58,7 @@ const status = (overrides: Partial<PythonRuntimeStatus> = {}): PythonRuntimeStat
 });
 
 const noop = () => {};
-const handlers = { onInstall: noop, onRepair: noop, onCancel: noop, onRecheck: noop, onOpenLog: noop };
+const handlers = { onInstall: noop, onInstallFallback: noop, onRepair: noop, onCancel: noop, onRecheck: noop, onOpenLog: noop };
 
 /** The row's container, so assertions can be scoped to one step. */
 const step = (label: string) => screen.getByText(label).closest("li") as HTMLElement;
@@ -183,13 +183,37 @@ describe("runtime setup gate", () => {
   });
 
   /** Downloads finishing is not readiness, and a device failure mid-fallback says so. */
-  it("does not imply an active engine while the fallback is still unverified", () => {
+  it("does not imply an active engine when the device probe failed", () => {
     render(<RuntimeSetupGate status={status({
       activeEngineId: null,
       deviceProbe: { outcome: "failed", reason: "The probe produced no frame." },
       fallbackReason: "ManimGX could not use this machine's graphics device.",
     })} progress={null} error={null} checking={false} {...handlers}/>);
-    expect(screen.getByRole("status")).toHaveTextContent("has not finished installing, so no engine is active yet");
+    expect(screen.getByRole("status")).toHaveTextContent("ManimGX is required, so setup stopped here");
+  });
+
+  // ManimGX is a requirement, not a preference: Manim CE is a different engine
+  // with a different API, so it is offered and never substituted silently.
+  it("offers Manim CE only as a deliberate choice after a device failure", () => {
+    const onInstallFallback = vi.fn();
+    render(<RuntimeSetupGate status={status({
+      activeEngineId: null,
+      deviceProbe: { outcome: "failed", reason: "The probe produced no frame." },
+      fallbackReason: "ManimGX could not use this machine's graphics device.",
+    })} progress={null} error={null} checking={false} {...handlers} onInstallFallback={onInstallFallback}/>);
+    const button = screen.getByRole("button", { name: /Install Manim CE instead/ });
+    fireEvent.click(button);
+    expect(onInstallFallback).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("status")).toHaveTextContent("will not run on it unchanged");
+  });
+
+  it("does not offer Manim CE when the device probe passed", () => {
+    render(<RuntimeSetupGate status={status({
+      activeEngineId: "manimgx",
+      attemptedEngineId: "manimgx",
+      deviceProbe: { outcome: "passed", reason: null },
+    })} progress={null} error={null} checking={false} {...handlers}/>);
+    expect(screen.queryByRole("button", { name: /Install Manim CE instead/ })).toBeNull();
   });
 
   it("keeps a failed fallback distinguishable from a cancellation", () => {

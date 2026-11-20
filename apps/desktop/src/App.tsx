@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Toaster, toast } from "sonner";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -19,6 +19,9 @@ import { useRuntimeSetup } from "./hooks/useRuntimeSetup";
 import { RuntimeSetupGate } from "./components/RuntimeSetupGate";
 import { useAppUpdate } from "./hooks/useAppUpdate";
 import { UpdateBanner } from "./components/UpdateBanner";
+import { useLicense } from "./hooks/useLicense";
+import { LicenseBanner, LicenseGate } from "./components/LicenseGate";
+import { licenseRuns } from "./types/license";
 import { buildTimelineSegments, clampSceneTime } from "./playback/timeline";
 import { useExportStore } from "./state/exportStore";
 import { usePlaybackStore } from "./state/playbackStore";
@@ -80,6 +83,7 @@ export default function App() {
   const dependencies = useDependencyCheck();
   const runtime = useRuntimeSetup();
   const appUpdate = useAppUpdate();
+  const licence = useLicense();
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
   const [projectStyle, setProjectStyle] = useState<ProjectStyleState | null>(null);
   const [sidebarOpen,setSidebarOpen] = useState(true);
@@ -87,7 +91,15 @@ export default function App() {
   const [previewOpen, setPreviewOpen] = useState(true);
   const [parametersOpen, setParametersOpen] = useState(false);
   const [sequenceOpen, setSequenceOpen] = useState(false);
+  const [sequencePlayRequest, setSequencePlayRequest] = useState(0);
   const [sequencePreviewUrl, setSequencePreviewUrl] = useState<string | null>(null);
+  const sequenceRevision = useRef(0);
+  const previewRequestRevision = useRef<number | null>(null);
+  useEffect(() => {
+    // Also covers scene-render/save/settings snapshots that bypass timeline edits.
+    sequenceRevision.current += 1;
+    setSequencePreviewUrl(null);
+  }, [project]);
   const [sequencePreviewJob, setSequencePreviewJob] = useState<{jobId:string;elapsedMs:number;stage:string|null;sceneIndex:number;totalScenes:number;percentage:number}|null>(null);
   const [sceneSessionId, setSceneSessionId] = useState<string | null>(null);
   const [sceneSwitching, setSceneSwitching] = useState(false);
@@ -253,9 +265,9 @@ export default function App() {
         return;
       }
       setSequencePreviewJob(null);
-      if (event.event === "completed" && event.result?.videoPath) {
-        setSequencePreviewUrl(localMediaUrl(event.result.videoPath, String(event.result.durationMs ?? Date.now())));
-        setNotice("Sequence preview rendered at 480p.", "success");
+      if (event.event === "completed" && event.result?.videoPath && previewRequestRevision.current === sequenceRevision.current) {
+        setSequencePreviewUrl(localMediaUrl(event.result.videoPath, event.result.jobId ?? String(Date.now())));
+        setNotice("Sequence preview is ready.", "success");
       } else if (event.event === "failed") {
         setNotice(event.error?.category === "CANCELLED" ? "Sequence preview cancelled." : jobFailureNotice("Sequence preview failed", event.error), event.error?.category === "CANCELLED" ? "info" : "error");
       }
@@ -317,6 +329,7 @@ export default function App() {
     return !studio.dirtySceneIds.length || window.confirm("Discard unsaved scene edits and change projects?");
   };
   const loadSnapshot = async (snapshot: ProjectSnapshot, preferredSceneId?: string, resetRender = true) => {
+    sequenceRevision.current += 1;
     const entries = await Promise.all(snapshot.project.scenes.map(async (scene) => [scene.id, await readSceneCode(scene.id)] as const));
     if (resetRender) useRenderStore.getState().reset();
     usePlaybackStore.getState().reset();
@@ -457,6 +470,7 @@ export default function App() {
     try { await cancelExport(jobId); } catch (error) { setNotice(String(error), "error"); }
   };
   const releaseProjectMedia = async (closeProject = false) => {
+    sequenceRevision.current += 1;
     playback.reset();
     flushSync(() => {
       setSequenceOpen(false);
@@ -726,6 +740,8 @@ export default function App() {
     setActiveTaskId(taskId); setSceneSessionId(sceneId); setSequenceOpen(false); studio.setActiveTab("chat");
   };
   const applyProjectSnapshot = (snapshot: ProjectSnapshot) => {
+    sequenceRevision.current += 1;
+    setSequencePreviewUrl(null);
     setProject(snapshot);
     studio.syncSceneRecords(snapshot.project.scenes);
   };
@@ -745,8 +761,9 @@ export default function App() {
     catch (error) { setNotice(String(error), "error"); }
   };
   const changeTransition = async (fromSceneId: string, transition: "cut" | "fade" | "crossfade") => {
-    try { applyProjectSnapshot(await setSceneTransition(fromSceneId, transition)); }
-    catch (error) { setNotice(String(error), "error"); }
+    const snapshot = await setSceneTransition(fromSceneId, transition);
+    // Commit snapshot invalidation before the workspace requests its new stitch.
+    flushSync(() => applyProjectSnapshot(snapshot));
   };
   const changeSlotStart = async (sceneId: string, startSeconds: number) => {
     try { applyProjectSnapshot(await setSceneSlotStart(sceneId, startSeconds)); }
@@ -775,6 +792,7 @@ export default function App() {
   };
   const startSequencePreview = async () => {
     if (!project) return;
+    previewRequestRevision.current = sequenceRevision.current;
     try {
       setSequencePreviewUrl(null);
       setSequencePreviewJob({
@@ -833,6 +851,15 @@ export default function App() {
   );
 
 
+  // The licence is checked before anything else, including the runtime setup
+  // wizard: provisioning a Python environment for an application that will not
+  // run is wasted work and a confusing order to present it in. This screen is
+  // cosmetic — the real refusal is in the host, which rejects every command
+  // that would start the agent.
+  if (licence.supported && licence.checked && !licenseRuns(licence.status)) {
+    return <LicenseGate {...licence} />;
+  }
+
   // Nothing in the studio works without an interpreter that can start the
   // agent, so the setup gate replaces the shell rather than nagging inside it.
   // A status call that failed leaves `status` null — that is not permission to
@@ -844,6 +871,7 @@ export default function App() {
       error={runtime.error}
       checking={runtime.checking}
       onInstall={() => void runtime.install()}
+      onInstallFallback={() => void runtime.installFallback()}
       onRepair={() => void runtime.repair()}
       onCancel={() => void runtime.cancel()}
       onRecheck={() => { void runtime.refresh(); void dependencies.recheck(); }}
@@ -852,6 +880,7 @@ export default function App() {
   }
 
   return <main className={`app-shell ${sidebarOpen ? "" : "sidebar-hidden"}`}>
+    <LicenseBanner status={licence.status}/>
     <UpdateBanner {...appUpdate}/>
     {sidebarOpen && <ProjectSidebar
       activeProject={project?.project.title ?? "Example project"}
@@ -878,7 +907,12 @@ export default function App() {
       onDeleteTask={(id) => void removeTask(id)}
       onSelectTask={openTaskHistory}
       onToggleSidebar={toggleSidebar}
-      onOpenSequence={() => { setParametersOpen(false); setSequenceOpen(true); }}
+      onOpenSequence={() => {
+        setParametersOpen(false);
+        setSequencePlayRequest((request) => request + 1);
+        setSequenceOpen(true);
+        if (!sequencePreviewUrl && !sequencePreviewJob && !rendererBusy && dependencies.report?.readyForRendering && project?.project.scenes.length) void startSequencePreview();
+      }}
       onRemoveProject={(path) => setPendingDelete({ kind: "project", path, name: path.split(/[\\/]/).filter(Boolean).slice(-1)[0] || path })}
       onOpenSettings={() => { setSequenceOpen(false); setParametersOpen(true); }}
     />}
@@ -893,6 +927,8 @@ export default function App() {
         rendererBusy={rendererBusy}
         sequencePreviewUrl={sequencePreviewUrl}
         sequencePreviewBusy={Boolean(sequencePreviewJob)}
+        sequencePreviewProgress={sequencePreviewJob ?? undefined}
+        playRequest={sequencePlayRequest}
         finalVideoUrl={exportVideoUrl}
         finalVideoResult={exporting.result}
         onRevealExport={() => void revealLatestExport()}
@@ -900,11 +936,11 @@ export default function App() {
         onAttachSoundtrack={() => void attachSoundtrack()}
         onClearSoundtrack={() => void clearSoundtrack()}
         onOffsetChange={(offset) => void changeOffset(offset)}
-        onTransitionChange={(sceneId, transition) => void changeTransition(sceneId, transition)}
+        onTransitionChange={changeTransition}
         onSlotStartChange={(sceneId, start) => void changeSlotStart(sceneId, start)}
         onReorderScenes={(sceneIds) => void changeSceneOrder(sceneIds)}
         onCoveragePolicy={(policy) => void changeCoveragePolicy(policy)}
-        onRenderPreview={() => void startSequencePreview()}
+        onRenderPreview={startSequencePreview}
         onExport={() => void requestExport()}
         onRenderScene={(sceneId) => void renderGapScene(sceneId)}
         onClose={() => setSequenceOpen(false)}
@@ -1003,7 +1039,7 @@ export default function App() {
       {/* ProjectBar (the bottom workspace gadget) is intentionally commented out. Save/export actions now live in Parameters. */}
       </>}
       <ExportPanel status={exporting.status} stage={exporting.stage} sceneIndex={exporting.sceneIndex} totalScenes={exporting.totalScenes} percentage={exporting.percentage} onCancel={() => void stopExport()}/>
-      <SequencePreviewPanel active={Boolean(sequencePreviewJob)} stage={sequencePreviewJob?.stage ?? null} sceneIndex={sequencePreviewJob?.sceneIndex ?? 0} totalScenes={sequencePreviewJob?.totalScenes ?? 0} percentage={sequencePreviewJob?.percentage ?? 0} onCancel={() => void stopSequencePreview()}/>
+      <SequencePreviewPanel active={Boolean(sequencePreviewJob) && !sequenceOpen} stage={sequencePreviewJob?.stage ?? null} sceneIndex={sequencePreviewJob?.sceneIndex ?? 0} totalScenes={sequencePreviewJob?.totalScenes ?? 0} percentage={sequencePreviewJob?.percentage ?? 0} onCancel={() => void stopSequencePreview()}/>
     </section>
 
     {pendingDelete && <div className="parameters-backdrop confirm-backdrop" role="presentation">

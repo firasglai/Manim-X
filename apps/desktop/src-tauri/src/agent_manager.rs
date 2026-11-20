@@ -13,6 +13,7 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::license;
 use crate::project_manager::ProjectManager;
 use crate::python_runtime;
 
@@ -58,6 +59,12 @@ pub struct AgentManager {
 
 impl AgentManager {
     pub fn start(&mut self, app: AppHandle) -> Result<AgentStatus, String> {
+        // The licence gate. Scene code only ever executes in the Manim
+        // subprocess that this agent spawns, and every command that reaches the
+        // agent starts it first, so refusing here makes the whole application
+        // inert without having to annotate ninety commands. The check lives in
+        // the compiled host, never in React, which can only draw the screen.
+        license::require_licensed(&app)?;
         if self.is_running() {
             // A setup run that activated a different engine — a ManimGX probe
             // failure falling back to Manim CE, most likely — leaves this

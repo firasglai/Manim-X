@@ -1,13 +1,22 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { AgentStatus, AppSettings, ApprovedLatexSourceRef, CodexDoctor, EngineDoctor, DependencyReport, PythonRuntimeStatus, RuntimeSetupEvent, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RejectedSceneCode, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, SequencePreviewEvent, StartSceneTaskRequest } from "../types/agent";
+import type { LicenseStatus } from "../types/license";
 import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, ProjectStyleContent, ProjectStyleState, RenderRecordRequest, RenderSettings, SceneUpdate, StyleExportAcknowledgement } from "../types/project";
 
 export function isDesktopRuntime(): boolean { return "__TAURI_INTERNALS__" in window; }
+
+// Licensing. The host owns the key, the endpoint and the store; these three
+// commands are the whole surface the frontend gets.
+export async function getLicenseStatus():Promise<LicenseStatus> { return invoke("get_license_status"); }
+export async function activateLicense(token:string):Promise<LicenseStatus> { return invoke("activate_license", { token }); }
+export async function refreshLicense():Promise<LicenseStatus> { return invoke("refresh_license"); }
 export async function startRenderAgent(): Promise<AgentStatus> { return invoke("start_render_agent"); }
 export async function getPythonRuntimeStatus(): Promise<PythonRuntimeStatus> { return invoke("get_python_runtime_status"); }
 export async function installPythonRuntime(): Promise<void> { await invoke("install_python_runtime"); }
 export async function repairPythonRuntime(): Promise<void> { await invoke("repair_python_runtime"); }
+/** Accepts Manim CE after ManimGX failed the device probe. A deliberate choice, never automatic. */
+export async function installFallbackEngine(): Promise<void> { await invoke("install_fallback_engine"); }
 export async function cancelPythonRuntimeInstall(): Promise<void> { await invoke("cancel_python_runtime_install"); }
 export async function revealRuntimeLog(): Promise<void> { await invoke("reveal_runtime_log"); }
 export async function listenToRuntimeSetupEvents(handler: (event: RuntimeSetupEvent) => void): Promise<UnlistenFn> { return listen<RuntimeSetupEvent>("runtime://setup-event", ({ payload }) => handler(payload)); }

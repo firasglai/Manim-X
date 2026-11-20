@@ -706,10 +706,17 @@ body { min-width: 1024px; min-height: 680px; color: var(--academia-text); backgr
 .sequence-workspace { height: 100%; min-height: 0; display: grid; grid-template-rows: auto minmax(200px, 1fr) auto minmax(160px, 0.9fr) auto; overflow: hidden; border: 1px solid #233650; border-top: 0; border-radius: 0 0 9px 9px; background: #07111f; }
 .sequence-heading h2 small { margin-left: 8px; }
 .sequence-heading-actions button { width: auto; min-width: 32px; height: 32px; padding: 0 10px; }
-.sequence-player { min-height: 0; display: grid; place-items: center; padding: 12px 16px 4px; background: #050d18; }
+.sequence-player { position: relative; min-height: 0; display: grid; place-items: center; padding: 12px 16px 4px; background: #050d18; }
 .sequence-player.is-final { place-items: stretch; padding: 0; }
 .sequence-player.is-final .final-video-preview { height: 100%; border: 0; border-radius: 0; background: transparent; }
 .sequence-player video { width: min(100%, 854px); max-height: 100%; background: #000; border-radius: 8px; }
+.sequence-preview-loading { position: absolute; z-index: 1; width: min(calc(100% - 32px), 440px); }
+.sequence-preview-spinner { color: #8dddcf; animation: sequence-preview-spin 1.2s linear infinite; }
+.sequence-preview-progress { text-align: left; }
+.sequence-preview-progress .export-panel-heading { margin-bottom: 12px; }
+.sequence-preview-progress progress { width: 100%; height: 8px; accent-color: #8dddcf; }
+@keyframes sequence-preview-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sequence-preview-spinner { animation: none; } }
 .sequence-gap-note { max-width: 640px; margin: 10px 0 0; color: #8c9bb2; font-size: 11px; line-height: 1.45; }
 
 .sequence-transport { display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-top: 1px solid #233650; background: #0b1526; color: #cfd9ea; }
@@ -969,3 +976,132 @@ body { min-width: 1024px; min-height: 680px; color: var(--academia-text); backgr
 .update-banner-dismiss { display: inline-flex; padding: 4px; color: var(--muted); }
 .update-banner-dismiss:hover { color: var(--text); }
 .project-preset-picker{margin:14px;padding:16px;border:1px solid #444951;border-radius:12px;background:#202125;color:#eee;font-size:12px}.project-preset-picker header{display:flex;justify-content:space-between;gap:12px}.project-preset-picker header>span,.project-preset-picker small{color:#aaa}.project-preset-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}.project-preset-choices button{padding:8px;border:2px solid #444;border-radius:10px;background:#292b30;color:#eee;text-align:left;cursor:pointer}.project-preset-choices button[aria-pressed=true]{border-color:#94b3ff;background:#303a50}.project-preset-choices button:focus-visible,.project-preset-apply:focus-visible{outline:2px solid #fff;outline-offset:3px}.project-preset-choices button:disabled{opacity:.6;cursor:wait}.project-preset-choices img{display:block;width:100%;aspect-ratio:16/9;border-radius:5px;margin-bottom:8px}.project-preset-choices strong,.project-preset-choices span{display:block;margin:4px 0}.project-preset-choices span{font-size:11px;color:#bbb}.project-preset-apply{padding:8px 12px;margin-bottom:12px;background:#a8c3ff;color:#121722;border:0;border-radius:6px;cursor:pointer}.inherited-project-preset{margin:12px 16px;color:#bdc8dd;font-size:11px}
+
+/* Licence gate. Mirrors the runtime setup gate: it replaces the shell rather
+   than nagging inside it, because nothing in the studio works behind it. */
+.licence-gate {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 32px;
+  background: var(--bg);
+}
+.licence-card {
+  width: min(520px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+}
+.licence-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  background: var(--panel-3);
+  color: var(--warning);
+}
+.licence-card h1 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
+.licence-reason { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--text); }
+.licence-help { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+.licence-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.licence-facts > div { display: flex; justify-content: space-between; gap: 16px; }
+.licence-facts dt { margin: 0; font-size: 12px; color: var(--muted-2); }
+.licence-facts dd { margin: 0; font-size: 12.5px; font-weight: 500; text-align: right; }
+.licence-actions { display: flex; gap: 10px; }
+.licence-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.licence-primary:hover:not(:disabled) { background: rgba(20, 184, 166, 0.22); }
+.licence-primary:disabled { opacity: 0.6; cursor: default; }
+.licence-manual > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.licence-manual > summary::marker { color: var(--muted-2); }
+.licence-manual p { margin: 10px 0 8px; font-size: 12px; color: var(--muted-2); line-height: 1.55; }
+.licence-manual textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.licence-manual textarea:focus { outline: none; border-color: var(--border-strong); }
+.licence-manual button {
+  margin-top: 9px;
+  padding: 8px 13px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel-3);
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.licence-manual button:hover:not(:disabled) { background: var(--hover); }
+.licence-manual button:disabled { opacity: 0.5; cursor: default; }
+.licence-error { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--danger); }
+
+/* The in-shell renewal warning. Hidden entirely on a healthy licence. */
+.licence-banner {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(246, 200, 95, 0.1);
+  color: var(--warning);
+  font-size: 12.5px;
+}
+.licence-banner-urgent { background: rgba(255, 92, 97, 0.12); color: var(--danger); }
+
+/* The device-failure block now carries an action, so it is a stack rather than
+   a paragraph. */
+.runtime-gate-fallback-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel-3);
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.runtime-gate-fallback-action:hover { background: var(--hover); }

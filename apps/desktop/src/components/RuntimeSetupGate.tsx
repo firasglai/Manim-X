@@ -9,6 +9,8 @@ interface RuntimeSetupGateProps {
   error: string | null;
   checking: boolean;
   onInstall: () => void;
+  /** Offered only after ManimGX fails the device probe. */
+  onInstallFallback: () => void;
   onRepair: () => void;
   onCancel: () => void;
   onRecheck: () => void;
@@ -106,20 +108,35 @@ function UnknownState({ error, checking, onRecheck }: { error: string | null; ch
  * said here — never hidden behind a green badge, and never softened into something the
  * user might read as a passed probe.
  */
-function DeviceOutcome({ status }: { status: PythonRuntimeStatus }) {
+function DeviceOutcome({ status, onInstallFallback }: { status: PythonRuntimeStatus; onInstallFallback: () => void }) {
   const { deviceProbe, fallbackReason, activeEngineId, attemptedEngineId } = status;
   if (deviceProbe.outcome === "failed" || fallbackReason) {
     const active = activeEngineId ? ENGINE_LABELS[activeEngineId] : null;
-    return <p className="runtime-gate-fallback" role="status">
+    return <div className="runtime-gate-fallback" role="status">
       <MonitorOff size={15}/>
       <span>
         <strong>ManimGX cannot use this machine&apos;s graphics device.</strong>
         {active
           ? <> {active} is installed, verified and active instead.</>
-          : <> The Manim CE fallback has not finished installing, so no engine is active yet.</>}
+          : <> ManimGX is required, so setup stopped here. Updating the graphics driver, or
+              running on hardware with a working device, is the fix.</>}
         {deviceProbe.reason && <> <span className="runtime-gate-reason">{deviceProbe.reason}</span></>}
+        {/*
+          Offered, never taken automatically. Manim CE is a different engine with a
+          different API: scenes composed for ManimGX will not run on it unchanged, so
+          accepting it has to be a decision somebody made on purpose.
+        */}
+        {!active && <>
+          <span className="runtime-gate-reason">
+            Manim CE can be installed instead, but scenes written for ManimGX will not run on
+            it unchanged.
+          </span>
+          <button type="button" className="runtime-gate-fallback-action" onClick={onInstallFallback}>
+            <Download size={14}/> Install Manim CE instead
+          </button>
+        </>}
       </span>
-    </p>;
+    </div>;
   }
   if (deviceProbe.outcome === "passed" && attemptedEngineId === "manimgx") {
     return <p className="runtime-gate-note">
@@ -129,7 +146,7 @@ function DeviceOutcome({ status }: { status: PythonRuntimeStatus }) {
   return null;
 }
 
-export function RuntimeSetupGate({ status, progress, error, checking, onInstall, onRepair, onCancel, onRecheck, onOpenLog }: RuntimeSetupGateProps) {
+export function RuntimeSetupGate({ status, progress, error, checking, onInstall, onInstallFallback, onRepair, onCancel, onRecheck, onOpenLog }: RuntimeSetupGateProps) {
   if (!status) return <UnknownState error={error} checking={checking} onRecheck={onRecheck}/>;
 
   const running = status.installing || Boolean(progress && !["completed", "failed", "cancelled"].includes(progress.stage));
@@ -174,7 +191,7 @@ export function RuntimeSetupGate({ status, progress, error, checking, onInstall,
         </p>
       )}
 
-      {!running && <DeviceOutcome status={status}/>}
+      {!running && <DeviceOutcome status={status} onInstallFallback={onInstallFallback}/>}
 
       {!running && <p className="runtime-gate-note">
         Installs {engineLabel} into a private folder beside the app. Your system Python is left alone, and uninstalling the app removes it.

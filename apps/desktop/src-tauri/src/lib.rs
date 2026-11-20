@@ -2,6 +2,7 @@ mod agent_manager;
 mod app_settings;
 mod engine_api;
 mod latex_source;
+mod license;
 mod project_manager;
 mod python_runtime;
 mod recent_projects;
@@ -72,7 +73,20 @@ fn install_python_runtime(
     app: AppHandle,
     installer: State<'_, RuntimeInstallerState>,
 ) -> Result<(), String> {
-    installer.start(app, false)
+    // ManimGX only. A machine whose graphics device cannot run it fails setup
+    // here rather than being moved quietly onto a different engine.
+    installer.start(app, false, false)
+}
+
+/// Installs the Manim CE fallback after a ManimGX device failure. Separate from
+/// `install_python_runtime` because accepting a different engine, with a
+/// different API, is the user's decision to make and not a silent recovery.
+#[tauri::command]
+fn install_fallback_engine(
+    app: AppHandle,
+    installer: State<'_, RuntimeInstallerState>,
+) -> Result<(), String> {
+    installer.start(app, false, true)
 }
 
 /// Clears the provisioned environment before reinstalling. The runtime survives
@@ -82,7 +96,7 @@ fn repair_python_runtime(
     app: AppHandle,
     installer: State<'_, RuntimeInstallerState>,
 ) -> Result<(), String> {
-    installer.start(app, true)
+    installer.start(app, true, false)
 }
 
 #[tauri::command]
@@ -1565,13 +1579,26 @@ pub fn run() {
     }
     builder
         .plugin(tauri_plugin_dialog::init())
+        .manage(license::LicenseGate::default())
         .manage(python_runtime::RuntimeInstaller::default())
         .manage(Mutex::new(AgentManager::default()))
         .manage(Mutex::new(ProjectManager::default()))
+        .setup(|app| {
+            // Evaluate the licence once at startup so the first gated command
+            // does not pay for it, then refresh in the background.
+            let handle = app.handle().clone();
+            let _ = license::status(&handle);
+            license::spawn_refresh(handle);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            license::get_license_status,
+            license::activate_license,
+            license::refresh_license,
             get_python_runtime_status,
             install_python_runtime,
             repair_python_runtime,
+            install_fallback_engine,
             cancel_python_runtime_install,
             reveal_runtime_log,
             start_render_agent,
@@ -1665,7 +1692,7 @@ pub fn run() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("error while running Ecoline Studio");
+        .expect("error while running Educational Video Studio");
 }
 
 #[cfg(test)]
