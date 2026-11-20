@@ -53,7 +53,7 @@ try {
     # Say out loud whose licence is about to be compiled in. Bundling the
     # developer licence into a client's installer, or a client's into a build
     # kept locally, is a quiet mistake that only shows up on their machine.
-    $bundledLicence = Join-Path $repoRoot "licensingundle\licence.json"
+    $bundledLicence = Join-Path $repoRoot "licensing/bundle/licence.json"
     if (Test-Path $bundledLicence) {
         $payload = (Get-Content $bundledLicence -Raw | ConvertFrom-Json).payload
         Write-Host "==> Bundled licence: $($payload.licenseId) - $($payload.customer) - valid to $($payload.validUntil)" -ForegroundColor Yellow
