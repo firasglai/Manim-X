@@ -109,10 +109,19 @@ try {
     Write-Host ""
     Write-Host "Installer ready: $destination ($sizeMb MB)" -ForegroundColor Green
     Write-Host ""
+    # Read the identifier from the config rather than repeating it. It is what
+    # names the app data directory, and a hard-coded copy printed the wrong
+    # path for every build after the identifier changed.
+    $identifier = (Get-Content (Join-Path $repoRoot "apps/desktop/src-tauri/tauri.conf.json") -Raw | ConvertFrom-Json).identifier
+    Write-Host ""
     Write-Host "To test a genuine first run, clear the provisioned runtime first: it" -ForegroundColor Yellow
     Write-Host "survives an app reinstall and would otherwise mask a broken setup:" -ForegroundColor Yellow
-    Write-Host "  Remove-Item -Recurse -Force `"$env:APPDATA\com.ecolinestudio.desktop\runtime`"" -ForegroundColor DarkGray
+    Write-Host "  Remove-Item -Recurse -Force `"$env:APPDATA\$identifier\runtime`"" -ForegroundColor DarkGray
     Write-Host "Or use the wizard's own Repair action, which clears it in place." -ForegroundColor DarkGray
+    Write-Host ""
+    Write-Host "To test the licence gate from scratch, also clear the stored licence." -ForegroundColor Yellow
+    Write-Host "The installed build re-seeds it from the bundled one on next launch:" -ForegroundColor Yellow
+    Write-Host "  Remove-Item -Force `"$env:APPDATA\$identifier\licence.json`"" -ForegroundColor DarkGray
 }
 finally {
     Pop-Location
