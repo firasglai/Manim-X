@@ -8,7 +8,7 @@ export function AppHeader({ dirty, readyForRendering }: AppHeaderProps) {
       <div className="brand-lockup">
         <div className="brand-mark" aria-hidden="true">EC</div>
         <div>
-          <div className="brand-name">Ecoline Studio</div>
+          <div className="brand-name">Educational Video Studio</div>
           <div className="project-name">Untitled learning project <span>?</span> {dirty ? "Unsaved changes" : "Saved locally"}</div>
         </div>
       </div>

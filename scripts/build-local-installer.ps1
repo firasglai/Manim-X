@@ -50,6 +50,18 @@ try {
         & (Join-Path $PSScriptRoot "fetch-uv.ps1")
     }
 
+    # Say out loud whose licence is about to be compiled in. Bundling the
+    # developer licence into a client's installer, or a client's into a build
+    # kept locally, is a quiet mistake that only shows up on their machine.
+    $bundledLicence = Join-Path $repoRoot "licensingundle\licence.json"
+    if (Test-Path $bundledLicence) {
+        $payload = (Get-Content $bundledLicence -Raw | ConvertFrom-Json).payload
+        Write-Host "==> Bundled licence: $($payload.licenseId) - $($payload.customer) - valid to $($payload.validUntil)" -ForegroundColor Yellow
+    }
+    else {
+        Write-Host "==> No bundled licence. The installed app will ask for one on first run." -ForegroundColor Yellow
+    }
+
     # The signing key is CI-only. Clearing it here makes the intent explicit
     # rather than relying on it being unset in the shell.
     $env:TAURI_SIGNING_PRIVATE_KEY = ""
@@ -90,7 +102,7 @@ try {
     }
 
     New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
-    $destination = Join-Path $outputDir "Ecoline-Studio-local-setup.exe"
+    $destination = Join-Path $outputDir "Educational-Video-Studio-local-setup.exe"
     Copy-Item -Path $installer.FullName -Destination $destination -Force
 
     $sizeMb = [math]::Round($installer.Length / 1MB, 1)

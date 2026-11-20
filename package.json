@@ -1,6 +1,6 @@
 {
   "name": "educational-video-studio",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "private": true,
   "packageManager": "pnpm@10.12.1",
   "scripts": {
@@ -10,6 +10,8 @@
     "tauri:build": "pnpm --filter @educational-video-studio/desktop tauri build",
     "package:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-local-installer.ps1",
     "fetch:uv": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-uv.ps1",
+    "map": "node floorplan/serve.mjs",
+    "map:stop": "node floorplan/serve.mjs --stop",
     "typecheck": "pnpm --filter @educational-video-studio/desktop typecheck",
     "lint": "pnpm --filter @educational-video-studio/desktop lint",
     "test": "pnpm --filter @educational-video-studio/desktop test",
