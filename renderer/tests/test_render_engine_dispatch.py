@@ -7,6 +7,7 @@ tests are about which engine a render is for and what that changes.
 from __future__ import annotations
 
 import sys
+import sysconfig
 from pathlib import Path
 
 import pytest
@@ -324,10 +325,10 @@ def test_a_version_mismatch_against_the_interpreter_is_refused(monkeypatch):
 def test_executables_come_from_the_selected_environment_not_the_machine_path(tmp_path):
     """`PATH` could answer with a different engine version entirely.
 
-    Resolution looks beside `sys.executable` and nowhere else, so a name that exists on the
-    machine but not in this environment is still not found.
+    Resolution looks in this environment's own script directory and nowhere else, so a
+    name that exists on the machine but not in this environment is still not found.
     """
-    assert engine_selection.environment_scripts_dir() == Path(sys.executable).resolve().parent
+    assert engine_selection.environment_scripts_dir() == Path(sysconfig.get_path("scripts")).resolve()
     assert engine_selection.executable_in_environment("cmd") is None
     assert engine_selection.executable_in_environment("definitely-not-installed") is None
     # And a name that *is* in this environment resolves to this environment's copy.

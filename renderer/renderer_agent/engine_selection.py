@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import os
 import sys
+import sysconfig
 from dataclasses import dataclass
 from importlib import metadata, util
 from pathlib import Path
@@ -204,8 +205,17 @@ def require_engine(environment: dict[str, str] | None = None) -> Engine:
 
 
 def environment_scripts_dir() -> Path:
-    """The directory holding this interpreter's console scripts."""
-    return Path(sys.executable).resolve().parent
+    """The directory holding this interpreter's console scripts.
+
+    Asked of ``sysconfig`` rather than assumed to be the interpreter's own directory.
+    Those coincide in a virtual environment, where ``python.exe`` and the console
+    scripts share ``Scripts/``, but not in a base Windows install, where the
+    interpreter sits at ``<prefix>/python.exe`` while its scripts go to
+    ``<prefix>/Scripts/``. Assuming the interpreter's directory silently lost every
+    console script on such an install -- the engine CLI and the static checker alike --
+    and the stages that need them degraded as though the tools were absent.
+    """
+    return Path(sysconfig.get_path("scripts")).resolve()
 
 
 def executable_in_environment(name: str) -> Path | None:
