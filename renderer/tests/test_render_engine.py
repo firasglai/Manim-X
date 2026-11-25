@@ -117,6 +117,18 @@ def test_a_refused_output_path_is_reported_before_manim_runs(tmp_path, monkeypat
     refused = tmp_path / ("d" * 100) / ("d" * 100)
     monkeypatch.setattr(engine, "_manim_working_directory", lambda job_root: refused)
 
+    # A machine with LongPathsEnabled (GitHub's Windows runners) accepts this
+    # path, so the refusal a default Windows install gives is injected too:
+    # the same WinError 3 that write raises for a path past MAX_PATH.
+    real_write_bytes = Path.write_bytes
+
+    def refuse_long_path(self: Path, data: bytes) -> int:
+        if len(str(self)) >= 260:
+            raise FileNotFoundError(2, "The system cannot find the path specified", str(self), 3)
+        return real_write_bytes(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", refuse_long_path)
+
     scene = tmp_path / "scene.py"
     scene.write_text(
         "from manim import *" + chr(10) * 3

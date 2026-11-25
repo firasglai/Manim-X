@@ -298,6 +298,10 @@ class RenderController:
             self._cancel_requested.set()
             _terminate_process_tree(process)
             return "cancelled"
+        # `cancel()` terminates the child itself, so the loop can see it exit
+        # before it sees the flag; that exit is the cancellation, not a failure.
+        if self._cancel_requested.is_set():
+            return "cancelled"
         return "completed"
 
 

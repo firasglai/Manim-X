@@ -49,13 +49,15 @@ class ApiPreparation:
         self._emit = emit
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
+        self._busy = False
         self._cancel = threading.Event()
 
     def submit(self, request_id: str, params: Any) -> None:
         with self._lock:
-            if self._thread is not None and self._thread.is_alive():
+            if self._busy:
                 self._emit(failed(request_id, AgentError("API_RETRIEVAL_BUSY", "Another API preparation is already running.")))
                 return
+            self._busy = True
             self._cancel.clear()
             self._thread = threading.Thread(target=self._run, args=(request_id, params), name="api-retrieval", daemon=True)
             self._thread.start()
@@ -63,12 +65,17 @@ class ApiPreparation:
     def _run(self, request_id: str, params: Any) -> None:
         try:
             result = prepare_api_retrieval(params, deadline_seconds=API_PREPARATION_DEADLINE_SECONDS, cancelled=self._cancel.is_set)
-            self._emit(completed(request_id, result))
+            event = completed(request_id, result)
         except ApiRetrievalFailure as exc:
             details = json.dumps(exc.details, ensure_ascii=False) if exc.details is not None else None
-            self._emit(failed(request_id, AgentError(exc.code, str(exc), details)))
+            event = failed(request_id, AgentError(exc.code, str(exc), details))
         except Exception as exc:  # defensive agent boundary: a worker must always answer its request
-            self._emit(failed(request_id, AgentError("AGENT_ERROR", "API preparation failed.", str(exc))))
+            event = failed(request_id, AgentError("AGENT_ERROR", "API preparation failed.", str(exc)))
+        # Idle *before* the answer is written: a host that sends its next request the moment it
+        # reads this one must not race the thread's exit and be refused as busy.
+        with self._lock:
+            self._busy = False
+        self._emit(event)
 
     def shutdown(self) -> None:
         self._cancel.set()
