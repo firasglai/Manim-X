@@ -32,8 +32,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Built on the host's default target, so `target` is empty.
           - os: windows-latest
             label: Windows (x64)
+            target: ""
+          # Native Intel, the only macOS architecture this build supports
+          # (Decision 0054). Apple Silicon and universal builds are deferred.
+          - os: macos-15-intel
+            label: macOS (x64)
+            target: x86_64-apple-darwin
 
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +55,8 @@ jobs:
           cache: pnpm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -56,6 +65,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+
+      # pycairo, which Manim CE in the `render` extra needs, publishes no macOS
+      # wheel and builds against Homebrew's cairo. FFmpeg brings ffprobe, so the
+      # export tests run here rather than skip.
+      - name: Install native build prerequisites (macOS)
+        if: runner.os == 'macOS' && !inputs.skip_checks
+        run: brew install cairo pkg-config ffmpeg
 
       - name: Install JavaScript dependencies
         run: pnpm install --frozen-lockfile
@@ -131,32 +147,51 @@ jobs:
             console.log(`Bundling licence ${payload.licenseId} for ${payload.customer}, valid to ${payload.validUntil}`);
           '
 
+
       # `uv` ships as a bundled resource so a client's first run provisions
-      # Python without a GitHub round-trip. The version and SHA-256 are pinned
-      # in python_runtime.rs; the script reads them from there and verifies the
-      # download before unpacking it.
-      - name: Fetch the bundled uv
+      # Python without a GitHub round-trip. The version and SHA-256s are pinned
+      # in python_runtime.rs; each script reads them from there and verifies the
+      # download before unpacking it. macOS has no pinned-download fallback, so
+      # its bundle must carry `uv/uv`.
+      - name: Fetch the bundled uv (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/fetch-uv.ps1
 
-      # tauri.conf.json sets bundle.targets to "all", which on Windows
-      # produces both the NSIS .exe installer and the .msi.
+      - name: Fetch the bundled uv (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: bash scripts/fetch-uv.sh
+
+      # tauri.conf.json sets bundle.targets to "all", which on Windows produces
+      # both the NSIS .exe installer and the .msi. tauri.macos.conf.json narrows
+      # macOS to the .app and the .dmg; with updater artifacts on, the bundler
+      # also emits the `.app.tar.gz` the updater installs.
       - name: Build desktop bundle
         # `createUpdaterArtifacts` makes the bundler emit a detached `.sig` for
-        # the NSIS installer. The key lives only in repository secrets; it was
-        # generated without a password, so the password variable is empty.
+        # the updater payload. The key lives only in repository secrets; it was
+        # generated without a password, so the password variable is empty. The
+        # same key signs both platforms.
+        shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
-        run: pnpm tauri:build
+          BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          if [ -n "$BUILD_TARGET" ]; then
+            pnpm --filter @educational-video-studio/desktop tauri build --target "$BUILD_TARGET"
+          else
+            pnpm tauri:build
+          fi
 
       - name: Collect installers
         id: collect
         shell: bash
         run: |
           mkdir -p release-artifacts
-          bundle_root="apps/desktop/src-tauri/target/release/bundle"
-          find "$bundle_root" -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.sig' \) \
+          # `target/release/bundle` without a target triple, `target/<triple>/release/bundle` with one.
+          find apps/desktop/src-tauri/target -type f -path '*/bundle/*' \
+            \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.sig' \) \
             -exec cp {} release-artifacts/ \;
           # The updater resolves assets by URL and GitHub rewrites spaces in
           # asset names to dots. Rename now so the manifest and the uploaded
@@ -166,43 +201,10 @@ jobs:
             mv "$file" "$(echo "$file" | tr ' ' '.')"
           done
           if [ -z "$(ls -A release-artifacts)" ]; then
-            echo "::error::No installers were produced under $bundle_root."
+            echo "::error::No installers were produced under apps/desktop/src-tauri/target."
             exit 1
           fi
           ls -la release-artifacts
-
-      # The updater endpoint is a static `latest.json` published beside the
-      # installers. Without it an installed build has nothing to check against.
-      - name: Write updater manifest
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          installer=$(ls release-artifacts/*x64-setup.exe)
-          signature_file="${installer}.sig"
-          if [ ! -f "$signature_file" ]; then
-            echo "::error::No signature was produced for $installer. Check that TAURI_SIGNING_PRIVATE_KEY is set."
-            exit 1
-          fi
-          node -e '
-            const fs = require("fs");
-            const path = require("path");
-            const [installer, signatureFile, version, tag, repository] = process.argv.slice(1);
-            const manifest = {
-              version,
-              pub_date: new Date().toISOString(),
-              notes: `See the ${tag} release notes.`,
-              platforms: {
-                "windows-x86_64": {
-                  signature: fs.readFileSync(signatureFile, "utf8").trim(),
-                  url: `https://github.com/${repository}/releases/download/${tag}/${path.basename(installer)}`,
-                },
-              },
-            };
-            fs.writeFileSync("release-artifacts/latest.json", JSON.stringify(manifest, null, 2) + require("os").EOL);
-          ' "$installer" "$signature_file" "$version" "$GITHUB_REF_NAME" "$RELEASE_REPOSITORY"
-          cat release-artifacts/latest.json
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -212,6 +214,69 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # One `latest.json` for every platform, written after every build finished.
+  # Written per matrix job, each platform's manifest would overwrite the
+  # other's, and an installed Windows client reading a manifest with no
+  # `windows-x86_64` entry gets an updater error. So the manifest and the draft
+  # release live here, and either platform's missing signature fails the run.
+  #
+  # Decision 0036 still blocks distributing any build that provisions ManimGX:
+  # do not push a release tag until it is answered.
+  publish:
+    name: Publish draft release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: manim-x-*
+          path: release-artifacts
+          merge-multiple: true
+
+      # The updater endpoint is a static `latest.json` published beside the
+      # installers. Without it an installed build has nothing to check against.
+      - name: Write updater manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -la release-artifacts
+          version="${GITHUB_REF_NAME#v}"
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const [directory, version, tag, repository] = process.argv.slice(1);
+            const files = fs.readdirSync(directory);
+            // Each platform: the updater payload and its detached signature.
+            // A missing one fails the run; dropping the Windows entry would
+            // break every installed Windows client.
+            const entry = (platform, pattern) => {
+              const payload = files.find((name) => pattern.test(name));
+              if (!payload) throw new Error(`No ${platform} updater payload matching ${pattern} was built.`);
+              const signature = `${payload}.sig`;
+              if (!files.includes(signature)) {
+                throw new Error(`No signature was produced for ${payload}. Check that TAURI_SIGNING_PRIVATE_KEY is set.`);
+              }
+              return {
+                signature: fs.readFileSync(path.join(directory, signature), "utf8").trim(),
+                url: `https://github.com/${repository}/releases/download/${tag}/${payload}`,
+              };
+            };
+            const manifest = {
+              version,
+              pub_date: new Date().toISOString(),
+              notes: `See the ${tag} release notes.`,
+              platforms: {
+                "windows-x86_64": entry("Windows", /x64-setup\.exe$/),
+                "darwin-x86_64": entry("macOS", /\.app\.tar\.gz$/),
+              },
+            };
+            fs.writeFileSync(path.join(directory, "latest.json"), JSON.stringify(manifest, null, 2) + "\n");
+          ' release-artifacts "$version" "$GITHUB_REF_NAME" "$RELEASE_REPOSITORY"
+          cat release-artifacts/latest.json
+
       # Published as a draft so release notes are written deliberately rather
       # than auto-generated. Pre-release is inferred from a `-` in the tag
       # (v1.0.0-rc.1), so release candidates never look like stable builds.
@@ -219,7 +284,6 @@ jobs:
       # the updater could never read them. Artifacts go to a public channel repo
       # instead; the source stays private. See RELEASING.md, "Option B".
       - name: Verify the release channel token is present
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
@@ -230,7 +294,6 @@ jobs:
           fi
 
       - name: Publish draft GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           draft: true
@@ -249,13 +312,27 @@ jobs:
 
             ## Install
 
+            ### Windows
+
             Download the `.exe` installer below and run it. Windows SmartScreen
             will warn about an unsigned application: choose **More info** →
             **Run anyway**.
 
-            On first launch the app provisions its own Python 3.13, Manim CE
-            0.22.0 and FFmpeg into its application data folder — roughly 400 MB,
-            downloaded once. Your system Python is left alone.
+            ### macOS (Intel)
 
-            LaTeX is a separate, optional prerequisite: install MiKTeX or TeX
-            Live only for scenes that render equations.
+            Download the `.dmg` below, open it and drag **Educational Video
+            Studio** to **Applications**. The app is not signed or notarized, so
+            the first launch is blocked: launch it once, then open **System
+            Settings → Privacy & Security** and choose **Open Anyway**. Apple
+            Silicon Macs are not supported by this build.
+
+            ### First launch
+
+            On first launch the app provisions its own Python 3.13, ManimGX
+            0.1.1, the `ty` checker and FFmpeg into `~/.mx/runtime`
+            (`%USERPROFILE%\.mx\runtime` on Windows) — downloaded once — and
+            checks that ManimGX can use the graphics device (Direct3D 12 on
+            Windows, Metal on macOS). Your system Python is left alone.
+
+            Exporting a video also needs `ffprobe`, which the app does not
+            provide: on macOS install it with `brew install ffmpeg`.

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioItem } from "@/components/ui/radio-group";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import { primaryModifierLabel } from "@/lib/platform";
 import { ENGINES, MODELS, ROLES, ROLE_MODELS, engineOfModel, modelLabel, normalizeSettings, setRoleModel, settingsEqual } from "../settings/modelCatalog";
 import { useSettingsTheme } from "../settings/useSettingsTheme";
 import type { ThemePreference } from "../settings/useSettingsTheme";
@@ -198,7 +199,7 @@ export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, expo
               {visibleSections.length === 0 && <span className="px-2 py-1 text-[11px] text-subtle">No matching settings</span>}
             </TabsList>
           </Tabs>
-          <div className="mt-auto flex items-center justify-between px-1 text-[10px] text-subtle"><span>Save</span><span className="flex gap-1"><Kbd>Ctrl</Kbd><Kbd>S</Kbd></span></div>
+          <div className="mt-auto flex items-center justify-between px-1 text-[10px] text-subtle"><span>Save</span><span className="flex gap-1"><Kbd>{primaryModifierLabel()}</Kbd><Kbd>S</Kbd></span></div>
         </aside>
 
         <div className="flex min-h-0 min-w-0 flex-col">

@@ -89,8 +89,8 @@
       ],
       "properties": {
         "name": {
-          "description": "A bounded component identifier shared with runtime-status.schema.json. 'engine' is whichever engine the host selected.",
-          "enum": ["python", "engine", "support", "checker", "ffmpeg", "latex"]
+          "description": "A bounded component identifier shared with runtime-status.schema.json, plus 'ffprobe', which only the agent reports because setup does not provision it. 'engine' is whichever engine the host selected.",
+          "enum": ["python", "engine", "support", "checker", "ffmpeg", "ffprobe", "latex"]
         },
         "displayName": { "type": "string", "minLength": 1 },
         "available": { "type": "boolean" },

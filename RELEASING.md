@@ -342,7 +342,7 @@ Wired and active. What exists:
 | --- | --- |
 | Signing keypair | Private key in the `TAURI_SIGNING_PRIVATE_KEY` secret; public key in `plugins.updater.pubkey` |
 | Signed artifacts | `bundle.createUpdaterArtifacts: true` makes the bundler emit a `.sig` beside each installer |
-| Manifest | The **Write updater manifest** workflow step builds `latest.json` from the installer and its `.sig` |
+| Manifest | The `publish` job's **Write updater manifest** step builds one `latest.json` after every matrix build finishes, with a `windows-x86_64` entry (the NSIS installer and its `.sig`) and a `darwin-x86_64` entry (the `.app.tar.gz` and its `.sig`); a missing signature on either platform fails the run (Decision 0054) |
 | Endpoint | `https://github.com/firasglai/Manim-X-releases/releases/latest/download/latest.json` |
 | Client | `useAppUpdate` checks on launch; `UpdateBanner` offers "Install and restart" |
 

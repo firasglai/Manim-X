@@ -28,6 +28,7 @@ import { usePlaybackStore } from "./state/playbackStore";
 import { useRenderStore } from "./state/renderStore";
 import { useStudioStore } from "./state/studioStore";
 import { resolveSceneConversation } from "./sceneConversation";
+import { onlyPrimaryModifier } from "./lib/platform";
 import type { ProjectSnapshot, ProjectStyleState } from "./types/project";
 import { normalizeSettings } from "./settings/modelCatalog";
 import { Button } from "./components/ui/button";
@@ -698,7 +699,7 @@ export default function App() {
   };
   useEffect(() => {
     const handlePreviewShortcut = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.key.toLowerCase() !== "t") return;
+      if (!onlyPrimaryModifier(event) || event.key.toLowerCase() !== "t") return;
       event.preventDefault();
       playback.setPlaying(false);
       setPreviewOpen((value) => !value);
@@ -709,7 +710,7 @@ export default function App() {
   const toggleSidebar = () => setSidebarOpen((value) => !value);
   useEffect(() => {
     const handleSidebarShortcut = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.key.toLowerCase() !== "b") return;
+      if (!onlyPrimaryModifier(event) || event.key.toLowerCase() !== "b") return;
       event.preventDefault();
       setSidebarOpen((value) => !value);
     };

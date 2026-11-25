@@ -108,6 +108,10 @@ describe("dependency report contract", () => {
     expect(latex?.applicable).toBe(false);
     expect(latex?.requiredForRendering).toBe(false);
     expect(report.dependencies.some((item) => item.name === "checker")).toBe(true);
+    // FFprobe is reported beside FFmpeg, and an export prerequisite rather than a render one.
+    const ffprobe = report.dependencies.find((item) => item.name === "ffprobe");
+    expect(ffprobe?.applicable).toBe(true);
+    expect(ffprobe?.requiredForRendering).toBe(false);
   });
 
   it("accepts a Manim CE report whose LaTeX is optional but applicable", () => {

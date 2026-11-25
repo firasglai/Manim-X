@@ -35,7 +35,7 @@ import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
-from typing import Iterable
+from typing import Callable, Iterable
 
 from renderer_agent.engine_selection import (
     CHECKER_NAME,
@@ -51,6 +51,7 @@ from renderer_agent.engine_selection import (
     same_release,
     selected_engine,
 )
+from renderer_agent.tools import ffprobe_guidance, locate_ffmpeg, locate_ffprobe
 
 REPORT_SCHEMA_VERSION = 1
 
@@ -103,9 +104,19 @@ def _probe(
     expected_version: str,
     required: bool,
     guidance: str,
+    *,
+    locate: Callable[[], str | None] | None = None,
 ) -> dict[str, object]:
-    """Probes an executable on ``PATH`` with an argument array and no shell."""
-    executable = next((shutil.which(command) for command in commands if shutil.which(command)), None)
+    """Probes an executable with an argument array and no shell.
+
+    Found on ``PATH`` by default. ``locate`` replaces that lookup for a tool the
+    host resolves itself, such as the provisioned FFmpeg, whose file is never
+    named for a ``PATH`` search to find.
+    """
+    if locate is not None:
+        executable = locate()
+    else:
+        executable = next((shutil.which(command) for command in commands if shutil.which(command)), None)
     if executable is None:
         return _dependency(
             name,
@@ -120,6 +131,9 @@ def _probe(
     try:
         process = subprocess.run(
             [executable, "--version"],
+            # The agent's own stdin is the JSONL request pipe; a probed tool
+            # that read it would swallow the host's next request.
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=8,
@@ -348,9 +362,26 @@ def check_dependencies() -> dict[str, object]:
             ">=7",
             True,
             (
-                "Install FFmpeg and make the executable available on PATH. Exporting a video "
+                "The managed runtime provides FFmpeg; repair the runtime to restore it, or "
+                "install FFmpeg and make the executable available on PATH. Exporting a video "
                 "needs it on both engine paths, even where a render does not."
             ),
+            locate=locate_ffmpeg,
+        )
+    )
+    # A separate row because it is a separate prerequisite: the provisioned
+    # FFmpeg ships no ffprobe. It is not required *for rendering* — a preview
+    # renders without it — but an export stops, with this guidance, until it
+    # is present.
+    dependencies.append(
+        _probe(
+            "ffprobe",
+            "FFprobe",
+            ("ffprobe",),
+            "Any",
+            False,
+            ffprobe_guidance(),
+            locate=locate_ffprobe,
         )
     )
     dependencies.append(_latex_dependency(engine))

@@ -5,7 +5,8 @@ export type EngineId = "manimgx" | "manim-ce";
 export type EngineVersion = "0.1.1" | "0.22.0";
 /** Bounded component identifiers, shared with the host and the agent. `engine` is whichever engine the host selected. */
 export type RuntimeComponentId = "python" | "engine" | "support" | "checker" | "ffmpeg" | "latex" | "agentCli";
-export type DependencyName = Exclude<RuntimeComponentId, "agentCli">;
+/** `ffprobe` is reported by the agent only: setup does not provision it, so it has no stepper row. */
+export type DependencyName = Exclude<RuntimeComponentId, "agentCli"> | "ffprobe";
 /**
  * One row of the dependency report. Carries no `executablePath`: the host owns every
  * location. `applicable` is false for a component the selected engine does not use at

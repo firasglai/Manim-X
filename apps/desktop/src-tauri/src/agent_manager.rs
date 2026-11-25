@@ -120,9 +120,15 @@ impl AgentManager {
                 // fills its buffer and blocks the agent, so the drain thread
                 // below is what makes piping it safe.
                 .stderr(Stdio::piped());
-            // Manim shells out to FFmpeg by name. When the runtime was
-            // provisioned by this app, FFmpeg came from the `imageio-ffmpeg`
-            // wheel and is not on the machine's PATH, so hand it down.
+            // Export shells out to FFmpeg. When the runtime was provisioned by
+            // this app, FFmpeg came from the `imageio-ffmpeg` wheel and is not on
+            // the machine's PATH, so hand it down: as the executable the agent
+            // invokes by argv (`EVS_FFMPEG`), and as the folder that makes it
+            // resolvable as `ffmpeg` for anything that looks it up by name. Both
+            // name a host-resolved file, never a frontend value.
+            if let Some(ffmpeg) = &candidate.ffmpeg {
+                command.env("EVS_FFMPEG", ffmpeg);
+            }
             if let Some(ffmpeg_dir) = &candidate.ffmpeg_dir {
                 command.env("PATH", prepend_path(ffmpeg_dir));
             }
@@ -808,6 +814,7 @@ fn completed_result(response: Value) -> Result<Value, String> {
 struct PythonCandidate {
     program: String,
     leading_args: Vec<String>,
+    ffmpeg: Option<PathBuf>,
     ffmpeg_dir: Option<PathBuf>,
     /// The engine this interpreter was verified for. Passed to the agent so
     /// host and agent cannot disagree about what is running.
@@ -846,6 +853,7 @@ fn python_candidates(app: &AppHandle, renderer_dir: &Path) -> Vec<PythonCandidat
         .map(|resolved| PythonCandidate {
             program: resolved.program,
             leading_args: resolved.leading_args,
+            ffmpeg: resolved.ffmpeg,
             ffmpeg_dir: resolved.ffmpeg_dir,
             engine_id: resolved.engine_id,
             engine_version: resolved.engine_version,

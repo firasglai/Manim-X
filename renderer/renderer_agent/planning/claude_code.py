@@ -38,6 +38,9 @@ REQUIRED_FLAGS = (
 SAFE_ENV_KEYS = {
     "APPDATA", "CLAUDE_CONFIG_DIR", "COMSPEC", "HOME", "LANG", "LC_ALL", "LOCALAPPDATA",
     "PATH", "PATHEXT", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "WINDIR",
+    # POSIX: the per-user temporary folder macOS sets instead of TEMP, who the
+    # user is, and their shell. None of them carries a credential.
+    "TMPDIR", "USER", "LOGNAME", "SHELL",
 }
 MANUAL_COMMANDS = [
     "claude --version", "claude auth status", "claude auth login",

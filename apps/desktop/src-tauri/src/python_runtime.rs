@@ -59,9 +59,33 @@ use tauri::{AppHandle, Emitter, Manager};
 pub const RUNTIME_EVENT: &str = "runtime://setup-event";
 
 const UV_VERSION: &str = "0.12.10";
+
+// The Windows x64 pins. `scripts/fetch-uv.ps1` reads `UV_ARCHIVE`, `UV_SHA256`
+// and `UV_MEMBER` by regex and takes the *first* `const NAME: &str = "..."`
+// match, so these literals must stay ahead of anything else with those names.
+#[cfg(windows)]
 const UV_SHA256: &str = "f65744f94072152b1f86ba2aace4d01f1124d9a8ecb235805039e3718c36cac2";
+#[cfg(windows)]
 const UV_ARCHIVE: &str = "uv-x86_64-pc-windows-msvc.zip";
+#[cfg(windows)]
 const UV_MEMBER: &str = "uv.exe";
+
+// The Intel macOS pins, read by `scripts/fetch-uv.sh` under their own names so
+// the PowerShell script's first-match read can never pick them up. The hash is
+// the one astral-sh publishes beside the 0.12.10 archive. The archive is a
+// tarball holding `uv-x86_64-apple-darwin/uv`; the app never unpacks it itself
+// (see `ensure_uv`), so only the build script and the tests read these.
+#[cfg_attr(not(test), allow(dead_code))]
+const UV_SHA256_MACOS_X64: &str =
+    "5296d5aa2b9143360405eea866f8ef4d5dc8986b164eb0dc35e8f876a9304d30";
+#[cfg_attr(not(test), allow(dead_code))]
+const UV_ARCHIVE_MACOS_X64: &str = "uv-x86_64-apple-darwin.tar.gz";
+#[cfg_attr(not(test), allow(dead_code))]
+const UV_MEMBER_MACOS_X64: &str = "uv";
+
+/// The executable name inside `Resources/uv/` and `runtime/tools/<version>/`.
+#[cfg(not(windows))]
+const UV_MEMBER: &str = UV_MEMBER_MACOS_X64;
 
 /// Decision 0040 keeps this at 3.13. ManimGX requires `>=3.13` and recommends
 /// 3.14; moving the baseline is the application owner's decision and would have
@@ -486,13 +510,16 @@ pub struct SetupEvent {
     pub components: Vec<&'static str>,
 }
 
-/// A usable interpreter, the engine it was verified for, and the directory the
-/// engine must see on `PATH` to find FFmpeg. The agent is handed the engine
-/// identity so host and agent cannot disagree about what is running.
+/// A usable interpreter, the engine it was verified for, and FFmpeg: the
+/// executable the agent invokes, and the directory that makes it resolvable as
+/// `ffmpeg` on `PATH` — `<runtime>/bin` when the stable name could be made. The
+/// agent is handed the engine identity so host and agent cannot disagree about
+/// what is running.
 #[derive(Debug, Clone)]
 pub struct ResolvedRuntime {
     pub program: String,
     pub leading_args: Vec<String>,
+    pub ffmpeg: Option<PathBuf>,
     pub ffmpeg_dir: Option<PathBuf>,
     pub engine_id: &'static str,
     pub engine_version: &'static str,
@@ -663,7 +690,8 @@ pub fn active_engine_identity(app: &AppHandle) -> (&'static str, &'static str) {
 
 // ------------------------------------------------------------------ host paths
 
-/// The short application-owned runtime root, `%USERPROFILE%\.mx\runtime`.
+/// The short application-owned runtime root: `%USERPROFILE%\.mx\runtime` on
+/// Windows, `$HOME/.mx/runtime` on macOS.
 ///
 /// Deliberately *not* the Tauri app-data directory: that sits under a long
 /// application identifier, and the measured MAX_PATH failure leaves no room for
@@ -680,20 +708,34 @@ pub fn active_engine_identity(app: &AppHandle) -> (&'static str, &'static str) {
 /// reproducible on a fresh root, unaffected by `--no-bin --no-registry`, and
 /// absent from this location and from outside the profile entirely. So the
 /// shorter path is also the one that works.
+///
+/// macOS uses the same `$HOME/.mx/runtime`. It has no MAX_PATH to clear, but
+/// its app-data directory, `~/Library/Application Support/<identifier>`,
+/// contains a space that every hosted tool would have to quote correctly
+/// forever, and one location on both platforms is one location to document,
+/// reset and redact (Decision 0054).
 pub fn managed_root(app: &AppHandle) -> Result<PathBuf, String> {
-    #[cfg(windows)]
-    {
-        if let Some(profile) = env::var_os("USERPROFILE") {
-            let profile = PathBuf::from(profile);
-            if profile.is_absolute() {
-                return Ok(profile.join(".mx").join("runtime"));
-            }
-        }
+    if let Some(home) = profile_home() {
+        return Ok(home.join(".mx").join("runtime"));
     }
-    // Non-Windows has no MAX_PATH to clear, and a Windows profile without
-    // USERPROFILE is broken enough that the app-data directory is the better
-    // guess than a fabricated path.
+    // A profile without its home variable is broken enough that the app-data
+    // directory is the better guess than a fabricated path. Unsupported
+    // platforms keep the app-data directory as well.
     legacy_root(app)
+}
+
+/// The user's profile directory, from the variable each supported platform
+/// actually sets, and only when it is absolute.
+fn profile_home() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let variable = env::var_os("USERPROFILE");
+    #[cfg(target_os = "macos")]
+    let variable = env::var_os("HOME");
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let variable: Option<std::ffi::OsString> = None;
+    variable
+        .map(PathBuf::from)
+        .filter(|profile| profile.is_absolute())
 }
 
 /// Where single-environment builds provisioned their runtime. Retained so a
@@ -797,6 +839,114 @@ fn remove_owned_dir(root: &Path, target: &Path) -> Result<(), String> {
     }
     fs::remove_dir_all(&resolved)
         .map_err(|error| format!("Could not remove the environment: {error}"))
+}
+
+/// Where the provisioned FFmpeg is given the name every caller uses.
+///
+/// `imageio-ffmpeg` ships its binary as `ffmpeg-macos-x86_64-v7.1` or
+/// `ffmpeg-win-x86_64-v7.1.exe`, never as `ffmpeg`. Prepending its folder to
+/// `PATH` therefore made nothing resolvable as `ffmpeg`: Windows exports worked
+/// only where a package manager had put a real `ffmpeg` on `PATH` as well. The
+/// stable name lives inside the owned runtime root, never beside the wheel's own
+/// files, so repairing an environment cannot leave it dangling unnoticed.
+fn stable_ffmpeg_path(root: &Path) -> PathBuf {
+    root.join("bin").join(if cfg!(windows) {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    })
+}
+
+/// Makes `<runtime>/bin/ffmpeg` name `source`: a symlink on unix, a copy on
+/// Windows (a symlink there needs Developer Mode or elevation). A stale entry is
+/// replaced; one that already names `source` is left alone, so a launch does not
+/// rewrite an 80 MB copy every time. Refuses to write anywhere that resolves
+/// outside the owned root, for the same reason `remove_owned_dir` does.
+fn ensure_stable_ffmpeg(root: &Path, source: &Path) -> Result<PathBuf, String> {
+    let target = stable_ffmpeg_path(root);
+    let directory = target
+        .parent()
+        .ok_or_else(|| "The FFmpeg folder has no parent.".to_owned())?;
+    fs::create_dir_all(directory)
+        .map_err(|error| format!("Could not create the FFmpeg folder: {error}"))?;
+    let owned = root
+        .canonicalize()
+        .map_err(|error| format!("Could not resolve the runtime folder: {error}"))?;
+    let resolved = directory
+        .canonicalize()
+        .map_err(|error| format!("Could not resolve the FFmpeg folder: {error}"))?;
+    if !resolved.starts_with(&owned) {
+        return Err(
+            "The FFmpeg folder resolves outside the application's own runtime storage, so it was left untouched."
+                .to_owned(),
+        );
+    }
+    if stable_ffmpeg_is_current(&target, source) {
+        return Ok(target);
+    }
+    if let Ok(existing) = fs::symlink_metadata(&target) {
+        if existing.is_dir() {
+            return Err("A folder occupies the FFmpeg name, so it was left untouched.".to_owned());
+        }
+        fs::remove_file(&target)
+            .map_err(|error| format!("Could not replace the stale FFmpeg entry: {error}"))?;
+    }
+    link_or_copy(source, &target)?;
+    Ok(target)
+}
+
+#[cfg(unix)]
+fn stable_ffmpeg_is_current(target: &Path, source: &Path) -> bool {
+    fs::read_link(target).is_ok_and(|linked| linked == source) && target.is_file()
+}
+
+#[cfg(unix)]
+fn link_or_copy(source: &Path, target: &Path) -> Result<(), String> {
+    std::os::unix::fs::symlink(source, target)
+        .map_err(|error| format!("Could not link FFmpeg into the runtime: {error}"))
+}
+
+/// A copy is current when it is a plain file the same size as its source and
+/// carries its source's modification time, which `fs::copy` preserves on
+/// Windows.
+#[cfg(not(unix))]
+fn stable_ffmpeg_is_current(target: &Path, source: &Path) -> bool {
+    let (Ok(copy), Ok(original)) = (fs::symlink_metadata(target), fs::metadata(source)) else {
+        return false;
+    };
+    copy.is_file()
+        && copy.len() == original.len()
+        && matches!((copy.modified(), original.modified()), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Copied through a temporary name and renamed, so a launch interrupted
+/// mid-copy cannot leave a truncated `ffmpeg.exe` that looks current.
+#[cfg(not(unix))]
+fn link_or_copy(source: &Path, target: &Path) -> Result<(), String> {
+    let temporary = target.with_extension("exe.tmp");
+    let _ = fs::remove_file(&temporary);
+    fs::copy(source, &temporary)
+        .map_err(|error| format!("Could not copy FFmpeg into the runtime: {error}"))?;
+    fs::rename(&temporary, target).map_err(|error| {
+        let _ = fs::remove_file(&temporary);
+        format!("Could not place FFmpeg in the runtime: {error}")
+    })
+}
+
+/// The FFmpeg executable the agent is handed: the stable name where it could be
+/// made, otherwise the wheel's own binary, which still runs when invoked by its
+/// full path. A failure here never blocks a launch — it is the export that needs
+/// FFmpeg, and it gets the best executable available.
+///
+/// `imageio-ffmpeg` can also answer with a bare `ffmpeg` it found on `PATH`;
+/// that is already the stable name, and linking to a relative path would make a
+/// dangling entry, so only an absolute, existing binary is linked.
+fn agent_ffmpeg(root: Option<&Path>, source: &Path) -> PathBuf {
+    if !(source.is_absolute() && source.is_file()) {
+        return source.to_path_buf();
+    }
+    root.and_then(|root| ensure_stable_ffmpeg(root, source).ok())
+        .unwrap_or_else(|| source.to_path_buf())
 }
 
 /// Replaces host paths in text destined for the frontend or a status message.
@@ -948,7 +1098,13 @@ fn candidates(app: &AppHandle, spec: &'static EngineSpec) -> Vec<Candidate> {
             source: "system",
         },
     ]);
-    #[cfg(not(windows))]
+    // Not on macOS. `/usr/bin/python3` there is a stub that, without the
+    // Command Line Developer Tools, opens Apple's "install the developer tools"
+    // dialog instead of answering a version probe — a modal prompt raised by a
+    // status check. No macOS release ships the 3.13 ManimGX needs anyway, so a
+    // system interpreter could only ever be reported as unsupported. An
+    // explicit `EVS_PYTHON_BIN` still reaches one.
+    #[cfg(not(any(windows, target_os = "macos")))]
     candidates.extend([
         Candidate {
             program: "python3".into(),
@@ -1339,14 +1495,20 @@ pub fn resolve(app: &AppHandle) -> Option<ResolvedRuntime> {
         if spec.needs_device_probe && fingerprint(&probe, spec) != record.fingerprint {
             continue;
         }
+        let root = managed_root(app).ok();
+        let ffmpeg = probe
+            .ffmpeg
+            .as_deref()
+            .map(|source| agent_ffmpeg(root.as_deref(), source));
         return Some(ResolvedRuntime {
             program: candidate.program,
             leading_args: candidate.leading_args,
-            ffmpeg_dir: probe
-                .ffmpeg
+            ffmpeg_dir: ffmpeg
                 .as_deref()
+                .filter(|path| path.is_absolute())
                 .and_then(Path::parent)
                 .map(Path::to_path_buf),
+            ffmpeg,
             engine_id: spec.id,
             engine_version: spec.version,
         });
@@ -1968,19 +2130,7 @@ fn install(
     run_tool(
         app,
         cancel,
-        // `--no-bin` and `--no-registry` keep provisioning inside the runtime
-        // root. Without them uv installs a `python3.13.exe` into the user's
-        // `~/.local/bin` and writes Windows registry entries for the
-        // interpreter — both changes to the user's machine outside anything
-        // this application owns, and both things uninstalling the app would
-        // leave behind.
-        uv_command(&uv, &root).args([
-            "python",
-            "install",
-            "--no-bin",
-            "--no-registry",
-            PYTHON_VERSION,
-        ]),
+        &mut python_install_command(&uv, &root),
         "installingPython",
         15,
         None,
@@ -2050,15 +2200,7 @@ fn install(
     // scene. A failed device probe is therefore a failed setup, and the
     // fallback is provisioned only when it is asked for by name.
     if !allow_fallback {
-        return Err(format!(
-            "ManimGX cannot use this machine's graphics device, so it could not be installed.
-
-             {reason}
-
-ManimGX renders through the graphics device and has no CPU renderer on              Windows. Updating the graphics driver, or running on hardware with a working device,              is the fix.
-
-Manim CE can be installed instead, but it is a different engine:              scenes written for ManimGX will not run on it unchanged."
-        ));
+        return Err(device_failure_message(&reason));
     }
 
     log.write("Fallback was explicitly requested; provisioning Manim CE.");
@@ -2237,6 +2379,19 @@ fn provision(
     if spec.needs_checker {
         verify_checker(&python, log)?;
     }
+    // Give the wheel's FFmpeg the name export invokes. Not fatal: `resolve`
+    // retries on every launch, and the agent can still run the wheel's binary by
+    // its full path.
+    if let Some(source) = probed.ffmpeg.as_deref() {
+        if source.is_absolute() && source.is_file() {
+            match ensure_stable_ffmpeg(root, source) {
+                Ok(_) => log.write("FFmpeg is reachable as `ffmpeg` inside the runtime."),
+                Err(error) => log.write(&format!(
+                    "FFmpeg could not be given its stable name ({error}); the wheel's binary is used directly."
+                )),
+            }
+        }
+    }
     log.write(&format!(
         "Verified {} {} on Python {}.",
         spec.label,
@@ -2380,9 +2535,8 @@ fn probe_device(
         let tail = probe_failure_tail(&output);
         DeviceProbe::Unsupported(if !exited_cleanly {
             format!(
-                "ManimGX could not render a test frame on this machine's graphics device. On \
-                 Windows it needs a usable Direct3D 12 device, and there is no CPU renderer to \
-                 fall back on.{tail}"
+                "ManimGX could not render a test frame on this machine's graphics device. {}{tail}",
+                DEVICE_REQUIREMENT
             )
         } else {
             format!(
@@ -2393,6 +2547,37 @@ fn probe_device(
     };
     let _ = fs::remove_dir_all(&workspace);
     Ok(result)
+}
+
+/// What ManimGX needs from this platform's graphics stack. Both halves are true
+/// of 0.1.1: Metal on macOS and Direct3D 12 on Windows, and the CPU renderer
+/// (Mesa's lavapipe) ships only in the Linux wheels.
+#[cfg(target_os = "macos")]
+const DEVICE_REQUIREMENT: &str =
+    "On macOS it needs a usable Metal device, and there is no CPU renderer to fall back on.";
+#[cfg(not(target_os = "macos"))]
+const DEVICE_REQUIREMENT: &str =
+    "On Windows it needs a usable Direct3D 12 device, and there is no CPU renderer to fall back on.";
+
+/// What fixes a device failure on this platform.
+#[cfg(target_os = "macos")]
+const DEVICE_REMEDY: &str = "ManimGX renders through Metal and has no CPU renderer on macOS. \
+     Updating macOS, or running on hardware with a working Metal device, is the fix.";
+#[cfg(not(target_os = "macos"))]
+const DEVICE_REMEDY: &str = "ManimGX renders through the graphics device and has no CPU renderer \
+     on Windows. Updating the graphics driver, or running on hardware with a working device, is \
+     the fix.";
+
+/// The setup failure for a device probe that did not pass, when the Manim CE
+/// fallback was not asked for (Decision 0053).
+fn device_failure_message(reason: &str) -> String {
+    format!(
+        "ManimGX cannot use this machine's graphics device, so it could not be installed.\n\n\
+         {reason}\n\n\
+         {DEVICE_REMEDY}\n\n\
+         Manim CE can be installed instead, but it is a different engine: scenes written for \
+         ManimGX will not run on it unchanged."
+    )
 }
 
 /// A frame has to be a PNG and it has to have content.
@@ -2720,17 +2905,50 @@ fn ensure_uv(
         log.write(&format!("Reusing the downloaded uv at {}.", uv.display()));
         return Ok(uv);
     }
-    fs::create_dir_all(&tools)
+    download_uv(app, &tools, &uv, cancel, log)
+}
+
+/// The pinned download, for a Windows build whose resources lack `uv.exe`.
+#[cfg(windows)]
+fn download_uv(
+    app: &AppHandle,
+    tools: &Path,
+    uv: &Path,
+    cancel: &AtomicBool,
+    log: &SetupLog,
+) -> Result<PathBuf, String> {
+    fs::create_dir_all(tools)
         .map_err(|error| format!("Could not create the tools folder: {error}"))?;
     let url =
         format!("https://github.com/astral-sh/uv/releases/download/{UV_VERSION}/{UV_ARCHIVE}");
     log.write(&format!("No bundled uv; downloading {url}."));
     let archive = download(app, &url, cancel)?;
     verify_sha256(&archive, UV_SHA256)?;
-    extract_member(&archive, UV_MEMBER, &uv)?;
-    Ok(uv)
+    extract_member(&archive, UV_MEMBER, uv)?;
+    Ok(uv.to_path_buf())
 }
 
+/// Outside Windows the app carries no unpacker for the pinned archive — the
+/// macOS release is a tarball and this module reads only zip — so a bundle
+/// without its `uv` is a broken install, and saying so beats a download that
+/// cannot be opened. `scripts/fetch-uv.sh` places the binary before every build.
+#[cfg(not(windows))]
+fn download_uv(
+    _app: &AppHandle,
+    _tools: &Path,
+    _uv: &Path,
+    _cancel: &AtomicBool,
+    log: &SetupLog,
+) -> Result<PathBuf, String> {
+    log.write("No bundled uv was found in the application's resources.");
+    Err(MISSING_BUNDLED_UV.to_owned())
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+const MISSING_BUNDLED_UV: &str =
+    "The application bundle is missing its package installer; reinstall the app.";
+
+#[cfg(windows)]
 fn download(app: &AppHandle, url: &str, cancel: &AtomicBool) -> Result<Vec<u8>, String> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(1800))
@@ -2774,6 +2992,7 @@ fn download(app: &AppHandle, url: &str, cancel: &AtomicBool) -> Result<Vec<u8>, 
     Ok(buffer)
 }
 
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
 fn verify_sha256(bytes: &[u8], expected: &str) -> Result<(), String> {
     let actual = format!("{:x}", Sha256::digest(bytes));
     if actual == expected {
@@ -2785,6 +3004,7 @@ fn verify_sha256(bytes: &[u8], expected: &str) -> Result<(), String> {
     }
 }
 
+#[cfg(windows)]
 fn extract_member(archive: &[u8], member: &str, destination: &Path) -> Result<(), String> {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive))
         .map_err(|error| format!("Could not open the downloaded archive: {error}"))?;
@@ -2799,11 +3019,6 @@ fn extract_member(archive: &[u8], member: &str, destination: &Path) -> Result<()
         .map_err(|error| format!("Could not write the installer: {error}"))?;
     file.write_all(&bytes)
         .map_err(|error| format!("Could not write the installer: {error}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(destination, fs::Permissions::from_mode(0o755));
-    }
     Ok(())
 }
 
@@ -2829,6 +3044,12 @@ const INHERITED_ENV: &[&str] = &[
     "PROGRAMFILES",
     "PROGRAMFILES(X86)",
     "PROGRAMW6432",
+    // POSIX: where temporary files go (macOS gives each user a private
+    // `TMPDIR`), who the user is, and the locale. None of them carries a secret.
+    "TMPDIR",
+    "USER",
+    "LOGNAME",
+    "LANG",
 ];
 
 /// Variables that must never reach a child, whatever else is passed through.
@@ -2898,6 +3119,29 @@ fn base_command(program: impl AsRef<std::ffi::OsStr>, user_path: bool) -> Comman
         command.creation_flags(CREATE_NO_WINDOW);
     }
     command
+}
+
+/// `uv python install` for the pinned interpreter, kept inside the runtime root.
+///
+/// `--no-bin` stops uv placing a `python3.13` executable (`python3.13.exe` on
+/// Windows) into the user's `~/.local/bin`, on every platform. `--no-registry`
+/// stops it writing Windows registry entries for the interpreter; it exists only
+/// on Windows, where uv registers interpreters at all, so it is passed only
+/// there. Both are changes to the user's machine outside anything this
+/// application owns, and both are things uninstalling the app would leave behind.
+fn python_install_command(uv: &Path, root: &Path) -> Command {
+    let mut command = uv_command(uv, root);
+    command.args(python_install_args());
+    command
+}
+
+fn python_install_args() -> Vec<&'static str> {
+    let mut args = vec!["python", "install", "--no-bin"];
+    if cfg!(windows) {
+        args.push("--no-registry");
+    }
+    args.push(PYTHON_VERSION);
+    args
 }
 
 fn uv_command(uv: &Path, root: &Path) -> Command {
@@ -3869,6 +4113,8 @@ mod tests {
     #[test]
     fn checksum_mismatch_is_rejected() {
         let bytes = b"not the real installer";
+        assert!(verify_sha256(bytes, UV_SHA256_MACOS_X64).is_err());
+        #[cfg(windows)]
         assert!(verify_sha256(bytes, UV_SHA256).is_err());
         let actual = format!("{:x}", Sha256::digest(bytes));
         assert!(verify_sha256(bytes, &actual).is_ok());
@@ -4249,5 +4495,175 @@ mod tests {
         assert_eq!(probe.architecture, "AMD64");
         assert_eq!(probe.pointer_bits, 64);
         assert!(PROBE_SCRIPT.contains("platform.machine()"));
+    }
+
+    // ------------------------------------------------------------- macOS build
+
+    fn is_sha256(value: &str) -> bool {
+        value.len() == 64
+            && value
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+    }
+
+    /// The Intel macOS pins are what `scripts/fetch-uv.sh` reads; the values were
+    /// taken from the 0.12.10 release page, not derived.
+    #[test]
+    fn the_macos_uv_pins_name_the_intel_tarball_and_its_published_hash() {
+        assert_eq!(UV_ARCHIVE_MACOS_X64, "uv-x86_64-apple-darwin.tar.gz");
+        assert_eq!(UV_MEMBER_MACOS_X64, "uv");
+        assert!(is_sha256(UV_SHA256_MACOS_X64));
+        assert_eq!(
+            UV_SHA256_MACOS_X64,
+            "5296d5aa2b9143360405eea866f8ef4d5dc8986b164eb0dc35e8f876a9304d30"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_windows_uv_pins_are_unchanged() {
+        assert_eq!(UV_ARCHIVE, "uv-x86_64-pc-windows-msvc.zip");
+        assert_eq!(UV_MEMBER, "uv.exe");
+        assert_eq!(
+            UV_SHA256,
+            "f65744f94072152b1f86ba2aace4d01f1124d9a8ecb235805039e3718c36cac2"
+        );
+    }
+
+    /// `scripts/fetch-uv.ps1` takes the first `const NAME: &str = "..."` match,
+    /// so the Windows literals must come first and the macOS pins must not be
+    /// readable under the Windows names.
+    #[test]
+    fn the_powershell_fetch_script_still_reads_the_windows_pins_first() {
+        let source = include_str!("python_runtime.rs");
+        for (name, windows_value) in [
+            ("UV_ARCHIVE", r#""uv-x86_64-pc-windows-msvc.zip""#),
+            ("UV_MEMBER", r#""uv.exe""#),
+        ] {
+            let prefix = format!("const {name}: &str = \"");
+            let first = source
+                .lines()
+                .find(|line| line.starts_with(&prefix))
+                .unwrap_or_else(|| panic!("no literal {name} pin"));
+            assert!(first.ends_with(&format!("{windows_value};")), "{first}");
+        }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_bundle_without_uv_fails_with_a_reinstall_message() {
+        assert!(MISSING_BUNDLED_UV.contains("reinstall the app"));
+        assert_eq!(UV_MEMBER, "uv");
+    }
+
+    /// `--no-bin` everywhere; `--no-registry` only where uv has a registry.
+    #[test]
+    fn python_install_keeps_its_isolation_flags_per_platform() {
+        let args = python_install_args();
+        assert_eq!(&args[..3], ["python", "install", "--no-bin"]);
+        assert_eq!(args.last(), Some(&PYTHON_VERSION));
+        assert_eq!(args.contains(&"--no-registry"), cfg!(windows));
+    }
+
+    #[test]
+    fn the_stable_ffmpeg_name_lives_in_the_owned_runtime_bin_folder() {
+        let root = PathBuf::from("runtime-root");
+        let path = stable_ffmpeg_path(&root);
+        assert!(path.starts_with(root.join("bin")));
+        let expected = if cfg!(windows) {
+            "ffmpeg.exe"
+        } else {
+            "ffmpeg"
+        };
+        assert_eq!(
+            path.file_name().and_then(|name| name.to_str()),
+            Some(expected)
+        );
+    }
+
+    /// The wheel's binary is never named `ffmpeg`; the stable entry is, it is
+    /// replaced when stale, and it is left alone when current.
+    #[test]
+    fn the_wheel_ffmpeg_is_given_its_stable_name_and_stale_entries_are_replaced() {
+        let base = std::env::temp_dir().join(format!("evs-ffmpeg-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("runtime");
+        let wheel = root.join("envs/manimgx/imageio_ffmpeg/binaries");
+        fs::create_dir_all(&wheel).unwrap();
+        let first = wheel.join("ffmpeg-macos-x86_64-v7.1");
+        let second = wheel.join("ffmpeg-macos-x86_64-v7.2");
+        fs::write(&first, b"first build").unwrap();
+        fs::write(&second, b"a later build").unwrap();
+
+        let placed = ensure_stable_ffmpeg(&root, &first).unwrap();
+        assert_eq!(placed, stable_ffmpeg_path(&root));
+        assert_eq!(fs::read(&placed).unwrap(), b"first build");
+        assert!(stable_ffmpeg_is_current(&placed, &first));
+        // Idempotent while current.
+        assert_eq!(ensure_stable_ffmpeg(&root, &first).unwrap(), placed);
+        // A different source replaces the stale entry.
+        ensure_stable_ffmpeg(&root, &second).unwrap();
+        assert_eq!(fs::read(&placed).unwrap(), b"a later build");
+        #[cfg(unix)]
+        assert_eq!(fs::read_link(&placed).unwrap(), second);
+
+        // The agent is handed the stable name, and a bare `ffmpeg` found on
+        // PATH is passed through untouched rather than linked.
+        assert_eq!(agent_ffmpeg(Some(&root), &second), placed);
+        assert_eq!(
+            agent_ffmpeg(Some(&root), Path::new("ffmpeg")),
+            PathBuf::from("ffmpeg")
+        );
+        assert_eq!(agent_ffmpeg(None, &second), second);
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_folder_occupying_the_ffmpeg_name_is_left_untouched() {
+        let base = std::env::temp_dir().join(format!("evs-ffmpeg-dir-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("runtime");
+        fs::create_dir_all(stable_ffmpeg_path(&root)).unwrap();
+        fs::write(stable_ffmpeg_path(&root).join("keep.txt"), b"keep").unwrap();
+        let source = base.join("ffmpeg-win-x86_64-v7.1.exe");
+        fs::write(&source, b"binary").unwrap();
+        assert!(ensure_stable_ffmpeg(&root, &source).is_err());
+        assert!(stable_ffmpeg_path(&root).join("keep.txt").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_device_failure_names_this_platforms_graphics_stack() {
+        let message = device_failure_message("The engine reported nothing.");
+        assert!(message.contains("The engine reported nothing."));
+        assert!(message.contains("Manim CE can be installed instead"));
+        // No hard-wrapped run of spaces leaks into the text.
+        assert!(!message.contains("  "), "{message:?}");
+        #[cfg(windows)]
+        {
+            assert!(DEVICE_REQUIREMENT.contains("Direct3D 12"));
+            assert!(message.contains("Updating the graphics driver"));
+            assert!(message.contains("no CPU renderer on Windows"));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            assert!(DEVICE_REQUIREMENT.contains("Metal"));
+            assert!(!DEVICE_REQUIREMENT.contains("Direct3D"));
+            assert!(
+                message.contains("ManimGX renders through Metal and has no CPU renderer on macOS")
+            );
+            assert!(message.contains("Updating macOS"));
+        }
+    }
+
+    #[test]
+    fn posix_essentials_are_inherited_and_still_carry_no_secret() {
+        for key in ["TMPDIR", "USER", "LOGNAME", "LANG", "HOME"] {
+            assert!(INHERITED_ENV.contains(&key), "{key} is not inherited");
+        }
+        for name in SECRET_BEARING_ENV {
+            assert!(!INHERITED_ENV.contains(name));
+        }
     }
 }

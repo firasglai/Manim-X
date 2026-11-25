@@ -150,7 +150,7 @@ def test_media_duration_probe_is_bounded_argument_array_and_filters_environment(
     monkeypatch.setenv("OPENAI_API_KEY", "must-not-pass")
     monkeypatch.setattr("renderer_agent.jobs.subprocess.run", fake_run)
     assert probe_media_duration_ms(video) == 4250
-    assert observed["command"][0] == "ffprobe"
+    assert Path(observed["command"][0]).stem.lower() == "ffprobe"
     assert observed["command"][-1] == str(video)
     assert observed["kwargs"]["shell"] is False
 

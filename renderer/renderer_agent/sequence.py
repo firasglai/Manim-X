@@ -9,6 +9,7 @@ from typing import Callable
 from renderer_agent.exporting import (
     TRANSITION_RENDER_VERSION, ExportFailure, concatenate_videos, normalize_video, _run_ffmpeg,
 )
+from renderer_agent.tools import ffmpeg_executable
 
 TRANSITION_SECONDS = 0.4
 TRANSITION_MIN_SECONDS = 0.25
@@ -144,7 +145,7 @@ def mux_soundtrack(
     else:
         audio_filter = f"atrim=start={-offset:.6f},asetpts=PTS-STARTPTS"
     command = [
-        "ffmpeg", "-y", "-i", str(video), "-i", str(soundtrack.path),
+        ffmpeg_executable(), "-y", "-i", str(video), "-i", str(soundtrack.path),
         "-filter_complex", f"[1:a]{audio_filter}[a]",
         "-map", "0:v:0", "-map", "[a]",
         "-c:v", "copy", "-c:a", "aac", "-ac", "2",
@@ -196,7 +197,7 @@ def _filter_assemble(
     total = max(clip.slot_start + clip.slot_duration for clip in clips)
     if total <= 0:
         raise ExportFailure("EXPORT_VALIDATION_ERROR", "Sequence duration is invalid.")
-    command: list[str] = ["ffmpeg", "-y"]
+    command: list[str] = [ffmpeg_executable(), "-y"]
     labels: list[tuple[str, float, float]] = []
     filter_parts = [f"color=c=black:s={width}x{height}:d={total:.6f}:r={fps},format=yuv420p,setsar=1[base]"]
     input_index = 0

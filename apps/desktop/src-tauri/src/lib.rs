@@ -2,6 +2,7 @@ mod agent_manager;
 mod app_settings;
 mod engine_api;
 mod latex_source;
+mod launch_path;
 mod license;
 mod project_manager;
 mod python_runtime;
@@ -1270,6 +1271,9 @@ fn reveal_in_explorer(path: &std::path::Path) -> Result<(), String> {
         .status();
     let status = status.map_err(|error| format!("Could not open the export location: {error}"))?;
     if !status.success() {
+        #[cfg(target_os = "macos")]
+        return Err("Finder could not reveal the export.".into());
+        #[cfg(not(target_os = "macos"))]
         return Err("The file explorer could not reveal the export.".into());
     }
     Ok(())
@@ -1569,6 +1573,9 @@ pub fn run() {
     // dialog from a failing interpreter has no owner to dismiss it, so a probe
     // behind one blocks forever.
     python_runtime::suppress_hard_error_dialogs();
+    // Also before anything spawns or looks a tool up: a Finder launch gets
+    // launchd's bare PATH, which holds no Homebrew, MacTeX or npm globals.
+    launch_path::augment_for_gui_launch();
     let mut builder = tauri::Builder::default();
     // The updater is desktop-only; the plugin does not build for mobile targets.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]

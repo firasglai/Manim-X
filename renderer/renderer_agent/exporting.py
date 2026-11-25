@@ -16,6 +16,12 @@ from renderer_agent.rendering.engine import (
     strip_windows_extended_prefix,
     _terminate_process_tree,
 )
+from renderer_agent.tools import (
+    ffmpeg_executable,
+    ffprobe_executable,
+    ffprobe_missing_message,
+    locate_ffprobe,
+)
 
 TRANSITION_RENDER_VERSION = "smooth-alpha-v2"
 
@@ -41,6 +47,10 @@ def normalize_video(
     cancelled: Callable[[], bool],
 ) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
+    # Without FFprobe the container duration below is unknown and the trailing
+    # hold would be dropped silently, and the finished export could not be
+    # validated anyway. Stopping here, before any encoding, says why.
+    require_ffprobe()
     # ManimGX writes variable-frame-rate MP4s whose final hold is a frame with no packets
     # after it (a wait-only scene is a single frame). `fps=` alone ends at the last packet,
     # silently dropping that hold. Pad the tail by cloning the last frame, then trim to the
@@ -54,7 +64,7 @@ def normalize_video(
         f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,{tail}fps={fps}"
     )
     command = [
-        "ffmpeg", "-y", "-i", strip_windows_extended_prefix(source), "-an", "-vf", filter_graph,
+        ffmpeg_executable(), "-y", "-i", strip_windows_extended_prefix(source), "-an", "-vf", filter_graph,
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(fps),
     ]
     if container_seconds is not None:
@@ -63,10 +73,16 @@ def normalize_video(
     _run_ffmpeg(command, destination.parent, cancelled, "normalization")
 
 
+def require_ffprobe() -> None:
+    """Fail an export clearly, and before any work, when FFprobe is absent."""
+    if locate_ffprobe() is None:
+        raise ExportFailure("MISSING_DEPENDENCY", ffprobe_missing_message())
+
+
 def probe_container_duration(path: Path) -> float | None:
     """Container duration in seconds, or `None` if it cannot be probed."""
     command = [
-        "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json",
+        ffprobe_executable(), "-v", "error", "-show_entries", "format=duration", "-of", "json",
         strip_windows_extended_prefix(path),
     ]
     try:
@@ -96,7 +112,7 @@ def concatenate_videos(
         encoding="utf-8",
     )
     command = [
-        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", strip_windows_extended_prefix(concat_file),
+        ffmpeg_executable(), "-y", "-f", "concat", "-safe", "0", "-i", strip_windows_extended_prefix(concat_file),
         "-c", "copy", "-movflags", "+faststart", strip_windows_extended_prefix(destination),
     ]
     _run_ffmpeg(command, destination.parent, cancelled, "concatenation")
@@ -114,7 +130,7 @@ def install_export(temporary: Path, exports_dir: Path, project_title: str, job_i
 
 def probe_export(path: Path) -> dict[str, object]:
     command = [
-        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+        ffprobe_executable(), "-v", "error", "-select_streams", "v:0", "-show_entries",
         "stream=codec_name,pix_fmt,width,height,avg_frame_rate:format=duration,size",
         "-of", "json", strip_windows_extended_prefix(path),
     ]
@@ -124,6 +140,12 @@ def probe_export(path: Path) -> dict[str, object]:
             cwd=strip_windows_extended_prefix(path.parent),
             env=build_render_environment(), shell=False, timeout=20, check=False,
         )
+    except FileNotFoundError as exc:
+        # The OS error names the executable it tried; the message says what to do.
+        raise ExportFailure("MISSING_DEPENDENCY", ffprobe_missing_message()) from exc
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ExportFailure("FFPROBE_ERROR", "The exported MP4 could not be validated.", str(exc)) from exc
+    try:
         payload = json.loads(process.stdout) if process.returncode == 0 else {}
         stream = payload.get("streams", [{}])[0]
         media_format = payload.get("format", {})
