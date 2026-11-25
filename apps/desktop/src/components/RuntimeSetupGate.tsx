@@ -1,5 +1,6 @@
 import { AlertTriangle, Check, CircleDashed, Download, FileText, Loader2, Minus, MonitorOff, RefreshCw, RotateCcw, Square, TriangleAlert, X } from "lucide-react";
 import { ENGINE_LABELS } from "../types/agent";
+import { isMacPlatform } from "../lib/platform";
 import type { PythonRuntimeStatus, RuntimeComponent, RuntimeComponentState, RuntimeSetupEvent, RuntimeSetupStage } from "../types/agent";
 
 interface RuntimeSetupGateProps {
@@ -103,8 +104,9 @@ function UnknownState({ error, checking, onRecheck }: { error: string | null; ch
 /**
  * The device result, stated plainly.
  *
- * A machine with no usable graphics device cannot run ManimGX, and there is no CPU
- * renderer on Windows to fall back on. That is discovered here, during installation, and
+ * A machine with no usable graphics device cannot run ManimGX: it draws through Metal on
+ * macOS and Direct3D 12 on Windows, and ships a CPU renderer for neither. That is
+ * discovered here, during installation, and
  * said here — never hidden behind a green badge, and never softened into something the
  * user might read as a passed probe.
  */
@@ -118,8 +120,9 @@ function DeviceOutcome({ status, onInstallFallback }: { status: PythonRuntimeSta
         <strong>ManimGX cannot use this machine&apos;s graphics device.</strong>
         {active
           ? <> {active} is installed, verified and active instead.</>
-          : <> ManimGX is required, so setup stopped here. Updating the graphics driver, or
-              running on hardware with a working device, is the fix.</>}
+          : <> ManimGX is required, so setup stopped here. {isMacPlatform()
+              ? "Updating macOS, or running on hardware with a working Metal device, is the fix."
+              : "Updating the graphics driver, or running on hardware with a working device, is the fix."}</>}
         {deviceProbe.reason && <> <span className="runtime-gate-reason">{deviceProbe.reason}</span></>}
         {/*
           Offered, never taken automatically. Manim CE is a different engine with a

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { describeFailureEvidence } from "../state/failureEvidence";
+import { shortcutLabel } from "../lib/platform";
 import { open } from "@tauri-apps/plugin-dialog";
 import { BrainCircuit, Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Code2, Crosshair, FileText, History, LoaderCircle, MessageCircleQuestion, PanelLeftOpen, PanelRightClose, PanelRightOpen, Plus, RotateCcw, SlidersHorizontal, Square, Timer, Wand2, X, Gauge } from "lucide-react";
 import { ROLE_MODELS, engineOfModel, modelLabel as catalogModelLabel, modelShortLabel as catalogModelShort } from "../settings/modelCatalog";
@@ -264,8 +265,8 @@ export function EditWorkspace(props: Props) {
     <div className="conversation-heading">
       <div><BrainCircuit size={16}/><strong>Chat</strong></div>
       <div className="conversation-heading-actions">
-        {!sidebarOpen && <button type="button" aria-label="Show main sidebar" title="Show main sidebar (Ctrl+B)" onClick={props.onToggleSidebar}><PanelLeftOpen size={15}/></button>}
-        <button type="button" aria-label={previewOpen ? "Hide Preview" : "Show Preview"} title={`${previewOpen ? "Hide" : "Show"} Preview (Ctrl+T)`} onClick={props.onTogglePreview}>{previewOpen ? <PanelRightClose size={15}/> : <PanelRightOpen size={15}/>}</button>
+        {!sidebarOpen && <button type="button" aria-label="Show main sidebar" title={`Show main sidebar (${shortcutLabel("b")})`} onClick={props.onToggleSidebar}><PanelLeftOpen size={15}/></button>}
+        <button type="button" aria-label={previewOpen ? "Hide Preview" : "Show Preview"} title={`${previewOpen ? "Hide" : "Show"} Preview (${shortcutLabel("t")})`} onClick={props.onTogglePreview}>{previewOpen ? <PanelRightClose size={15}/> : <PanelRightOpen size={15}/>}</button>
       </div>
     </div>
     <div className="conversation-body evs-portal" data-evs-theme="dark">

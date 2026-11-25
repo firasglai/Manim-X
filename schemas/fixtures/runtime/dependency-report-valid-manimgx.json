@@ -60,6 +60,16 @@
       "guidance": "Export needs an ffmpeg executable even though ManimGX encodes its own renders."
     },
     {
+      "name": "ffprobe",
+      "displayName": "FFprobe",
+      "available": true,
+      "applicable": true,
+      "version": "7.1",
+      "expectedVersion": "Any",
+      "requiredForRendering": false,
+      "guidance": "Install FFmpeg with Homebrew: `brew install ffmpeg`. It provides ffprobe, which exporting uses to measure and validate the video."
+    },
+    {
       "name": "latex",
       "displayName": "LaTeX",
       "available": false,

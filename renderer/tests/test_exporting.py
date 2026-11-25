@@ -37,6 +37,12 @@ def test_normalization_uses_bounded_h264_argument_array(tmp_path, monkeypatch):
     source = tmp_path / "source.mp4"
     target = tmp_path / "normalized.mp4"
     source.write_bytes(b"media")
+    host_ffmpeg = tmp_path / "runtime" / "bin" / "ffmpeg"
+    host_ffmpeg.parent.mkdir(parents=True)
+    host_ffmpeg.write_bytes(b"binary")
+    monkeypatch.setenv("EVS_FFMPEG", str(host_ffmpeg))
+    monkeypatch.setattr(exporting, "locate_ffprobe", lambda: "/tools/ffprobe")
+    monkeypatch.setattr(exporting, "probe_container_duration", lambda _path: None)
     captured = {}
 
     def fake_run(command, cwd, cancelled, stage):
@@ -49,7 +55,8 @@ def test_normalization_uses_bounded_h264_argument_array(tmp_path, monkeypatch):
     monkeypatch.setattr(exporting, "_run_ffmpeg", fake_run)
     exporting.normalize_video(source, target, 1920, 1080, 30, lambda: False)
     command = captured["command"]
-    assert command[0] == "ffmpeg"
+    # The host's executable, invoked by argv: the wheel's binary is never named `ffmpeg`.
+    assert command[0] == str(host_ffmpeg)
     assert command[command.index("-c:v") + 1] == "libx264"
     assert command[command.index("-pix_fmt") + 1] == "yuv420p"
     assert command[command.index("-r") + 1] == "30"

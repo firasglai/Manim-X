@@ -71,3 +71,55 @@ jobs:
       - name: Rust tests
         working-directory: apps/desktop/src-tauri
         run: cargo test
+
+  # Native Intel, matching the client's MacBook and the only macOS target this
+  # build supports (Decision 0054). `macos-15-intel` is GitHub's x86_64 macOS
+  # label, announced as supported until the macOS 15 image retires in 2027.
+  checks-macos:
+    name: Checks (macos-15-intel)
+    runs-on: macos-15-intel
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      # pycairo, which Manim CE in the `render` extra needs, publishes no macOS
+      # wheel and builds against Homebrew's cairo. FFmpeg (with ffprobe) is
+      # installed so the export and real-render tests run here rather than skip.
+      - name: Install native build prerequisites
+        run: brew install cairo pkg-config ffmpeg
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Python package
+        run: python -m pip install -e "./renderer[dev,render]"
+      - name: Frontend checks
+        run: pnpm lint && pnpm typecheck && pnpm test
+      - name: Python tests
+        run: python -m pytest renderer/tests
+      - name: Shell scripts parse
+        run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+          echo "All scripts/*.sh parse."
+      - name: Rust formatting
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --check
+      - name: Rust lint
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: Rust tests
+        working-directory: apps/desktop/src-tauri
+        run: cargo test
+      # The pinned Intel uv must still download, verify and run on Intel macOS.
+      - name: Fetch the bundled uv
+        run: bash scripts/fetch-uv.sh

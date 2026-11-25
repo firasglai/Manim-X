@@ -44,7 +44,7 @@ def test_mux_uses_adelay_for_positive_offset(tmp_path, monkeypatch):
     soundtrack = SequenceSoundtrack(audio, hashlib.sha256(b"audio").hexdigest(), 12.0, 1.5)
     mux_soundtrack(video, soundtrack, tmp_path / "out.mp4", lambda: False)
     command = captured["command"]
-    assert command[0] == "ffmpeg"
+    assert Path(command[0]).stem.lower() == "ffmpeg"
     assert captured["stage"] == "soundtrack-mux"
     assert "adelay=1500|1500" in command[command.index("-filter_complex") + 1]
     assert "-c:v" in command and command[command.index("-c:v") + 1] == "copy"

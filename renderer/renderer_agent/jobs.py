@@ -28,6 +28,7 @@ from renderer_agent.engine_selection import EngineSelectionError
 from renderer_agent.rendering import RenderController, RenderMode, RenderRequest, compute_render_hash
 from renderer_agent.rendering.engine import build_render_environment, strip_windows_extended_prefix
 from renderer_agent.static_gate import GateResult, gate_summary, run_gate, warm as warm_static_gate
+from renderer_agent.tools import ffmpeg_executable, ffprobe_executable
 from renderer_agent.sequence import (
     SequenceClip,
     SequenceSoundtrack,
@@ -721,15 +722,21 @@ def install_successful_render(job: QueuedRender, source: Path) -> dict[str, Any]
         thumbnail = thumbnail_dir / f"{job.scene_id}.png"
         thumbnail_tmp = thumbnail.with_name(f".{job.scene_id}.tmp.png")
         command = [
-            "ffmpeg", "-y", "-i", strip_windows_extended_prefix(destination),
+            ffmpeg_executable(), "-y", "-i", strip_windows_extended_prefix(destination),
             "-frames:v", "1", strip_windows_extended_prefix(thumbnail_tmp),
         ]
-        process = subprocess.run(
-            command, cwd=strip_windows_extended_prefix(destination.parent),
-            capture_output=True, text=True, shell=False, timeout=30, check=False,
-            env=build_render_environment(),
-        )
-        if process.returncode == 0 and thumbnail_tmp.is_file():
+        try:
+            process = subprocess.run(
+                command, cwd=strip_windows_extended_prefix(destination.parent),
+                capture_output=True, text=True, shell=False, timeout=30, check=False,
+                env=build_render_environment(),
+            )
+            extracted = process.returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            # A thumbnail is decoration. A missing or hung FFmpeg costs the preview
+            # its still frame, never the successful render it belongs to.
+            extracted = False
+        if extracted and thumbnail_tmp.is_file():
             os.replace(thumbnail_tmp, thumbnail)
             thumbnail_path = str(thumbnail.resolve())
         else:
@@ -743,7 +750,7 @@ def install_successful_render(job: QueuedRender, source: Path) -> dict[str, Any]
 
 def probe_media_duration_ms(path: Path) -> int | None:
     command = [
-        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        ffprobe_executable(), "-v", "error", "-show_entries", "format=duration",
         "-of", "default=noprint_wrappers=1:nokey=1", strip_windows_extended_prefix(path),
     ]
     try:

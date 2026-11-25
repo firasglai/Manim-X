@@ -57,6 +57,9 @@ FORBIDDEN_ENV_PARTS = ("API_KEY", "ACCESS_TOKEN", "SECRET", "PASSWORD", "CREDENT
 SAFE_ENV_KEYS = {
     "APPDATA", "CODEX_HOME", "COMSPEC", "HOME", "LANG", "LC_ALL", "LOCALAPPDATA",
     "PATH", "PATHEXT", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "WINDIR",
+    # POSIX: the per-user temporary folder macOS sets instead of TEMP, who the
+    # user is, and their shell. None of them carries a credential.
+    "TMPDIR", "USER", "LOGNAME", "SHELL",
 }
 MANUAL_COMMANDS = [
     "codex --version", "codex login status", "codex login", "codex login --device-auth",

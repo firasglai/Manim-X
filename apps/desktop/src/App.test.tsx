@@ -91,6 +91,23 @@ describe("Academia Studio workflow", () => {
     expect(screen.getByRole("button",{name:"Hide main sidebar"})).toBeInTheDocument();
   });
 
+  it("uses Command, not Control, for the sidebar and Preview shortcuts on a Mac", () => {
+    const platform = vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
+    try {
+      render(<App/>);
+      // Control on a Mac is left to the system.
+      fireEvent.keyDown(window,{key:"b",ctrlKey:true});
+      expect(screen.getByLabelText("Main sidebar")).toBeInTheDocument();
+      fireEvent.keyDown(window,{key:"b",metaKey:true});
+      expect(screen.queryByLabelText("Main sidebar")).not.toBeInTheDocument();
+      fireEvent.keyDown(window,{key:"t",metaKey:true});
+      expect(screen.queryByLabelText("Scene preview")).not.toBeInTheDocument();
+      expect(screen.getByRole("button",{name:"Show Preview"})).toHaveAttribute("title", "Show Preview (⌘T)");
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
   it("opens Parameters as a modal without exposing a sign-in action", () => {
     render(<App/>);
     fireEvent.click(screen.getByRole("button",{name:"Open Parameters"}));

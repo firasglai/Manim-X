@@ -1152,3 +1152,15 @@ def test_project_plan_interview_sees_the_latex_excerpts_and_a_revision_is_increm
     assert "never ask what they already answer" in " ".join(interview["rules"])
     plan = json.loads(build_checkpoint_prompt(request, "educational"))
     assert "REVISING that plan" in " ".join(plan["rules"])
+
+
+def test_codex_environment_keeps_the_posix_essentials_a_mac_needs():
+    """macOS sets TMPDIR rather than TEMP; USER, LOGNAME and SHELL carry no secret."""
+    result = build_codex_environment({
+        "PATH": "bin", "TMPDIR": "/private/var/folders/x/T/", "USER": "someone", "LOGNAME": "someone",
+        "SHELL": "/bin/zsh", "OPENAI_API_KEY": "secret", "CODEX_ACCESS_TOKEN": "secret",
+    })
+    assert result == {
+        "PATH": "bin", "TMPDIR": "/private/var/folders/x/T/", "USER": "someone", "LOGNAME": "someone",
+        "SHELL": "/bin/zsh", "NO_COLOR": "1",
+    }

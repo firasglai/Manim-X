@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ClipboardCheck, ClipboardList, Folder, FolderOpen, FolderSearch, LoaderCircle, MessageSquareText, PanelLeftClose, Play, Plus, Settings2, Trash2 } from "lucide-react";
 import type { SceneSummary } from "../state/studioStore";
+import { shortcutLabel } from "../lib/platform";
 import type { SceneTask } from "../types/agent";
 
 interface Props {
@@ -83,7 +84,7 @@ export function ProjectSidebar(props: Props) {
 
   return <aside className="project-sidebar" aria-label="Main sidebar">
     <header className="sidebar-brand">
-      <button type="button" aria-label="Hide main sidebar" title="Hide main sidebar (Ctrl+B)" onClick={props.onToggleSidebar}><PanelLeftClose size={16}/></button>
+      <button type="button" aria-label="Hide main sidebar" title={`Hide main sidebar (${shortcutLabel("b")})`} onClick={props.onToggleSidebar}><PanelLeftClose size={16}/></button>
     </header>
 
     <div className="project-section-heading">

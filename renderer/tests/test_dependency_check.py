@@ -340,3 +340,73 @@ def test_manim_ce_finds_latex_when_it_is_installed(complete_manim_ce, monkeypatc
     report = dependency_check.check_dependencies()
     validate(report)
     assert row(report, "latex")["available"] is True
+
+
+# ------------------------------------------------------------ FFmpeg and FFprobe
+
+
+def test_the_host_resolved_ffmpeg_satisfies_the_row_whatever_its_file_is_called(
+    complete_manimgx, monkeypatch, tmp_path
+):
+    """The wheel's binary is `ffmpeg-macos-x86_64-v7.1`; no `PATH` search finds it."""
+    wheel_binary = tmp_path / "ffmpeg-macos-x86_64-v7.1"
+    wheel_binary.write_bytes(b"binary")
+    monkeypatch.setenv("EVS_FFMPEG", str(wheel_binary))
+    monkeypatch.setattr(dependency_check.shutil, "which", lambda _name: None)
+    probed: list[list[str]] = []
+
+    def fake_run(args, **kwargs):
+        probed.append(args)
+        return SimpleNamespace(stdout="ffmpeg version 7.1", stderr="", returncode=0)
+
+    monkeypatch.setattr(dependency_check.subprocess, "run", fake_run)
+    report = dependency_check.check_dependencies()
+    validate(report)
+    ffmpeg = row(report, "ffmpeg")
+    assert ffmpeg["available"] is True
+    assert ffmpeg["version"] == "7.1"
+    assert [str(wheel_binary), "--version"] in probed
+    assert report["readyForRendering"] is True
+
+
+def test_ffprobe_is_its_own_row_and_an_export_prerequisite_not_a_render_one(complete_manimgx):
+    report = dependency_check.check_dependencies()
+    validate(report)
+    ffprobe = row(report, "ffprobe")
+    # The fixture puts only ffmpeg on PATH.
+    assert ffprobe["available"] is False
+    assert ffprobe["applicable"] is True
+    assert ffprobe["requiredForRendering"] is False
+    assert "ffprobe" in ffprobe["guidance"]
+    assert report["readyForRendering"] is True, "a missing ffprobe never blocks a preview render"
+
+
+def test_ffprobe_on_path_is_reported_available(complete_manimgx, monkeypatch):
+    monkeypatch.setattr(
+        dependency_check.shutil, "which", lambda name: f"/usr/local/bin/{name}" if name in {"ffmpeg", "ffprobe"} else None
+    )
+    report = dependency_check.check_dependencies()
+    validate(report)
+    assert row(report, "ffprobe")["available"] is True
+    assert row(report, "ffmpeg")["available"] is True
+
+
+def test_macos_ffprobe_guidance_names_homebrew(complete_manimgx, monkeypatch):
+    from renderer_agent import tools
+
+    monkeypatch.setattr(tools.sys, "platform", "darwin")
+    report = dependency_check.check_dependencies()
+    assert "brew install ffmpeg" in row(report, "ffprobe")["guidance"]
+
+
+def test_a_probed_tool_never_inherits_the_agents_request_pipe(monkeypatch):
+    monkeypatch.setattr(dependency_check.shutil, "which", lambda _name: "/usr/local/bin/ffprobe")
+    seen: dict[str, object] = {}
+
+    def fake_run(args, **kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(stdout="ffprobe version 7.1", stderr="", returncode=0)
+
+    monkeypatch.setattr(dependency_check.subprocess, "run", fake_run)
+    dependency_check._probe("ffprobe", "FFprobe", ("ffprobe",), "Any", False, "Install it.")
+    assert seen["stdin"] is dependency_check.subprocess.DEVNULL

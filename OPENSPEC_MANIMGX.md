@@ -457,6 +457,11 @@ combination is the worst case for this engine:
 **Blocking question: is the client's Mac Apple Silicon or Intel?** On Intel the guest is
 x86_64, `win_amd64` installs natively, and only the D3D12 question remains.
 
+**Answered 2026-11-23 (Decision 0054): Intel.** A 13" 2019 MacBook Pro, Core i7 x86_64,
+Intel Iris Plus Graphics 655 (Metal), 16 GB, macOS Sequoia 15.7.7. The guest's device probe
+failed — no usable D3D12 device — so the macOS build below was built: native
+`x86_64-apple-darwin`, the `macosx_11_0_x86_64` wheel, Metal, unsigned for now.
+
 ### The real fix is probably a macOS build
 
 The client virtualizes Windows *because the executable is Windows-only*. A macOS build
@@ -1028,8 +1033,8 @@ openspec view
 | Risk | Likelihood | Mitigation |
 |---|---|---|
 | ~~Curriculum `.tex` math does not convert to Typst~~ | **retired** | Measured 2026-10-19, §2.5 |
-| Client's VM exposes no usable D3D12 device | **unknown, high impact** | A0 gate 5 on his machine. ManimCE fallback (A1). macOS build (§4) |
-| Apple Silicon client, no `win_arm64` wheel | unknown | Ask which Mac. macOS build removes the problem entirely |
+| Client's VM exposes no usable D3D12 device | **occurred** (device probe failed in the guest) | Native Intel macOS build, Decision 0054. Remaining: ManimGX on Iris Plus 655 / Metal is unmeasured until gate 5 runs natively on the MacBook |
+| ~~Apple Silicon client, no `win_arm64` wheel~~ | **retired** | Client's Mac is Intel (Decision 0054). Apple Silicon builds deferred |
 | ManimGX `0.1.1` churn or abandonment | medium | Pin exactly. ManimCE stays provisionable |
 | GPL-3 wheel in the shipped installer | certain | Settle the licensing position before A1 |
 | Composer writes ManimCE code it hallucinates | **certain without A3** | No model knows ManimGX (§5.4). A3 before J1 |
@@ -1057,10 +1062,11 @@ before J1.
 
 ## 11. Open questions
 
-1. **Which Mac does the client have?** Apple Silicon or Intel. Decides whether the x64
-   emulation path is in play at all. **Blocks A0 gate 5.**
-2. **macOS build.** Worth adding a macOS target so the client stops virtualizing? Removes
-   the entire GPU and wheel-architecture risk class.
+1. ~~**Which Mac does the client have?**~~ **Answered 2026-11-23 (Decision 0054):** Intel
+   (2019 MacBook Pro, Iris Plus 655). A0 gate 5 now runs natively on macOS, not in the VM.
+2. ~~**macOS build.**~~ **Answered 2026-11-23 (Decision 0054):** yes — a native Intel
+   `x86_64-apple-darwin` build, unsigned and not notarized; Apple Silicon deferred.
+   Distribution stays blocked by question 3 (Decision 0036).
 3. **Licensing.** Is GPL-3.0-or-later acceptable for the distributed application? Blocks A1.
 4. **Fallback visibility.** When the device probe falls back to ManimCE, is the user told,
    and does it change what the composer may emit? Decide in A1.
