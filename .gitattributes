@@ -11,3 +11,13 @@ renderer/tests/fixtures/engine_api/** -text
 # Shell scripts run under bash on macOS and CI runners; a CRLF checkout breaks
 # them (`set -o pipefail\r`), so they are always checked out with LF.
 *.sh text eol=lf
+
+# Bundled visual presets are sha256'd byte-for-byte (presets/*/manifest.json and
+# presets/catalog.json) and the Rust host checks them at startup. Those hashes
+# were taken over the bytes a Windows checkout produced: CRLF for the JSON files
+# and GENERATION.md, LF for ANALYSIS.md. Pin exactly that, so macOS and Linux
+# check out the same bytes; otherwise the bundled preset integrity check fails.
+# Binaries are already -text.
+presets/**/*.json text eol=crlf
+presets/*/GENERATION.md text eol=crlf
+presets/*/ANALYSIS.md -text
