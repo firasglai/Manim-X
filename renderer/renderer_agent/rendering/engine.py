@@ -710,7 +710,10 @@ def _terminate_process_tree(process: subprocess.Popen[str]) -> None:
     else:
         try:
             os.killpg(process.pid, signal.SIGTERM)
-        except ProcessLookupError:
+        # `cancel()` and the wait loop can both get here. When the other one has
+        # already ended the child, macOS answers EPERM rather than ESRCH for the
+        # group of a dead leader. A genuine refusal still ends in kill() below.
+        except (ProcessLookupError, PermissionError):
             pass
     try:
         process.wait(timeout=5)
