@@ -178,6 +178,34 @@ const MANIMGX_PINS: &[(&str, &str)] = &[
     ("typing-extensions", "4.16.0"),
 ];
 
+/// Pins whose distribution is only a dependency on Windows. `typer` declares
+/// `colorama; platform_system == "Windows"`, so the measured eighteen — taken on
+/// Windows — include it, and no resolver will ever install it on macOS. Holding
+/// a macOS runtime to it would keep that runtime unready forever.
+const WINDOWS_ONLY_PINS: &[&str] = &["colorama"];
+
+/// Whether one pinned distribution belongs to this platform's resolved set.
+fn pin_applies(name: &str) -> bool {
+    pin_applies_on(name, cfg!(windows))
+}
+
+fn pin_applies_on(name: &str, windows: bool) -> bool {
+    windows || !WINDOWS_ONLY_PINS.contains(&name)
+}
+
+/// The exact requirements `uv pip install` is handed beyond the engine's own
+/// package set: every pin that applies on this platform. Without them uv
+/// resolves the engine's lower bounds (`numpy>=2.4.3`, `typer>=0.27.2`, …) to
+/// whatever is newest that day, and verification — which holds the environment
+/// to the measured versions — rejects the environment it just built.
+fn pinned_requirements(spec: &EngineSpec) -> Vec<String> {
+    spec.pinned
+        .iter()
+        .filter(|(name, _)| *name != engine_distribution(spec) && pin_applies(name))
+        .map(|(name, version)| format!("{name}=={version}"))
+        .collect()
+}
+
 /// The static checker, pinned exactly for the same reason the engine is: it
 /// rides its own `0.0.x` release cadence. Measured absent from the eighteen —
 /// ManimGX does not depend on it and installs no checker binary — so it is a
@@ -1355,7 +1383,7 @@ fn verify(probe: &Probe, spec: &EngineSpec) -> Verification {
     let mut mismatched = Vec::new();
     for (name, wanted) in spec.pinned {
         // The engine itself is reported as the engine row, not as a pin.
-        if *name == engine_distribution(spec) {
+        if *name == engine_distribution(spec) || !pin_applies(name) {
             continue;
         }
         match probe.distributions.get(*name).cloned().flatten() {
@@ -2339,6 +2367,7 @@ fn provision(
         .args(["pip", "install", "--python"])
         .arg(&python)
         .args(spec.packages)
+        .args(pinned_requirements(spec))
         .args(SUPPORT_PACKAGES);
     run_tool(
         app,
@@ -3539,6 +3568,51 @@ mod tests {
         let verification = verify(&probe, &MANIMGX);
         assert!(!verification.ok());
         assert!(verification.message.contains("numpy"));
+    }
+
+    /// `typer` pulls colorama in on Windows only, so a macOS environment that
+    /// lacks it is complete, and one on Windows is not.
+    #[test]
+    fn colorama_is_required_on_windows_only() {
+        assert!(pin_applies_on("colorama", true));
+        assert!(!pin_applies_on("colorama", false));
+        assert!(pin_applies_on("numpy", false));
+
+        let probe = parse_probe(&gx_probe_json(&[("colorama", "")]), &MANIMGX).unwrap();
+        let verification = verify(&probe, &MANIMGX);
+        if cfg!(windows) {
+            assert!(verification
+                .mismatched
+                .iter()
+                .any(|m| m.contains("colorama")));
+        } else {
+            assert!(
+                verification.mismatched.is_empty(),
+                "{:?}",
+                verification.mismatched
+            );
+        }
+    }
+
+    /// The installer must hand uv the measured versions, not the engine alone:
+    /// `manimgx==0.1.1` declares only lower bounds, so an unpinned install
+    /// resolves newer transitive releases and fails its own verification.
+    #[test]
+    fn the_install_pins_every_applicable_distribution_exactly() {
+        let requirements = pinned_requirements(&MANIMGX);
+        for (name, version) in MANIMGX_PINS {
+            let requirement = format!("{name}=={version}");
+            let expected = *name != "manimgx" && pin_applies(name);
+            assert_eq!(
+                requirements.contains(&requirement),
+                expected,
+                "{requirement} pinned-install membership"
+            );
+        }
+        assert!(requirements.contains(&"numpy==2.5.4".to_owned()));
+        assert!(requirements.contains(&"typer==0.27.3".to_owned()));
+        // ManimCE pins only its engine, which its package set already names.
+        assert!(pinned_requirements(&MANIM_CE).is_empty());
     }
 
     #[test]
