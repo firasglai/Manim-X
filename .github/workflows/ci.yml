@@ -2,12 +2,23 @@ name: CI
 
 on:
   push:
-    branches: ["main"]
+    branches: ["master"]
   pull_request:
+  # Manual runs can check one platform, e.g.
+  # `gh workflow run ci.yml --ref feat/editor -f platform=macos`.
+  # Push and pull-request runs always check both.
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Which checks to run"
+        type: choice
+        options: [both, windows, macos]
+        default: both
 
 jobs:
   checks:
     name: Checks (windows-latest)
+    if: github.event_name != 'workflow_dispatch' || inputs.platform != 'macos'
     runs-on: windows-latest
 
     steps:
@@ -77,6 +88,7 @@ jobs:
   # label, announced as supported until the macOS 15 image retires in 2027.
   checks-macos:
     name: Checks (macos-15-intel)
+    if: github.event_name != 'workflow_dispatch' || inputs.platform != 'windows'
     runs-on: macos-15-intel
 
     steps:

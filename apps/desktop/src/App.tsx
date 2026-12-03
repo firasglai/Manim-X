@@ -11,6 +11,9 @@ import { FinalVideoPreview } from "./components/FinalVideoPreview";
 import { ManimCodePanel } from "./components/ManimCodePanel";
 import { useRejectedSceneCode } from "./hooks/useRejectedSceneCode";
 import { PreviewPanel } from "./components/PreviewPanel";
+import { AskDialog } from "./components/AskDialog";
+import { useAsk } from "./hooks/useAsk";
+import { ProjectWelcome } from "./components/ProjectWelcome";
 import { ProjectSidebar } from "./components/ProjectSidebar";
 import { SequenceWorkspace } from "./components/SequenceWorkspace";
 import { SettingsWorkspace } from "./components/SettingsWorkspace";
@@ -36,14 +39,13 @@ import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import { MAX_MANUAL_FIX_ATTEMPTS, type AiModel, type AppSettings, type CodexDoctor, type EngineDoctor, type PlanningExecution, type SceneTask, type StartSceneTaskRequest } from "./types/agent";
 import type { FixWithAiPayload } from "./components/RejectedCodeView";
 import {
-  acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, attachProjectSoundtrack, cancelExport, cancelPlanningJob, cancelRender, checkClaudeCode, checkCodex, getAppSettings, updateAppSettings, clearProjectSoundtrack, createProject, deleteScene, exportScenePreviewToProject, exportProject, getPlanningExecution, probeModelHealth, revealProjectPath,
+  acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, attachProjectSoundtrack, cancelExport, cancelPlanningJob, cancelRender, checkClaudeCode, checkCodex, getAppSettings, updateAppSettings, clearProjectSoundtrack, createProject, deleteScene, exportScenePreviewToProject, exportProject, getPlanningExecution, inspectProjectFolder, probeModelHealth, projectMediaPath, revealProjectPath,
   getProjectStyle, selectProjectPlanPreset, applyProjectPlanPreset, isDesktopRuntime, listenToExportEvents, listenToRenderEvents, listenToSequencePreviewEvents, listExportHistory, listRecentProjects, removeProjectFromRecents, renderScene, renderSequencePreview,
   deleteSceneTask, listSceneTasks, listenToPlanningEvents, localMediaUrl, openProject, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, repairSceneCode, fixRejectedSceneCode, retrySceneTaskRender,
   reorderScenes, saveProject, setCoveragePolicy, setSceneSlotStart, setSceneTransition, setSoundtrackOffset, startSceneTask, answerSceneTaskInterview, finishSceneTaskInterview, reviseSceneTaskPlan, updateRenderSettings, updateScene, writeSceneCode, revealExport,
 } from "./services/tauriCommands";
 
 const RECENT_KEY = "evs.recent-projects.v1";
-const projectMediaPath = (root: string, relative: string | null | undefined) => relative ? `${root}\\${relative.replaceAll("/", "\\")}` : null;
 const jobFailureNotice = (prefix: string, error: { message?: string; details?: string | null } | undefined) => {
   const message = error?.message?.trim() || "Unknown error";
   const collapsed = error?.details?.replace(/\s+/g, " ").trim() ?? "";
@@ -85,6 +87,7 @@ export default function App() {
   const runtime = useRuntimeSetup();
   const appUpdate = useAppUpdate();
   const licence = useLicense();
+  const { request: askRequest, confirm, promptText, settle: settleAsk } = useAsk();
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
   const [projectStyle, setProjectStyle] = useState<ProjectStyleState | null>(null);
   const [sidebarOpen,setSidebarOpen] = useState(true);
@@ -325,9 +328,9 @@ export default function App() {
     setRecentPaths(next); localStorage.setItem(RECENT_KEY, JSON.stringify(next));
   };
   const exportActive = exporting.status === "queued" || exporting.status === "exporting";
-  const canReplaceProject = () => {
+  const canReplaceProject = async () => {
     if (exportActive) { setNotice("Wait for or cancel the active export before changing projects."); return false; }
-    return !studio.dirtySceneIds.length || window.confirm("Discard unsaved scene edits and change projects?");
+    return !studio.dirtySceneIds.length || await confirm({ title: "Discard unsaved edits?", message: "Your unsaved scene edits will be lost when you change projects.", confirmLabel: "Discard edits", danger: true });
   };
   const loadSnapshot = async (snapshot: ProjectSnapshot, preferredSceneId?: string, resetRender = true) => {
     sequenceRevision.current += 1;
@@ -371,16 +374,31 @@ export default function App() {
   };
   const createLocal = async () => {
     if (!isDesktopRuntime()) { setNotice("Project creation is available in the Tauri desktop window."); return; }
-    if (!canReplaceProject()) return;
-    const parent = await open({ directory: true, multiple: false, title: "Choose the parent folder for the project" });
-    if (typeof parent !== "string") return;
-    const title = window.prompt("Project title", "Educational Video")?.trim();
+    const folder = await open({ directory: true, multiple: false, title: "Choose the folder for the new project" });
+    if (typeof folder === "string") await openChosenFolder(folder);
+  };
+  // One path for both buttons: a project folder opens, any other folder is named and becomes a project.
+  const openChosenFolder = async (folder: string) => {
+    let kind: "project" | "empty" | "occupied";
+    try { kind = await inspectProjectFolder(folder); } catch (error) { setNotice(String(error), "error"); return; }
+    if (kind === "project") { await openLocalPath(folder); return; }
+    if (!await canReplaceProject()) return;
+    const folderName = folder.split(/[\\/]/).filter(Boolean).slice(-1)[0] || folder;
+    const title = await promptText({
+      title: "Name your project",
+      message: kind === "empty"
+        ? `The project will be created in "${folderName}".`
+        : `"${folderName}" already has files in it, so a new project folder will be created inside it.`,
+      label: "Project name",
+      initialValue: kind === "empty" ? folderName : "Educational Video",
+      confirmLabel: "Create project",
+    });
     if (!title) return;
     try {
-      const snapshot = await createProject(parent, title);
+      const snapshot = await createProject(folder, title, kind === "empty");
       await loadSnapshot(snapshot);
       setNotice(`Project "${title}" created.`, "success");
-      if (window.confirm("Attach a soundtrack now? You can skip and add it later from Sequence.")) {
+      if (await confirm({ title: "Attach a soundtrack?", message: "You can skip this and add one later from Sequence.", confirmLabel: "Choose audio file", cancelLabel: "Skip" })) {
         const source = await open({ multiple: false, title: "Choose a project soundtrack", filters: [{ name: "Audio", extensions: ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "wma"] }] });
         if (typeof source === "string") {
           const withAudio = await attachProjectSoundtrack(source);
@@ -390,13 +408,13 @@ export default function App() {
     } catch (error) { setNotice(String(error), "error"); }
   };
   const openLocalPath = async (path: string) => {
-    if (!canReplaceProject()) return;
+    if (!await canReplaceProject()) return;
     try { await loadSnapshot(await openProject(path)); setNotice(`Opened ${path.split(/[\\/]/).filter(Boolean).slice(-1)[0] || path}.`, "success"); } catch (error) { setNotice(String(error), "error"); }
   };
   const openLocal = async () => {
     if (!isDesktopRuntime()) { setNotice("Project opening is available in the Tauri desktop window."); return; }
-    const path = await open({ directory: true, multiple: false, title: "Open a portable project folder" });
-    if (typeof path === "string") await openLocalPath(path);
+    const path = await open({ directory: true, multiple: false, title: "Open a project folder" });
+    if (typeof path === "string") await openChosenFolder(path);
   };
   const selectScene = (sceneId: string, openCode = false, localSeconds = 0) => {
     studio.selectScene(sceneId, openCode);
@@ -427,7 +445,7 @@ export default function App() {
     if (!project || exportActive) return;
     try {
       const dirtyIds = [...useStudioStore.getState().dirtySceneIds];
-      if (dirtyIds.length && !window.confirm(`Save ${dirtyIds.length} edited scene${dirtyIds.length === 1 ? "" : "s"} and export the full project?`)) return;
+      if (dirtyIds.length && !await confirm({ title: "Save and export?", message: `Save ${dirtyIds.length} edited scene${dirtyIds.length === 1 ? "" : "s"} and export the full project?`, confirmLabel: "Save and export" })) return;
       for (const sceneId of dirtyIds) {
         const scene = useStudioStore.getState().scenes.find((item) => item.id === sceneId);
         if (!scene) throw new Error(`Scene ${sceneId} is no longer available.`);
@@ -438,7 +456,7 @@ export default function App() {
       let snapshot = await saveProject();
       const settings = snapshot.project.renderSettings;
       if (Math.min(settings.width, settings.height) < 720) {
-        if (!window.confirm("Final export requires at least 720p. Upgrade this project's export quality to 720p and continue?")) return;
+        if (!await confirm({ title: "Upgrade to 720p?", message: "Final export requires at least 720p. Upgrade this project's export quality to 720p and continue?", confirmLabel: "Upgrade and continue" })) return;
         const dimensions = settings.aspectRatio === "9:16" ? { width: 720, height: 1280 }
           : settings.aspectRatio === "1:1" ? { width: 720, height: 720 }
           : { width: 1280, height: 720 };
@@ -449,7 +467,7 @@ export default function App() {
       useExportStore.getState().reset();
       const mismatchIds = projectStyle?.mismatchedSceneIds ?? [];
       const acknowledgement = mismatchIds.length && projectStyle?.activeRef
-        ? (window.confirm("Some AI-generated scenes use an older project theme: " + mismatchIds.join(", ") + ". Export anyway?") ? {activeStyleHash:projectStyle.activeRef.contentHash,sceneIds:mismatchIds} : null)
+        ? (await confirm({ title: "Export older theme?", message: "Some AI-generated scenes use an older project theme: " + mismatchIds.join(", ") + ". Export anyway?", confirmLabel: "Export anyway" }) ? {activeStyleHash:projectStyle.activeRef.contentHash,sceneIds:mismatchIds} : null)
         : undefined;
       if (acknowledgement === null) return;
       await exportProject(acknowledgement);
@@ -494,7 +512,7 @@ export default function App() {
     } catch (error) { setNotice(String(error), "error"); }
   };
   const removeTask = async (taskId: string) => {
-    if (!project || !window.confirm("Delete this chat? Its task history will be moved to the project trash folder.")) return;
+    if (!project || !await confirm({ title: "Delete chat?", message: "Its task history will be moved to the project trash folder.", confirmLabel: "Delete chat", danger: true })) return;
     try {
       const tasks = await deleteSceneTask(taskId);
       setSceneTasks(tasks);
@@ -834,7 +852,10 @@ export default function App() {
       localStorage.setItem(RECENT_KEY, JSON.stringify(remaining));
       if (removingActive) {
         setProject(null);
-        setSequenceOpen(false);
+        setProjectStyle(null);
+        setSceneTasks([]);
+        openNewChat();
+        studio.replaceScenes([], {});
         playback.reset();
       }
       setNotice(moveToOsTrash ? `"${name}" was moved to the Recycle Bin.` : `"${name}" was removed from Studio. The folder is still on disk.`, "success");
@@ -884,7 +905,7 @@ export default function App() {
     <LicenseBanner status={licence.status}/>
     <UpdateBanner {...appUpdate}/>
     {sidebarOpen && <ProjectSidebar
-      activeProject={project?.project.title ?? "Example project"}
+      activeProject={project?.project.title ?? ""}
       activePath={project?.rootPath ?? null}
       activeSceneId={studio.activeSceneId}
       activeTaskId={activeTaskId}
@@ -919,8 +940,8 @@ export default function App() {
     />}
 
     <section className="studio-shell">
-      {sequenceOpen ? <SequenceWorkspace
-        projectTitle={project?.project.title ?? "Example project"}
+      {!project ? <ProjectWelcome sidebarOpen={sidebarOpen} onToggleSidebar={toggleSidebar} onCreateProject={() => void createLocal()} onOpenProject={() => void openLocal()}/> : sequenceOpen ? <SequenceWorkspace
+        projectTitle={project.project.title}
         rootPath={project?.rootPath ?? null}
         scenes={project?.project.scenes ?? []}
         soundtrack={project?.project.soundtrack ?? null}
@@ -1063,6 +1084,7 @@ export default function App() {
         </>}
       </section>
     </div>}
+    {askRequest && <AskDialog request={askRequest} onSettle={settleAsk}/>}
     <Dialog open={parametersOpen} onOpenChange={setParametersOpen}>
       <DialogContent aria-describedby={undefined}>
         <DialogTitle className="sr-only">Parameters</DialogTitle>

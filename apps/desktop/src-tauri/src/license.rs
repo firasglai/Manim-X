@@ -67,7 +67,11 @@ pub struct LicensePayload {
 /// What the host does about a licence. `Grace` still runs: an unreachable
 /// endpoint must not stop someone working.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "state", rename_all = "camelCase")]
+#[serde(
+    tag = "state",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum Verdict {
     /// Runs normally. `days_left` drives the renewal banner.
     Licensed { days_left: i64 },
@@ -620,6 +624,38 @@ mod tests {
     #[test]
     fn embedded_key_is_valid() {
         verifying_key().expect("the compiled-in public key must parse");
+    }
+
+    #[test]
+    fn status_serializes_the_frontend_contract_for_every_verdict() {
+        // The outer struct's rename_all does not apply to flattened enum fields.
+        // React reads daysLeft; days_left becomes undefined and renders NaN days.
+        for (verdict, expected) in [
+            (
+                Verdict::Licensed { days_left: 13 },
+                serde_json::json!({ "state": "licensed", "daysLeft": 13 }),
+            ),
+            (
+                Verdict::Grace { days_left: 3 },
+                serde_json::json!({ "state": "grace", "daysLeft": 3 }),
+            ),
+            (
+                Verdict::locked("Licence expired."),
+                serde_json::json!({ "state": "locked", "reason": "Licence expired." }),
+            ),
+        ] {
+            let status = LicenseStatus {
+                verdict,
+                customer: Some("Test fixture".to_owned()),
+                license_id: Some("ECO-FIXTURE".to_owned()),
+                valid_until: Some("2026-12-04T14:06:55Z".to_owned()),
+            };
+            let mut expected = expected;
+            expected["customer"] = serde_json::json!("Test fixture");
+            expected["licenseId"] = serde_json::json!("ECO-FIXTURE");
+            expected["validUntil"] = serde_json::json!("2026-12-04T14:06:55Z");
+            assert_eq!(serde_json::to_value(status).unwrap(), expected);
+        }
     }
 
     #[test]

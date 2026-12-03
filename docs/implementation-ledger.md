@@ -2249,3 +2249,38 @@ Scope: bug fix to `apps/desktop/src-tauri/src/python_runtime.rs`. Touches ENG-01
 - Verification (Windows 11 host): `cargo test python_runtime` 85 passed, 0 failed, including two new tests — `colorama_is_required_on_windows_only` and `the_install_pins_every_applicable_distribution_exactly`. `cargo clippy --all-targets --all-features -- -D warnings` clean; `cargo fmt` applied. The full pinned set plus `ty` and the support packages was resolved by the bundled uv 0.12.10 with `pip compile --python-platform x86_64-apple-darwin --python-version 3.13 --only-binary :all:`: every one of the eighteen resolves to its pinned version from a wheel, and colorama is not pulled in.
 - Not verified: no macOS build was made or run with this change. Client workaround for the 1.1.2 build until a new DMG is installed: install the five expected versions into `~/.mx/runtime/envs/manimgx` with the app's bundled `Contents/Resources/uv/uv pip install --python …` (colorama included, since 1.1.2 still requires it), then "Check again". The Metal device probe on Iris Plus 655 remains unmeasured.
 - Released as 1.1.3 (tag v1.1.3); v1.1.2 stays on 8d5eb5b, the build the client reported against.
+
+## 2026-12-03 - Licence banner displays NaN days
+
+Scope: repair the existing Decision 0052 licence-status contract; PRD section 7's already-recorded exception and NFR-05 (host logic remains independent from React). No new PRD divergence.
+
+- Cause on both Windows and macOS: Verdict's Serde rename_all renamed variants but not their fields. The flattened status emitted days_left, while React expected daysLeft; Math.max(0, undefined) produced NaN and the healthy-licence warning threshold also failed.
+- Fix: apply rename_all_fields = "camelCase" to the verdict enum so licensed and grace responses carry daysLeft. Licence verification, expiry calculation and enforcement stay in Rust.
+- Regression coverage: serialize the complete frontend status for licensed, grace and locked verdicts and compare the exact JSON, including the existing customer, licence ID and expiry fields.
+- Verification: cargo test license::tests passed: 18 tests, 0 failures, including the new serialization regression; rustfmt --check --edition 2021 src/license.rs passed. Repository-wide cargo fmt --check also reports an unrelated formatting difference in the concurrently edited project_manager.rs, left untouched.
+- Installed Windows/macOS acceptance and rebuilt installers remain pending; this source fix does not update already-installed applications.
+
+## 2026-12-03 - Projects can be started on macOS; example project removed
+
+Scope: bug fix and first-run change on both platforms. FR-001, FR-002, FR-013/FR-094 (delete confirmation), FR-005; PRD section 17.3 (macOS x86_64). No PRD divergence, so no decision record.
+
+- Reported from the macOS build: after choosing a folder nothing happens, and no field asks for a project name.
+- Cause 1: creation asked for the title with `window.prompt`. wry 0.55.1 implements no WKWebView text-input panel, so on macOS the prompt returns null without being shown and creation silently stopped.
+- Cause 2: Open on a new empty folder only reported the missing `project.json` in a toast.
+- Cause 3, both platforms: tauri-plugin-dialog replaces `window.confirm` with an async function, whose Promise is always truthy. Every confirmation (discard edits, delete chat, export) was skipped.
+- Cause 4, macOS: preview paths were joined with backslashes, so previews could not load.
+- Fix: in-app dialogs (`useAsk`, `AskDialog`) replace every prompt and confirm. Both buttons share one flow: `inspect_project_folder` reports project, empty or occupied. A project opens; an empty folder is named and becomes the project (`create_in_folder`); an occupied one gets a new folder inside. Media paths use the root's own separator. Titles without ASCII letters or digits no longer produce an empty folder name.
+- The example project and its sample scenes are gone; with no project open the workspace shows New project / Open project.
+- Verification (Windows 11 host): see tests in `App.test.tsx` and two new Rust tests; `cargo test` 187 passed, clippy clean, Vitest, typecheck, lint and `pnpm build` pass.
+- Not verified: not run in a native window on either platform. Installers are not rebuilt.
+
+## 2026-12-03 - Prepare version 1.1.4 and renew Zein's licence
+
+Scope: release packaging under PRD sections 17.3/17.4 and Decision 0028; licence maintenance under Decision 0052. Includes the licence countdown fix (NFR-05) and current project fixes (FR-001, FR-002, FR-005, FR-013, FR-094). No new PRD divergence.
+
+- Version 1.1.4 agrees across the root and desktop package manifests, tauri.conf.json, Cargo.toml and Cargo.lock. The renderer package retains its existing independent version.
+- Signed and locally verified ECO-0001 for Zein: issued 2026-12-03T00:08:41.430Z, valid until 2026-12-17T00:08:41.430Z, with seven days of offline grace. Refreshed the gitignored local bundle and GitHub CLIENT_LICENCE_TOKEN secret without printing the token or committing customer tokens.
+- Live renewal publication is pending: Cloudflare rejected the KV write with authentication error 10000 because Wrangler is signed into the Smart Car Services account instead of the licence service owner's account. The local signed licence and CI bundle secret are ready; the live endpoint is not claimed renewed.
+- Local verification: pnpm lint passed with the existing SequenceWorkspace fast-refresh warning; pnpm typecheck, pnpm test and pnpm build passed. Python 3.13 pytest renderer/tests passed with one skip using a short dedicated temp path. cargo fmt --check, cargo clippy --all-targets --all-features -- -D warnings and all 187 Rust tests passed. Sandbox-blocked child processes and pytest temp access required reruns outside the sandbox; the timeout test and then the full Rust suite passed there.
+- Workflow behaviour checked: branch push CI is restricted to master, with PR/manual triggers; pushing a v* tag runs checked Windows and Intel macOS release builds and creates a draft in firasglai/Manim-X-releases. The existing CI trigger edits are included.
+- Release tag/build and native installed acceptance are pending at preparation time. A draft build is not evidence of installed application acceptance.

@@ -403,11 +403,40 @@ impl ProjectManager {
         if !parent.is_dir() || title.trim().is_empty() {
             return Err("A project parent directory and title are required.".into());
         }
-        let root = parent.join(slug(title));
+        // A title without ASCII letters or digits has an empty slug, and joining
+        // that would name the parent itself.
+        let folder_name = match slug(title) {
+            name if name.is_empty() => "project".to_owned(),
+            name => name,
+        };
+        let root = parent.join(folder_name);
         if root.exists() {
             return Err("A project folder with that name already exists.".into());
         }
         fs::create_dir(&root).map_err(io_error)?;
+        self.initialize(root, title)
+    }
+
+    /// Creates the project directly inside `folder_path`, which must be empty:
+    /// the user made and chose that folder, so no second one is nested in it.
+    pub fn create_in_folder(
+        &mut self,
+        folder_path: &str,
+        title: &str,
+    ) -> Result<ProjectSnapshot, String> {
+        if title.trim().is_empty() {
+            return Err("A project title is required.".into());
+        }
+        if inspect_folder(folder_path)? != FolderKind::Empty {
+            return Err("The chosen folder is not empty.".into());
+        }
+        let root = PathBuf::from(folder_path)
+            .canonicalize()
+            .map_err(|e| format!("Project folder was not found: {e}"))?;
+        self.initialize(root, title)
+    }
+
+    fn initialize(&mut self, root: PathBuf, title: &str) -> Result<ProjectSnapshot, String> {
         for path in [
             "scenes",
             "assets/images",
@@ -5158,6 +5187,34 @@ fn even_preview_dimension(value: f64) -> u32 {
         rounded + 1
     }
 }
+/// What a folder the user picked holds, so the frontend knows whether to open it
+/// or ask for a title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FolderKind {
+    Project,
+    Empty,
+    Occupied,
+}
+
+/// Files the operating system leaves in folders the user considers empty.
+const FOLDER_CLUTTER: [&str; 4] = [".DS_Store", ".localized", "desktop.ini", "Thumbs.db"];
+
+pub fn inspect_folder(folder_path: &str) -> Result<FolderKind, String> {
+    let folder = Path::new(folder_path);
+    let entries = fs::read_dir(folder).map_err(|e| format!("The folder could not be read: {e}"))?;
+    if folder.join("project.json").is_file() {
+        return Ok(FolderKind::Project);
+    }
+    for entry in entries {
+        let name = entry.map_err(io_error)?.file_name();
+        if !FOLDER_CLUTTER.iter().any(|clutter| name == *clutter) {
+            return Ok(FolderKind::Occupied);
+        }
+    }
+    Ok(FolderKind::Empty)
+}
+
 fn slug(value: &str) -> String {
     let slug: String = value
         .to_lowercase()
@@ -5277,6 +5334,39 @@ mod tests {
         assert_eq!(preview_timeout_seconds(Some(f64::NAN)), 60.0);
         assert_eq!(preview_timeout_seconds(Some(-8.0)), 60.0);
     }
+    #[test]
+    fn an_empty_chosen_folder_becomes_the_project_and_reopens() {
+        let temp = TestRoot::new();
+        let folder = temp.0.join("My Lesson");
+        fs::create_dir(&folder).unwrap();
+        let path = folder.to_str().unwrap();
+        // Finder writes this into a folder as soon as it is viewed.
+        fs::write(folder.join(".DS_Store"), b"").unwrap();
+        assert_eq!(inspect_folder(path).unwrap(), FolderKind::Empty);
+
+        let mut manager = ProjectManager::default();
+        assert!(manager.create_in_folder(path, "  ").is_err());
+        let snapshot = manager.create_in_folder(path, "دروس").unwrap();
+        assert_eq!(snapshot.project.title, "دروس");
+        assert!(folder.join("project.json").is_file());
+        assert_eq!(inspect_folder(path).unwrap(), FolderKind::Project);
+        assert!(manager.create_in_folder(path, "Again").is_err());
+        assert!(ProjectManager::default().open(path).is_ok());
+    }
+
+    #[test]
+    fn a_folder_with_other_files_is_never_initialized_in_place() {
+        let temp = TestRoot::new();
+        fs::write(temp.0.join("notes.txt"), b"keep").unwrap();
+        let path = temp.0.to_str().unwrap();
+        assert_eq!(inspect_folder(path).unwrap(), FolderKind::Occupied);
+        assert!(ProjectManager::default()
+            .create_in_folder(path, "Lesson")
+            .is_err());
+        assert!(!temp.0.join("project.json").exists());
+        assert!(inspect_folder(temp.0.join("missing").to_str().unwrap()).is_err());
+    }
+
     #[test]
     fn slug_is_portable() {
         assert_eq!(slug("Energy & Relativity"), "energy-relativity");

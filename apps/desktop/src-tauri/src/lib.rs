@@ -1068,11 +1068,17 @@ fn stop_render_agent(state: State<'_, AgentState>) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn inspect_project_folder(folder_path: String) -> Result<project_manager::FolderKind, String> {
+    project_manager::inspect_folder(&folder_path)
+}
+
+#[tauri::command]
 fn create_project(
     app: AppHandle,
     state: State<'_, ProjectState>,
     parent_path: String,
     title: String,
+    in_place: bool,
 ) -> Result<ProjectSnapshot, String> {
     let (engine_id, engine_version) = python_runtime::active_engine_identity(&app);
     let snapshot = {
@@ -1083,7 +1089,11 @@ fn create_project(
         // between launches must stamp Manim CE, not the engine this build
         // prefers.
         manager.set_active_engine(engine_id, engine_version);
-        manager.create(&parent_path, &title)?
+        if in_place {
+            manager.create_in_folder(&parent_path, &title)?
+        } else {
+            manager.create(&parent_path, &title)?
+        }
     };
     allow_project_media(&app, &snapshot)?;
     remember_recent(&app, &snapshot)?;
@@ -1656,6 +1666,7 @@ pub fn run() {
             cancel_render,
             cancel_export,
             stop_render_agent,
+            inspect_project_folder,
             create_project,
             open_project,
             save_project,

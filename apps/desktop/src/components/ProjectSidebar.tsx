@@ -35,7 +35,6 @@ interface Props {
   onOpenSettings?: () => void;
 }
 
-const SAMPLE_PATH = "__sample-project__";
 const projectName = (path: string) => path.split(/[\\/]/).filter(Boolean).slice(-1)[0] || path;
 const timestamp = (value?: string) => {
   const parsed = value ? Date.parse(value) : Number.NaN;
@@ -44,10 +43,9 @@ const timestamp = (value?: string) => {
 
 export function ProjectSidebar(props: Props) {
   const paths = useMemo(() => {
-    const localPaths = Array.from(new Set([props.activePath, ...props.recentPaths].filter((value): value is string => Boolean(value))));
-    return localPaths.length > 0 ? localPaths : [SAMPLE_PATH];
+    return Array.from(new Set([props.activePath, ...props.recentPaths].filter((value): value is string => Boolean(value))));
   }, [props.activePath, props.recentPaths]);
-  const activeProjectPath = props.activePath ?? SAMPLE_PATH;
+  const activeProjectPath = props.activePath;
   const sortedTasks = useMemo(() => props.tasks.filter((task) => task.workflowMode !== "project-education").sort((left, right) => timestamp(right.createdAt) - timestamp(left.createdAt) || timestamp(right.updatedAt) - timestamp(left.updatedAt) || right.taskId.localeCompare(left.taskId)), [props.tasks]);
   const [expandedPath, setExpandedPath] = useState<string | null>(activeProjectPath);
 
@@ -79,7 +77,7 @@ export function ProjectSidebar(props: Props) {
       return;
     }
     setExpandedPath(path);
-    if (path !== activeProjectPath && path !== SAMPLE_PATH) props.onOpenRecent(path);
+    if (path !== activeProjectPath) props.onOpenRecent(path);
   };
 
   return <aside className="project-sidebar" aria-label="Main sidebar">
@@ -96,18 +94,19 @@ export function ProjectSidebar(props: Props) {
     </div>
 
     <div className="project-tree">
+      {paths.length === 0 && <p className="project-tree-empty">No projects yet. Use + to create one.</p>}
       {paths.map((path) => {
         const expanded = expandedPath === path;
         const active = path === activeProjectPath;
         return <section className={`project-tree-group ${active ? "is-active" : ""}`} key={path}>
           <div className="project-folder-row">
-            <button type="button" className="project-folder-toggle" aria-expanded={expanded} title={path === SAMPLE_PATH ? props.activeProject : path} onClick={() => toggleProject(path)}>
+            <button type="button" className="project-folder-toggle" aria-expanded={expanded} title={path} onClick={() => toggleProject(path)}>
               {expanded ? <FolderOpen size={16}/> : <Folder size={16}/>}
               <span>{active ? props.activeProject : projectName(path)}</span>
             </button>
             <span className="project-row-actions">
               {active && <button type="button" className={props.sequenceActive ? "is-active" : ""} aria-label="Open sequence layout" title="Open sequence layout" aria-pressed={props.sequenceActive} onClick={(event) => { event.stopPropagation(); props.onOpenSequence?.(); }}><Play size={13}/></button>}
-              {path !== SAMPLE_PATH && <button type="button" aria-label={`Remove ${active ? props.activeProject : projectName(path)} from Studio`} title="Remove from Studio" onClick={(event) => { event.stopPropagation(); props.onRemoveProject?.(path); }}><Trash2 size={13}/></button>}
+              <button type="button" aria-label={`Remove ${active ? props.activeProject : projectName(path)} from Studio`} title="Remove from Studio" onClick={(event) => { event.stopPropagation(); props.onRemoveProject?.(path); }}><Trash2 size={13}/></button>
             </span>
           </div>
 

@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { usePlaybackStore } from "./state/playbackStore";
 import { useRenderStore } from "./state/renderStore";
@@ -6,6 +7,35 @@ import { useStudioStore } from "./state/studioStore";
 import App from "./App";
 import { resolveSceneConversation } from "./sceneConversation";
 import type { SceneTask } from "./types/agent";
+import { createProject, inspectProjectFolder, isDesktopRuntime, openProject, projectMediaPath } from "./services/tauriCommands";
+import type { ProjectSnapshot } from "./types/project";
+
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
+vi.mock("./services/tauriCommands", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./services/tauriCommands")>(),
+  isDesktopRuntime: vi.fn(() => false),
+  openProject: vi.fn(),
+  createProject: vi.fn(),
+  inspectProjectFolder: vi.fn(),
+  readSceneCode: vi.fn(async (id: string) => id === "scene-vector" ? "axes = Axes()" : "class GenScene(Scene): pass"),
+}));
+
+const scene = (id: string, title: string, order: number, durationSeconds: number) => ({
+  id, title, order, durationSeconds, className: "GenScene", codePath: `scenes/${id}.py`, previewPath: null, finalPath: null,
+  thumbnailPath: null, currentCodeHash: "", lastRenderHash: null, status: "empty" as const, createdAt: "", updatedAt: "",
+});
+const snapshot: ProjectSnapshot = { rootPath: "/Users/me/Physics", project: {
+  schemaVersion: 1, id: "project_1", title: "Physics", createdAt: "", updatedAt: "", engine: { name: "manim-ce", version: "0.22.0" },
+  renderSettings: { aspectRatio: "16:9", width: 1920, height: 1080, fps: 30, backgroundColor: "#000000" },
+  sceneOrder: ["scene-energy", "scene-vector"], scenes: [scene("scene-energy", "Energy equation", 0, 4), scene("scene-vector", "Vector explanation", 1, 3)],
+} };
+const renderWithProject = async () => {
+  localStorage.setItem("evs.recent-projects.v1", JSON.stringify([snapshot.rootPath]));
+  vi.mocked(openProject).mockResolvedValue(snapshot);
+  render(<App/>);
+  fireEvent.click(screen.getByRole("button", { name: "Physics" }));
+  await screen.findByRole("button", { name: "Open Vector explanation" });
+};
 
 vi.mock("@monaco-editor/react", () => ({
   default: ({value,onChange}: {value:string;onChange?: (value:string)=>void}) => <textarea aria-label="Manim code editor" value={value} readOnly={!onChange} onChange={(event) => onChange?.(event.target.value)}/>,
@@ -15,7 +45,10 @@ beforeEach(() => {
   localStorage.removeItem("evs.recent-projects.v1");
   usePlaybackStore.getState().reset();
   useRenderStore.getState().reset();
-  useStudioStore.setState({activeSceneId:"sample-energy",activeTab:"chat",codeDetailOpen:false,dirtySceneIds:[]});
+  vi.mocked(isDesktopRuntime).mockReturnValue(false);
+  vi.mocked(createProject).mockReset();
+  vi.mocked(open).mockReset();
+  useStudioStore.setState({scenes:[],activeSceneId:"",activeTab:"chat",codeDetailOpen:false,dirtySceneIds:[]});
 });
 
 describe("Academia Studio workflow", () => {
@@ -38,8 +71,8 @@ describe("Academia Studio workflow", () => {
     expect(conversation.tasks.map((task) => task.taskId)).toEqual(["task_initial", "task_follow_up"]);
   });
 
-  it("shows the minimal chat composer with LaTeX, model, effort, and current Manim code", () => {
-    render(<App/>);
+  it("shows the minimal chat composer with LaTeX, model, effort, and current Manim code", async () => {
+    await renderWithProject();
     fireEvent.click(screen.getByRole("button",{name:"Lancer un projectile et décomposer son mouvement"}));
     expect(screen.getByRole("textbox",{name:"Scene task prompt"})).toHaveValue("Lancer un projectile et décomposer son mouvement");
     expect(screen.getByRole("button",{name:"Attach LaTeX source"})).toBeInTheDocument();
@@ -50,8 +83,8 @@ describe("Academia Studio workflow", () => {
     expect(document.querySelector(".project-bar")).not.toBeInTheDocument();
   }, 15000);
 
-  it("pages empty-chat suggestions with the arrow controls", () => {
-    render(<App/>);
+  it("pages empty-chat suggestions with the arrow controls", async () => {
+    await renderWithProject();
     expect(screen.getByRole("button",{name:"Lancer un projectile et décomposer son mouvement"})).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Visualiser les permutations et les combinaisons"})).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Suggestions suivantes"}));
@@ -63,8 +96,8 @@ describe("Academia Studio workflow", () => {
     expect(screen.getByRole("button",{name:"Visualiser les permutations et les combinaisons"})).toBeInTheDocument();
   });
 
-  it("toggles Preview with the header control and Ctrl+T", () => {
-    render(<App/>);
+  it("toggles Preview with the header control and Ctrl+T", async () => {
+    await renderWithProject();
     expect(screen.getByLabelText("Scene preview")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button",{name:"Hide Preview"})[0]);
     expect(screen.queryByLabelText("Scene preview")).not.toBeInTheDocument();
@@ -73,16 +106,16 @@ describe("Academia Studio workflow", () => {
     expect(screen.getByLabelText("Scene preview")).toBeInTheDocument();
   });
 
-  it("switches the selected scene, preview identity, playhead, and Manim code together", () => {
-    render(<App/>);
+  it("switches the selected scene, preview identity, playhead, and Manim code together", async () => {
+    await renderWithProject();
     fireEvent.click(screen.getByRole("button",{name:"Open Vector explanation"}));
     expect(usePlaybackStore.getState().projectTimeSeconds).toBe(4);
     expect((screen.getByRole("textbox",{name:"Manim code editor"}) as HTMLTextAreaElement).value).toContain("axes = Axes");
     expect(screen.getAllByText("Vector explanation").length).toBeGreaterThan(1);
   });
 
-  it("toggles the main sidebar with the folder-header control and Ctrl+B", () => {
-    render(<App/>);
+  it("toggles the main sidebar with the folder-header control and Ctrl+B", async () => {
+    await renderWithProject();
     expect(screen.getByLabelText("Main sidebar")).toBeInTheDocument();
     fireEvent.keyDown(window,{key:"b",ctrlKey:true});
     expect(screen.queryByLabelText("Main sidebar")).not.toBeInTheDocument();
@@ -91,10 +124,10 @@ describe("Academia Studio workflow", () => {
     expect(screen.getByRole("button",{name:"Hide main sidebar"})).toBeInTheDocument();
   });
 
-  it("uses Command, not Control, for the sidebar and Preview shortcuts on a Mac", () => {
+  it("uses Command, not Control, for the sidebar and Preview shortcuts on a Mac", async () => {
     const platform = vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
     try {
-      render(<App/>);
+      await renderWithProject();
       // Control on a Mac is left to the system.
       fireEvent.keyDown(window,{key:"b",ctrlKey:true});
       expect(screen.getByLabelText("Main sidebar")).toBeInTheDocument();
@@ -108,8 +141,8 @@ describe("Academia Studio workflow", () => {
     }
   });
 
-  it("opens Parameters as a modal without exposing a sign-in action", () => {
-    render(<App/>);
+  it("opens Parameters as a modal without exposing a sign-in action", async () => {
+    await renderWithProject();
     fireEvent.click(screen.getByRole("button",{name:"Open Parameters"}));
     expect(screen.getByRole("dialog",{name:"Parameters"})).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:/sign in/i})).not.toBeInTheDocument();
@@ -117,8 +150,8 @@ describe("Academia Studio workflow", () => {
     expect(screen.queryByRole("dialog",{name:"Parameters"})).not.toBeInTheDocument();
   });
 
-  it("opens Sequence from project-row Play and leaves it when a scene chat is selected", () => {
-    render(<App/>);
+  it("opens Sequence from project-row Play and leaves it when a scene chat is selected", async () => {
+    await renderWithProject();
     expect(screen.getByRole("button",{name:"Open sequence layout"})).toBeEnabled();
     fireEvent.click(screen.getByRole("button",{name:"Open sequence layout"}));
     expect(screen.getByLabelText("Sequence page")).toBeInTheDocument();
@@ -141,4 +174,78 @@ describe("Academia Studio workflow", () => {
     expect(screen.getByRole("button",{name:"Remove Physics from Studio"})).toBeInTheDocument();
     localStorage.removeItem("evs.recent-projects.v1");
   });
+});
+
+describe("starting without a project", () => {
+  // Desktop for the click only: the licence and setup gates have no host to query.
+  const pickFolder = async (kind: "project" | "empty" | "occupied", button: string) => {
+    render(<App/>);
+    vi.mocked(isDesktopRuntime).mockReturnValueOnce(true);
+    vi.mocked(open).mockResolvedValueOnce("/Users/me/Physics");
+    vi.mocked(inspectProjectFolder).mockResolvedValue(kind);
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    await waitFor(() => expect(inspectProjectFolder).toHaveBeenCalledWith("/Users/me/Physics"));
+  };
+
+  it("shows no example project, only a way to start one", () => {
+    render(<App/>);
+    expect(screen.queryByText("Example project")).not.toBeInTheDocument();
+    expect(screen.queryByText("Energy equation")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Show main sidebar" }));
+    expect(screen.getByLabelText("Main sidebar")).toBeInTheDocument();
+  });
+
+  it.each(["New project", "Open project"])("asks for a name and uses the empty folder itself (%s)", async (button) => {
+    // What macOS does: no window.prompt is ever shown.
+    const prompt = vi.spyOn(window, "prompt").mockReturnValue(null);
+    vi.mocked(createProject).mockResolvedValue(snapshot);
+    await pickFolder("empty", button);
+    const name = await screen.findByRole("textbox", { name: "Project name" });
+    expect(name).toHaveValue("Physics");
+    fireEvent.change(name, { target: { value: "Waves" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+    await waitFor(() => expect(createProject).toHaveBeenCalledWith("/Users/me/Physics", "Waves", true));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip" }));
+    expect(await screen.findByRole("button", { name: "Open Vector explanation" })).toBeInTheDocument();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(prompt).not.toHaveBeenCalled();
+    prompt.mockRestore();
+  });
+
+  it("creates inside a folder that has other files, and nothing when cancelled", async () => {
+    await pickFolder("occupied", "New project");
+    expect(await screen.findByText(/already has files in it/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(createProject).not.toHaveBeenCalled();
+  });
+
+  it("opens a folder that is already a project without asking for a name", async () => {
+    vi.mocked(openProject).mockResolvedValue(snapshot);
+    await pickFolder("project", "Open project");
+    expect(openProject).toHaveBeenCalledWith("/Users/me/Physics");
+    expect(screen.queryByRole("textbox", { name: "Project name" })).not.toBeInTheDocument();
+  });
+});
+
+it("keeps unsaved edits when changing projects is cancelled", async () => {
+  await renderWithProject();
+  act(() => useStudioStore.setState({ dirtySceneIds: ["scene-energy"] }));
+  vi.mocked(openProject).mockClear();
+  vi.mocked(isDesktopRuntime).mockReturnValueOnce(true);
+  vi.mocked(open).mockResolvedValueOnce("/Users/me/Other");
+  vi.mocked(inspectProjectFolder).mockResolvedValue("project");
+  fireEvent.click(screen.getByRole("button", { name: "Open project folder" }));
+  expect(await screen.findByText("Discard unsaved edits?")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(openProject).not.toHaveBeenCalled();
+  expect(useStudioStore.getState().dirtySceneIds).toEqual(["scene-energy"]);
+});
+
+it("joins media paths with the root's own separator", () => {
+  expect(projectMediaPath("/Users/me/P", "renders/a.mp4")).toBe("/Users/me/P/renders/a.mp4");
+  expect(projectMediaPath("C:\\P", "renders/a.mp4")).toBe("C:\\P\\renders\\a.mp4");
+  expect(projectMediaPath("\\\\?\\C:\\P", "a/b.mp4")).toBe("\\\\?\\C:\\P\\a\\b.mp4");
 });

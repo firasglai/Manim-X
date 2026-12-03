@@ -82,6 +82,11 @@ export async function revealExport(exportId:string):Promise<void> { await invoke
 export async function downloadScenePreview(sceneId:string,destinationPath:string):Promise<void> { await invoke("download_scene_preview", {sceneId,destinationPath}); }
 export async function exportScenePreviewToProject(sceneId:string):Promise<string> { return invoke("export_scene_preview_to_project", {sceneId}); }
 export async function revealProjectPath(path:string):Promise<void> { await invoke("reveal_project_path", {path}); }
+/** Joins a project-relative path with the separator the root already uses: `\\` would be part of the file name on macOS. */
+export function projectMediaPath(root: string, relative: string | null | undefined): string | null {
+  if (!relative) return null;
+  return /^([A-Za-z]:|\\\\)/.test(root) ? `${root}\\${relative.replaceAll("/", "\\")}` : `${root}/${relative}`;
+}
 export function normalizeLocalMediaPath(path: string): string {
   if (path.startsWith("\\\\?\\UNC\\")) return `\\\\${path.slice(8)}`;
   if (path.startsWith("\\\\?\\")) return path.slice(4);
@@ -99,7 +104,9 @@ export async function getProjectStyle():Promise<ProjectStyleState> { return invo
 export async function selectProjectPlanPreset(taskId:string,presetId:string):Promise<SceneTask> { return invoke("select_project_plan_preset",{taskId,presetId}); }
 export async function applyProjectPlanPreset(taskId:string):Promise<SceneTaskJobResult> { return invoke("apply_project_plan_preset",{taskId}); }
 export async function activateProjectStyle(content:ProjectStyleContent,baseRevision:number|null):Promise<ProjectSnapshot> { return invoke("activate_project_style",{content,baseRevision}); }
-export async function createProject(parentPath: string, title: string): Promise<ProjectSnapshot> { return invoke("create_project", { parentPath, title }); }
+export async function createProject(parentPath: string, title: string, inPlace: boolean): Promise<ProjectSnapshot> { return invoke("create_project", { parentPath, title, inPlace }); }
+/** "empty" folders become the project themselves; "occupied" ones get a new folder inside. */
+export async function inspectProjectFolder(folderPath: string): Promise<"project" | "empty" | "occupied"> { return invoke("inspect_project_folder", { folderPath }); }
 export async function openProject(projectPath: string): Promise<ProjectSnapshot> { return invoke("open_project", { projectPath }); }
 export async function saveProject(): Promise<ProjectSnapshot> { return invoke("save_project"); }
 export async function updateRenderSettings(settings: RenderSettings): Promise<ProjectSnapshot> { return invoke("update_render_settings", { settings }); }
