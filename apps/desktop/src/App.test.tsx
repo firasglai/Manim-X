@@ -178,13 +178,13 @@ describe("Academia Studio workflow", () => {
 
 describe("starting without a project", () => {
   // Desktop for the click only: the licence and setup gates have no host to query.
-  const pickFolder = async (kind: "project" | "empty" | "occupied", button: string) => {
+  const pickFolder = async (kind: "project" | "empty" | "occupied", button: string, path = "/Users/me/Physics") => {
     render(<App/>);
     vi.mocked(isDesktopRuntime).mockReturnValueOnce(true);
-    vi.mocked(open).mockResolvedValueOnce("/Users/me/Physics");
+    vi.mocked(open).mockResolvedValueOnce(path);
     vi.mocked(inspectProjectFolder).mockResolvedValue(kind);
     fireEvent.click(screen.getByRole("button", { name: button }));
-    await waitFor(() => expect(inspectProjectFolder).toHaveBeenCalledWith("/Users/me/Physics"));
+    await waitFor(() => expect(inspectProjectFolder).toHaveBeenCalledWith(path));
   };
 
   it("shows no example project, only a way to start one", () => {
@@ -222,11 +222,38 @@ describe("starting without a project", () => {
     expect(createProject).not.toHaveBeenCalled();
   });
 
-  it("opens a folder that is already a project without asking for a name", async () => {
-    vi.mocked(openProject).mockResolvedValue(snapshot);
-    await pickFolder("project", "Open project");
-    expect(openProject).toHaveBeenCalledWith("/Users/me/Physics");
+  it.each(["New project", "Open project"])("opens an existing Mac project into the workspace (%s)", async (button) => {
+    const path = "/Users/me/My vidéos/Physics lesson";
+    vi.mocked(openProject).mockResolvedValue({ ...snapshot, rootPath: path });
+    await pickFolder("project", button, path);
+    expect(await screen.findByRole("button", { name: "Open Vector explanation" })).toBeInTheDocument();
+    expect(openProject).toHaveBeenCalledWith(path);
     expect(screen.queryByRole("textbox", { name: "Project name" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("No project open")).not.toBeInTheDocument();
+    expect(createProject).not.toHaveBeenCalled();
+  });
+
+  it("creates a nested project in an occupied folder and loads it", async () => {
+    vi.mocked(createProject).mockResolvedValue(snapshot);
+    await pickFolder("occupied", "Open project");
+    fireEvent.change(await screen.findByRole("textbox", { name: "Project name" }), { target: { value: "Physics" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip" }));
+    expect(createProject).toHaveBeenCalledWith("/Users/me/Physics", "Physics", false);
+    expect(await screen.findByRole("button", { name: "Open Vector explanation" })).toBeInTheDocument();
+  });
+
+  it.each(["New project", "Open project"])("leaves the welcome screen intact when the folder picker is cancelled (%s)", async (button) => {
+    vi.mocked(inspectProjectFolder).mockClear();
+    render(<App/>);
+    vi.mocked(isDesktopRuntime).mockReturnValueOnce(true);
+    vi.mocked(open).mockResolvedValueOnce(null);
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    expect(inspectProjectFolder).not.toHaveBeenCalled();
+    expect(createProject).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("No project open")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
 

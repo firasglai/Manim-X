@@ -1,4 +1,4 @@
-import { FolderSearch, PanelLeftOpen, Plus } from "lucide-react";
+import { FolderOpen, FolderSearch, PanelLeftOpen, Plus } from "lucide-react";
 import { shortcutLabel } from "../lib/platform";
 
 interface Props { sidebarOpen: boolean; onToggleSidebar: () => void; onCreateProject: () => void; onOpenProject: () => void; }
@@ -7,10 +7,11 @@ interface Props { sidebarOpen: boolean; onToggleSidebar: () => void; onCreatePro
 export function ProjectWelcome(props: Props) {
   return <section className="project-welcome" aria-label="No project open">
     {!props.sidebarOpen && <button type="button" className="project-welcome-sidebar" aria-label="Show main sidebar" title={`Show main sidebar (${shortcutLabel("b")})`} onClick={props.onToggleSidebar}><PanelLeftOpen size={15}/></button>}
+    <span className="project-welcome-icon" aria-hidden="true"><FolderOpen size={26} strokeWidth={1.5}/></span>
     <h1>Start a project</h1>
-    <p>Choose the folder you made for your video, then give the project a name.</p>
-    <div>
-      <button type="button" onClick={props.onCreateProject}><Plus size={15}/>New project</button>
+    <p>Create a video project or pick up where you left off. Choose a local folder to get started.</p>
+    <div className="project-welcome-actions">
+      <button type="button" className="project-welcome-primary" onClick={props.onCreateProject}><Plus size={15}/>New project</button>
       <button type="button" onClick={props.onOpenProject}><FolderSearch size={15}/>Open project</button>
     </div>
   </section>;

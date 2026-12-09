@@ -901,7 +901,7 @@ export default function App() {
     />;
   }
 
-  return <main className={`app-shell ${sidebarOpen ? "" : "sidebar-hidden"}`}>
+  return <><main className={`app-shell ${sidebarOpen ? "" : "sidebar-hidden"}`}>
     <LicenseBanner status={licence.status}/>
     <UpdateBanner {...appUpdate}/>
     {sidebarOpen && <ProjectSidebar
@@ -1096,6 +1096,7 @@ export default function App() {
       </DialogContent>
     </Dialog>
     {render.error && <aside className="render-error-panel"><h3>{render.error.category}</h3><p>{render.error.message}</p>{render.error.file && <p>{render.error.file}{render.error.line ? `:${render.error.line}` : ""}</p>}{render.error.details && <pre>{render.error.details}</pre>}{(render.stdoutPath || render.stderrPath) && <details><summary>Preserved render logs</summary>{render.stdoutPath && <p>stdout: {render.stdoutPath}</p>}{render.stderrPath && <p>stderr: {render.stderrPath}</p>}</details>}<div><button onClick={() => void navigator.clipboard?.writeText(JSON.stringify(render.error, null, 2))}>Copy error</button><button onClick={render.clearError}>Clear error</button></div></aside>}
+  </main>
     <Toaster theme="dark" position="bottom-right" closeButton duration={4200} offset={18} toastOptions={{ className: "studio-toast" }} />
-  </main>;
+  </>;
 }
