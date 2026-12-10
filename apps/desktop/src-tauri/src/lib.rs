@@ -1,16 +1,17 @@
 mod agent_manager;
 mod app_settings;
+mod engine_api;
 mod latex_source;
+mod launch_path;
+mod license;
 mod project_manager;
 mod python_runtime;
 mod recent_projects;
-mod reference_template_library;
-mod template_library;
 
 use agent_manager::{AgentManager, AgentStatus};
 use project_manager::{
-    preview_timeout_seconds, ArtifactRevisionRequest, ExportRecordRequest, ProjectManager,
-    ProjectSnapshot, RenderRecordRequest, SceneUpdate, StartSceneTaskRequest,
+    preview_timeout_seconds, ApiPreparation, ArtifactRevisionRequest, ExportRecordRequest,
+    ProjectManager, ProjectSnapshot, RenderRecordRequest, SceneUpdate, StartSceneTaskRequest,
     StyleExportAcknowledgement,
 };
 use serde::Deserialize;
@@ -56,8 +57,13 @@ async fn get_python_runtime_status(
 ) -> Result<python_runtime::RuntimeStatus, String> {
     let installing = installer.is_running();
     let stage = installer.stage();
+    // Which engine the live stage belongs to, so a status call made during
+    // fallback provisioning describes Manim CE rather than the ManimGX attempt
+    // that failed. The frontend supplies nothing here: it has no engine
+    // parameter and cannot choose one.
+    let attempted = installer.engine();
     tauri::async_runtime::spawn_blocking(move || {
-        python_runtime::status_with_stage(&app, installing, stage.as_deref())
+        python_runtime::status_with_stage(&app, installing, stage.as_deref(), attempted)
     })
     .await
     .map_err(|error| format!("The runtime check did not complete: {error}"))
@@ -68,7 +74,20 @@ fn install_python_runtime(
     app: AppHandle,
     installer: State<'_, RuntimeInstallerState>,
 ) -> Result<(), String> {
-    installer.start(app, false)
+    // ManimGX only. A machine whose graphics device cannot run it fails setup
+    // here rather than being moved quietly onto a different engine.
+    installer.start(app, false, false)
+}
+
+/// Installs the Manim CE fallback after a ManimGX device failure. Separate from
+/// `install_python_runtime` because accepting a different engine, with a
+/// different API, is the user's decision to make and not a silent recovery.
+#[tauri::command]
+fn install_fallback_engine(
+    app: AppHandle,
+    installer: State<'_, RuntimeInstallerState>,
+) -> Result<(), String> {
+    installer.start(app, false, true)
 }
 
 /// Clears the provisioned environment before reinstalling. The runtime survives
@@ -78,7 +97,7 @@ fn repair_python_runtime(
     app: AppHandle,
     installer: State<'_, RuntimeInstallerState>,
 ) -> Result<(), String> {
-    installer.start(app, true)
+    installer.start(app, true, false)
 }
 
 #[tauri::command]
@@ -110,13 +129,18 @@ fn start_render_agent(app: AppHandle, state: State<'_, AgentState>) -> Result<Ag
 
 #[tauri::command]
 fn check_dependencies(app: AppHandle, state: State<'_, AgentState>) -> Result<Value, String> {
+    // The host's own verified selection, read before the agent is asked
+    // anything. The report is checked against it: a disagreement about the
+    // engine is reported rather than resolved in either side's favour.
+    let selection =
+        python_runtime::recorded_selection(&app).map(|(_, spec)| (spec.id, spec.version));
     let mut agent = state
         .lock()
         .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
     if !agent.is_running() {
         agent.start(app)?;
     }
-    agent.check_dependencies()
+    agent.check_dependencies(selection)
 }
 
 #[tauri::command]
@@ -174,6 +198,97 @@ fn ensure_agent<'a>(
         agent.start(app)?;
     }
     Ok(agent)
+}
+
+/// Bundled engine API documentation root, resolved natively only. Installed builds prefer the
+/// Tauri resource copy; development builds read the verified checkout bytes. There is no
+/// frontend-reachable override.
+fn engine_api_root(app: &AppHandle) -> Result<PathBuf, String> {
+    engine_api::resolve_resource_root(
+        app.path().resource_dir().ok(),
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../resources/engine-api")),
+        !cfg!(debug_assertions),
+    )
+}
+
+fn api_failure(message: &str) -> Value {
+    let (category, text) = engine_api::split_error(message);
+    json!({"category": category, "message": text})
+}
+
+/// A3: every GX code checkpoint (generate, modify, repair) prepares and freezes API evidence
+/// before its single composer launches. Preparation failure is recorded on the task through
+/// the existing diagnostics and no model child is started; accepted source and media are
+/// untouched. CE projects and manual rendering never enter this path.
+fn ground_scene_code_params(
+    app: &AppHandle,
+    agent: &State<'_, AgentState>,
+    project: &State<'_, ProjectState>,
+    task_id: &str,
+    params: Value,
+) -> Result<Value, String> {
+    let render_error = params
+        .get("renderError")
+        .filter(|value| !value.is_null())
+        .cloned();
+    let fail = |error: Value| -> String {
+        let message = error["message"]
+            .as_str()
+            .unwrap_or("API preparation failed.")
+            .to_owned();
+        if let Ok(mut manager) = project.lock() {
+            let _ = manager.record_scene_task_job_outcome(task_id, "failed", Some(&error));
+        }
+        message
+    };
+    let plan = {
+        let mut manager = project
+            .lock()
+            .map_err(|_| "Project state is unavailable.".to_owned())?;
+        let root = engine_api_root(app);
+        manager.set_engine_api_root(root.ok());
+        manager.api_preparation(task_id, render_error.as_ref())
+    };
+    match plan {
+        Err(message) => return Err(fail(api_failure(&message))),
+        Ok(ApiPreparation::NotApplicable) => return Ok(params),
+        Ok(ApiPreparation::Frozen) => {}
+        Ok(ApiPreparation::Prepare(request)) => {
+            let response = ensure_agent(app.clone(), agent)
+                .and_then(|mut value| value.prepare_api_retrieval(request))
+                .map_err(|message| {
+                    fail(json!({"category":"AGENT_INFRASTRUCTURE","message":message}))
+                })?;
+            if response.get("event").and_then(Value::as_str) != Some("completed") {
+                let error = response.get("error").cloned().unwrap_or_else(|| {
+                    json!({"category":"API_PREPARATION_FAILED","message":"API evidence preparation failed."})
+                });
+                return Err(fail(error));
+            }
+            let Some(result) = response.get("result") else {
+                return Err(fail(
+                    json!({"category":"API_PREPARATION_INVALID","message":"API preparation response omitted its result."}),
+                ));
+            };
+            let committed = project
+                .lock()
+                .map_err(|_| "Project state is unavailable.".to_owned())?
+                .commit_api_retrieval(task_id, render_error.as_ref(), result);
+            if let Err(message) = committed {
+                return Err(fail(api_failure(&message)));
+            }
+        }
+    }
+    let grounded = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .scene_code_request(task_id, render_error)?;
+    if !grounded["apiGrounding"].is_object() {
+        return Err(fail(
+            json!({"category":"API_CONTEXT_UNAVAILABLE","message":"No frozen API context is available for this attempt."}),
+        ));
+    }
+    Ok(grounded)
 }
 
 fn start_scene_task_job(
@@ -261,6 +376,16 @@ fn start_scene_task(
         .unwrap_or("")
         .to_owned();
     if task_status == "generatingCode" {
+        let params = match ground_scene_code_params(&app, &agent, &project, &task_id, params) {
+            Ok(params) => params,
+            Err(_) => {
+                let task = project
+                    .lock()
+                    .map_err(|_| "Project state is unavailable.".to_owned())?
+                    .read_scene_task(&task_id)?;
+                return Ok(json!({"task": task}));
+            }
+        };
         let job =
             start_scene_task_job(app, &agent, &project, &task_id, "generateSceneCode", params)?;
         let task = project
@@ -467,6 +592,18 @@ fn approve_educational_and_continue(
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .approve_educational_task(&task_id)?;
+    if params
+        .get("deferred")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        // A project plan has no production checkpoint behind it; approval only activates it.
+        let manager = project
+            .lock()
+            .map_err(|_| "Project state is unavailable.".to_owned())?;
+        let task = manager.read_scene_task(&task_id)?;
+        return Ok(json!({"task": task, "snapshot": manager.snapshot()?}));
+    }
     let job = start_scene_task_job(app, &agent, &project, &task_id, "resumePlanningRun", params)?;
     let task = project
         .lock()
@@ -510,6 +647,7 @@ fn approve_production_and_generate(
         let params = project.scene_code_request(&task_id, None)?;
         (snapshot, params)
     };
+    let params = ground_scene_code_params(&app, &agent, &project, &task_id, params)?;
     let job = start_scene_task_job(app, &agent, &project, &task_id, "generateSceneCode", params)?;
     let task = project
         .lock()
@@ -610,7 +748,36 @@ fn repair_scene_code(
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .begin_repair(&task_id)?;
+    let params = ground_scene_code_params(&app, &agent, &project, &task_id, params)?;
     let job = start_scene_task_job(app, &agent, &project, &task_id, "repairSceneCode", params)?;
+    let task = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .read_scene_task(&task_id)?;
+    Ok(json!({"task":task,"job":job}))
+}
+
+/// Manual "Fix with AI" of scene code the offline validation rejected (FR-074, FR-079, FR-127,
+/// RE-12, PRD 22.4, Decision 0050). The frontend names the task, the failed job and the rejected
+/// attempt by ID, plus an optional note; the host reads its own copy of the rejected source,
+/// counts the request against a per-task limit and retries the code checkpoint. The result is an
+/// ordinary proposal awaiting review. This is not the post-render `repair_scene_code`.
+#[tauri::command]
+fn fix_rejected_scene_code(
+    app: AppHandle,
+    agent: State<'_, AgentState>,
+    project: State<'_, ProjectState>,
+    task_id: String,
+    job_id: String,
+    attempt: u32,
+    note: Option<String>,
+) -> Result<Value, String> {
+    let params = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .begin_fix_rejected_scene_code(&task_id, &job_id, u64::from(attempt), note.as_deref())?;
+    let params = ground_scene_code_params(&app, &agent, &project, &task_id, params)?;
+    let job = start_scene_task_job(app, &agent, &project, &task_id, "generateSceneCode", params)?;
     let task = project
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
@@ -818,6 +985,34 @@ fn get_project_style(project: State<'_, ProjectState>) -> Result<Value, String> 
 }
 
 #[tauri::command]
+fn list_visual_presets() -> Result<Value, String> {
+    project_manager::list_visual_presets()
+}
+
+#[tauri::command]
+fn select_project_plan_preset(
+    project: State<'_, ProjectState>,
+    task_id: String,
+    preset_id: String,
+) -> Result<Value, String> {
+    project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .select_project_plan_preset(&task_id, &preset_id)
+}
+
+#[tauri::command]
+fn apply_project_plan_preset(
+    project: State<'_, ProjectState>,
+    task_id: String,
+) -> Result<Value, String> {
+    project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .apply_project_plan_preset(&task_id)
+}
+
+#[tauri::command]
 fn activate_project_style(
     project: State<'_, ProjectState>,
     content: Value,
@@ -873,16 +1068,33 @@ fn stop_render_agent(state: State<'_, AgentState>) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn inspect_project_folder(folder_path: String) -> Result<project_manager::FolderKind, String> {
+    project_manager::inspect_folder(&folder_path)
+}
+
+#[tauri::command]
 fn create_project(
     app: AppHandle,
     state: State<'_, ProjectState>,
     parent_path: String,
     title: String,
+    in_place: bool,
 ) -> Result<ProjectSnapshot, String> {
-    let snapshot = state
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .create(&parent_path, &title)?;
+    let (engine_id, engine_version) = python_runtime::active_engine_identity(&app);
+    let snapshot = {
+        let mut manager = state
+            .lock()
+            .map_err(|_| "Project state is unavailable.".to_owned())?;
+        // Read fresh for each creation: a machine that fell back to Manim CE
+        // between launches must stamp Manim CE, not the engine this build
+        // prefers.
+        manager.set_active_engine(engine_id, engine_version);
+        if in_place {
+            manager.create_in_folder(&parent_path, &title)?
+        } else {
+            manager.create(&parent_path, &title)?
+        }
+    };
     allow_project_media(&app, &snapshot)?;
     remember_recent(&app, &snapshot)?;
     Ok(snapshot)
@@ -940,124 +1152,6 @@ fn create_scene(state: State<'_, ProjectState>, title: String) -> Result<Project
 }
 
 #[tauri::command]
-fn initialize_project_templates(
-    app: AppHandle,
-    state: State<'_, ProjectState>,
-) -> Result<ProjectSnapshot, String> {
-    let snapshot = state
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .initialize_template_library()?;
-    allow_project_media(&app, &snapshot)?;
-    Ok(snapshot)
-}
-
-#[tauri::command]
-fn list_reference_templates() -> Vec<reference_template_library::ReferenceTemplateDescriptor> {
-    reference_template_library::list()
-}
-
-#[tauri::command]
-fn read_reference_template(
-    template_id: String,
-) -> Result<reference_template_library::ReferenceTemplateContent, String> {
-    reference_template_library::read(&template_id)
-}
-
-#[tauri::command]
-fn get_reference_template_preview(
-    app: AppHandle,
-    template_id: String,
-) -> Result<reference_template_library::ReferenceTemplatePreview, String> {
-    let preview =
-        reference_template_library::materialize(&reference_cache_dir(&app)?, &template_id)?;
-    allow_reference_preview_media(&app)?;
-    Ok(public_reference_preview(preview))
-}
-
-#[tauri::command]
-fn preview_reference_template(
-    app: AppHandle,
-    agent: State<'_, AgentState>,
-    template_id: String,
-) -> Result<reference_template_library::ReferenceTemplatePreview, String> {
-    let cache = reference_cache_dir(&app)?;
-    let mut preview = reference_template_library::materialize(&cache, &template_id)?;
-    allow_reference_preview_media(&app)?;
-    if preview.cached {
-        return Ok(public_reference_preview(preview));
-    }
-    let request = reference_template_library::render_request(&cache, &template_id)?;
-    let mut agent = agent
-        .lock()
-        .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
-    if !agent.is_running() {
-        agent.start(app.clone())?;
-    }
-    let queued = agent.render_scene(request)?;
-    preview.job_id = queued
-        .get("jobId")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    Ok(public_reference_preview(preview))
-}
-#[tauri::command]
-fn list_project_templates(
-    state: State<'_, ProjectState>,
-) -> Result<template_library::TemplateLibrarySnapshot, String> {
-    state
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .template_library_snapshot()
-}
-
-#[tauri::command]
-fn read_project_template(
-    state: State<'_, ProjectState>,
-    template_id: String,
-) -> Result<template_library::TemplateContent, String> {
-    state
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .read_project_template(&template_id)
-}
-
-#[tauri::command]
-fn create_scene_from_template(
-    app: AppHandle,
-    agent: State<'_, AgentState>,
-    project: State<'_, ProjectState>,
-    template_id: String,
-    title: String,
-) -> Result<ProjectSnapshot, String> {
-    let prepared = project
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .prepare_project_template(&template_id)?;
-    let mut validator = agent
-        .lock()
-        .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
-    if !validator.is_running() {
-        validator.start(app)?;
-    }
-    let validation = validator.validate_template_scene(
-        prepared.source.clone(),
-        prepared.descriptor.scene_class.clone(),
-    )?;
-    if validation.get("valid").and_then(Value::as_bool) != Some(true) {
-        return Err(format!(
-            "Template source failed AST validation: {}",
-            validation.get("issues").unwrap_or(&Value::Null)
-        ));
-    }
-    drop(validator);
-    project
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .create_scene_from_template(&template_id, &title, &prepared.descriptor.code_hash)
-}
-
-#[tauri::command]
 fn update_scene(
     state: State<'_, ProjectState>,
     scene_id: String,
@@ -1110,6 +1204,20 @@ fn read_scene_code(state: State<'_, ProjectState>, scene_id: String) -> Result<S
         .read_scene_code(&scene_id)
 }
 
+/// Rejected scene code kept as evidence for a failed or cancelled scene task (FR-074,
+/// FR-127, RE-12, Decision 0050). The caller names only the task; the host resolves the
+/// recorded job and the file. The code is untrusted model output, displayed and never run.
+#[tauri::command]
+fn read_rejected_scene_code(
+    state: State<'_, ProjectState>,
+    task_id: String,
+) -> Result<Option<Value>, String> {
+    state
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .read_rejected_scene_code(&task_id)
+}
+
 #[tauri::command]
 fn write_scene_code(
     state: State<'_, ProjectState>,
@@ -1128,9 +1236,6 @@ fn record_render_result(
     state: State<'_, ProjectState>,
     request: RenderRecordRequest,
 ) -> Result<ProjectSnapshot, String> {
-    if reference_template_library::is_preview_scene_id(&request.scene_id) {
-        return Err("Reference template previews are not recorded on the project.".into());
-    }
     let snapshot = state
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
@@ -1176,6 +1281,9 @@ fn reveal_in_explorer(path: &std::path::Path) -> Result<(), String> {
         .status();
     let status = status.map_err(|error| format!("Could not open the export location: {error}"))?;
     if !status.success() {
+        #[cfg(target_os = "macos")]
+        return Err("Finder could not reveal the export.".into());
+        #[cfg(not(target_os = "macos"))]
         return Err("The file explorer could not reveal the export.".into());
     }
     Ok(())
@@ -1222,40 +1330,6 @@ fn export_scene_preview_to_project(
         .export_scene_preview_to_project(&scene_id)
 }
 
-fn reference_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_cache_dir()
-        .map_err(|error| error.to_string())
-}
-
-fn allow_reference_preview_media(app: &AppHandle) -> Result<(), String> {
-    let cache = non_verbatim_path(&reference_cache_dir(app)?.join("r"));
-    if cache.is_dir() {
-        app.asset_protocol_scope()
-            .allow_directory(&cache, true)
-            .map_err(|error| error.to_string())?;
-    }
-    Ok(())
-}
-
-fn public_reference_preview(
-    preview: reference_template_library::ReferenceTemplatePreview,
-) -> reference_template_library::ReferenceTemplatePreview {
-    reference_template_library::ReferenceTemplatePreview {
-        video_path: preview.video_path.map(|path| {
-            non_verbatim_path(Path::new(&path))
-                .to_string_lossy()
-                .into_owned()
-        }),
-        thumbnail_path: preview.thumbnail_path.map(|path| {
-            non_verbatim_path(Path::new(&path))
-                .to_string_lossy()
-                .into_owned()
-        }),
-        ..preview
-    }
-}
-
 fn allow_project_media(app: &AppHandle, snapshot: &ProjectSnapshot) -> Result<(), String> {
     let root = non_verbatim_path(Path::new(&snapshot.root_path));
     let scope = app.asset_protocol_scope();
@@ -1271,12 +1345,6 @@ fn allow_project_media(app: &AppHandle, snapshot: &ProjectSnapshot) -> Result<()
     scope
         .allow_directory(root.join("thumbnails"), true)
         .map_err(|error| error.to_string())?;
-    let templates = root.join("templates");
-    if templates.is_dir() {
-        scope
-            .allow_directory(templates, true)
-            .map_err(|error| error.to_string())?;
-    }
     scope
         .allow_directory(root.join("assets").join("audio"), true)
         .map_err(|error| error.to_string())?;
@@ -1515,6 +1583,9 @@ pub fn run() {
     // dialog from a failing interpreter has no owner to dismiss it, so a probe
     // behind one blocks forever.
     python_runtime::suppress_hard_error_dialogs();
+    // Also before anything spawns or looks a tool up: a Finder launch gets
+    // launchd's bare PATH, which holds no Homebrew, MacTeX or npm globals.
+    launch_path::augment_for_gui_launch();
     let mut builder = tauri::Builder::default();
     // The updater is desktop-only; the plugin does not build for mobile targets.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1525,13 +1596,26 @@ pub fn run() {
     }
     builder
         .plugin(tauri_plugin_dialog::init())
+        .manage(license::LicenseGate::default())
         .manage(python_runtime::RuntimeInstaller::default())
         .manage(Mutex::new(AgentManager::default()))
         .manage(Mutex::new(ProjectManager::default()))
+        .setup(|app| {
+            // Evaluate the licence once at startup so the first gated command
+            // does not pay for it, then refresh in the background.
+            let handle = app.handle().clone();
+            let _ = license::status(&handle);
+            license::spawn_refresh(handle);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            license::get_license_status,
+            license::activate_license,
+            license::refresh_license,
             get_python_runtime_status,
             install_python_runtime,
             repair_python_runtime,
+            install_fallback_engine,
             cancel_python_runtime_install,
             reveal_runtime_log,
             start_render_agent,
@@ -1562,6 +1646,7 @@ pub fn run() {
             accept_scene_code_proposal,
             reject_scene_code_proposal,
             repair_scene_code,
+            fix_rejected_scene_code,
             retry_scene_task_render,
             start_planning_run,
             resume_planning_run,
@@ -1574,28 +1659,25 @@ pub fn run() {
             render_scene,
             export_project,
             get_project_style,
+            list_visual_presets,
+            select_project_plan_preset,
+            apply_project_plan_preset,
             activate_project_style,
             cancel_render,
             cancel_export,
             stop_render_agent,
+            inspect_project_folder,
             create_project,
             open_project,
             save_project,
             update_render_settings,
             create_scene,
-            initialize_project_templates,
-            list_project_templates,
-            read_project_template,
-            list_reference_templates,
-            read_reference_template,
-            get_reference_template_preview,
-            preview_reference_template,
-            create_scene_from_template,
             update_scene,
             duplicate_scene,
             delete_scene,
             reorder_scenes,
             read_scene_code,
+            read_rejected_scene_code,
             write_scene_code,
             record_render_result,
             record_export_result,
@@ -1628,7 +1710,7 @@ pub fn run() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("error while running Ecoline Studio");
+        .expect("error while running Educational Video Studio");
 }
 
 #[cfg(test)]

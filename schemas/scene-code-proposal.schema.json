@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["schemaVersion", "proposalId", "rootProposalId", "taskId", "projectId", "sceneId", "baseCodeHash", "proposedCodeHash", "sourceCode", "className", "summary", "assumptions", "approvedArtifactRevisions", "producer", "attempt", "status", "createdAt"],
   "properties": {
-    "schemaVersion": { "const": 1 },
+    "schemaVersion": { "enum": [1, 2] },
     "proposalId": { "type": "string", "pattern": "^proposal_[A-Za-z0-9_]+$" },
     "rootProposalId": { "type": "string", "pattern": "^proposal_[A-Za-z0-9_]+$" },
     "taskId": { "type": "string", "pattern": "^task_[A-Za-z0-9_]+$" },
@@ -18,10 +18,62 @@
     "summary": { "type": "string", "minLength": 1 },
     "assumptions": { "type": "array", "items": { "type": "string", "minLength": 1 } },
     "approvedArtifactRevisions": { "type": "array", "minItems": 8, "maxItems": 8, "items": { "type": "object", "required": ["artifactId", "revision", "contentHash"], "properties": { "artifactId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" }, "revision": { "type": "integer", "minimum": 1 }, "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }, "additionalProperties": false } },
-    "producer": { "type": "object", "required": ["adapter", "model", "promptTemplateVersion"], "properties": { "adapter": { "enum": ["codex-cli", "claude-code-cli"] }, "model": { "enum": ["gpt-5.6-sol", "gpt-5.6-terra", "claude-sonnet", "claude-opus"] }, "reasoningEffort": { "enum": ["low", "medium", "high"] }, "promptTemplateVersion": { "enum": ["phase7-v1", "phase7-v2", "phase7-v3", "phase7-v4-repair-evidence", "phase7-v5-visual-language", "phase7-v6-code-follow-up", "phase7-v7-output-language", "phase7-v8-visual-qa", "phase7-v9-exact-moment", "phase7-v10-pinned-follow-up", "phase7-v11-manim-0-22", "phase7-v12-no-visual-critic", "phase7-v13-no-plugin-capability"] } }, "additionalProperties": false },
+    "producer": { "type": "object", "required": ["adapter", "model", "promptTemplateVersion"], "properties": { "adapter": { "enum": ["codex-cli", "claude-code-cli"] }, "model": { "enum": ["gpt-6.1-sol", "gpt-5.6-sol", "gpt-5.6-terra", "claude-sonnet", "claude-opus", "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"] }, "reasoningEffort": { "enum": ["low", "medium", "high"] }, "promptTemplateVersion": { "enum": ["phase7-v1", "phase7-v2", "phase7-v3", "phase7-v4-repair-evidence", "phase7-v5-visual-language", "phase7-v6-code-follow-up", "phase7-v7-output-language", "phase7-v8-visual-qa", "phase7-v9-exact-moment", "phase7-v10-pinned-follow-up", "phase7-v11-manim-0-22", "phase7-v12-no-visual-critic", "phase7-v13-no-plugin-capability", "phase7-v14-no-template-systems", "phase7-v15-gx-api-grounded", "phase7-v16-project-preset", "phase7-v17-gx-project-preset", "phase7-v18-import-allowlist", "phase7-v19-gx-import-allowlist"] } }, "additionalProperties": false },
     "attempt": { "type": "integer", "minimum": 0, "maximum": 2 },
     "status": { "enum": ["needs_review", "accepted", "rejected", "superseded"] },
-    "createdAt": { "type": "string", "format": "date-time" }
+    "createdAt": { "type": "string", "format": "date-time" },
+    "engineIdentity": {
+      "description": "v2 only: the engine whose API context grounded this proposal.",
+      "type": "object",
+      "required": ["engineId", "engineVersion"],
+      "properties": { "engineId": { "const": "manimgx" }, "engineVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" } },
+      "additionalProperties": false
+    },
+    "apiEvidenceRefs": {
+      "description": "v2 only: the one immutable engine-API bundle supplied to this proposal's composer.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": { "$ref": "planning-artifact.schema.json#/$defs/retrievalEvidenceReference" }
+    },
+    "apiCitations": {
+      "description": "v2 only: citations that resolve to chunks of the referenced bundle. The application resolves them before materialization; the schema fixes their shape and nonemptiness.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": ["bundleId", "chunkId", "citationId"],
+        "properties": {
+          "bundleId": { "type": "string", "pattern": "^evidence_[a-f0-9]{24}$" },
+          "chunkId": { "type": "string", "pattern": "^chunk_[a-f0-9]{16}$" },
+          "citationId": { "type": "string", "pattern": "^API_MANIMGX_[a-f0-9]{12}$" }
+        },
+        "additionalProperties": false
+      }
+    }
   },
+  "allOf": [
+    {
+      "description": "v1 (historical and CE) carries no API provenance and cannot name the grounded prompt version.",
+      "if": { "properties": { "schemaVersion": { "const": 1 } }, "required": ["schemaVersion"] },
+      "then": {
+        "properties": {
+          "engineIdentity": false,
+          "apiEvidenceRefs": false,
+          "apiCitations": false,
+          "producer": { "properties": { "promptTemplateVersion": { "not": { "enum": ["phase7-v15-gx-api-grounded", "phase7-v17-gx-project-preset", "phase7-v19-gx-import-allowlist"] } } } }
+        }
+      }
+    },
+    {
+      "description": "v2 is the grounded-GX branch: engine, one bundle reference and nonempty citations are all required, with the grounded prompt version.",
+      "if": { "properties": { "schemaVersion": { "const": 2 } }, "required": ["schemaVersion"] },
+      "then": {
+        "required": ["engineIdentity", "apiEvidenceRefs", "apiCitations"],
+        "properties": { "producer": { "properties": { "promptTemplateVersion": { "enum": ["phase7-v15-gx-api-grounded", "phase7-v17-gx-project-preset", "phase7-v19-gx-import-allowlist"] } } } }
+      }
+    }
+  ],
   "additionalProperties": false
 }

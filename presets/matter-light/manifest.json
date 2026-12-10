@@ -1,0 +1,185 @@
+{
+  "id": "matter-light",
+  "name": "Graph paper · Light science",
+  "version": "1.0.0",
+  "status": "authored-reference-preset; native-fidelity-unverified",
+  "source": "2_Les changements d_état de la matière.mp4",
+  "sourceSha256": "87b7ab1af2cbb9ef6037aec7016fe08a1dd38dc5ebf2f3c944c556baeec61bc9",
+  "styleCharterContent": "style-charter.content.json",
+  "renderRecipe": "render-recipe.json",
+  "generationInstructions": "GENERATION.md",
+  "analysis": "ANALYSIS.md",
+  "preview": "example.png",
+  "activation": "not-connected-to-project-runtime",
+  "requirements": [
+    "FR-083",
+    "FR-084",
+    "FR-086",
+    "FR-087",
+    "FR-088",
+    "FR-096",
+    "FR-097"
+  ],
+  "files": [
+    {
+      "path": "ANALYSIS.md",
+      "sha256": "f248e4bd704941dcd9e5e6e63cf2e3ad785b68f6df1e2f6e17007494e3ded504",
+      "bytes": 5645
+    },
+    {
+      "path": "background.png",
+      "sha256": "e5d971c8d0c3ff0a531851e85361a86e0340387dba20be5f171cf1853560517a",
+      "bytes": 81098
+    },
+    {
+      "path": "evidence/font-analysis.json",
+      "sha256": "9b7a3fbc981bb2d968f5de0bb9d02e7e5f9a492f50e73d514f8716efcfd7e483",
+      "bytes": 2110
+    },
+    {
+      "path": "evidence/font-comparison.jpg",
+      "sha256": "83a8e6ab6f70db106884b7011783b883b1c37719e59c2c3cec0d1c7f59e36df1",
+      "bytes": 409357
+    },
+    {
+      "path": "evidence/frame-000.png",
+      "sha256": "846f55e012b28c23466bd7d946410b835f6366f157f50ee8fc42fa30865e966c",
+      "bytes": 81593
+    },
+    {
+      "path": "evidence/frame-004.png",
+      "sha256": "6feff6505c2d3736b0d9566650c21affccfc40d710a4649beac691149a52e471",
+      "bytes": 187477
+    },
+    {
+      "path": "evidence/frame-012.png",
+      "sha256": "0fff4310f92c0ee5124cc5b2cf5932c31ee55892333ec1414e1a6c9453ed1c5f",
+      "bytes": 123110
+    },
+    {
+      "path": "evidence/frame-020.png",
+      "sha256": "f41ca3fabd17204314d4eec571360a8bef26e73b0fbe4969657e9e6ec6605c35",
+      "bytes": 165174
+    },
+    {
+      "path": "evidence/frame-028.png",
+      "sha256": "8ab11dfe1e3b013fa4c52f3fb0663728c83a760f53c13039e694c3ac7a2d4652",
+      "bytes": 215664
+    },
+    {
+      "path": "evidence/frame-036.png",
+      "sha256": "c3158f797c698952c0dfa34d011088e64e3cf6ee616d822a46b136c90c13e9c5",
+      "bytes": 194546
+    },
+    {
+      "path": "evidence/frame-044.png",
+      "sha256": "224bbf053c3132ac32189ad2db665a1c01d094f88e9518f357d80bcf59a20e98",
+      "bytes": 454534
+    },
+    {
+      "path": "evidence/frame-060.png",
+      "sha256": "55e093394691ef3a04403ea38421b47878c93aee6387d97963ff850dc31f5b94",
+      "bytes": 663139
+    },
+    {
+      "path": "evidence/frame-076.png",
+      "sha256": "ec693067a57f3d98ebb48f9526606f7611db44b4531a183c33e470f2ecb5bf58",
+      "bytes": 945657
+    },
+    {
+      "path": "evidence/frame-100.png",
+      "sha256": "bee0173b90e70a878e7fd1f373f4b9f9e85fe00886ad9755d626b842fce59e3b",
+      "bytes": 337221
+    },
+    {
+      "path": "evidence/frame-102.png",
+      "sha256": "7476084d868df15847feb34b82d2333a665c19616b75003ccad5eb46193cdd95",
+      "bytes": 385300
+    },
+    {
+      "path": "evidence/frame-124.png",
+      "sha256": "7d79d8106a18cdc2b10118c84a3a4dd471432ee71667b0355aae38771e89bddf",
+      "bytes": 406227
+    },
+    {
+      "path": "evidence/frame-160.png",
+      "sha256": "7c6085c3d59b8caec6f4f5afa557ba0cc7b1ecdab449a18690cae7a653e00d48",
+      "bytes": 370901
+    },
+    {
+      "path": "evidence/measurements.json",
+      "sha256": "6c17fe2a61a40cb65df5a4fc7d99d2e6c5ddbc623da8950c95a6aa5890f2de97",
+      "bytes": 2893
+    },
+    {
+      "path": "evidence/motion-000-004.jpg",
+      "sha256": "a80da39dfb73532938bf00eb60fdba3e9e16b65a870e38303ace1991cf0b94b4",
+      "bytes": 344308
+    },
+    {
+      "path": "evidence/motion-007-011.jpg",
+      "sha256": "b81f78e07c415e06c1394b31197792fcea101fd476ebe91a259e3e057c018c2a",
+      "bytes": 399588
+    },
+    {
+      "path": "evidence/motion-026-030.jpg",
+      "sha256": "f7d3b4f1d1f4d69db74124e4e9fd72c2138e0177dc19a790b63ee71408969698",
+      "bytes": 340464
+    },
+    {
+      "path": "evidence/overview-1.jpg",
+      "sha256": "588db34d936d3581c6a560ae293e720906c14318ab22892ec610790d658ed6e8",
+      "bytes": 781546
+    },
+    {
+      "path": "evidence/overview-2.jpg",
+      "sha256": "82a656e070666aedb41440991f33685abc5afaf5ec86b806d781dc2675ccd2c3",
+      "bytes": 469006
+    },
+    {
+      "path": "evidence/palette-samples.json",
+      "sha256": "a6a4b891af3c6a06184432d0dfa8f63c1b1bcacfc9d204c53e44a901745b5c5b",
+      "bytes": 9759
+    },
+    {
+      "path": "evidence/source.json",
+      "sha256": "bf6f87e1a400c8f1217d0bbdec2234e67e7377bd3bf5c174efeab4c5876d6a7d",
+      "bytes": 4281
+    },
+    {
+      "path": "evidence/title-mask.png",
+      "sha256": "d9f8e331c1066af977f3c4ccccbea586adfe60e929f5ca921d0391ee84e89750",
+      "bytes": 2764
+    },
+    {
+      "path": "example.png",
+      "sha256": "dd28f250f2f27057c3b887e7779614fced1b0093df5b3c20342d19dcbdcb10b7",
+      "bytes": 183676
+    },
+    {
+      "path": "GENERATION.md",
+      "sha256": "b8b62d549542d223c06ca49641a5c264a6cdecb69407c08a917bf9c5a581307e",
+      "bytes": 2518
+    },
+    {
+      "path": "render-recipe.json",
+      "sha256": "f2ebb8551161867863d9c7b663aac46d2c0f38f2edee486a8940f085de852036",
+      "bytes": 4341
+    },
+    {
+      "path": "style-charter.content.json",
+      "sha256": "e86432c166c8787a5f29d15e4606e74b0c911a09bba981a38295ca8cd54582e6",
+      "bytes": 7475
+    },
+    {
+      "path": "thumbnail.jpg",
+      "sha256": "31c592d6c3499685a232cd63e76123bbde25f831a7b9607075a3ccec96ac418b",
+      "bytes": 56785
+    },
+    {
+      "path": "title-calibration.png",
+      "sha256": "abff1bf3c3444170da96a8e0489af21588e1149e33b001daa49db70ce2e8cbd2",
+      "bytes": 146598
+    }
+  ]
+}

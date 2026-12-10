@@ -292,7 +292,7 @@ Phase 6 remains the silent ordered concat. Soundtrack mux and sequence audition 
 6. Dragging the audio clip sideways sets one project offset and the clip moves with the pointer. The offset never goes below zero, and the timeline scale does not change while the drag is in progress.
 7. Dragging a scene block sideways past its neighbours changes the picture order. The drop position follows block midpoints, and a press that does not travel stays a seek.
 8. The user reveals a gutter between two scene blocks and selects Cut, Fade or Crossfade. Default is Cut. There is no side inspector for transition type.
-9. Play is instant while every join is Cut. Render preview encodes a 480p/15 stitch with transitions and audio so fades can be judged. Export remains the 720p or 1080p final path.
+9. Opening the sequence prepares a retained-preview stitch immediately; the project-row Play action starts it when ready. Render preview encodes a 480p/15 stitch with transitions and audio so fades can be judged. Export remains the 720p or 1080p final path.
 10. Selecting a scene chat leaves the sequence page and restores that scene’s Preview, playhead and code.
 
 ---
@@ -386,7 +386,7 @@ The panel includes:
 
 ### 9.7 Sequence layout
 
-The sequence layout is a dedicated project page, the same presentation pattern as Templates, not a panel inside AI Chat and not a restoration of `TimelinePanel` under the edit shell.
+The sequence layout is a dedicated project page, not a panel inside AI Chat and not a restoration of `TimelinePanel` under the edit shell.
 
 The page is four stacked regions: header, stage, transport, timeline.
 
@@ -417,7 +417,7 @@ It includes:
 * Timeline zoom: a `pxPerSecond` control with modifier-wheel adjustment and a fit-to-width action.
 * Render preview, Final video and Export actions in the header. Render preview encodes a 480p/15 sequence with transitions and audio. Export uses the project 720p or 1080p preset, the same joins and the muxed soundtrack. Playback controls stay in the transport and are not mixed into the header.
 
-Selecting any scene chat, Code, or Templates leaves this page.
+Selecting any scene chat or Code leaves this page.
 
 ---
 
@@ -487,7 +487,7 @@ educational-video-studio/
 ├── apps/desktop/
 │   ├── src/
 │   │   ├── App.tsx
-│   │   ├── components/           # AI Chat, Code, Templates, Settings, Preview and timeline
+│   │   ├── components/           # AI Chat, Code, Settings, Preview and timeline
 │   │   ├── hooks/                # dependency lifecycle
 │   │   ├── playback/             # global/local timeline mapping
 │   │   ├── services/             # bounded Tauri command wrappers
@@ -501,9 +501,7 @@ educational-video-studio/
 │           ├── main.rs
 │           ├── lib.rs            # approved command and event surface
 │           ├── agent_manager.rs  # persistent Python JSONL bridge
-│           ├── project_manager.rs
-│           ├── template_library.rs
-│           └── reference_template_library.rs
+│           └── project_manager.rs
 │
 ├── renderer/
 │   ├── pyproject.toml            # ManimCE 0.22.0 render extra
@@ -519,9 +517,6 @@ educational-video-studio/
 │
 ├── schemas/                       # 25 application-owned JSON schemas
 ├── charters/                      # six planning charters plus the separate composer
-├── templates/
-│   ├── default-pack/              # copied into portable projects
-│   └── reference-pack/            # immutable global AI references
 ├── evals/                         # frozen prompt suites, baselines and retained results
 ├── examples/                      # sample projects and typed-planning fixtures
 └── docs/
@@ -573,29 +568,6 @@ my-educational-video/
     └── render-hashes.json
 ```
 
-Phase 4.2 adds a project-owned template library to the portable folder:
-
-```text
-project-folder/
-├── project.json
-├── templates/
-│   ├── manifest.json
-│   ├── circle-transformation/
-│   │   ├── template.json
-│   │   ├── scene.py
-│   │   └── thumbnail.png
-│   └── equation-reveal/
-│       ├── template.json
-│       ├── scene.py
-│       └── thumbnail.png
-├── scenes/
-├── assets/
-├── planning/
-└── renders/
-```
-
-New projects receive a complete copy of the EVS default pack. After creation, `templates/manifest.json` is authoritative for that project: moving the complete folder preserves the pack, and application upgrades do not mutate it. Existing projects initialize only through an explicit non-destructive action. Version 1 templates use Manim, Python standard-library modules and generated Manim primitives; external assets and third-party Python dependencies are excluded.
-
 The unified Phase 5/7 workflow adds task-scoped and project-style state without removing the readable legacy planning files:
 
 ```text
@@ -646,12 +618,6 @@ Local educational source paths stored in planning artifacts must be relative to 
     "fps": 30,
     "backgroundColor": "#000000"
   },
-  "templateLibrary": {
-    "manifestPath": "templates/manifest.json",
-    "packId": "evs-default",
-    "packVersion": "1.0.0",
-    "manifestHash": "sha256-value"
-  },
   "sceneOrder": [
     "scene_001",
     "scene_002"
@@ -674,11 +640,6 @@ Local educational source paths stored in planning artifacts must be relative to 
   "previewPath": "renders/previews/scene-001.mp4",
   "finalPath": "renders/final/scene-001.mp4",
   "thumbnailPath": "thumbnails/scene-001.png",
-  "templateOrigin": {
-    "templateId": "circle-transformation",
-    "templateVersion": "1.0.0",
-    "templateHash": "sha256-value"
-  },
   "lastRenderHash": "sha256-value",
   "status": "ready",
   "createdAt": "2026-07-29T12:00:00Z",
@@ -686,8 +647,8 @@ Local educational source paths stored in planning artifacts must be relative to 
 }
 ```
 
-Both `templateLibrary` and `templateOrigin` are optional so schema-version-1 projects created before Phase 4.2 continue to reopen. Editing or deleting a created scene never alters its source template.
-Artifact schema version 3 distinguishes `scope: project | task`. Project-scoped immutable style-charter revisions live under `planning/project-style/` and are referenced from optional `activeStyleCharter` project metadata. AI-managed scene records may retain the exact accepted `styleCharterRef`; legacy and manual scenes remain valid without it. Scene-task schema version 3 additionally records one `videoCategory`, an optional bounded `outputLanguage` for backward-compatible task reads, and an optional immutable global `referenceTemplateRef` containing ID, version and hash rather than copied source. Every newly created task persists `outputLanguage`.
+`templateLibrary` and `templateOrigin` are retired tombstones. Ladder step C1 removed both template systems; because every project a shipped build created carries `templateLibrary` and both records forbid unknown fields, the two keys stay permitted with no inner constraints so an existing project still opens, and the first ordinary save drops them.
+Artifact schema version 3 distinguishes `scope: project | task`. Project-scoped immutable style-charter revisions live under `planning/project-style/` and are referenced from optional `activeStyleCharter` project metadata. AI-managed scene records may retain the exact accepted `styleCharterRef`; legacy and manual scenes remain valid without it. Scene-task schema version 3 additionally records one `videoCategory` and an optional bounded `outputLanguage` for backward-compatible task reads. `referenceTemplateRef` is a retired tombstone on the same terms as the two project keys. Every newly created task persists `outputLanguage`.
 
 ### 13.3 Scene status values
 
@@ -997,6 +958,7 @@ The agent must classify common errors:
 * `TIMEOUT`
 * `CANCELLED`
 * `FFMPEG_ERROR`
+* `OUTPUT_PATH_TOO_LONG`
 * `UNKNOWN_ERROR`
 
 This vocabulary is fixed and survives the engine migration. Engine-specific diagnostics are mapped only according to demonstrated causes: an unfamiliar diagnostic keeps its raw bounded evidence instead of acquiring an invented cause, and reports `MANIM_RUNTIME_ERROR` for a known engine execution failure or `UNKNOWN_ERROR` where even the source of the failure is unknown. `UNSAFE_CODE` and `REMOTE_ASSET` remain RE-07 policy findings and are not engine failures.
@@ -1006,6 +968,7 @@ Three mappings are named because they are easy to get wrong:
 * An active engine identity that cannot be verified against the running agent runtime is `MISSING_DEPENDENCY`, with actionable readiness guidance. No scene subprocess starts, and no cache entry is reused as though that engine were verified.
 * A scene that cannot load a project-local asset is `MISSING_ASSET`.
 * A ManimGX typesetting failure keeps the compatible `LATEX_ERROR` category for its evidence but must not claim that installing a system LaTeX distribution is the remedy. ManimGX typesets through its pinned font packages and needs no LaTeX distribution.
+* A render output path the operating system refuses for its length is `OUTPUT_PATH_TOO_LONG`, naming the path, its length and the remedy of moving the project somewhere shorter. The engine proves the refusal by creating the exact file it is about to need and removing it again, so no render is refused on a system that accepts long paths, and the failure is reported before a scene subprocess starts. It is not `MISSING_ASSET`: no project asset is missing. It is diagnostic-only and never eligible for AI repair, because no change to scene code can shorten the project's location. Added by [Decision 0042](decisions/0042-a-refused-output-path-is-its-own-render-error.md).
 
 ### RE-10: Render modes
 
@@ -1079,7 +1042,7 @@ Identical defects at several sites are reported once, with the remaining sites l
 
 The gate must report its own coverage: how many constructor calls and keyword arguments it checked, how many of them it could prove, and which classes or dynamic call forms it could not check. A clean result must not be presentable as a fully checked one when coverage was partial, and an empty diagnostic list is not full validation.
 
-A missing, mismatched, disabled, timed-out, unstartable or internally failing type checker leaves the available AST checks active and reports incomplete coverage with its reason. Unavailable tooling is never reported as a complete pass and never masquerades as a defect in the scene's own code: rendering proceeds unless an available check independently blocks it. Where diagnostics are produced but some output cannot be interpreted safely, the raw bounded UTF-8 evidence is retained, coverage is incomplete rather than clean, and any successfully parsed blocking finding still prevents execution. A ManimCE fallback render never claims ManimGX static-type coverage.
+A missing, mismatched, disabled, timed-out, unstartable or internally failing type checker leaves the available AST checks active and reports incomplete coverage with its reason. Unavailable tooling is never reported as a complete pass and never masquerades as a defect in the scene's own code: rendering proceeds unless an available check independently blocks it. Where diagnostics are produced but some output cannot be interpreted safely, the raw bounded UTF-8 evidence is retained, coverage is incomplete rather than clean, and any successfully parsed blocking finding still prevents execution. A ManimCE fallback render never claims ManimGX static-type coverage. Because ManimCE types its constructors with `**kwargs`, no static checker can see an unsupported keyword there: the findings document reports a separate `keywordCheck` stage as degraded with that reason on the fallback, and can never claim an unqualified pass (Decision 0044).
 
 The gate is not a security boundary. RE-07's statement that the checks are not a complete security sandbox continues to apply to the gate as a whole.
 
@@ -1156,6 +1119,8 @@ When a project soundtrack is attached, Phase 8 export copies no frontend path. R
 
 Joins between ordered scenes are Cut, Fade or Crossfade. Default is Cut. Fade and Crossfade steal 0.25–0.5 seconds from the end of scene A and the start of scene B so total sequence duration is unchanged. The voice-over file is never crossfaded or split. Transitions that would add time are rejected.
 
+Fade eases the outgoing picture to black before the join and the incoming picture from black after it. Crossfade uses a complementary eased alpha blend across the join, with held opening/closing frames supplying overlap handles so scene content keeps its slot-relative timing. Both use smoothstep easing at the ramp endpoints. Existing gutter controls and the three allowlisted types remain unchanged; no separate transition duration or edge controls are introduced.
+
 ---
 
 ## 17. Dependency management
@@ -1195,13 +1160,17 @@ Supporting both operating systems at the beginning will increase packaging and t
 
 ManimGX 0.1.1 publishes a `win_amd64` wheel and no `win_arm64` wheel, and its Windows renderer requires a usable Direct3D 12 device: there is no Windows CPU renderer to fall back to, because the software renderer ships only in the Linux wheels. The supported Windows environment is therefore a compatible x64 interpreter on a machine with a usable Direct3D 12 device, established by the install-time probe of ENG-03 rather than assumed. Where that device is absent, the supported configuration is the provisioned ManimCE fallback.
 
+The second supported environment is native macOS on Intel (`x86_64-apple-darwin`), macOS 11 or later, with a usable Metal device, established by the same ENG-03 probe rather than assumed (Decision 0054). ManimGX 0.1.1 publishes a `macosx_11_0_x86_64` wheel and renders through Metal on macOS; as on Windows it ships no CPU renderer there, so a machine whose Metal device the probe cannot use has the same explicit ManimCE choice and no silent substitute (Decision 0053). The macOS build exists because the client's virtualized Windows guest exposed no usable Direct3D 12 device; it is a native target, not an emulation path.
+
 ### 17.4 Future packaging
 
 Later versions may package the Python render agent as a Tauri sidecar using PyInstaller.
 
 On the ManimGX path, typesetting fonts arrive from the pinned `manimgx-fonts` and `manimgx-fonts-cjk` distributions and video encoding is built into the engine's native extension, so neither a LaTeX distribution nor a separate Cairo build belongs to that milestone. FFmpeg still does: the engine encodes its own renders but ships no FFmpeg binary, and export shells out to one. ManimCE packaging — Manim, FFmpeg, Cairo, fonts and LaTeX — remains a separate distribution milestone for the fallback path.
 
-Distribution also carries a licensing condition that is not a packaging detail: the ManimGX native wheels bundle x264 and are GPL-3.0-or-later as a whole, and after this migration the installer provisions that wheel on every machine. Decision 0036 records the question and the options and leaves it open. It is unresolved, and it blocks both ManimGX runtime implementation and any distribution of it.
+The macOS build is Intel-only, unsigned and not notarized. Apple Silicon and universal builds, Developer ID signing and notarization, and a provisioned `ffprobe` are deferred (Decision 0054); Gatekeeper's "Open Anyway" is the documented first-launch step until signing lands.
+
+Distribution also carries a licensing condition that is not a packaging detail: the ManimGX native wheels bundle x264 and are GPL-3.0-or-later as a whole, and after this migration the installer provisions that wheel on every machine. Decision 0036 records the question and the options and leaves it open. It remains unresolved and it blocks distribution of any build that provisions ManimGX. Decision 0040 narrows it to distribution: the application owner decided to implement the managed ManimGX runtime of ENG-01 to ENG-11 while 0036 is open, so the implementation exists and no build carrying it is released until 0036 is answered.
 
 ---
 
@@ -1245,28 +1214,14 @@ remove_project_from_recents
 
 `export_project` in Phase 8 additionally records the soundtrack content hash, stored offset and the ordered Cut/Fade/Crossfade list. Soundtrack commands accept no frontend filesystem path after native selection: Rust copies into `assets/audio/` and subsequent reads use the project-owned identity. `set_scene_transition` accepts a scene ID and an allowlisted type only. `render_sequence_preview` concatenates retained preview MP4s through the isolated FFmpeg path and never executes scene code in the persistent agent. `delete_scene` sends that scene's source, specification, preview, thumbnail and final render to the operating-system trash. `remove_project_from_recents` does not delete draft-task `.trash` entries; moving the project folder uses the operating-system trash after confirmation.
 
-Phase 4.2 project-template commands:
-
-```text
-initialize_project_templates
-list_project_templates
-read_project_template(templateId)
-create_scene_from_template(templateId, title)
-```
-
-These commands accept template IDs, never frontend-supplied template paths. Rust resolves and canonicalizes all template files under the active project's `templates/` directory. Listing and source preview validate metadata and hashes without executing template code. Scene creation re-verifies the manifest and source hash, uses the local Python agent for AST-only class/import validation, copies independent source to `scenes/<scene-id>.py`, initializes its scene specification and records template provenance.
-Project-theme and global-reference commands:
+Project-theme commands:
 
 ```text
 get_project_style
 activate_project_style(content, baseRevision)
-list_reference_templates
-read_reference_template(templateId)
-get_reference_template_preview(templateId)
-preview_reference_template(templateId)
 ```
 
-Theme activation accepts typed content and revision IDs only. Global reference commands are application-owned and project-independent; they accept a bounded template ID and never a frontend path or shell input. Rust hashes and revalidates the bundled source before it enters planning or composition. Play materializes that source into an application cache and queues the existing isolated preview; listing still does not execute Python. See [Decision 0023](decisions/0023-reference-template-video-preview.md).
+Theme activation accepts typed content and revision IDs only. The global reference commands that sat beside it were removed with the catalog; see [Decision 0039](decisions/0039-retire-the-template-systems.md).
 
 Task-scoped planning and generation commands:
 
@@ -1352,17 +1307,9 @@ Zustand is recommended for the MVP because the state model is local and moderate
 **FR-024** The application detects candidate Manim scene classes.
 **FR-025** The user can select the scene class to render.
 
-### Portable project template library
+### Portable project template library — retired
 
-**TPL-01** Every new project copies the complete versioned EVS default template pack into its own `templates/` directory.
-**TPL-02** The project-local `templates/manifest.json` is authoritative after creation and is recorded by optional pack ID, pack version and manifest hash metadata.
-**TPL-03** Existing projects expose an explicit Initialize Template Library action that never overwrites an existing `templates/` directory or its files.
-**TPL-04** The Templates sidebar is available only for an open project and provides pack identity, search, tag filtering, thumbnails, Manim/aspect compatibility, source preview and manual scene creation.
-**TPL-05** Template commands accept IDs only; every resolved descriptor, source and thumbnail path must remain inside the active project's `templates/` directory.
-**TPL-06** Listing and preview validate schema versions, duplicate IDs, canonical paths, descriptor/source hashes, PNG thumbnails, Manim compatibility and aspect compatibility without importing or executing template source.
-**TPL-07** Creating a scene re-verifies the selected template and performs AST-only scene-class and import validation before copying complete source, initializing a scene specification and recording template ID, version and hash provenance.
-**TPL-08** Scene source is independent after creation: editing, rendering or deleting the scene never mutates the project template, and application upgrades never mutate project libraries automatically.
-**TPL-09** Phase 4.2 starts no Codex process, performs no network access and exposes no AI selection or generation; a later composer may receive only the exact verified originating template as optional context.
+TPL-01 to TPL-09 defined the project-local copy-on-creation template library. They are retired: see [Decision 0039](decisions/0039-retire-the-template-systems.md). No project owns a `templates/` directory, no command initializes or inventories one, and creating a scene has exactly one path — a title.
 
 ### Rendering
 
@@ -1394,11 +1341,11 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 ### Per-engine managed runtime
 
-**ENG-01** The managed Python runtime is provisioned per engine under a short, application-owned `runtime/envs/<engineId>` root: `manimgx` by default, `manim-ce` when the device probe of ENG-03 fails. Each environment owns its interpreter and its engine package set. Provisioning leaves system Python, saved projects and any previously verified environment for the other engine unchanged, and a failure to create or complete one environment is identified as that engine's failure without being marked ready.
+**ENG-01** The managed Python runtime is provisioned per engine under a short, application-owned `runtime/envs/<engineId>` root — `%USERPROFILE%\.mx\runtime` on Windows and `$HOME/.mx/runtime` on macOS, never the space-containing macOS app-data directory (Decision 0054): `manimgx` by default, `manim-ce` when the device probe of ENG-03 fails. Each environment owns its interpreter and its engine package set. Provisioning leaves system Python, saved projects and any previously verified environment for the other engine unchanged, and a failure to create or complete one environment is identified as that engine's failure without being marked ready.
 
-**ENG-02** ManimGX setup installs `manimgx==0.1.1` and the complete eighteen-distribution exact package set measured for it, including `manimgx-fonts` and `manimgx-fonts-cjk`, which supply the typesetting fonts and are not optional. It additionally installs and verifies the static type checker `ty==0.0.89` as a separate entry, because ManimGX does not depend on it and installs no checker binary, together with the agent support libraries and an FFmpeg executable. FFmpeg is a separate entry for the same reason the checker is: the eighteen distributions contain none, and the ManimGX wheel ships no FFmpeg binary. Its native extension encodes video itself, so a ManimGX *render* needs no external FFmpeg, but the export pipeline of section 16 invokes an `ffmpeg` executable for normalization, concatenation and the soundtrack mux, so readiness still requires one on both engine paths. The ManimCE fallback retains the supported `manim==0.22.0` package set. An unsupported engine or checker version, or an incomplete required package, font or tool set, prevents readiness: a successful import is not accepted as proof of a complete runtime.
+**ENG-02** ManimGX setup installs `manimgx==0.1.1` and the complete eighteen-distribution exact package set measured for it, including `manimgx-fonts` and `manimgx-fonts-cjk`, which supply the typesetting fonts and are not optional. It additionally installs and verifies the static type checker `ty==0.0.89` as a separate entry, because ManimGX does not depend on it and installs no checker binary, together with the agent support libraries and an FFmpeg executable. FFmpeg is a separate entry for the same reason the checker is: the eighteen distributions contain none, and the ManimGX wheel ships no FFmpeg binary. Its native extension encodes video itself, so a ManimGX *render* needs no external FFmpeg, but the export pipeline of section 16 invokes an `ffmpeg` executable for normalization, concatenation and the soundtrack mux, so readiness still requires one on both engine paths. That executable must be reachable under the name `ffmpeg`: the provisioned wheel's binary is not so named, so the host gives it a stable name inside the owned runtime root and hands the agent the resolved executable, and no export path depends on a bare-name `PATH` lookup (Decision 0054). `ffprobe`, which export uses to measure and validate video, is a prerequisite that setup does not provision: it is reported as its own dependency row, does not gate rendering, and its absence stops an export with platform guidance before any encoding. The ManimCE fallback retains the supported `manim==0.22.0` package set. An unsupported engine or checker version, or an incomplete required package, font or tool set, prevents readiness: a successful import is not accepted as proof of a complete runtime.
 
-**ENG-03** Before ManimGX is activated, setup completes a bounded, isolated one-frame render of application-owned probe content in the candidate environment and verifies the resulting frame. An import, a version response or an assumption about the client's machine never substitutes for that test. On Windows, success requires a usable Direct3D 12 device, and the application does not promise a Windows CPU renderer. Probe output stays local and outside the user's project. A probe that crashes, reports no usable device, times out or exits without a valid frame fails ManimGX setup visibly, during installation, with an actionable device message, rather than deferring the discovery to the user's first render.
+**ENG-03** Before ManimGX is activated, setup completes a bounded, isolated one-frame render of application-owned probe content in the candidate environment and verifies the resulting frame. An import, a version response or an assumption about the client's machine never substitutes for that test. On Windows, success requires a usable Direct3D 12 device, and the application does not promise a Windows CPU renderer. On macOS, success requires a usable Metal device, and the application does not promise a macOS CPU renderer either; the device-failure message names Metal there rather than Direct3D 12 or a graphics driver. Probe output stays local and outside the user's project. A probe that crashes, reports no usable device, times out or exits without a valid frame fails ManimGX setup visibly, during installation, with an actionable device message, rather than deferring the discovery to the user's first render.
 
 **ENG-04** On device-probe failure the application provisions and verifies the `manim-ce` environment, records ManimCE 0.22.0 as active only after that verification, and retains the ManimGX failure reason, which stays available after a restart. The fallback is visible to the user. A failed download, an invalid package set or a user cancellation is never relabelled a successful device fallback. Where the fallback itself fails, both the device failure and the fallback failure are reported, readiness stays false, and retry or repair is offered without claiming an active usable engine.
 
@@ -1461,6 +1408,10 @@ Zustand is recommended for the MVP because the state model is local and moderate
 **FR-082** Preview is open by default and can be hidden or restored through one accessible control or `Ctrl+T`. Hiding Preview pauses media and expands the active workspace while preserving selected scene, playhead, retained-preview identity and final-video selection; later render completion does not reopen it automatically.
 **FR-083** Each project may own one active immutable style-charter revision containing typography roles, LaTeX math rendering, named semantic colors, safe margins, reusable layout, camera, pacing, caption and accessibility rules.
 
+**Visual-preset authoring slice (Decision 0048):** Two source-derived visual preset packages are authored under `presets/`, with compatible style-charter content, background assets, rendering recipes, generation guidance and hashed reference evidence. The packages themselves are not approved planning artifacts. Integration initially deferred by this authoring slice is delivered by Decision 0049 below; native/live fidelity acceptance remains open. The retired starter-template systems remain retired.
+
+**Project preset integration (Decision 0049):** The Project plan conversation presents application-owned Dark grid and Light graph paper cards. Selection is a persisted project-plan draft; approval activates it as an immutable project style alongside the independent educational package. A new plan without an existing project style requires selection. An approved current plan can explicitly apply a replacement style without regenerating education. Scene chats have no selector: new tasks inherit the project style and display its name; existing tasks, code follow-ups and accepted scenes retain their exact style revision. Optional style content `visualPreset` freezes the package identity, render recipe, generation rules and hashed project-relative background. Production materialization binds that asset, and isolated preview/final rendering verifies and stages it from the scene's frozen style before cache lookup. Legacy bootstrap and styles without preset metadata remain valid. This delivers the integration deferred in 0048; native/live fidelity acceptance remains open.
+
 **FR-084** The first new scene task without an active project style uses bootstrap mode and may propose the style charter. Production approval atomically activates that exact revision. Later tasks use reuse mode and cannot replace the active style from scene planning. A reuse-mode production checkpoint returns and validates only the task-owned storyboard and scene specification against the authoritative active style; omitting a new style-charter proposal is required and must not be treated as a missing-artifact failure.
 
 **FR-085** Every new scene-specification revision contains contiguous numbered phases, normalized spatial areas, phase-linked timeline actions and bounded assets/dependencies in addition to objects, constraints, citations and acceptance checks.
@@ -1471,15 +1422,15 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 **FR-088** Final export remains available for manual scenes. If AI-managed scenes reference an older style, the user must confirm the exact active style hash and affected scene IDs, which Rust revalidates before export begins.
 
-**FR-089** The application exposes a bundled global Manim reference catalog independent of the active project. Reference source is immutable, content-addressed and resolved by an application-owned template ID; it is never copied into project metadata merely by browsing or selecting it.
+FR-089 defined the bundled global Manim reference catalog. It is retired: see [Decision 0039](decisions/0039-retire-the-template-systems.md).
 
-**FR-090** Every new scene task records one authoritative video category from General, Math, Physics or Chemistry and may record one exact global reference-template ID, version and source hash. Rust resolves and revalidates the source before supplying it to planning or composition.
+**FR-090** Every new scene task records one authoritative video category from General, Math, Physics or Chemistry. *Amended by Decision 0039: the reference-template ID, version and source hash this requirement also carried are retired with the catalog; the category obligation is unchanged.*
 
-**FR-091** A reference template guides phase structure, spatial composition, motion grammar and Manim technique only. It cannot override approved educational content, the active project theme, safety validation or the one-scene boundary.
+FR-091 bounded what a reference template could influence. It is retired: see [Decision 0039](decisions/0039-retire-the-template-systems.md).
 
-**FR-092** AI Chat exposes a toggleable planning-options panel containing only video category, output language and timer context, plus a Plan mode control. Plan mode defaults on for Create and planning-required Modify, asks clarifying questions before artifact generation, and is ignored for code-only follow-ups. New scene chat implies Create; composing from a materialized scene history implies Modify for that exact scene and preserves its recorded duration, so action and target-scene selectors are not shown. When the scene has completed approved AI planning, the composer labels the submission as a code-only follow-up, preserves the scene category, output language and duration and does not accept a new source attachment or global reference because those require planning. A Templates action beside Parameters opens the global catalog, each template has a simple immutable-source preview modal, and Copy reference provides an application-owned `@reference:<templateId>` code. Pasting exactly one valid code into a planning composer resolves the bounded template ID into task metadata; the control token is removed from the educational prompt before submission. Scene histories remain navigated from the main project tree.
+**FR-092** AI Chat exposes a toggleable planning-options panel containing only video category, output language and timer context, plus a Plan mode control. Plan mode defaults on for Create and planning-required Modify, asks clarifying questions before artifact generation, and is ignored for code-only follow-ups. New scene chat implies Create; composing from a materialized scene history implies Modify for that exact scene and preserves its recorded duration, so action and target-scene selectors are not shown. When the scene has completed approved AI planning, the composer labels the submission as a code-only follow-up, preserves the scene category, output language and duration and does not accept a new source attachment because that requires planning. Scene histories remain navigated from the main project tree. *Amended by Decision 0039: the Templates action, the immutable-source preview modal, the Copy reference control and the `@reference:<templateId>` resolution are retired. Text of that shape is now submitted verbatim as part of the educational prompt; it is neither resolved nor stripped, and no reference-shaped input is rejected.*
 
-**FR-093** Before a new task starts, AI Chat exposes application-owned Model and Reasoning effort selectors. Model IDs are limited to `gpt-5.6-sol` and `gpt-5.6-terra`; effort is limited to `low`, `medium` or `high`, defaulting to `gpt-5.6-sol` and `medium`. Rust freezes both values in the task, every continuation/repair inherits them, and execution/proposal provenance records them. Natural-language prompt text cannot override these controls. *Amended by FR-126 and Decision 0029: `claude-sonnet` and `claude-opus` are also allowed and run through Claude Code CLI; the default comes from the saved agent engine setting.*
+**FR-093** Before a new task starts, AI Chat exposes application-owned Model and Reasoning effort selectors. Model IDs are limited to `gpt-6.1-sol`, `gpt-5.6-sol` and `gpt-5.6-terra`; effort is limited to `low`, `medium` or `high`, defaulting to `gpt-6.1-sol` and `medium`. Rust freezes both values in the task, every continuation/repair inherits them, and execution/proposal provenance records them. Natural-language prompt text cannot override these controls. *Amended by FR-126 and Decision 0029: `claude-sonnet` and `claude-opus` are also allowed and run through Claude Code CLI; the default comes from the saved agent engine setting.*
 
 **FR-094** The persistent left navigation provides collapsible folder rows for the active and recent local projects. A collapsed row uses a closed-folder icon; an expanded row uses an open-folder icon and, for the active project, reveals its scene histories ordered by chat creation time from newest to oldest. Long chat titles truncate with an ellipsis before row actions while preserving the full accessible name. Every saved materialized-scene or draft-task chat row provides a compact, accessible trash action without first selecting the row. Scene deletion uses the same confirmed operating-system-trash path as Code; draft-task deletion uses a confirmed, ID-bounded command that moves the complete task directory to project trash and refreshes the latest-task pointer. A task actively planning, generating or rendering keeps a visible disabled trash action until it finishes or is cancelled. New scene chat is not saved history and has no trash action. Each project folder row also reserves compact Play and Trash actions that are not scene deletion: Play opens the sequence layout; Trash confirms removal from Studio recents or moving the project folder to the operating-system trash. Switching projects replaces all visible histories and never merges task state across project folders. The complete sidebar is toggleable by one accessible toolbar control or `Ctrl+B`.
 
@@ -1499,19 +1450,9 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 FR-100 to FR-106 defined the render-aware visual QA critic. They are retired: see Decision 0032. No component sends rendered frames to a remote model, and `pin-current-frame` survives as the timestamp-only control FR-107 describes.
 
-### Global reference templates
+### Global reference templates — retired
 
-**GRT-01** Global reference templates are bundled application resources and remain available for browsing without an open project.
-
-**GRT-02** Listing and reading accept no frontend path, filesystem location or shell input; commands accept an application-owned ID only.
-
-**GRT-03** Each descriptor records an immutable version, source hash, category, Manim version, scene class and discovery tags.
-
-**GRT-04** Selected task manifests store reference metadata and hash, not a copied source file. Planning and composition receive source only after Rust re-resolves the bundled ID and hash.
-
-**GRT-05** The initial catalog contains the user-supplied Permutations vs combinations and Logarithms examples, pinned as references for ManimCE 0.22.0.
-
-**GRT-06** Global references do not install packages, fetch remote assets, mutate the project theme, execute during browsing or autonomously generate multiple scenes.
+GRT-01 to GRT-06 defined the bundled global reference catalog. They are retired: see [Decision 0039](decisions/0039-retire-the-template-systems.md). No bundled catalog, descriptor, preview cache or `@reference:` token survives, and no task manifest records reference metadata.
 
 ### Project soundtrack and sequence layout
 
@@ -1523,13 +1464,17 @@ FR-100 to FR-106 defined the render-aware visual QA critic. They are retired: se
 
 **FR-111** A rendered clip shorter than its slot holds the last frame until the next marker; the hold is visible on the sequence track. A clip longer than its slot blocks export for that scene until the user retargets the scene or moves the marker. Playback-rate stretching of picture or voice-over is forbidden.
 
-**FR-112** Compact Play on the active project row opens the sequence layout. The control does not expand or collapse the folder and does not start a final-quality render.
+**FR-112** Compact Play on the active project row opens the sequence layout, prepares its retained-preview stitch if needed, and starts playback when the video is ready. The control does not expand or collapse the folder and does not start a final-quality render.
 
 **FR-113** The sequence concatenated player uses the full width remaining beside the main sidebar. It plays retained 854 × 480, 15 FPS scene previews in `sceneOrder` with the soundtrack overlaid at the stored offset. A scene without a current preview is a gap with an explicit render-this-scene action, never a 720p or 1080p job.
 
 **FR-114** Under the transport bar, a locked video track of scene blocks and hold tails sits above the soundtrack clip, with one playhead crossing both. Revealing a gutter between two blocks selects that join and lets the user choose Cut, Fade or Crossfade. Default is Cut. Transition type is not chosen from a side inspector. Decision 0026 amends the original track order, which placed the waveform above the scene blocks.
 
 **FR-115** Sequence Play stitches existing previews without Manim. Render preview encodes a bounded 480p/15 FFmpeg stitch with the chosen transitions and muxed soundtrack so Fade and Crossfade can be judged. Export remains the existing 720p or 1080p final path, then applies the same joins and muxes the same soundtrack. The two jobs are separately labelled.
+
+Per [Decision 0051](decisions/0051-transition-playback-uses-rendered-preview.md), opening Sequence prepares the retained-preview 480p stitch immediately, including cut-only sequences. Project-row Play requests playback as soon as the video metadata is ready; another press is not required. Preview and final video share the transport and one media clock, with no native controls on the stage video. Media time updates do not seek or change play/pause intent. Late play requests cannot override Pause or continue playback after the player closes.
+
+Changing a gutter transition saves it and prepares the stitch automatically. The stage shows a shadcn loading card during preparation and video loading, then the updated paused preview. There is no Cancel action inside this card. Re-selecting the current type is a no-op. Failed preparation or media loading provides an explicit retry instead of an automatic retry loop or indefinite loader. Transition changes remain disabled while the renderer is occupied.
 
 **FR-116** Project-row Trash is not scene or draft deletion. After confirmation the user may remove the project from Studio recents, leaving the folder untouched, or move the project folder to the operating-system trash. Scene-owned files use the operating-system trash as specified by FR-013 and Decision 0025; draft tasks continue to use `.trash/tasks` as specified by FR-094.
 
@@ -1539,7 +1484,7 @@ FR-100 to FR-106 defined the render-aware visual QA critic. They are retired: se
 
 **FR-119** The Sequence timeline owns exactly one `pxPerSecond` scale. The ruler, scene blocks, hold tails, the soundtrack clip and the playhead all position against that single scale. No track derives its own implicit scale from its own width.
 
-**FR-120** The Sequence page provides a transport bar between the stage and the timeline with play/pause, single-step, `mm:ss.s` elapsed and total, a scrub control, volume and fullscreen. The transport is bound to the sequence playhead across all scenes. The live sequence player does not expose native media controls, because it swaps source per scene and a native scrubber would address one clip. Playback controls do not live in the page header.
+**FR-120** The Sequence page provides a transport bar between the stage and the timeline with play/pause, single-step, `mm:ss.s` elapsed and total, a scrub control, volume and fullscreen. The transport is bound to the sequence playhead across all scenes. Neither the sequence preview nor the final video exposes native media controls in the Sequence stage; both use the shared transport. Playback controls do not live in the page header.
 
 **FR-121** The Sequence ruler accepts click-to-seek and the playhead is draggable. The playhead spans the video and audio tracks so a scene boundary and a point in the voice-over can be compared directly.
 
@@ -1551,11 +1496,13 @@ FR-100 to FR-106 defined the render-aware visual QA critic. They are retired: se
 
 **FR-125** A scene block is dragged along the video track to change the picture order. The drop position is decided against block midpoints and shown by an insertion indicator before release. A press that travels less than the reorder threshold remains the FR-113 seek click. The frontend submits the complete new scene id order to the existing `reorder_scenes` command, which rejects anything that is not an exact permutation. Where any scene carries an explicit slot start, a reorder re-pins every scene sequentially so pinned absolute times cannot contradict the dropped order.
 
-**FR-126** Settings > Agent engine selects the default engine for new scene chats: Codex CLI (`gpt-5.6-sol`, `gpt-5.6-terra`) or Claude Code CLI (`claude-sonnet`, `claude-opus`), plus a default effort. The choice is a global application setting owned by Rust, validated so the model belongs to the engine, and defaults to Codex / `gpt-5.6-sol` / `medium`. The model ID selects the engine at run time; existing tasks keep their frozen model. Claude Code runs headless with no tools, safe mode, no MCP, a schema-bound structured response and the same credential-free child environment as Codex. Settings checks each CLI's version, required flags and login, and never starts login or accepts credentials (Decision 0029).
+**FR-126** Settings > Agent engine selects the default engine for new scene chats: Codex CLI (`gpt-6.1-sol`, `gpt-5.6-sol`, `gpt-5.6-terra`) or Claude Code CLI (`claude-sonnet`, `claude-opus`), plus a default effort. The choice is a global application setting owned by Rust, validated so the model belongs to the engine, and defaults to Codex / `gpt-6.1-sol` / `medium`. The model ID selects the engine at run time; existing tasks keep their frozen model. Claude Code runs headless with no tools, safe mode, no MCP, a schema-bound structured response and the same credential-free child environment as Codex. Settings checks each CLI's version, required flags and login, and never starts login or accepts credentials (Decision 0029).
 
 **FR-127** Before a render is queued, before the RE-11 cache is consulted and before a composed proposal is returned for enqueue, application-owned validation runs the pre-render static validation gate of RE-12 over the scene code and produces a `scene-code-findings` document. A blocking finding prevents the render from being queued and prevents the proposal from reaching enqueue; it is returned to the composer with its rule identity, line number, the scene's own identifier for the object concerned and, where the static surface makes it recoverable, the real signature or the accepted spelling. A warning never prevents a render and is carried to the composer as advisory evidence; a result whose only findings are warnings is `passed_with_warnings`. Severity is fixed per rule by measurement against real render outcomes and is not user-configurable. Every result records its source hash, selected class, engine identifier and version, the actual checker and its version where available, and the identity of the static surface checked against, together with total versus provably checked calls and keywords and the status and reason of any incomplete stage, so a clean result is never presentable as a fully checked one. Identical defects at several sites fold into one finding with the remaining sites listed. Findings documents produced before the migration keep their original identities and meaning: a ManimGX result never relabels itself as the retired runtime-generated surface, and results from different engines, static surfaces or checkers are not comparable (Decision 0034, Decision 0037).
 
 **FR-128** The static surface the gate checks against is ManimGX's own shipped type declarations at the verified engine version, checked by `ty` at its exact pin. It is never hard-coded and never generated by probing the runtime. For ManimGX the stage must identify an unsupported constructor keyword, an unknown mobject attribute or method, and a misspelled class name, each with its source location and symbol where statically recoverable, retaining the supported signature or accepted spelling where the declarations provide it. A renderer that exits zero does not erase a static diagnostic about silently ignored API usage: ManimGX accepts and ignores constructor keywords it does not support, so `m.Circle(colour=m.BLUE)` renders successfully with the wrong appearance and a clean layout report, and the finding stands as a warning that permits the render. A call whose bindings or keyword expansion static analysis cannot prove against those declarations is recorded as unchecked or partially checked; no signature or spelling is invented for it. The retired ManimCE keyword surface — generated by walking each class's method resolution order, unioning the named parameters of every `__init__`, and admitting a class only once a bogus-keyword probe proved that it rejects unknown keywords — is not ported, because ManimGX rejects nothing and the probe would therefore admit no classes. Findings generated against that surface remain readable as historical ManimCE evidence with their original content hash and Manim version (Decision 0034, Decision 0037).
+
+**FR-129** A project owns at most one active educational plan (Decision 0047, implementing Decision 0035). A *project plan* task runs the interview and the educational checkpoint once for the whole video, with a total runtime of 30 seconds to 30 minutes; approving it promotes `intent-brief`, `source-pack`, `knowledge-map`, `curriculum` and `math-dossier` to immutable project-scoped revisions and records them as `activeEducationPackage`. While one is active, every new scene task inherits it (`educationMode: "reuse"`): its educational gate starts approved, it never re-runs charters 01-04, it rejects a new LaTeX attachment, and it starts at its own production review or production-scoped interview. Each reuse `scene-spec` records `curriculumActs`, a nonempty list of approved curriculum `actNumber` values it teaches, and production approval freezes the project revisions with the scene revisions. A project with no active plan keeps the per-scene educational checkpoint. The plan stays editable from chat after approval; a revision becomes active only when approved and affects only scenes created afterwards. Legacy project-level planning is no longer shown in the application.
 
 **SEQ-09** Sequence timeline duration is computed from picture end plus a fixed tail. It is frozen for the duration of an audio drag gesture so the offset cannot alter the scale that measures its own drag.
 
@@ -1601,7 +1548,7 @@ When the application restarts, the user can reopen the project without losing sa
 
 ### NFR-04: Portability
 
-Project folders must not depend on database storage, hidden cloud data, machine-global template files or application-installation template paths. Copying a complete project folder preserves its project-local template library.
+Project folders must not depend on database storage, hidden cloud data or application-installation paths. Copying a complete project folder preserves its source, planning artifacts, media and metadata.
 
 ### NFR-05: Maintainability
 
@@ -1672,7 +1619,7 @@ Approval records freeze exact artifact revisions and hashes. Editing an approved
 
 ### 22.3 Provider-neutral adapter boundary
 
-Phase 5 uses an application-owned adapter contract implemented by the installed Codex CLI. New tasks default to **gpt-5.6-sol** with **medium** reasoning effort and may select `gpt-5.6-terra` or low/high effort only through bounded structured controls. The adapter receives only the explicit prompt, explicitly pasted notes, project render settings, frozen task generation configuration, selected charter documents and hashes, exact approved artifact revisions and the output schema. File/media attachments and URLs are not read, fetched or transmitted in Phase 5.
+Phase 5 uses an application-owned adapter contract implemented by the installed Codex CLI. New tasks default to **gpt-6.1-sol** with **medium** reasoning effort and may select the legacy `gpt-5.6-sol`, `gpt-5.6-terra` or low/high effort only through bounded structured controls. The adapter receives only the explicit prompt, explicitly pasted notes, project render settings, frozen task generation configuration, selected charter documents and hashes, exact approved artifact revisions and the output schema. File/media attachments and URLs are not read, fetched or transmitted in Phase 5.
 
 Checkpoint one creates intent, source pack, knowledge map, curriculum and math dossier revisions with **needs_review** status. Educational approval freezes those exact revisions. Checkpoint two resumes the recorded Codex session UUID and resends the approved educational package as authoritative context before producing style, storyboard and per-scene specifications. If the session is unavailable, a fresh isolated invocation receives the same approved package and records **resumeMode: fresh-context**.
 
@@ -1696,13 +1643,13 @@ Code generation begins only from an approved scene specification. The result is 
 
 Accepted code passes existing AST checks and runs only in the isolated Manim subprocess. A failed render may trigger a bounded repair attempt using the frozen approved scene specification, current proposal and structured error evidence. Every repaired proposal requires review before it replaces accepted code.
 
-The Phase 7 composer is registered separately as `07-manim-scene-composer.md`; it does not change the six pre-code charter manifest or CH-01-06. Current task manifests use schema version 4, phased planning uses `phase5-v11-plan-mode`, and code proposals use `phase7-v10-pinned-follow-up`. Legacy schema-v1/v2/v3, `phase5-v2`/`phase5-v3-single-scene`/`phase5-v4-phased-scene`/`phase5-v5-global-reference`/`phase5-v6-manim-pin`/`phase5-v7-latex-rag`/`phase5-v8-visual-language`/`phase5-v9-composition-recovery`/`phase5-v10-output-language`, and `phase7-v1`/`phase7-v2`/`phase7-v3`/`phase7-v4-repair-evidence`/`phase7-v5-visual-language`/`phase7-v6-code-follow-up`/`phase7-v7-output-language`/`phase7-v8-visual-qa`/`phase7-v9-exact-moment` records remain historical and readable.
+The Phase 7 composer is registered separately as `07-manim-scene-composer.md`; it does not change the six pre-code charter manifest or CH-01-06. Current task manifests use schema version 4, phased planning uses `phase5-v12-project-plan`, and code proposals use `phase7-v10-pinned-follow-up`. Legacy schema-v1/v2/v3, `phase5-v2`/`phase5-v3-single-scene`/`phase5-v4-phased-scene`/`phase5-v5-global-reference`/`phase5-v6-manim-pin`/`phase5-v7-latex-rag`/`phase5-v8-visual-language`/`phase5-v9-composition-recovery`/`phase5-v10-output-language`, and `phase7-v1`/`phase7-v2`/`phase7-v3`/`phase7-v4-repair-evidence`/`phase7-v5-visual-language`/`phase7-v6-code-follow-up`/`phase7-v7-output-language`/`phase7-v8-visual-qa`/`phase7-v9-exact-moment` records remain historical and readable.
 
 Each task batch precomputes new revisions and exact downstream references, validates every artifact plus the complete resulting chain, writes immutable revision files, then atomically replaces `task.json`. A retry may reuse an immutable path only when its complete JSON content matches. Every planning failure, cancellation, rejection, render-start failure, render failure and completion is persisted with a structured code and expandable diagnostics.
 
-Production approval reserves or reuses exactly one scene and starts composition immediately. Proposal acceptance rechecks the accepted-source base hash and proposal hash, repeats AST/import/class validation, backs up the prior source, atomically installs the proposal, selects the scene and starts the existing isolated 480p preview render. Template-origin scenes receive only the Rust-verified original project-local template ID, version, hash and source; the frontend supplies none of them.
+Production approval reserves or reuses exactly one scene and starts composition immediately. Proposal acceptance rechecks the accepted-source base hash and proposal hash, repeats AST/import/class validation, backs up the prior source, atomically installs the proposal, selects the scene and starts the existing isolated 480p preview render.
 
-Repair reads only the stored failed-render record. Syntax, scene-class, safety, missing-asset, Python, Manim, LaTeX and timeout categories may create a reviewed repair proposal. Dependency, FFmpeg, cancellation and agent-infrastructure failures are diagnostic-only. Two repair proposals are permitted per root proposal, and neither is installed automatically.
+Repair reads only the stored failed-render record. Syntax, scene-class, safety, missing-asset, Python, Manim, LaTeX and timeout categories may create a reviewed repair proposal. Dependency, FFmpeg, cancellation, refused-output-path and agent-infrastructure failures are diagnostic-only. Two repair proposals are permitted per root proposal, and neither is installed automatically.
 
 The two-proposal quota advances only after a valid repair proposal is committed; cancellation, provider failure and invalid or duplicate output do not consume it. Each failure record carries a stable fingerprint and bounded phase, exception, source-line, source-excerpt or timeout evidence when available. Later repairs receive the root proposal's ordered failure history and must not repeat a previously reviewed source hash. If the desktop or renderer process exits before a render reaches a terminal event, reopening the project reconciles the orphaned job as diagnostic-only and offers a user-triggered retry of the same accepted source without spending an AI repair.
 
@@ -1855,11 +1802,9 @@ Deliverables: one selected-scene playback coordinator, global-to-local timeline 
 
 Success criterion: selecting or scrubbing to a scene positions the project playhead correctly, and either Play control drives the same Preview video without automatic scene advancement.
 
-### Phase 4.2: Portable Template Library — implemented
+### Phase 4.2: Portable Template Library — retired
 
-Deliverables: an original bundled EVS default pack, project-local copy-on-creation initialization, optional schema-version-1 metadata and scene provenance, ID-bounded Tauri commands, manifest/hash/path and AST validation, bounded thumbnail access, sidebar discovery/filtering/source preview and independent scene creation.
-
-Success criterion: a project moved to another absolute path retains the exact pack, metadata, thumbnails and source; tampering and compatibility failures are structured; creating a scene stores provenance without changing the template; no Phase 4.2 path starts Codex, accesses a network or executes template source for display.
+Phase 4.2 delivered the project-local template library. It is retired by ladder step C1: see [Decision 0039](decisions/0039-retire-the-template-systems.md). Its persisted keys survive only as tombstones so an existing project still opens.
 
 ### Phase 4C: Offline specialist charter rehearsal — implemented
 
@@ -1869,11 +1814,11 @@ Success criterion: all eight artifact types are covered in the required order an
 
 ### Phase 5: AI educational planning - implemented locally
 
-Deliverables: provider-neutral adapter interface, a schema-bound Codex CLI adapter activating the six existing charters with **gpt-5.6-sol** as its historical and default model, two same-logical-session checkpoints, citation-aware context assembly, immutable revisions, targeted fresh-invocation regeneration, non-destructive scene-plan application and layered prompt/schema/pedagogy/visual/regression evaluation. The adapter boundary follows Decisions 0005-0006 and the SOL_5_6_SILO isolation methodology.
+Deliverables: provider-neutral adapter interface, a schema-bound Codex CLI adapter activating the six existing charters with **gpt-5.6-sol** as its historical model and **gpt-6.1-sol** as its current default (Decision 0046), two same-logical-session checkpoints, citation-aware context assembly, immutable revisions, targeted fresh-invocation regeneration, non-destructive scene-plan application and layered prompt/schema/pedagogy/visual/regression evaluation. The adapter boundary follows Decisions 0005-0006 and the SOL_5_6_SILO isolation methodology.
 
 Success criterion: for each independent single-scene task, a real prompt produces five reviewed educational artifacts, pauses for exact-revision approval, resumes the recorded session for one storyboard scene and one scene specification, and reaches production approval without silently installing model-generated Manim code.
 
-Current contract: new planning artifacts use schema version 3 and prompt `phase5-v11-plan-mode`. Historical live semantic-evaluation results remain evidence for their recorded prompt versions; release evidence for the latest prompt version is tracked separately in the implementation ledger.
+Current contract: new planning artifacts use schema version 3 and prompt `phase5-v12-project-plan`. Historical live semantic-evaluation results remain evidence for their recorded prompt versions; release evidence for the latest prompt version is tracked separately in the implementation ledger.
 
 ### Phase 5A.1: local LaTeX lexical retrieval - implemented locally
 
@@ -1891,7 +1836,7 @@ Success criterion: the user exports one valid MP4 containing all ordered scenes 
 
 ### Phase 7: AI code generation and repair - implemented locally; live acceptance pending
 
-Deliverables: a seventh Manim Scene Composer charter, approved scene-specification code generation, optional exact originating-template context, complete `SceneCodeProposal` diff review, acceptance/rejection, bounded error repair, version restoration and deterministic benchmark evaluation. Template context includes its project-local ID, version, original source and verified hash; the composer cannot choose another template, mutate the library, execute Manim or replace accepted code. Rejection preserves the scene, acceptance passes AST validation and isolated rendering, and user-triggered repair is limited to two proposals per root proposal.
+Deliverables: a seventh Manim Scene Composer charter, approved scene-specification code generation, complete `SceneCodeProposal` diff review, acceptance/rejection, bounded error repair, version restoration and deterministic benchmark evaluation. The composer cannot execute Manim or replace accepted code. *Amended by Decision 0039: the optional originating-template context this phase also delivered is retired with the template library.* Rejection preserves the scene, acceptance passes AST validation and isolated rendering, and user-triggered repair is limited to two proposals per root proposal.
 
 Success criterion: the user generates or modifies one scene from approved artifacts, reviews the diff, accepts or rejects it, receives an automatic isolated preview, and can review at most two eligible repair proposals while retaining full control over source code and rendering. Phase 7 is not considered acceptance-complete until the six live desktop scenarios pass.
 
@@ -1921,13 +1866,13 @@ Success criterion: a model-selected Manim version cannot cause a valid productio
 
 ### Phase 7.4: Global references, category context and modern chat - implemented locally; native acceptance pending
 
-Deliverables: a bundled global reference catalog containing the supplied permutations/combinations and logarithms Manim scenes; ID/hash-bounded Rust list/read and task-resolution contracts; General, Math, Physics and Chemistry task categories; authoritative English/French output-language selection; reference-aware educational and composer prompts; a Templates page beside Parameters with simple source-preview modals and copyable `@reference:<templateId>` codes; scene-session-inferred Modify behavior; and planning options limited to category, language and timer context. The existing project-local Phase 4.2 template storage remains readable for compatibility but is distinct from the global AI reference catalog.
+Deliverables: General, Math, Physics and Chemistry task categories; authoritative English/French output-language selection; scene-session-inferred Modify behavior; and planning options limited to category, language and timer context. *Amended by Decision 0039: the bundled global reference catalog, its ID/hash-bounded list/read and task-resolution contracts, the reference-aware prompt clauses, the Templates page and the `@reference:<templateId>` codes are retired; the category, language and planning-option deliverables are unchanged.*
 
-Success criterion: a user can browse and preview both supplied references without a project, copy either bounded reference code into a new-scene or materialized-scene chat, select a video category, English or French output, and timer context, approve a correctly phased one-scene plan, and verify the selected immutable reference, category and language reach planning and composition without copying the template into the project or overriding its theme.
+Success criterion: a user can select a video category, English or French output, and timer context, approve a correctly phased one-scene plan, and verify that the category and language reach planning and composition without overriding the project theme.
 
 ### Phase 7.5: Task model/effort controls and scene-grouped navigation - implemented locally; live/native acceptance pending
 
-Deliverables: application-owned Sol/Terra and low/medium/high allowlists; `gpt-5.6-sol` plus `medium` defaults; task-frozen model/effort propagated through planning, composition and repair; Codex CLI argument construction with explicit reasoning effort; provenance in executions/artifacts/proposals; a persistent project selector; and AI Chat histories grouped by scene.
+Deliverables: application-owned Sol/Terra and low/medium/high allowlists; `gpt-6.1-sol` plus `medium` defaults (Decision 0046); task-frozen model/effort propagated through planning, composition and repair; Codex CLI argument construction with explicit reasoning effort; provenance in executions/artifacts/proposals; a persistent project selector; and AI Chat histories grouped by scene.
 
 Success criterion: a new chat visibly selects its model and effort, Rust rejects values outside the allowlists, every continuation retains the original task selection, the stored execution/proposal identifies that selection, and changing projects replaces scene-grouped histories without merging task state. Automated checks are necessary but live model access and the rebuilt native desktop layout must be verified separately.
 
@@ -1985,11 +1930,11 @@ Deliverables: drag a scene block along the video track to change the picture ord
 
 Success criterion: the user drags a generated scene into a new position on the timeline, the picture order changes and persists, transitions follow their scenes, a short press still seeks, and Render preview and Export produce the new order with no other change to encoded output.
 
-### ManimGX engine migration A1 and A2 — specified, not implemented
+### ManimGX engine migration A1 and A2 — A2 renderer implemented; acceptance incomplete
 
 The archived OpenSpec changes `add-manimgx-runtime-environment` (A1) and `add-manimgx-render-backend` (A2) are absorbed into this document as the specified behaviour of the product: section 8.1, section 13.1, section 14.2, RE-01 to RE-13, section 16, sections 17.1 to 17.4, FR-050 to FR-052, ENG-01 to ENG-11, FR-086, FR-127 and FR-128.
 
-**No part of either change is implemented.** The managed runtime still provisions ManimCE 0.22.0 and requires the `manim` module, the renderer still invokes ManimCE, and the static gate still loads the runtime-generated keyword surface. A1's implementation checklist stands at 0 of 25 tasks and A2's at 0 of 29; both were archived over those incomplete tasks as specification-only deliveries. Status, verification evidence, the licensing block on A1 and the open sequencing question that C1 leaves behind are recorded in [`implementation-ledger.md`](implementation-ledger.md). Decision 0036 carries the unresolved licensing question, Decision 0037 the static-gate severity resolution and Decision 0038 the unmeasured client device assumption.
+**A2's renderer and static gate are implemented** (Decision 0044): rendering dispatches on the host-selected engine, the cache identity carries engine id and version, the gate runs `ty` against the engine's shipped types and no longer loads a runtime-generated keyword surface or runs mypy, and the findings contract has a v2 branch. Not delivered or not verified: RE-13 layout diagnostics, end-to-end GX preview/export evidence through the host queue, client device acceptance, and the original A2 keyword-blocking done-when (withdrawn by Decision 0037). The ManimCE fallback cannot detect unknown constructor keywords statically and reports that stage as degraded. A1's runtime provisioning status is as recorded in the ledger, which supersedes the checklist counts stated when both changes were archived as specification-only deliveries (A1 0 of 25, A2 0 of 29). Status, verification evidence, the licensing block on A1 and the open sequencing question that C1 leaves behind are recorded in [`implementation-ledger.md`](implementation-ledger.md). Decision 0036 carries the unresolved licensing question, Decision 0037 the static-gate severity resolution and Decision 0038 the unmeasured client device assumption.
 
 ---
 
@@ -2106,7 +2051,7 @@ Must not be inherited:
 
 The source pack, project-level style charter, two approval gates, immutable revision semantics, stale propagation and portable artifact folder are product-owned additions that combine project requirements with lessons from community research.
 
-The Phase 4.2 template pack is original EVS work. Generative Manim, Math-To-Manim and `SOL_5_6_SILO.md` influence methodology, prompt design, isolation and evaluation only; no upstream template or runtime source file is copied. Any later direct reuse must preserve applicable copyright, license, attribution and modification notices.
+Generative Manim, Math-To-Manim and `SOL_5_6_SILO.md` influence methodology, prompt design, isolation and evaluation only; no upstream source file is copied. Any later direct reuse must preserve applicable copyright, license, attribution and modification notices.
 
 ---
 
@@ -2117,7 +2062,7 @@ The Phase 4.2 template pack is original EVS work. Generative Manim, Math-To-Mani
 * Projects are portable local folders and require no cloud backend.
 * Level 1 local process protection remains the first-client boundary; generated code is still treated as untrusted.
 * The code-to-preview loop remains the first essential runtime capability.
-* Phases 2A-4C, including Phase 4.2, deliver the offline artifact workspace, portable template library and charter rehearsal but no live AI provider, Codex process, provider credential, network ingestion or code-generation command.
+* Phases 2A-4C deliver the offline artifact workspace and charter rehearsal but no live AI provider, Codex process, provider credential, network ingestion or code-generation command.
 * Planning artifacts and approvals are provider-neutral product contracts.
 * The full eight-artifact chain is retained rather than collapsed into direct prompt-to-code generation.
 * Two mandatory approval gates separate educational correctness from production readiness.

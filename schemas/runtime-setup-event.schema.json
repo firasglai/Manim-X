@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/runtime-setup-event.schema.json",
+  "title": "Runtime setup event",
+  "description": "One progress event on runtime://setup-event. The stage set distinguishes engine installation from device probing, fallback provisioning, verification and the three terminal outcomes, so a failed probe, a cancellation and a failed fallback stay distinguishable from one another. percentage describes setup progress through those stages and never a measured GPU-job percentage.",
+  "type": "object",
+  "required": ["stage", "percentage", "message", "error", "components"],
+  "properties": {
+    "stage": {
+      "description": "probingDevice runs the install-time one-frame render; provisioningFallback is entered only after a device-probe failure. completed is emitted only once a verified selection has been persisted.",
+      "enum": [
+        "downloadingTools",
+        "installingPython",
+        "creatingEnvironment",
+        "installingPackages",
+        "verifying",
+        "probingDevice",
+        "provisioningFallback",
+        "completed",
+        "failed",
+        "cancelled"
+      ]
+    },
+    "percentage": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "message": { "type": "string" },
+    "error": {
+      "description": "Sanitized failure text. Host paths and secrets are redacted before this field is filled.",
+      "type": ["string", "null"],
+      "maxLength": 4000
+    },
+    "engineId": {
+      "description": "Which engine this stage is working on, so the stepper can name ManimGX while it installs and ManimCE while it provisions the fallback.",
+      "oneOf": [{ "enum": ["manimgx", "manim-ce"] }, { "type": "null" }]
+    },
+    "components": {
+      "description": "Which stepper rows this stage is working on, so the UI marks them installing rather than missing.",
+      "type": "array",
+      "items": {
+        "enum": ["python", "engine", "support", "checker", "ffmpeg", "latex", "agentCli"]
+      }
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": { "properties": { "stage": { "const": "cancelled" } }, "required": ["stage"] },
+      "then": {
+        "description": "Cancellation is terminal and activates nothing; it is never a device incompatibility.",
+        "properties": { "percentage": { "maximum": 99 } }
+      }
+    },
+    {
+      "if": { "properties": { "stage": { "const": "failed" } }, "required": ["stage"] },
+      "then": {
+        "description": "A failure names its cause and is never reported at completion.",
+        "required": ["error"],
+        "properties": {
+          "error": { "type": "string", "minLength": 1 },
+          "percentage": { "maximum": 99 }
+        }
+      }
+    }
+  ]
+}

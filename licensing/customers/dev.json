@@ -1,0 +1,9 @@
+{
+  "licenseId": "ECO-DEV",
+  "customer": "Firas Glai (development)",
+  "product": "ecoline-studio",
+  "seats": 1,
+  "renewDays": 365,
+  "offlineGraceDays": 30,
+  "notes": "Developer licence for testing installers locally. Never issued to a client."
+}

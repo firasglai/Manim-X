@@ -4,13 +4,14 @@ import {
   SkipBack, SkipForward, Volume2, Maximize, ZoomIn, ZoomOut, Scan,
 } from "lucide-react";
 import type { ExportResult, ProjectSoundtrack, SceneRecord, TransitionType } from "../types/project";
-import { advancePlayhead, buildSequenceLayout, snapOffset, type SequenceLayout } from "../sequence/layout";
+import { buildSequenceLayout, snapOffset, type SequenceLayout } from "../sequence/layout";
 import {
   DEFAULT_PX_PER_SECOND, buildRulerTicks, clampPxPerSecond, fitPxPerSecond,
   formatTimecode, pxToSeconds, secondsToPx,
 } from "../sequence/timelineScale";
 import { isDesktopRuntime, localMediaUrl } from "../services/tauriCommands";
-import { FinalVideoPreview } from "./FinalVideoPreview";
+import { SequencePreviewLoading } from "./SequencePreviewLoading";
+import { Button } from "./ui/button";
 
 interface Props {
   projectTitle: string;
@@ -21,6 +22,8 @@ interface Props {
   rendererBusy: boolean;
   sequencePreviewUrl: string | null;
   sequencePreviewBusy: boolean;
+  sequencePreviewProgress?: { stage: string | null; sceneIndex: number; totalScenes: number; percentage: number };
+  playRequest?: number;
   finalVideoUrl?: string | null;
   finalVideoResult?: ExportResult | null;
   onRevealExport?: () => void;
@@ -28,11 +31,11 @@ interface Props {
   onAttachSoundtrack: () => void;
   onClearSoundtrack: () => void;
   onOffsetChange: (offsetSeconds: number) => void;
-  onTransitionChange: (fromSceneId: string, transition: TransitionType) => void;
+  onTransitionChange: (fromSceneId: string, transition: TransitionType) => void | Promise<void>;
   onSlotStartChange: (sceneId: string, startSeconds: number) => void;
   onReorderScenes?: (sceneIds: string[]) => void;
   onPlayDisabled?: boolean;
-  onRenderPreview: () => void;
+  onRenderPreview: () => void | Promise<void>;
   onExport: () => void;
   onRenderScene: (sceneId: string) => void;
   onClose: () => void;
@@ -48,6 +51,7 @@ const transitions: Array<{ id: TransitionType; label: string }> = [
 ];
 
 export function SequenceWorkspace(props: Props) {
+  const { onPlaybackError, onRenderPreview } = props;
   const ordered = useMemo(
     () => [...props.scenes].sort((left, right) => left.order - right.order),
     [props.scenes],
@@ -66,15 +70,22 @@ export function SequenceWorkspace(props: Props) {
     [ordered, props.soundtrack],
   );
   const videoRef = useRef<HTMLVideoElement>(null);
-  const audioRef = useRef<HTMLAudioElement>(null);
   const waveformRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
-  const mediaSync = useRef({ sceneId: null as string | null, videoPlaying: false, audioPlaying: false });
   const seenExportId = useRef<{ ready: boolean; id: string | null }>({ ready: false, id: null });
-  const [playing, setPlaying] = useState(false);
+  const [playing, setPlaying] = useState(Boolean(props.playRequest));
+  const wantsPlayback = useRef(Boolean(props.playRequest));
+  const setPlayback = (value: boolean) => { wantsPlayback.current = value; setPlaying(value); };
+  const [readySource, setReadySource] = useState<string | null>(null);
+  const [failedSource, setFailedSource] = useState<string | null>(null);
+  const requestedInitialPreview = useRef(false);
+  const [initialPending, setInitialPending] = useState(!props.sequencePreviewUrl);
+  const pendingSeek = useRef(0);
+  const playbackError = useRef(onPlaybackError);
+  useEffect(() => { playbackError.current = onPlaybackError; }, [onPlaybackError]);
   const [playhead, setPlayhead] = useState(0);
   const [showFinalVideo, setShowFinalVideo] = useState(false);
   const [selectedJoin, setSelectedJoin] = useState<number | null>(null);
@@ -82,15 +93,24 @@ export function SequenceWorkspace(props: Props) {
   const [pxPerSecond, setPxPerSecondState] = useState(DEFAULT_PX_PER_SECOND);
   const [zoomMode, setZoomMode] = useState<"fit" | "custom">("fit");
   const [volume, setVolume] = useState(1);
+  const [transitionPending, setTransitionPending] = useState(false);
+  const previewLoading = initialPending || transitionPending || props.sequencePreviewBusy;
   const drag = useRef<{ originX: number; originOffset: number } | null>(null);
   const reorder = useRef<{ sceneId: string; index: number; originX: number; moved: boolean } | null>(null);
   const suppressSeekClick = useRef(false);
   const [dragBlock, setDragBlock] = useState<{ sceneId: string; dx: number; targetIndex: number } | null>(null);
   const finalVideoReady = Boolean(props.finalVideoUrl && props.finalVideoResult);
-  const audioUrl = props.rootPath && props.soundtrack
-    ? localMediaUrl(`${props.rootPath}\\${props.soundtrack.relativePath.replaceAll("/", "\\")}`, props.soundtrack.contentHash)
-    : null;
-  const rendererLocked = Boolean(props.onPlayDisabled) || props.rendererBusy || !props.rendererReady || props.sequencePreviewBusy;
+  const showingFinal = Boolean(showFinalVideo && finalVideoReady);
+  const source = showingFinal ? props.finalVideoUrl! : props.sequencePreviewUrl;
+  const mediaReady = Boolean(source && readySource === source);
+  const sourceFailed = Boolean(source && failedSource === source);
+  const seekTo = (seconds: number) => {
+    const next = Math.max(0, Math.min(layout.durationSeconds, seconds));
+    pendingSeek.current = next;
+    setPlayhead(next);
+    if (videoRef.current && mediaReady) videoRef.current.currentTime = next;
+  };
+  const rendererLocked = Boolean(props.onPlayDisabled) || props.rendererBusy || !props.rendererReady || previewLoading;
   const exportBlocked = rendererLocked || (layout.overshoot && (props.soundtrack?.coveragePolicy ?? "block") === "block");
 
   const setPxPerSecond = (updater: (current: number) => number) => {
@@ -110,19 +130,13 @@ export function SequenceWorkspace(props: Props) {
     return () => observer.disconnect();
   }, [zoomMode, layout.durationSeconds]);
 
-  // The stage swaps between the live player, the rendered stitch and the export player, so the
-  // volume has to be re-applied whenever a new media element mounts, not only when it changes.
   useEffect(() => {
-    if (videoRef.current) videoRef.current.volume = volume;
-    if (audioRef.current) audioRef.current.volume = volume;
-  }, [volume, audioUrl, showFinalVideo, props.sequencePreviewUrl]);
-
-  useEffect(() => {
-    if (!audioUrl || !isDesktopRuntime()) { setPeaks(null); return; }
+    if (!props.rootPath || !props.soundtrack || !isDesktopRuntime()) { setPeaks(null); return; }
+    const soundtrack = props.soundtrack;
     let cancelled = false;
     void (async () => {
       try {
-        const response = await fetch(audioUrl);
+        const response = await fetch(localMediaUrl(`${props.rootPath}/${soundtrack.relativePath}`, soundtrack.contentHash));
         const buffer = await response.arrayBuffer();
         const context = new AudioContext();
         const decoded = await context.decodeAudioData(buffer.slice(0));
@@ -144,7 +158,7 @@ export function SequenceWorkspace(props: Props) {
       }
     })();
     return () => { cancelled = true; };
-  }, [audioUrl]);
+  }, [props.rootPath, props.soundtrack]);
 
   useEffect(() => {
     const canvas = waveformRef.current;
@@ -179,91 +193,82 @@ export function SequenceWorkspace(props: Props) {
       seenExportId.current = { ready: true, id: exportId };
       return;
     }
-    if (exportId && exportId !== seenExportId.current.id) setShowFinalVideo(true);
+    if (exportId && exportId !== seenExportId.current.id) {
+      wantsPlayback.current = false;
+      setPlaying(false);
+      setShowFinalVideo(true);
+    }
     seenExportId.current.id = exportId;
   }, [props.finalVideoResult?.exportId]);
 
+  // Entering Sequence prepares its video immediately, even for cut-only projects.
+  // One attempt per entry prevents failed jobs from causing an automatic retry loop.
   useEffect(() => {
-    if (!playing || showFinalVideo) return;
-    let frame = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      const elapsed = (now - last) / 1000;
-      last = now;
-      setPlayhead((current) => {
-        const { next, ended } = advancePlayhead(current, elapsed, layout.durationSeconds);
-        if (ended) setPlaying(false);
-        return next;
-      });
-      frame = window.requestAnimationFrame(tick);
-    };
-    frame = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(frame);
-  }, [playing, showFinalVideo, layout.durationSeconds]);
-
-  useEffect(() => {
-    if (showFinalVideo) {
-      const video = videoRef.current;
-      const audio = audioRef.current;
-      try { video?.pause(); } catch { /* jsdom */ }
-      try { audio?.pause(); } catch { /* jsdom */ }
-      mediaSync.current.videoPlaying = false;
-      mediaSync.current.audioPlaying = false;
+    if (!ordered.length) { setInitialPending(false); return; }
+    if (props.sequencePreviewUrl || props.sequencePreviewBusy) {
+      requestedInitialPreview.current = true;
+      setInitialPending(false);
       return;
     }
+    if (requestedInitialPreview.current || !props.rendererReady || props.rendererBusy || props.onPlayDisabled || !ordered.length) return;
+    requestedInitialPreview.current = true;
+    void (async () => {
+      try { await onRenderPreview(); }
+      catch (error) { onPlaybackError?.(String(error)); }
+      finally { setInitialPending(false); }
+    })();
+  }, [props.sequencePreviewUrl, props.sequencePreviewBusy, props.rendererReady, props.rendererBusy, props.onPlayDisabled, onRenderPreview, ordered.length, onPlaybackError]);
+
+  useEffect(() => {
+    if (props.playRequest) {
+      wantsPlayback.current = true;
+      setPlaying(true);
+    }
+  }, [props.playRequest]);
+
+  useEffect(() => {
+    if (!source && !previewLoading) {
+      wantsPlayback.current = false;
+      setPlaying(false);
+    }
+  }, [source, previewLoading]);
+
+  // Media time updates never seek or change the requested play/pause state.
+  // A late play() settlement must not undo a newer Pause command.
+  useEffect(() => {
     const video = videoRef.current;
-    const audio = audioRef.current;
-    const block = layout.blocks.find((item) => playhead >= item.startSeconds && playhead < item.endSeconds) ?? layout.blocks[layout.blocks.length - 1];
-    if (video && block) {
-      const local = playhead - block.startSeconds;
-      const src = scenePreviewUrl(props.rootPath, ordered.find((scene) => scene.id === block.sceneId) ?? null);
-      const sceneChanged = Boolean(src) && video.dataset.sceneId !== block.sceneId;
-      if (src && sceneChanged) {
-        video.src = src;
-        video.dataset.sceneId = block.sceneId;
-        mediaSync.current.sceneId = block.sceneId;
-        mediaSync.current.videoPlaying = false;
-      }
-      if (src && local <= block.clipDurationSeconds) {
-        if (sceneChanged || Math.abs((video.currentTime || 0) - local) > 0.12) video.currentTime = Math.max(0, local);
-        if (playing) {
-          if (!mediaSync.current.videoPlaying) {
-            void video.play().catch(() => undefined);
-            mediaSync.current.videoPlaying = true;
-          }
-        } else if (mediaSync.current.videoPlaying) {
-          try { video.pause(); } catch { /* jsdom */ }
-          mediaSync.current.videoPlaying = false;
-        }
-      } else {
-        if (mediaSync.current.videoPlaying) {
-          try { video.pause(); } catch { /* jsdom */ }
-          mediaSync.current.videoPlaying = false;
-        }
-        if (block.clipDurationSeconds > 0) video.currentTime = Math.max(0, block.clipDurationSeconds - 0.04);
-      }
+    if (!video) return;
+    if (!playing || previewLoading || !mediaReady) { video.pause(); return; }
+    let stale = false;
+    void video.play().then(() => {
+      if (!wantsPlayback.current || videoRef.current !== video) video.pause();
+    }).catch((error: unknown) => {
+      if (stale || !wantsPlayback.current) return;
+      wantsPlayback.current = false;
+      setPlaying(false);
+      if (!(error instanceof DOMException && error.name === "AbortError")) playbackError.current?.("The video could not be played. Press Play to try again.");
+    });
+    return () => { stale = true; video.pause(); };
+  }, [playing, previewLoading, mediaReady, source]);
+
+  useEffect(() => { if (videoRef.current) videoRef.current.volume = volume; }, [volume, source]);
+
+  const selectTransition = async (index: number, transition: TransitionType) => {
+    const block = layout.blocks[index];
+    setSelectedJoin(null);
+    if (!block || rendererLocked || block.transitionOut === transition) return;
+    setTransitionPending(true);
+    setShowFinalVideo(false);
+    setPlayback(false);
+    try {
+      await props.onTransitionChange(block.sceneId, transition);
+      await onRenderPreview();
+    } catch (error) {
+      onPlaybackError?.(`Could not update the transition preview: ${String(error)}`);
+    } finally {
+      setTransitionPending(false);
     }
-    if (audio && props.soundtrack) {
-      const audioTime = playhead - props.soundtrack.offsetSeconds;
-      if (audioTime < 0 || audioTime > props.soundtrack.durationSeconds) {
-        if (mediaSync.current.audioPlaying) {
-          try { audio.pause(); } catch { /* jsdom */ }
-          mediaSync.current.audioPlaying = false;
-        }
-      } else {
-        if (Math.abs((audio.currentTime || 0) - audioTime) > 0.12) audio.currentTime = audioTime;
-        if (playing) {
-          if (!mediaSync.current.audioPlaying) {
-            void audio.play().catch(() => undefined);
-            mediaSync.current.audioPlaying = true;
-          }
-        } else if (mediaSync.current.audioPlaying) {
-          try { audio.pause(); } catch { /* jsdom */ }
-          mediaSync.current.audioPlaying = false;
-        }
-      }
-    }
-  }, [playhead, playing, showFinalVideo, layout.blocks, ordered, props.rootPath, props.soundtrack]);
+  };
 
   const onClipPointer = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!props.soundtrack) return;
@@ -290,7 +295,7 @@ export function SequenceWorkspace(props: Props) {
     const rect = scroll.getBoundingClientRect();
     const seek = (clientX: number) => {
       const seconds = pxToSeconds(clientX - rect.left, pxPerSecond);
-      setPlayhead(Math.min(layout.durationSeconds, Math.max(0, seconds)));
+      seekTo(seconds);
     };
     seek(event.clientX);
     const onMove = (pointer: PointerEvent) => seek(pointer.clientX);
@@ -361,16 +366,15 @@ export function SequenceWorkspace(props: Props) {
   }, []);
 
   const togglePlay = () => {
-    if (showFinalVideo) {
-      setShowFinalVideo(false);
-      setPlaying(true);
-      return;
+    if (playhead >= layout.durationSeconds) seekTo(0);
+    if (!source) {
+      setInitialPending(true);
+      void Promise.resolve(onRenderPreview()).catch((error: unknown) => onPlaybackError?.(String(error))).finally(() => setInitialPending(false));
     }
-    setPlaying((value) => !value);
+    setPlayback(!wantsPlayback.current);
   };
 
-  const playLabel = playing && !showFinalVideo ? "Pause sequence" : "Play sequence";
-  const showingFinal = Boolean(showFinalVideo && finalVideoReady && props.finalVideoResult && props.finalVideoUrl);
+  const playLabel = playing ? "Pause sequence" : "Play sequence";
   const ticks = useMemo(() => buildRulerTicks(layout.durationSeconds, pxPerSecond), [layout.durationSeconds, pxPerSecond]);
   const dropIndicatorSeconds = useMemo(() => {
     if (!dragBlock) return null;
@@ -385,29 +389,45 @@ export function SequenceWorkspace(props: Props) {
     <header className="templates-heading sequence-heading">
       <div><span>Whole-project audition</span><h2>{props.projectTitle} <small>Sequence</small></h2></div>
       <div className="templates-heading-actions sequence-heading-actions">
-        <button type="button" aria-label="Render sequence preview" disabled={rendererLocked} onClick={() => { setShowFinalVideo(false); props.onRenderPreview(); }}><Clapperboard size={15}/><span>{props.sequencePreviewBusy ? "Rendering…" : "Render preview"}</span></button>
-        <button type="button" aria-label="Show final video" aria-pressed={showingFinal} disabled={!finalVideoReady} onClick={() => {
+        <button type="button" aria-label="Render sequence preview" disabled={rendererLocked} onClick={() => { setShowFinalVideo(false); onRenderPreview(); }}><Clapperboard size={15}/><span>{props.sequencePreviewBusy ? "Rendering…" : "Render preview"}</span></button>
+        <button type="button" aria-label="Show final video" aria-pressed={showingFinal} disabled={!finalVideoReady || previewLoading} onClick={() => {
           if (!finalVideoReady) return;
-          setPlaying(false);
+          setPlayback(false);
           setShowFinalVideo((value) => !value);
         }}><Film size={15}/><span>Final video</span></button>
+        {showingFinal && props.onRevealExport && <button type="button" onClick={props.onRevealExport}>Show in folder</button>}
         <button type="button" aria-label="Export final video" disabled={exportBlocked} onClick={props.onExport}><Download size={15}/><span>Export</span></button>
         <button type="button" aria-label="Close Sequence" onClick={props.onClose}><X size={16}/></button>
       </div>
     </header>
 
-    <div className={`sequence-player${showingFinal ? " is-final" : ""}`} ref={stageRef}>
-      {showingFinal && props.finalVideoResult && props.finalVideoUrl
-        ? <FinalVideoPreview result={props.finalVideoResult} videoUrl={props.finalVideoUrl} onPlaybackError={props.onPlaybackError ?? (() => undefined)} onReveal={props.onRevealExport}/>
-        : props.sequencePreviewUrl ? <video src={props.sequencePreviewUrl} controls playsInline /> : <video ref={videoRef} playsInline />}
-      {audioUrl && <audio ref={audioRef} src={audioUrl} preload="metadata" />}
-      {!showingFinal && !props.sequencePreviewUrl && layout.blocks.some((block) => !block.hasPreview) && <p className="sequence-gap-note">Missing scene previews play as gaps. Render those scenes at 480p before judging the join.</p>}
+    <div className="sequence-player" ref={stageRef}>
+      {(previewLoading || (source && !mediaReady && !sourceFailed)) && <SequencePreviewLoading progress={props.sequencePreviewProgress} loadingVideo={!previewLoading} />}
+      {!previewLoading && source && !sourceFailed && <video key={source} ref={videoRef} src={source} playsInline preload="auto"
+        aria-label={showingFinal ? "Final project video" : "Sequence video"}
+        style={{ visibility: mediaReady ? "visible" : "hidden" }}
+        onLoadedMetadata={(event) => {
+          event.currentTarget.currentTime = pendingSeek.current;
+          event.currentTarget.volume = volume;
+        }}
+        onLoadedData={() => setReadySource(source)}
+        onTimeUpdate={(event) => {
+          if (!event.currentTarget.seeking && wantsPlayback.current) setPlayhead(event.currentTarget.currentTime);
+        }}
+        onPlay={(event) => { if (!wantsPlayback.current || videoRef.current !== event.currentTarget) event.currentTarget.pause(); }}
+        onEnded={() => { setPlayback(false); setPlayhead(layout.durationSeconds); }}
+        onError={() => { setPlayback(false); setFailedSource(source); onPlaybackError?.("The video could not be loaded. Render the preview again."); }}
+      />}
+      {!previewLoading && (!source || sourceFailed) && <div data-evs-theme="dark" className="sequence-preview-empty">
+        <p>Preview unavailable. Prepare it again to view your sequence.</p>
+        <Button disabled={rendererLocked} onClick={() => { setShowFinalVideo(false); setFailedSource(null); setInitialPending(true); void Promise.resolve(onRenderPreview()).catch((error: unknown) => onPlaybackError?.(String(error))).finally(() => setInitialPending(false)); }}>Retry preview</Button>
+      </div>}
     </div>
 
     <div className="sequence-transport">
-      <button type="button" aria-label={playLabel} disabled={rendererLocked} onClick={togglePlay}>{playing && !showFinalVideo ? <Pause size={15}/> : <Play size={15}/>}</button>
-      <button type="button" aria-label="Step back 1 second" onClick={() => setPlayhead((value) => Math.max(0, value - 1))}><SkipBack size={14}/></button>
-      <button type="button" aria-label="Step forward 1 second" onClick={() => setPlayhead((value) => Math.min(layout.durationSeconds, value + 1))}><SkipForward size={14}/></button>
+      <button type="button" aria-label={playLabel} disabled={rendererLocked} onClick={togglePlay}>{playing ? <Pause size={15}/> : <Play size={15}/>}</button>
+      <button type="button" aria-label="Step back 1 second" onClick={() => seekTo(playhead - 1)}><SkipBack size={14}/></button>
+      <button type="button" aria-label="Step forward 1 second" onClick={() => seekTo(playhead + 1)}><SkipForward size={14}/></button>
       <span className="sequence-timecode">{formatTimecode(playhead)} / {formatTimecode(layout.durationSeconds)}</span>
       <input
         type="range"
@@ -417,7 +437,7 @@ export function SequenceWorkspace(props: Props) {
         max={Math.max(layout.durationSeconds, 0.001)}
         step={0.01}
         value={playhead}
-        onChange={(event) => setPlayhead(Number(event.target.value))}
+        onChange={(event) => seekTo(Number(event.target.value))}
       />
       <Volume2 size={14}/>
       <input
@@ -476,7 +496,7 @@ export function SequenceWorkspace(props: Props) {
                 onPointerDown={(event) => onBlockPointerDown(event, block.sceneId, index)}
                 onClick={() => {
                   if (suppressSeekClick.current) { suppressSeekClick.current = false; return; }
-                  setPlayhead(block.startSeconds);
+                  seekTo(block.startSeconds);
                 }}
               >
                 <strong>{block.title}</strong>
@@ -517,7 +537,7 @@ export function SequenceWorkspace(props: Props) {
 
     <div className="sequence-timeline-toolbar">
       {selectedJoin != null && layout.blocks[selectedJoin] && <div className="sequence-join-menu" role="group" aria-label="Transition type">
-        {transitions.map((item) => <button type="button" key={item.id} className={layout.blocks[selectedJoin].transitionOut === item.id ? "is-active" : ""} onClick={() => { props.onTransitionChange(layout.blocks[selectedJoin].sceneId, item.id); setSelectedJoin(null); }}><Scissors size={12}/>{item.label}</button>)}
+        {transitions.map((item) => <button type="button" key={item.id} disabled={rendererLocked} className={layout.blocks[selectedJoin].transitionOut === item.id ? "is-active" : ""} onClick={() => void selectTransition(selectedJoin, item.id)}><Scissors size={12}/>{item.label}</button>)}
       </div>}
       <button type="button" aria-label="Zoom out" onClick={() => setPxPerSecond((current) => current / 1.25)}><ZoomOut size={14}/></button>
       <button type="button" aria-label="Fit timeline to width" aria-pressed={zoomMode === "fit"} onClick={() => setZoomMode("fit")}><Scan size={14}/></button>
@@ -535,11 +555,6 @@ export function SequenceWorkspace(props: Props) {
       </div>}
     </div>
   </section>;
-}
-
-function scenePreviewUrl(rootPath: string | null, scene: SceneRecord | null): string | null {
-  if (!rootPath || !scene?.previewPath) return null;
-  return localMediaUrl(`${rootPath}\\${scene.previewPath.replaceAll("/", "\\")}`, scene.lastRenderHash);
 }
 
 export function sequenceLayoutForTest(scenes: SceneRecord[], soundtrack: ProjectSoundtrack | null): SequenceLayout {

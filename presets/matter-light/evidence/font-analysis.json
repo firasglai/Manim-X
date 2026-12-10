@@ -1,0 +1,106 @@
+{
+  "text": "Changement d'état",
+  "crop": [
+    100,
+    350,
+    1800,
+    700
+  ],
+  "method": "Binary glyph IoU after independent x/y normalization; indicative only, not font identification or pixel equivalence.",
+  "referenceInkBox": [
+    924,
+    107
+  ],
+  "candidates": [
+    {
+      "file": "timesbd.ttf",
+      "family": [
+        "Times New Roman",
+        "Bold"
+      ],
+      "normalizedMaskIoU": 0.7976,
+      "nativeAspect": 9.049
+    },
+    {
+      "file": "timesbi.ttf",
+      "family": [
+        "Times New Roman",
+        "Bold Italic"
+      ],
+      "normalizedMaskIoU": 0.4929,
+      "nativeAspect": 8.6923
+    },
+    {
+      "file": "arialbd.ttf",
+      "family": [
+        "Arial",
+        "Bold"
+      ],
+      "normalizedMaskIoU": 0.4691,
+      "nativeAspect": 9.4305
+    },
+    {
+      "file": "times.ttf",
+      "family": [
+        "Times New Roman",
+        "Regular"
+      ],
+      "normalizedMaskIoU": 0.4373,
+      "nativeAspect": 8.1448
+    },
+    {
+      "file": "georgiab.ttf",
+      "family": [
+        "Georgia",
+        "Bold"
+      ],
+      "normalizedMaskIoU": 0.4329,
+      "nativeAspect": 9.8462
+    },
+    {
+      "file": "georgia.ttf",
+      "family": [
+        "Georgia",
+        "Regular"
+      ],
+      "normalizedMaskIoU": 0.3867,
+      "nativeAspect": 8.4808
+    },
+    {
+      "file": "timesi.ttf",
+      "family": [
+        "Times New Roman",
+        "Italic"
+      ],
+      "normalizedMaskIoU": 0.3862,
+      "nativeAspect": 8.2414
+    },
+    {
+      "file": "calibrib.ttf",
+      "family": [
+        "Calibri",
+        "Bold"
+      ],
+      "normalizedMaskIoU": 0.3474,
+      "nativeAspect": 9.0935
+    },
+    {
+      "file": "cambriab.ttf",
+      "family": [
+        "Cambria",
+        "Bold"
+      ],
+      "normalizedMaskIoU": 0.3191,
+      "nativeAspect": 9.1467
+    },
+    {
+      "file": "georgiai.ttf",
+      "family": [
+        "Georgia",
+        "Italic"
+      ],
+      "normalizedMaskIoU": 0.3186,
+      "nativeAspect": 8.6667
+    }
+  ]
+}

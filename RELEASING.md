@@ -45,7 +45,7 @@ Do not tag a version until every box is checked. These are not formalities — s
 
 - [x] **The renderer directory resolves at runtime, not compile time.**
       `tauri.conf.json` bundles `renderer/renderer_agent`,
-      `renderer/pyproject.toml`, `renderer/scripts`, `charters/`, `schemas/`
+      `renderer/pyproject.toml`, `charters/`, `schemas/`
       and `examples/` as Tauri resources, preserving the repository layout so
       the agent's own `parents[3]` root resolution keeps working unchanged.
       `agent_manager.rs::resolve_renderer_directory()` prefers
@@ -342,7 +342,7 @@ Wired and active. What exists:
 | --- | --- |
 | Signing keypair | Private key in the `TAURI_SIGNING_PRIVATE_KEY` secret; public key in `plugins.updater.pubkey` |
 | Signed artifacts | `bundle.createUpdaterArtifacts: true` makes the bundler emit a `.sig` beside each installer |
-| Manifest | The **Write updater manifest** workflow step builds `latest.json` from the installer and its `.sig` |
+| Manifest | The `publish` job's **Write updater manifest** step builds one `latest.json` after every matrix build finishes, with a `windows-x86_64` entry (the NSIS installer and its `.sig`) and a `darwin-x86_64` entry (the `.app.tar.gz` and its `.sig`); a missing signature on either platform fails the run (Decision 0054) |
 | Endpoint | `https://github.com/firasglai/Manim-X-releases/releases/latest/download/latest.json` |
 | Client | `useAppUpdate` checks on launch; `UpdateBanner` offers "Install and restart" |
 

@@ -298,7 +298,7 @@ function SceneSpecView({ content, includePlanTables }: { content: Record<string,
       <h4>Acceptance checks</h4>
       <ul className="plan-list plan-check-list">{checks.map((item) => <li key={item}>{item}</li>)}</ul>
     </section>}
-    {resources && <p className="plan-muted">Manim {asString(resources.manimVersion, "—")} / LaTeX {resources.requiresLatex ? "required" : "not required"}</p>}
+    {resources && <p className="plan-muted">Engine {asString(resources.manimVersion, "—")} / LaTeX {resources.requiresLatex ? "required" : "not required"}</p>}
   </div>;
 }
 

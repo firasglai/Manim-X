@@ -26,7 +26,7 @@ The reliable manual production path through Phase 6 is implemented, and a real o
 | Dependencies | FR-050-052, FR-098 | Implemented locally; automatically verified | Python/Manim/FFmpeg/LaTeX status and rendering readiness contracts are tested; the optional Physics capability detects and imports `manim-physics` 0.4.0 | Reconfirm the dependency screen and Physics capability in the rebuilt current desktop binary; resolve plugin packaging/license and upstream-version metadata before redistribution |
 | Typed planning and charters | FR-060-069; CH-01-06 | Implemented except FR-061 JSON editing; conversational Plan mode covers draft updates | 29 schemas, immutable revisions, gates, staleness, six charters, interview-first Plan mode, typed read-only plan inspectors and current Python/Rust suites | Direct JSON artifact editing remains out of scope per Decision 0022 |
 | Single-scene planning/code/repair | FR-070-079, FR-099 | Implemented locally; automatically verified; latest live acceptance pending | Task schema v3, `phase5-v10-output-language`, task-safe failed-planning retry, `phase7-v7-output-language`, immutable follow-up lineage, transactional proposal quota, failure fingerprints/history, duplicate rejection, diff review and atomic acceptance are tested | Refresh the live evaluation suite/baseline from v3 to v10; run native English/French Create, code-only Modify, review/render/repair and process-interruption scenarios |
-| Project AI Chat, navigation and Preview visibility | FR-080-082, FR-092-095, FR-099 | Implemented locally; automatically verified; FR-095 visual timeline deviation recorded and amended by Decision 0024; FR-071 chat-diff presentation recorded | The frontend suite covers collapsible folder rows, Plan mode interview questions as selectable chat answers on the same task, compact educational/production review cards with typed artifact inspectors and collapsed technical JSON, active-project chats ordered newest-created-first, long-title ellipsis, compact recoverable trash actions for scene and draft chats, active-task deletion guards, removal of the temporary sidebar wordmark, sanitized live reasoning summaries, scene-session-inferred Modify, category/language/timer plan options, synchronized scene/Preview/code selection, model/effort controls, Ctrl+B/button sidebar toggling and both Preview toggle paths. Chat keeps proposal summary and accept/reject without embedding Manim source; the right-hand panel shows proposed source during review. The screenshot-matched shell and Parameters modal passed browser QA. Project-row Play opens the Sequence page. | Run current-head English/French language selection, Plan mode interview, project-switch, folder-state, sidebar scene/draft deletion and fallback, scene-history follow-up, two-gate, cancellation and independent sidebar/Preview toggle scenarios natively; retain Decision 0014 for the edit shell; native-accept Decision 0024’s sequence page; resolve or retain Decision 0020 before release acceptance. |
+| Project AI Chat, navigation and Preview visibility | FR-080-082, FR-092-095, FR-099 | Implemented locally; automatically verified; FR-095 visual timeline deviation recorded and amended by Decision 0024; FR-071 chat-diff presentation recorded | The frontend suite covers collapsible folder rows, Plan mode interview questions as selectable chat answers on the same task, shadcn-styled educational/production review cards (Card/Badge/Table/Collapsible) with typed artifact inspectors and collapsed technical JSON, active-project chats ordered newest-created-first, long-title ellipsis, compact recoverable trash actions for scene and draft chats, active-task deletion guards, removal of the temporary sidebar wordmark, sanitized live reasoning summaries, scene-session-inferred Modify, category/language/timer plan options, synchronized scene/Preview/code selection, model/effort controls, Ctrl+B/button sidebar toggling and both Preview toggle paths. Chat keeps proposal summary and accept/reject without embedding Manim source; the right-hand panel shows proposed source during review. The screenshot-matched shell and Parameters modal passed browser QA. Project-row Play opens the Sequence page. | Run current-head English/French language selection, Plan mode interview, project-switch, folder-state, sidebar scene/draft deletion and fallback, scene-history follow-up, two-gate, cancellation and independent sidebar/Preview toggle scenarios natively; retain Decision 0014 for the edit shell; native-accept Decision 0024’s sequence page; resolve or retain Decision 0020 before release acceptance. |
 | Project theme and phased scenes | FR-083-088 | Implemented locally; automatically verified | Schema v3, bootstrap/reuse, Settings revisions, lineage, reuse-mode educational style binding, production artifact-set validation, phased resources, export acknowledgement and Manim pin tests pass | Run native bootstrap, reuse, revise, one-scene update and acknowledged-export scenarios |
 | Branded visual language and Physics scenes | FR-083-087, FR-089-091, FR-096-098; RE-06-08, RE-10-11 | Implemented locally; automatically verified; live/native acceptance pending | Eight typography roles, semantic color tokens, shape/stroke hierarchy, composition layers, motion recipes, object lifecycles and Physics-only runtime capability gating pass schema, Python, Rust and frontend checks; a real `Charge`/`ElectricField` render passes | Run current-prompt and native visual-quality acceptance; do not redistribute the optional plugin until its license and declared Manim compatibility are resolved |
 | Conversational scene follow-ups | FR-070-081, FR-092, FR-095; RE-06/10 | Implemented locally; automatically verified; live/native acceptance pending | Decision 0017; completed generated scenes create independent code-follow-up tasks with parent/planning-source lineage, direct Phase 7 composition, chronological chat history and unchanged diff/render/repair controls | Run the exact title-change scenario with the live composer and rebuilt desktop, then verify one eligible failed follow-up repair |
@@ -42,14 +42,14 @@ The reliable manual production path through Phase 6 is implemented, and a real o
 ### Open contract and recovery gaps
 
 1. **FR-061 — conversational draft updates:** task artifacts are inspectable as typed review sections. Decision 0022 still forbids a JSON editor; Plan-mode interview answers and one waiting-gate revise round regenerate the affected suffix. Technical JSON remains a collapsed fallback.
-2. **Latest prompt evaluation — pending:** retained opt-in live generator results and baselines target `phase5-v3-single-scene`; the current generator prompt is `phase5-v11-plan-mode`. The v3 results remain historical evidence only.
+2. **Latest prompt evaluation — pending:** retained opt-in live generator results and baselines target `phase5-v3-single-scene`; the current generator prompt is `phase5-v12-project-plan`. The v3 results remain historical evidence only.
 3. **Current native binary — not rebuilt:** on 2026-08-09 the Tauri build completed the frontend build and compiled the Rust library, then failed to replace `target/debug/educational-video-studio.exe` because that executable was running and locked. Its timestamp predates the v7 LaTeX retrieval increment.
 4. **Consolidated native acceptance — pending:** the latest combined 7.2/7.3/7.3.1/7.4/7.5/7.6 checkout has not passed one end-to-end desktop matrix covering project switching, folder expansion, Ctrl+B, scene-history/timeline synchronization, three-scene playback, model/effort selection, both approvals, Create/Modify, diff acceptance/rejection, eligible repair, theme revision/export acknowledgement and both global references.
 5. **Optional Physics packaging — pending:** local probing and a real render prove `manim-physics` 0.4.0 can run with the application's ManimCE 0.20.1 environment, but the plugin metadata declares Manim `~0.18.0` and the reviewed package/repository exposes no distribution license. The installer therefore remains an explicit local developer action and the plugin is not bundled or redistributed.
 
 ### Recommended next work, in order
 
-1. Close the running debug application, rebuild the current Tauri executable and confirm it contains `phase5-v11-plan-mode` and `phase7-v7-output-language`.
+1. Close the running debug application, rebuild the current Tauri executable and confirm it contains `phase5-v12-project-plan` and `phase7-v7-output-language`.
 2. Refresh the evaluation suite and baseline for v9, then run the opt-in live LaTeX educational/production smoke with retained prompt, model, reasoning-effort and evidence identifiers.
 3. Execute the consolidated native acceptance matrix, including attach → evidence → approvals → proposal → preview, and record each scenario independently; do not collapse automated passes into native acceptance.
 4. Keep Decision 0022: do not add a JSON artifact editor; treat Plan-mode answers as the draft-update path.
@@ -87,7 +87,7 @@ Typed educational and production plan inspection implemented locally on 2026-08-
 Agent pipeline map added on 2026-08-17:
 
 - Extracted the six specialist charters, Phase 7 composer, Plan-mode interview, Visual QA critic and live prompt versions into [`agent-pipeline.md`](agent-pipeline.md). The file is a working enhancement map, not a second PRD: charter Markdown, prompt-template versions and schemas remain the change layers.
-- Current frozen versions recorded there: `phase5-v11-plan-mode`, `phase7-v10-pinned-follow-up`, `visual-qa-v2-exact-moment`. The live eval suite remaining on `phase5-v3-single-scene` is called out as historical.
+- Current frozen versions recorded there: `phase5-v12-project-plan`, `phase7-v10-pinned-follow-up`, `visual-qa-v2-exact-moment`. The live eval suite remaining on `phase5-v3-single-scene` is called out as historical.
 - Affected: CH-01–06, FR-060–074, FR-081, FR-092–093, FR-099–107, Section 22, NFR-09–11. No runtime, schema or charter wording change.
 - Linked from [`architecture.md`](architecture.md), [`charters/README.md`](../charters/README.md) and the Section 11 repository tree in [`prd.md`](prd.md).
 
@@ -174,7 +174,7 @@ Focused all-saved-chat trash verification collected on 2026-08-13:
 | 4.1. Synchronized scene timeline and preview playback | Phase 4.1; Sections 8.3, 8.4, 8.6, 9.5; FR-015, FR-030, FR-035, FR-037-039; NFR-02, NFR-05, NFR-08 | Implemented locally | Lint/type-check/build passed; 18 frontend tests and 43 Python tests passed with 1 opt-in render skipped | One Preview video is authoritative; scene selection, global/local seeking and both Play controls share playback state. Three-rendered-scene interactive desktop QA remains pending. |
 | 4.2. Portable project template library | Phase 4.2; TPL-01-09; FR-001-005, FR-010, FR-015, FR-020-025; RE-07-08, RE-11; NFR-04-05, NFR-07-11 | Implemented locally | 18 Rust tests, 21 frontend tests, 53 Python tests with 2 opt-in tests skipped, plus the 2-template Manim release matrix passed | Original EVS pack is copied per project; listing/preview do not execute source; no Codex, network, provider or AI generation path |
 | 4C. Offline specialist charter rehearsal | Phase 4C; CH-01-06; FR-060-069; NFR-05, NFR-09-11 | Implemented locally | Six hashed charters, 12 frozen JSONL cases, deterministic passing report with `modelCalls: 0`, and focused Python tests | Contract/evaluation rehearsal only; semantic quality and live Codex/Sol remain deferred |
-| 5. AI educational planning | Phase 5; Section 22; FR-060-069, FR-099; CH-01-06; NFR-02, NFR-05-11 | Implemented locally; historical live smoke passed | Schema-bound Sol adapter, explicit-session checkpoints, immutable persistence, English/French task output language, non-destructive scene apply, YAML eval suite and focused Python/Rust/frontend verification | Historical v2/v3 gpt-5.6-sol smoke cases passed; the current `phase5-v11-plan-mode` prompt still needs refreshed live evidence and in-app acceptance |
+| 5. AI educational planning | Phase 5; Section 22; FR-060-069, FR-099; CH-01-06; NFR-02, NFR-05-11 | Implemented locally; historical live smoke passed | Schema-bound Sol adapter, explicit-session checkpoints, immutable persistence, English/French task output language, non-destructive scene apply, YAML eval suite and focused Python/Rust/frontend verification | Historical v2/v3 gpt-5.6-sol smoke cases passed; the current `phase5-v12-project-plan` prompt still needs refreshed live evidence and in-app acceptance |
 | 5A.1. Local LaTeX lexical retrieval | Section 22.5; LTX-01-15; RAG-01-10; NFR-03/05/07-11 | Implemented locally; automatically verified; live/native acceptance pending | Approved `.tex` source, authoritative source pack, structural extractor/chunker, BM25S Lucene index, immutable evidence, cache, schema/provenance/charter integration and UI are covered by the current suites | Single-file text LaTeX only; PDFs, OCR, multi-file projects, URLs, embeddings, vector storage, source browser and post-submit replacement remain excluded |
 | 6. Final multi-scene export | Phase 6; EX-01-06; FR-040-045; RE-08, RE-11; NFR-01-11 | Implemented locally | Python/Rust/frontend suites and strict checks passed; real three-scene `first-project` export verified with FFprobe at 1920 x 1080, 30 FPS, H.264, `yuv420p`, 84.1 seconds | Preview remains 480p/15; successful timestamped exports are retained, playable in the enlarged right-hand Preview area, and reveal is bounded by export ID |
 | 5.1/7.1. Unified single-scene task workflow | Phase 5, Phase 7; Section 22; FR-060-079; CH-01-06; NFR-02-03, NFR-05, NFR-07, NFR-09-11 | Implemented locally; live desktop acceptance pending | Task manifest/revision APIs, v3 planner, separate Phase 7 composer, diff review, automatic preview and bounded reviewed repair; frontend, Python and Rust suites pass; historical v3 live planning smokes pass | The current executable relink is blocked by the running debug process; six current-head in-app scenarios remain open |
@@ -191,6 +191,7 @@ Focused all-saved-chat trash verification collected on 2026-08-13:
 | 7.9. Conversational code-only scene follow-ups | FR-070-081, FR-092, FR-095, FR-099; RE-06/10; NFR-03/05/08-11 | Implemented locally; automatically verified; live/native acceptance pending | Decision 0017; `phase7-v7-output-language`; parent/planning-source lineage, inherited output language, direct composition, three-stage UI, chronological scene conversation and existing reviewed repair path pass regression | Live and native language-preserving title-only change plus failed-render repair acceptance remain open |
 | 7.10. Conversational Plan mode | FR-060-061, FR-075-081, FR-085, FR-092; §5.7; §22.1-22.2; NFR-09-11 | Implemented locally | Decision 0022; interview schema; Sol interview prompt `phase5-v11-plan-mode`; chat-style choice submit; compact review cards; Plan mode toggle | Live interview quality remains native/live acceptance; Plan mode off preserves one-shot evals |
 | 7.12. Chat-style Plan mode interview | FR-081, FR-092, FR-061; Decision 0022 | Implemented locally; automatically verified | Stepper and static interview card removed; one-at-a-time choices plus Submit; live reasoning remains an assistant thinking message | Native Plan-mode click-to-answer acceptance remains open |
+| 7.13. Project-wide educational plan (Decision 0047; Decision 0035 B2, first slice) | FR-060, FR-062, FR-065, FR-075-076, FR-078, FR-084, FR-129; CH-01-04 | Implemented locally; automatically verified; live/native acceptance pending | One project plan task plans the whole video (30 s-30 min) and approval promotes the five educational artifacts to `planning/project-education/` + `activeEducationPackage`; scene tasks then run `educationMode: "reuse"` (gate born approved, start at production review or production-scoped interview), freeze the project revisions at production approval, and record `curriculumActs` lineage. Prompt `phase5-v12-project-plan`; sidebar "Project plan" row; the per-scene Educational review card is replaced by a reuse note. Evidence: `cargo test` 146 passed and `cargo clippy -D warnings` clean; pytest incl. prompt-scope + lineage tests; Vitest 145 passed; `pnpm lint`/`typecheck` clean | Run the native scenario: plan a video, approve it once, create two scenes and confirm neither shows an educational review; evaluate live whole-video plan quality. Follow-up shipped: plan revisable from chat after approval, interview sees the LaTeX excerpts, legacy planning row removed (cargo test 146, Vitest 145, pytest green). B1 (project `.tex` record), B3 (curriculum emits scenes), B6 (cross-boundary staleness) remain open |
 | 7.3.1. Application-owned Manim pin | FR-086; RE-06; NFR-05/09 | Implemented locally | `phase5-v6-manim-pin` prompts expose the exact engine version and scene-spec materialization stamps ManimCE 0.20.1 before validation and hashing; focused and full Python suites pass | Removes model choice from the engine-version field without changing planning scope, rendering, or provider isolation |
 | 8. Project soundtrack and sequence layout | Phase 8; FR-108–118; SEQ-01–08; EX-07–08; Decision 0024 | Implemented locally; automatically verified; native acceptance pending | Schema, hashed audio copy, Sequence page, Play/Trash, 480p cache stitch and export mux tests | Phase 6 silent concat is unchanged when no soundtrack and all cuts |
 | 8.2. Sequence playback, concat and in-app final video | FR-040–045, FR-111–115; SEQ-03, SEQ-05; EX-04, EX-07; Decision 0024 | Implemented locally; automatically verified; native acceptance pending | Wall-clock Sequence Play, normalize-then-concat with Windows-safe concat lists, Sequence Final video player plus reveal, export progress on Sequence, Render preview progress toast (Scene X of Y) | Confirm Render preview stitch and Export concat in the rebuilt desktop, then play the new MP4 from Sequence Final video |
@@ -1396,7 +1397,7 @@ Known limitation, stated rather than hidden: **gate 2's 100% is a floor, not a c
 
 ## A1 per-engine runtime environment — specification only (ManimGX migration A1)
 
-Status: **Specification complete, strictly validated and archived; no code.** The OpenSpec change `add-manimgx-runtime-environment` was written, validated and archived as a specification-only delivery. Its delta is now absorbed into `docs/prd.md`. **Nothing is implemented.** `apps/desktop/src-tauri/src/python_runtime.rs` still declares `MANIM_VERSION = "0.22.0"`, still provisions `manim==0.22.0` and still lists `"manim"` in `REQUIRED_MODULES`; there is no `runtime/envs/<engineId>` layout, no install-time device probe, no ManimCE fallback activation and no engine identity recorded anywhere. Nothing under `renderer/` mentions ManimGX.
+Status: **Superseded — implemented on 2026-10-22; see "Implementation, 2026-10-22" at the end of this section.** What follows describes the 2026-10-20 specification-only increment and is kept as the record of what was specified, not of what runs today. The OpenSpec change `add-manimgx-runtime-environment` was written, validated and archived as a specification-only delivery. Its delta is now absorbed into `docs/prd.md`. **Nothing is implemented.** `apps/desktop/src-tauri/src/python_runtime.rs` still declares `MANIM_VERSION = "0.22.0"`, still provisions `manim==0.22.0` and still lists `"manim"` in `REQUIRED_MODULES`; there is no `runtime/envs/<engineId>` layout, no install-time device probe, no ManimCE fallback activation and no engine identity recorded anywhere. Nothing under `renderer/` mentions ManimGX.
 
 **Its task list stands at 0 of 25.** The change was archived over those twenty-five unchecked tasks deliberately: A1 was commissioned as a specification, not as an implementation, and the archive records the contract rather than a delivery. A later reader must not read the archive directory as evidence that any of this runs.
 
@@ -1435,6 +1436,87 @@ A review of the absorption found two assertions that no measurement in `OPENSPEC
 - **"Wheel-provided FFmpeg" was wrong and is corrected.** A clean install resolves exactly the eighteen distributions of §2.9, contains no `imageio-ffmpeg`, and holds no file matching `*ffmpeg*`. With `ffmpeg` removed from `PATH`, a scene still rendered exit 0 to a valid mp4: the engine encodes natively through the x264 bundled in `_engine.pyd`, which is the same bundling that creates the GPL-3 position of Decision 0036. But no ManimGX distribution supplies an `ffmpeg` *executable*, and `exporting.py` invokes a bare `"ffmpeg"` for normalization and concatenation, as does the FR-108 soundtrack mux. FFmpeg stays a provisioned prerequisite on both engine paths, a separate package-set entry for the same reason `ty` is. A1's `design.md` had already listed `imageio-ffmpeg==0.6.0` correctly outside the eighteen; only the prose was wrong.
 
 Corrected in `docs/prd.md` ENG-02 and §17.4, and in `openspec/specs/managed-engine-runtime/spec.md`. The archived delta under `openspec/changes/archive/2026-10-20-add-manimgx-runtime-environment/` keeps its original wording as the record of what was approved; the living spec and the PRD are the corrected statements. Section 8.1's listing of FFmpeg as a checked dependency is correct as written and was left unchanged.
+
+### Implementation, 2026-10-22 (ManimGX migration A1)
+
+Status: **Implemented on `feat/editor`; automated suites pass; the ManimGX provisioning path, its device probe and the ManimCE fallback were exercised for real on this development machine.** Not natively accepted through the packaged installer, and not accepted on the client's machine. The specification-only status above describes the 2026-10-20 increment and is superseded by this subsection, not deleted.
+
+Implemented over five commits: `8d4c7cb` (the four bounded contracts, their 31 shared fixtures, Decision 0040 and the PRD §17.4 narrowing), `0c68379` (the Rust host), `300a0f5` (the Python agent), `815e9ed` (the frontend) and `c3a5fcf` (the two corrections a real provisioning run forced, plus the runtime documentation).
+
+**Its task list stands at 25 of 25.** Group 7's boxes are ticked against the evidence below rather than against the suites alone.
+
+Gates, as cleared:
+
+- **Licensing (task 1.2).** Decision [0040](decisions/0040-a1-implementation-gates.md) records that the application owner decided to implement A1 while Decision [0036](decisions/0036-manimgx-wheel-licensing-position.md) stays open, narrowing 0036 from "blocks implementation and distribution" to "blocks distribution". 0036 is **still open** and still blocks releasing any build that provisions ManimGX. PRD §17.4 is amended to say so and to cite 0040. Nothing here chooses among 0036's four options.
+- **C1 (task 1.1).** Complete and archived at `cf6e643`. Verified by source search rather than by the archive's existence: before this increment `MANIM_VERSION` was reachable from `python_runtime.rs` and one `project_manager.rs:391` site only, which is what C1 existed to achieve.
+- **Python 3.13 versus 3.14 (task 1.3).** Unchanged at 3.13, recorded in 0040 and asserted by tests on both sides (`the_managed_python_baseline_is_not_silently_raised` in Rust and in `test_dependency_check.py`). No pin, setup string or guidance mentions 3.14.
+
+What landed, against the requirements:
+
+- **ENG-01, ENG-02.** `python_runtime.rs` replaces `MANIM_VERSION` with two `EngineSpec` statics — `manimgx` 0.1.1 and `manim-ce` 0.22.0 — each carrying its module, pin set, package set and whether it needs a device probe, a checker or LaTeX. `managed_python(root, engine_id)` resolves `runtime/envs/<engineId>`, and `engine(id)` is the only way to name one. The ManimGX set is the eighteen measured distributions pinned exactly, both font distributions included; `ty==0.0.89` is a separate package-set entry and a separate stepper row, and FFmpeg is a shared entry on both paths. A successful import is not accepted as proof: a missing font distribution, a mismatched pin, a missing checker or a missing FFmpeg each keep the runtime unready.
+- **ENG-03.** Before activation the host materializes a fixed, application-owned probe scene under the runtime root and renders one frame with `python -m manimgx inspect -t 0`, in an isolated child with an argument array, a cleared environment, forced UTF-8, a 60-second deadline and a `taskkill /T /F` tree kill. Activation requires a clean exit **and** a PNG with a valid signature and content. A crash, a nonzero exit, a timeout and an exit-zero-without-a-frame are all device failures; only cancellation is separate, so cancelling setup never reads as a device incompatibility and never starts the fallback. The probe scene is never evaluated in the host process or in the persistent agent.
+- **ENG-04.** On a device failure the host provisions ManimCE, verifies its package set, smoke-checks that its interpreter can construct a primitive, and activates it with the ManimGX reason retained. A download, package or path failure is not a device verdict and ends the attempt with its own error instead. Where the fallback also fails, both failures are reported and nothing is activated.
+- **ENG-05.** `runtime/active-engine.json` is written atomically and only after verification, carrying engine identity, selection source, device result, fallback reason and a fingerprint over interpreter, platform, architecture and a digest of the verified distributions. It is validated as strictly as its schema on every read, and a record failing any rule is treated as absent rather than as a passed probe. Repair canonicalizes its target and refuses anything resolving outside the owned runtime root.
+- **ENG-06.** `UV_HTTP_TIMEOUT=180` is set explicitly on uv children, since the cleared environment means the parent shell cannot supply it. The Windows path budget is checked before anything downloads, derived from the measured longest relative path inside a real environment. The measured MAX_PATH signature — `failed to persist temporary file` together with `os error 3` — is explained as path length with short-location guidance, while an ordinary error 3 is not. An ARM64 interpreter is identified before an unavailable wheel is attempted.
+- **ENG-07, ENG-10.** `resolve` follows the recorded selection and shares one `verify` predicate with the status screen, closing a pre-existing divergence in which `resolve` applied no version test and so could launch an interpreter the status screen had already called unready. `agent_manager::python_candidates` loses its unprobed override, workspace and system retries; `EVS_PYTHON_BIN` is still honoured but only through the same verification. The host passes `EVS_RENDER_ENGINE_ID` and `EVS_RENDER_ENGINE_VERSION` through the bootstrap allowlist, and `check_dependencies` closes readiness when the agent's reported identity disagrees. The agent is restarted when the verified selection changes, because it validates its bootstrap only at startup.
+- **ENG-08.** `dependency_check.py` performs **no** LaTeX lookup on the ManimGX path — not a lookup whose miss is optional — and the row is `applicable: false`. ManimCE keeps its optional check, with guidance saying that scenes needing LaTeX cannot render without it.
+- **ENG-09, ENG-11.** The stepper distinguishes installation, `probingDevice`, `provisioningFallback`, verification and the three terminal outcomes, which it now names. Frontend payloads lose `pythonPath`, `ffmpegPath`, `managedRoot`, `logPath`, the per-component `path` and the dependency `executablePath` in favour of bounded identifiers and a `hasLog` flag; messages are redacted by known root. `PYTHONUTF8=1` is forced on every child.
+
+Two corrections a real run forced, which no test would have caught:
+
+- **The runtime root cannot live under `%LOCALAPPDATA%`.** `uv python install` with `UV_PYTHON_INSTALL_DIR` anywhere beneath it fails on uv 0.12.10 with `Missing expected target directory for Python minor version link at …\cpython-3.13.15-windows-x86_64-none`, while the interpreter is in fact fully extracted (3,564 files, DLLs, Lib and Scripts present) and the minor-version junction exists at exactly the path the error names. The fault is in discovering the installation rather than writing it, so every later `uv venv --python 3.13` fails identically and setup can never reach the package stage. Reproducible on a fresh root, from both Git Bash and PowerShell, unaffected by `--no-bin --no-registry`, and absent under `%USERPROFILE%` and outside the profile. The root is now `%USERPROFILE%\.mx\runtime`, which measures clean and is 26 characters rather than 39 — the location that works is also the one with more path budget.
+- **uv was writing outside the runtime root.** `uv python install` is now given `--no-bin --no-registry`. Without them uv installs a `python3.13.exe` into the user's `~/.local/bin` and writes Windows registry entries for the interpreter; both are changes outside anything the application owns, both survive uninstalling the app, and ENG-01 requires provisioning to leave the user's system unchanged.
+
+Affected identifiers: ENG-01 to ENG-11 (implemented); FR-050, FR-051, FR-052 (implemented); RE-01, RE-06 (the probe child and the engine-scoped minimal environment); NFR-02, NFR-04. PRD §17.4 amended by Decision 0040. No EX requirement changes. **Render argv, preview cache identity, the `ty` static stage and `keyword_surface.py` are untouched: those are A2.**
+
+Checklist:
+
+- [x] Tasks 1.1 to 6.2 implemented; task list 25 of 25.
+- [x] Automated suites pass (commands and results below).
+- [x] A clean ManimGX provisioning run produced `runtime/envs/manimgx` with all eighteen exact pins, both font distributions, a verified `ty`, a provisioned FFmpeg and no LaTeX distribution.
+- [x] The install-time device probe rendered and verified a real frame, and gates activation.
+- [x] A ManimCE fallback was provisioned, verified and smoke-checked beside the ManimGX environment without touching it.
+- [x] The legacy single-environment runtime was left byte-for-byte alone.
+- [ ] **Decision 0036 is still open and still blocks distribution** of any build that provisions ManimGX. Implementation proceeded under Decision 0040; this is not a resolution.
+- [ ] **A0 gate 5 remains unmeasured.** Nobody has rendered ManimGX inside the client's Windows guest on a Mac (Decision 0038). The device probe and the provisioned fallback carry that risk; the probe passing on *this* machine is not evidence about the client's.
+- [ ] **Native acceptance through the packaged installer was not run.** `pnpm package:local` was not built, so the setup stepper, the Open log action, retry/repair/cancel and the fallback states were verified by component tests and by replaying the host's own command sequence — not by driving the real wizard.
+- [ ] **A2 release gates stand.** Production render, export and cache compatibility under a ManimGX selection are unproven, and composition policy while the fallback is active belongs to A3/J1. A1 proves runtime provisioning only.
+- [ ] Windows ARM64 unsupported; the engine-selection setting is J2 and deliberately absent.
+
+Verification evidence:
+
+Automated suites, with the repository `.venv` on `PATH` (a bare `python` here is a system 3.11 and its failure reads as a regression):
+
+- `pnpm check` -> lint (1 pre-existing `react-refresh` warning in an untouched file, 0 errors), `tsc --noEmit` clean, **124 frontend tests passed**, **296 Python tests passed**.
+- From `apps/desktop/src-tauri`: `cargo fmt --check` clean, `cargo clippy --all-targets --all-features -- -D warnings` clean, `cargo test` -> **125 passed, 0 failed**.
+- `npx openspec validate --all --strict` -> `Totals: 9 passed, 0 failed (9 items)`; informational long-requirement notices only.
+- `git diff --check` clean.
+
+Clean ManimGX provisioning, by replaying `python_runtime.rs::install`'s own command sequence with the bundled checksum-pinned `uv`, the same cleared environment and the same pins, into a root that did not previously exist (2026-10-22, Windows 11 26200, AMD64):
+
+- Root `C:\Users\Firas\.mx\runtime`, 26 characters. `uv python install --no-bin --no-registry 3.13` -> `Installed Python 3.13.15 in 42.98s`. `uv venv` -> created. `uv pip install` -> `Prepared 27 packages in 19m 32s` (a slow link, not a timeout), `Installed 27 packages in 1.89s`.
+- **All eighteen pins exact: `18 checked, 0 mismatched`**, `manimgx-fonts==2026.9.26.post1` and `manimgx-fonts-cjk==2026.9.26.post1` among them.
+- Checker verified by running it: `ty 0.0.89 (82b0fd431 2026-10-16)`.
+- Support imports `bm25s`, `jsonschema`, `yaml` and `manimgx` all resolve; FFmpeg present as `imageio_ffmpeg/binaries/ffmpeg-win-x86_64-v7.1.exe` inside the environment; interpreter `3.13.15`, `AMD64`, 64-bit.
+- **No LaTeX distribution and no LaTeX executable.** The only matches for `latex` in the environment are the Python modules `networkx/drawing/nx_latex.py`, its test, and `pygments/formatters/latex.py`. The environment's executables are `python`, `pythonw`, `manimgx`, `ty`, `bm25`, `jsonschema`, `markdown-it`, `numpy-config`, `f2py` and `pygmentize`.
+- **Device probe passed on real hardware:** `python -m manimgx inspect probe_scene.py EvsDeviceProbe -t 0 -o probe.png` -> exit 0 in **6s**, `layout: no problems in 1 sample`, frame **11,615 bytes** with signature `89504e470d0a1a0a`. Well inside the 60-second deadline.
+- Environment 311 MB over 2,737 files. Longest absolute path **145 characters** against the 260 budget, the deepest `networkx` test module — consistent with the 105-character relative measurement the budget constant is derived from.
+
+Forced fallback, by replaying the post-device-failure branch into the same root while the ManimGX environment stood:
+
+- `uv venv` plus `manim==0.22.0` and the shared support/FFmpeg entries -> `Prepared 22 packages in 15.52s`, `Installed 42 packages in 3.61s`.
+- Verified `manim == 0.22.0`, all support imports, FFmpeg present, `3.13.15 AMD64`, and **no `ty`** — the checker belongs to ManimGX and the fallback correctly has none.
+- Fallback smoke check printed `manim-ce-smoke-ok`. Note it is reached past unrelated `SyntaxWarning` lines from a ManimCE dependency's import, which is why the host matches the marker at the end of trimmed output rather than comparing the whole stream.
+- **The ManimGX environment was untouched: 2,737 files before and after**, and both `envs/manimgx` and `envs/manim-ce` now coexist.
+- **The legacy runtime was untouched:** `%APPDATA%\com.educationalvideostudio.desktop\runtime\venv` still holds 5,649 files and `manim 0.20.1`, unread and unmodified. It is also a useful negative case: 0.20.1 is not the supported 0.22.0, so it would be retained as a candidate and refused as a verified selection rather than relabelled.
+
+What these runs do **not** establish, stated plainly:
+
+- They replay the host's command sequence; they are not the packaged wizard. The stepper's stage labelling, the device-failure and fallback-failure screens, cancellation mid-probe, the Open log action and repair are covered by the Rust and component suites, not by a native walkthrough.
+- A device *failure* was not produced on hardware — this machine's device works. The failure path is covered by the frame-validation, timeout, cancellation and process-failure tests, by the `EVS_FORCE_DEVICE_PROBE_FAILURE` injection point, and by provisioning and verifying the fallback for real; but no real GPU-less machine was tested.
+- **No render was driven through the persistent agent.** Decision 0040 recorded that defect as A1's verification boundary; it was then fixed independently in `5449856` while this work was in progress, so the boundary is narrower than 0040 states — but A1 still changes no render path and claims no end-to-end render. That remains A2's to prove.
+
+Known deviation, recorded rather than silently chosen: `provision` replaces an engine's environment **in place**. A replacement that fails therefore loses that engine's environment, and the recorded selection then resolves to nothing usable until setup is re-run — readiness is correctly false, and no partial runtime is reported ready. The cross-engine guarantee is intact: the *other* engine's environment, the legacy runtime and all saved project data are untouched by a failed repair. Building into a temporary directory and swapping would preserve the previous environment too, at roughly double peak disk for a 311 MB environment; that trade-off is left open rather than decided here.
 
 ## A2 ManimGX render backend and static gate — specification only (ManimGX migration A2)
 
@@ -1546,3 +1628,708 @@ unchecked. Independent offline schema work is possible but has not been claimed 
 Verification for this audit consists of source inspection and OpenSpec strict validation;
 no model invocation, application test, build or render was needed for this tracking-only
 change. Client gate 5 remains assumed/unmeasured; J1 remains outside A3.
+
+## C1 — Remove the template system — 2026-10-20
+
+Status: **Implemented on `feat/editor`; all 57 tasks of `remove-template-system` complete.**
+First implementation step of the ManimGX ladder (`OPENSPEC_MANIMGX.md` section 8). Unblocks A1,
+which could not change the engine-version constant while fourteen template descriptor sites
+pinned it.
+
+Retired identifiers: **FR-089**, **FR-091**, **TPL-01 to TPL-09**, **GRT-01 to GRT-06**.
+Amended: **FR-090** (keeps the video category; loses the reference-template ID, version and
+hash), **FR-092** (keeps the planning-options panel, Plan mode defaults, Create/Modify
+inference, code-only follow-up labelling, LaTeX source-attachment refusal and scene-history
+navigation; loses the Templates action, the preview modal, the Copy reference control and the
+`@reference:<templateId>` resolution), **NFR-04** (portability no longer rests on a project-local
+template library). PRD Phase 4.2 is retired and Phase 7 / Phase 7.4 deliverables are amended.
+Unchanged: **FR-086**, whose flat import allowlist is what `TEMPLATE_IMPORT_ALLOWLIST` and
+`validate_template_scene` actually enforce. Divergence recorded in
+[Decision 0039](decisions/0039-retire-the-template-systems.md), which supersedes Decisions 0004,
+0009 and 0023. New OpenSpec capabilities: `scene-creation`, `project-initialization`,
+`planning-inputs`.
+
+What changed:
+
+- Both template systems are gone: `template_library.rs` (665 lines) and
+  `reference_template_library.rs` (352 lines) with their compile-time embeds, the eight Tauri
+  commands and their invoke-handler entries, the five `ProjectManager` template methods, the
+  three reference-preview helpers, the preview asset-scope grant, the
+  `allow_directory(templates)` grant, the `record_render_result` preview-scene-id guard,
+  `TemplatesWorkspace.tsx`, the eleven frontend invoke wrappers, the template types, the
+  template CSS, `schemas/template.schema.json`, `schemas/template-library.schema.json` and
+  `templates/` itself with its `.gitattributes` byte-exactness rule.
+- Creating a scene has exactly one path: a title. `StartSceneTaskRequest` keeps
+  `deny_unknown_fields`, so a caller that still sends `referenceTemplateId` is rejected as an
+  unknown argument.
+- `@reference:<id>` is ordinary prose. It is submitted verbatim, neither resolved nor stripped,
+  and no reference-shaped input is rejected.
+- Three persisted keys are ignored, never-serialized tombstones (`templateLibrary`,
+  `templateOrigin`, `referenceTemplateRef`) with their schemas reduced to a nullable value with
+  no inner constraints. An existing project opens unchanged and the first ordinary save drops the
+  keys.
+- `template_validation.py`, the `validateTemplateScene` JSONL method and
+  `TEMPLATE_IMPORT_ALLOWLIST` survive untouched; only the user-facing wording is narrowed.
+  Renaming them is a named follow-up in Decision 0039, not an oversight.
+- The static-gate measurement corpus moved to `renderer/tests/fixtures/static_gate/corpus/` as
+  byte-identical fixtures.
+- Charter 07 version 13 to 14, `documentHash`
+  `c7a4b69e681a2b9b39d51b7e3612f43a74eee4313c0efba96c47974e29150722`, `promptTemplateVersion`
+  `phase7-v14-no-template-systems`, matched in `composer.py` and the `scene-code-proposal` enum.
+
+Re-measured static-gate corpus (ManimCE 0.22.0 in the repository `.venv`): **160 constructor
+calls, 118 keyword arguments** — unchanged, because the four moved files are byte-identical.
+Per file: circle_transformation 11/11, equation_reveal 13/5, logarithms 69/59,
+permutations_combinations 63/41, `examples/basic-circle/scene.py` 4/2.
+
+Verification performed:
+
+- `pnpm check` with the repository `.venv` on PATH: lint 0 errors (1 pre-existing
+  `react-refresh` warning in `SequenceWorkspace.tsx`), `tsc --noEmit` clean, vitest 17 files
+  / 95 tests passed, pytest 224 passed and 1 skipped (the opt-in Manim end-to-end smoke test).
+- From `apps/desktop/src-tauri`: `cargo fmt --check` clean, `cargo clippy --all-targets
+  --all-features -- -D warnings` clean, `cargo test` 64 passed.
+- `npx likec4@1.53.0 validate --json --no-layout docs/likec4`: valid, 0 errors.
+- Offline charter rehearsal with `PYTHONPATH=renderer`:
+  `python -m renderer_agent.planning.charters validate` reports valid over 6 stages with 0 model
+  calls; `evaluate` reports passed over all 12 cases with 0 model calls.
+- Charter manifest read-back: version 14, `documentHash` equal to the SHA-256 of the edited
+  charter file, `promptTemplateVersion` equal to `composer.py` `PROMPT_VERSION` and present in
+  the closed enum of `schemas/scene-code-proposal.schema.json`.
+- Template-era project walkthrough (task 10.3/10.4): a project record in the exact shape the
+  previous build wrote — `templateLibrary` on the project, `templateOrigin` on its scene, and a
+  leftover `templates/` directory in the project root — validates against
+  `schemas/project.schema.json`, its scene renders at preview resolution through the isolated
+  render controller in 4.5s, renders again at final quality, and exports to a 1280x720 h264
+  yuv420p MP4 through the real FFmpeg normalize/concat/install/probe path
+  (`ffprobe`: 1280x720, 30fps, h264, yuv420p, 6209 bytes). The leftover `templates/` directory
+  in the project root is neither read nor deleted. `cargo test
+  a_template_era_project_opens_and_the_next_save_drops_the_tombstoned_keys` covers the Rust half:
+  the record opens, its scene code is readable and writable, and the first ordinary save writes
+  neither `templateLibrary` nor `templateOrigin`.
+  `project_open_rejects_unknown_schema_fields` still passes, so the tombstones did not weaken
+  `deny_unknown_fields` for any other field.
+- One AI composition end to end through the real Codex CLI (task 10.6): the composer prompt
+  carries no `templateOrigin`, no `referenceTemplate` and no occurrence of the word template
+  outside the `promptTemplateVersion` key; the proposal materialized with producer
+  `{adapter: codex-cli, model: gpt-5.6-sol, promptTemplateVersion: phase7-v14-no-template-systems}`
+  and the pre-render gate reported `passed`; the same proposal with `import socket` substituted
+  was refused with `CODE_SAFETY_INVALID`.
+- `grep -rn "MANIM_VERSION" apps renderer` returns `python_runtime.rs` (the constant and its four
+  readers) and the one `project_manager.rs:391` engine-version site, which is what A1 changes.
+  The renderer-side `PINNED_MANIM_VERSION` in `planning/sol.py` also matches that grep; it is a
+  renderer pin rather than a template descriptor and is likewise A1's to change. No template
+  descriptor path reaches the constant any more.
+- `openspec validate remove-template-system --strict`: valid. `openspec validate --all --strict`:
+  7 passed, 0 failed before the archive.
+
+Notes and limitations:
+
+- The user loses the only non-AI way to start a scene from working Manim code. The blank starter
+  scene and the AI path remain; nothing replaces the catalog, and a replacement would be a new
+  change.
+- An old task manifest that records `referenceTemplateRef` still validates and opens, but its
+  reference is not resolved, so regenerating that task composes without the template context it
+  originally had.
+- `FORBIDDEN_TEMPLATE_IMPORT` still reaches the interface as an issue category on generated code,
+  and the composer manifest still declares `templateMutation: false`. Both are stale names kept on
+  purpose; the rename is the named follow-up in Decision 0039.
+- **Pre-existing defect found while verifying, outside C1's scope.** Driving the same render
+  through the persistent agent over JSONL never produces a terminal event: Manim writes the MP4
+  and logs `Rendered GenScene`, and the agent keeps emitting `progress` until the caller gives up
+  (observed past 20 minutes on a 1-second scene). The same probe against the renderer extracted
+  from commit 6b4d8e6 — the commit before this change — hangs identically, so it is not a C1
+  regression. `renderer/tests/test_persistent_agent_e2e.py` reproduces it when run with
+  `EVS_RUN_MANIM_E2E=1`, which is why no suite has caught it: that test is opt-in and skipped by
+  default. The walkthrough above therefore drives the isolated render controller and the FFmpeg
+  export helpers the agent delegates to, rather than the agent loop. **This needs its own
+  change**; it blocks the native acceptance of any render path, C1 or not.
+- A second pre-existing path-length defect: with a project root long enough that Manim's
+  `media/videos/<scene>/480p15/partial_movie_files/<Class>` exceeds MAX_PATH, the render fails
+  with `WinError 206` rather than a bounded error. Reproduced at a 140-character root and
+  resolved by shortening it; also outside C1's scope.
+- The Tauri desktop window itself was not driven by hand in this increment, so the native
+  click-through of Templates-free navigation is still worth one manual pass.
+- `MANIM_VERSION` is deliberately untouched. C1's scope ended at removing every template
+  descriptor path into it.
+
+## Fix: a render driven through the persistent agent never completed — 2026-10-21
+
+Status: **Implemented on `feat/editor`.** Bug fix against existing requirements; no PRD divergence.
+Recorded in [Decision 0041](decisions/0041-the-gate-never-imports-manim-in-the-agent.md), which
+amends Decision 0034.
+
+Affected identifiers: **RE-12**, **FR-127** (the pre-render static validation gate — what it checks
+is unchanged; two facts now come from the keyword surface and from distribution metadata instead of
+from an in-process ManimCE import), RE-01, RE-09, NFR-01. Found while verifying ladder step C1 and
+recorded there as pre-existing: it reproduces on commit `6b4d8e6`, before C1.
+
+The symptom: a `renderScene` request produced `queued`, `started`, then `progress` indefinitely —
+observed past 20 minutes on a one-second scene — while the same scene rendered in 4.5 s through
+`render_cli`, which does not go through the agent. Two independent causes, both in `static_gate.py`,
+both measured on the render-worker thread inside a real agent over JSONL:
+
+| step | before | after |
+| --- | --- | --- |
+| the gate's type-checker stage | 45.0 s — its entire budget, every render | 1.4 s |
+| the gate's Mobject check (`_mobject_variables`) | 98.3 s | 0.0 s |
+| fresh agent, first render, warm caches | never completed | **8.0 s** |
+| fresh agent, first render, cold keyword surface | never completed | **24.6 s** |
+| second render in the same agent | 50.3 s | 5.9 s |
+
+1. **The type-checker stage captured mypy through pipes.** `subprocess.run(capture_output=True)`
+   drains the child on reader threads and waits for end-of-file; `sys.executable` in a virtual
+   environment is a launcher, so the process the gate can kill is not the one holding the pipe. A
+   run that crossed the budget never returned at all, because CPython collects a timed-out Windows
+   child with a second, unbounded `communicate()` after a `kill()` that reaches only the launcher.
+   That is the endless-`progress` path. The stage now writes to files and tree-kills on timeout.
+2. **`_mobject_variables` imported ManimCE** to ask which classes are Mobjects, and the same import
+   sat behind `installed_manim_version()` (so every surface *cache hit* paid for it first) and
+   `type_checker_version()`. `KeywordSurface` now records `mobject_classes` (`SURFACE_VERSION`
+   3 → 4), a cold surface is generated in a child interpreter through the module's existing
+   operator entry point, and both version strings come from `importlib.metadata`. The agent's own
+   process no longer imports ManimCE at any point.
+
+Also fixed: `warm()` raised the module-global type-checker budget from 45 s to 180 s on a background
+thread for the duration of its own probe, silently giving any concurrent render the warmup's budget.
+The budget is now a parameter.
+
+Changed files: `renderer/renderer_agent/static_gate.py`,
+`renderer/renderer_agent/keyword_surface.py`, `renderer/tests/test_static_gate.py`,
+`renderer/tests/test_keyword_surface.py`, `renderer/tests/test_persistent_agent_e2e.py`.
+
+Verification performed:
+
+- `renderer/tests/test_persistent_agent_e2e.py` — the one test that drives a render through the
+  agent — **now passes, and now runs by default**. It was opt-in behind `EVS_RUN_MANIM_E2E=1`, which
+  is exactly where this defect hid: no suite that ran by default could see it. It runs wherever the
+  renderer extra and FFmpeg are present, with `EVS_SKIP_MANIM_E2E=1` as the opt-out. Before the fix
+  it failed its own 90-second deadline with `{'event': 'progress'}`.
+- New `test_a_cold_surface_is_generated_without_importing_manim_here`: a child interpreter loads a
+  cold surface into a fresh cache directory and reports `"manim" in sys.modules` as false, 212
+  checkable classes and 134 Mobject classes.
+- New `test_the_gate_imports_no_manim_in_this_process` and
+  `test_the_type_checker_never_captures_through_pipes`: the two mechanisms that caused this are
+  asserted against the source, so a reintroduction fails a default test run.
+- `test_a_type_checker_that_times_out_is_skipped_rather_than_fatal` rewritten against `Popen` and
+  extended to assert the tree kill; `test_an_internal_type_checker_failure_is_skipped_rather_than_fatal`
+  rewritten the same way. The degradation contract is unchanged.
+- `pnpm check` with the repository `.venv` on PATH: lint 0 errors (1 pre-existing `react-refresh`
+  warning in `SequenceWorkspace.tsx`), `tsc --noEmit` clean, vitest 17 files / 95 tests, pytest 228 passed,
+  0 skipped (up from 224 passed and 1 skipped: the smoke test now runs, plus three new cases).
+- `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test`
+  from `apps/desktop/src-tauri`: all clean, 64 tests passed. No Rust changed in this increment.
+- End-to-end timings in the table above come from a probe that starts the agent exactly as
+  `agent_manager.rs` does — one JSONL request over stdin, stdout read continuously, stderr to null —
+  against a scene of `Text` plus `wait(1)`.
+
+Notes and limitations:
+
+- Why an in-process import is about 50× slower *inside the agent* than in an ordinary process is not
+  explained. Established: it is specific to work on a non-main thread while the agent serves
+  requests, and it is not CPU starvation — a CPU-bound worker thread runs at full speed under the
+  same conditions (measured: identical iteration counts with the main thread sleeping, blocked in
+  `os.read`, and blocked in a text `readline`). Removing the import removes the symptom; the next
+  in-process import on that path should be measured before it is added.
+- Still open, found in the same investigation and deliberately not fixed here: a project root long
+  enough to push Manim's `media/videos/<scene>/480p15/partial_movie_files/<Class>` past MAX_PATH
+  fails with an unbounded `WinError 206` instead of a structured RE-09 error.
+- `agent_manager.rs` sends the agent's stderr to `Stdio::null()`, so anything the agent writes there
+  — including a Python traceback from a thread the protocol cannot report on — is discarded. Worth
+  revisiting when the host's diagnostics are next touched.
+- The desktop window was not driven by hand for this fix; the verification drives the same agent
+  over the same protocol the host uses.
+
+## Fix: a render output path the system refuses is now a structured RE-09 failure — 2026-10-21
+
+Status: **Implemented on `feat/editor`.** Recorded in
+[Decision 0042](decisions/0042-a-refused-output-path-is-its-own-render-error.md), which amends
+RE-09's fixed vocabulary with one category.
+
+Affected identifiers: **RE-09 (amended — `OUTPUT_PATH_TOO_LONG` added, with a named mapping rule)**,
+RE-01 (the failure is reported before a scene subprocess starts), the Phase 7 repair boundary
+(§19 — the new category is diagnostic-only), NFR-04. The second of the two findings left open by
+the agent-render-hang fix earlier today.
+
+Manim writes each animation to
+`media/videos/scene/<height>p<fps>/partial_movie_files/<Class>/uncached_00000.mp4` under the job
+root, about sixty characters below `<project>/logs/render-jobs/<jobId>`. A project folder deep
+enough to push that past MAX_PATH failed inside Manim's own file writer, and the user was told:
+
+| | before | after |
+| --- | --- | --- |
+| category | `MISSING_ASSET` | `OUTPUT_PATH_TOO_LONG` |
+| evidence phase | `asset-load` | `output-path` |
+| message | "Manim could not render the scene." | "The render output path is too long for this system." |
+| details | a 40-line Manim traceback ending in a localized `[WinError 206]` | the path, its length, the system's refusal, and "Move the project to a shorter path and render again." |
+| eligible for AI repair | **yes** — a model was offered an unfixable cause, consuming one of two attempts | no, diagnostic-only |
+| time to the failure | ~5 s, after a render was paid for | **29 ms**, before Manim starts |
+
+What changed, all in `renderer/renderer_agent/rendering/engine.py`:
+
+- A pre-flight probe creates the exact deepest file Manim is about to need — at the path Manim
+  resolves, with the extended-length prefix stripped the way the child sees it — and removes it
+  again. A system that accepts long paths creates it and the render proceeds untouched, so no
+  render is refused that would have worked. The probe runs before the media directory is created,
+  because it creates that chain itself.
+- A refusal counts as a length problem when the error number says so (`WinError 206`, or POSIX
+  `ENAMETOOLONG`) or when the refused path is at least MAX_PATH. Windows reports an over-long path
+  as `WinError 206` but as `WinError 3` when the component it could not create is an intermediate
+  one, so the number alone cannot decide; the length is consulted only *after* the system has
+  refused the exact file, which is why it never pre-judges a path.
+- `classify_render_error` learns the same cause before its missing-asset rule, by error number
+  rather than by message, because the system's description of it is localized.
+- `repairable_render_category` in `project_manager.rs` does not list the new category, which is now
+  asserted by test.
+
+Verification performed:
+
+- The original real-world failure, reproduced through `render_cli` with the same long output root
+  that produced it: `status failed`, `category OUTPUT_PATH_TOO_LONG`, `phase output-path`,
+  `duration_ms 19-29`, details naming the 280-character path and the remedy. The same scene into
+  `C:\evs-c1\cli2` still renders: `completed` in 5426 ms.
+- New `test_a_refused_output_path_is_reported_before_manim_runs`: a refused path injected into the
+  engine (a fixture long enough to trigger it cannot be built through the API that refuses it)
+  produces the category, message, phase and remedy text, in under 5 s. Windows-only, because only
+  Windows refuses a path for its total length.
+- New `test_a_usable_output_path_is_not_refused`: the probe returns `None` for an ordinary path,
+  leaves the directory chain Manim needs, and leaves no probe file behind. Platform-independent.
+- `test_classifies_common_render_failures` extended with both error numbers, including the French
+  `[WinError 206]` text, so the rule is proved not to depend on the message.
+- `cargo test` 64 passed, including the new non-repairable assertion; `cargo fmt --check` and
+  `cargo clippy --all-targets --all-features -- -D warnings` clean.
+- `pnpm check` with the repository `.venv` on PATH: lint 0 errors (1 pre-existing `react-refresh`
+  warning), `tsc --noEmit` clean, vitest 17 files / 95 tests, pytest 230 passed
+  (228 plus the two new engine cases).
+
+Notes and limitations:
+
+- A project root so long that even `<project>/logs/render-jobs/<jobId>` cannot be created still
+  surfaces as the job wrapper's `AGENT_ERROR`. The probe covers every root that can create a job
+  directory at all, and the media path is strictly deeper, so it always fails first as a root grows.
+  Reporting that outer case through the same category would require `RenderResult`'s required
+  stdout and stderr paths to become optional.
+- `OUTPUT_PATH_TOO_LONG` is a new string on the wire. Nothing validates render-error categories
+  against a closed enum — the frontend types `category` as `string` and no JSON schema carries the
+  list — so an older build shows it as an unrecognised, non-repairable failure with its message
+  intact.
+- Shortening the engine's own path layout (hashing the job id, dropping a level) would buy about
+  forty characters. It was rejected here because it moves the paths RE-11's cache identity is built
+  on; Decision 0042 records it as the option to take if the limit is ever hit at ordinary project
+  depths.
+
+## ManimGX open-source register — 2026-10-22
+
+Status: **Documentation only.** [`docs/open-source-references.md`](open-source-references.md) now
+records ManimGX the way the other reviewed upstreams are recorded: pin, license split, adopted
+boundary and explicit exclusions. No product code, schema, charter or runtime pin changed.
+
+Affected identifiers: **ENG-02** (the pinned ManimGX package set), **ENG-01** and **ENG-04**
+(provisioning and the ManimCE fallback), **RE-01** / **RE-02** (isolated `manimgx render` child),
+**RE-13** (layout findings), sections 17.3–17.4. Related records already in force: Decisions
+[0036](decisions/0036-manimgx-wheel-licensing-position.md) (open),
+[0037](decisions/0037-manimgx-unknown-keyword-severity.md),
+[0038](decisions/0038-gate-5-client-device-assumption.md),
+[0040](decisions/0040-a1-implementation-gates.md). No new PRD divergence.
+
+What was recorded:
+
+- Repository <https://github.com/academa-labs/manimgx>, PyPI `manimgx`, reviewed release `0.1.1`
+  at tag commit `0507708dc5d731478786de2f46ca8a1660d514d6`.
+- MIT for ManimGX's own source; native wheels GPL-3.0-or-later as a whole because they bundle
+  x264. That split was already the subject of Decision 0036; the register now cites it as the
+  license boundary rather than leaving ManimGX unnamed in the open-source file.
+- Adopted concepts are the ones A0 measured and the PRD already specifies: the exact pin, the
+  isolated CLI, shipped types via `ty`, Typst fonts, layout inspect as advisory evidence, the
+  install-time GPU probe and engine identity in the cache key.
+- Exclusions include the browser/Pyodide path, speech-sync, unpinned `main`, a Windows CPU
+  renderer and any claim that ManimGX replaces EVS isolation or approval gates.
+
+The BM25S, Generative Manim and Math-To-Manim pins are unchanged from the 2026-08-13 review.
+Verification is source inspection of the public repository, the `v0.1.1` tag and the existing
+A0 / decision records; no install, render or model call was required.
+
+## Fix: the renderer agent's stderr is drained instead of discarded — 2026-10-22
+
+Status: **Implemented on `feat/editor`.** Recorded in
+[Decision 0043](decisions/0043-the-agent-s-stderr-is-drained-not-discarded.md), which settles
+something the PRD does not specify. No PRD requirement changes.
+
+Affected identifiers: RE-09 (vocabulary unchanged; a failure the protocol could not carry now
+quotes what the agent said), NFR-05 (boundary unchanged — stderr is host-owned and no path or
+handle reaches React), NFR-06. The last of the three findings opened by the C1 verification and the
+agent-render-hang investigation.
+
+`agent_manager.rs` started the agent with `.stderr(Stdio::null())`, so everything the agent wrote
+there was discarded by the operating system: a traceback from a worker thread no request was waiting
+on, an interpreter dying on `MemoryError`, a Manim logger line that escaped a redirect. The user got
+"Renderer agent timed out waiting for renderScene." with no cause, and an investigation got nothing
+— the Decision 0041 hang had to be diagnosed by attaching a probe to the agent for exactly this
+reason.
+
+The reason it was null is real: stdout is the JSONL protocol, and a *piped* stream with no reader
+fills its 64 KiB buffer and blocks the writer. An undrained stderr pipe does not lose output, it
+stops the agent. That was demonstrated accidentally yesterday — a probe that piped stderr without
+draining it made a one-second render appear to take five minutes, because the agent blocked on a
+full pipe.
+
+What changed, all in `apps/desktop/src-tauri/src/agent_manager.rs`:
+
+- Stderr is piped and drained on its own thread, which is what keeps the pipe from filling. The
+  handle is taken unconditionally: a missing stderr handle fails the start rather than leaving an
+  undrained pipe.
+- Two best-effort sinks. The last 200 lines stay in memory, each bounded to 2 000 bytes, oldest
+  dropped first; everything is appended to `<app data>/runtime/logs/renderer-agent.log`, truncated
+  once per agent run, in the folder the existing `reveal_runtime_log` action already opens. A log
+  that cannot be written does not stop the agent.
+- Two failures now quote the tail — a request that timed out, and a request made when the agent is
+  not running — as "… Its last output was:" plus the final 24 lines, bounded to 4 000 bytes. A
+  silent agent adds nothing, and whitespace is not an explanation.
+- The tail is cleared when a new agent starts, not when handles are cleared: `is_running` clears
+  handles the moment the child is gone, which is precisely when the dead agent's last words are the
+  only evidence there is.
+
+Verification performed:
+
+- Eight new Rust tests in `agent_manager`: the tail is bounded and drops oldest first; the log file
+  receives the lines; an over-long line is bounded without splitting a character; more than a pipe
+  buffer's worth (over 64 KiB, 20 000 lines) is drained with memory still bounded to the ring; the
+  quote keeps the last lines in order and returns nothing for an empty or whitespace-only tail; a
+  protocol-less failure quotes the agent and a silent agent adds nothing; byte bounds cut on
+  character boundaries; and the drain keeps going past bytes that are not UTF-8, because a drain that stops is a pipe that fills. `cargo test` 72 passed, up from 64 (eight new cases).
+- `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings` clean.
+- A render driven through the real agent with stderr **piped and drained in a thread**, mirroring
+  the new host design, completes in 11.6 s. The same probe with stderr piped and *undrained* is what
+  produced the five-minute stall yesterday, so this is the regression the drain prevents, measured
+  on both sides.
+- `pnpm check` with the repository `.venv` on PATH: lint 0 errors (1 pre-existing `react-refresh`
+  warning), `tsc --noEmit` clean, vitest 17 files / 95 tests, pytest 230 passed.
+
+Notes and limitations:
+
+- Quoted stderr can contain absolute paths from a Python traceback. Render failures already carry
+  paths in their RE-09 details and in `stdoutPath`/`stderrPath`, so this is not a new class of
+  disclosure; nothing is passed *to* React as a handle and nothing in the quoted text is
+  interpreted.
+- The agent's stderr is no longer free: anything written there is kept for the run. The ring buffer
+  bounds what a failure can quote, and the file is bounded by being truncated per run, but a
+  component that wrote to stderr in a loop would fill that file.
+- The host path was exercised through unit tests and through an equivalent Python harness, not by
+  driving the Tauri window by hand. `agent_log_file` needs an `AppHandle`, so the log's location is
+  covered by reading the code rather than by a test.
+
+
+## 2026-11-17 - GPT-6.1 Sol as the Codex default
+
+Scope: FR-093, FR-126, PRD section 22.3 and existing Phase 5/7 model selection only. [Decision 0046](decisions/0046-gpt-6-1-sol-codex-default.md).
+
+- Implemented: `gpt-6.1-sol` / medium is the default for new Codex scene chats, planning and composition. Frontend model names/selectors, Rust validation/defaults, Python allowlists/argv defaults and task/execution/checkpoint/proposal schemas agree. Continuations and repair retain task-frozen selections.
+- Implemented: settings schema v2 upgrades a v1 Codex/Sol-5.6 preference in memory on load while preserving effort. Subsequent saves persist v2. Explicit v2 legacy selections survive reload; historical tasks and their legacy fallback remain unchanged. Claude and Terra preferences remain available.
+- Identity evidence: the installed Codex `models_cache.json` lists `gpt-6.1-sol` as GPT-6.1-Sol with low/medium/high effort. The ambiguous bare `gpt-6.1` ID is not used. Catalogue identity is not evidence of successful service access.
+- Verified: `pnpm typecheck` passed; `pnpm lint` passed with the existing SequenceWorkspace fast-refresh warning; frontend Vitest suite passed 131/131 across 19 files; focused Python planning/composer/model-health/schema suites passed 78/78 using the workspace `.venv`; `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml app_settings::tests --offline` passed 4/4, including old-preference migration, legacy explicit selection round trips and rejection of the bare model alias. `git diff --check` passed.
+- Environment evidence: system Python lacked bm25s; the workspace virtual environment contains it. Python temporary-directory access and esbuild subprocess startup required tests outside the sandbox. Existing jsdom canvas diagnostics were emitted by passing sequence tests.
+- Remaining acceptance: no live GPT-6.1 generation, desktop interaction or installer rebuild performed. Model health checks CLI version/features/login only. Prior working-tree changes to Manim version handling and reference documentation were preserved.
+
+## Per-role model selection and Settings redesign � 2026-11-17
+
+Status: **Implemented; verified offline. Live model identifiers unverified.**
+Affected: FR-093, FR-126 (amended by Decision 0039); NFR on the bounded frontend boundary unchanged.
+
+- Contracts: `AppSettings` v2 with per-engine `{planning, composition}`; `compositionModel` on scene tasks;
+  role allowlists in `app_settings.rs`, `planning/engines.py`, `sol.resolve_generation_config` (role chosen by
+  checkpoint) and four JSON Schemas. v1 settings files migrate on load. The frontend still passes IDs only.
+- Defaults: Codex `gpt-5.6-terra` / `gpt-5.6-sol`; Claude Code `claude-haiku-5-5` / `claude-sonnet-5-5`.
+- Unverified, not hidden: `gpt-6.1` (badge in Settings, composition-only, never default); `claude-opus-5-5` stands in
+  for the requested "Opus 5"; the `claude-*-5-5` IDs and Terra's cost standing were not probed live.
+- Settings UI: Radix + Tailwind v4 (no Preflight, scoped tokens) + CVA, sidebar sections, search (`/`), Ctrl+S, dark-first with light/system.
+  Rest of the app untouched.
+- Evidence: `pnpm lint` (0 errors; one pre-existing `SequenceWorkspace` warning), `pnpm typecheck`, `pnpm test`
+  (110 passed), `pytest renderer/tests` (all passed incl. new `test_model_roles.py`), `cargo fmt --check`,
+  `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test` (74 passed), `pnpm build` (vite build OK).
+  Headless Edge screenshots of dark/light/Claude Code Settings taken against the Vite dev server (harness not committed).
+- Not done: no Tauri window run; no live Codex/Claude call with the new IDs; `docs/prd.md` FR-093/FR-126 text not rewritten (see Decision 0039).
+
+## 2026-11-18 - shadcn Educational / Production review cards
+
+Scope: FR-061, FR-065-066, FR-081 presentation only. No planning contract, gate, or Tauri boundary change.
+
+- Replaced the dense custom `task-card` markup for Educational review and Production review with shadcn-style Card / Badge / Button / Collapsible / Table / Separator components under `PlanReviewCards.tsx`, reusing the Settings Tailwind token sheet (`data-evs-theme="dark"`).
+- Preserved approve actions, plan-revise hints, LaTeX evidence inspection, phase/area/motion tables, resource summary, and `PlanningArtifactDetails` inspectors.
+- Evidence: `pnpm --filter @educational-video-studio/desktop test -- src/components/Phase5Planning.test.tsx` passed; `pnpm typecheck` clean; `pnpm lint` 0 errors (existing SequenceWorkspace fast-refresh warning only).
+- Remaining: native visual acceptance of the two review surfaces in the desktop shell; other chat cards (proposal, diagnostics, reuse note) still use the legacy `task-card` markup.
+
+
+## 2026-11-18 - Two source-derived visual presets (authoring slice)
+
+Scope: FR-083 through FR-088, FR-096 and FR-097; [Decision 0048](decisions/0048-source-derived-visual-preset-packages.md). FR-129's independent educational plan is unchanged.
+
+- Created presets/fractions-dark and presets/matter-light: existing-schema style content with eight typography roles, source-derived 1080p backgrounds, rendering recipes, generation instructions, new-content examples, title calibrations and measured/inferred/unresolved analysis.
+- Inspected 126 chronological samples at 3-second spacing, 25 full-resolution selected frames and six quarter-second motion strips across both complete videos. Source MP4s stay in Downloads. Local evidence retains source hashes, metadata, palette crops and font comparisons.
+- Times New Roman Bold is the strongest tested title candidate (normalized glyph-mask IoU 0.8589 dark / 0.7976 light); Times New Roman Regular matches the large numeral best (0.9278). These are candidate metrics, not full-frame fidelity percentages. Font binaries are inventoried, not bundled.
+- Measured five dark and eight light foreground swatches. Preserved the empty dark opening frame exactly; documented a 22 by 36 pixel foreground cleanup on the light background. Both plates are still images and do not reproduce source grid motion.
+- Verification: scripts/verify-visual-presets.py passes for both packages: existing style content schema, eight distinct roles, resolved color tokens, bounded paths, 1920 by 1080 backgrounds/previews and complete SHA-256 catalog/manifests. Retyped title calibrations and new-content previews visually inspected. No application code or project state changed; no native render or live model used.
+- Not delivered: project preset selector, activation/copy adapter, prompt integration, native font/effect calibration, animated background reproduction and native scene-to-reference comparison. Exact-clone acceptance stays open. Presets neither fabricate a planning approval nor restore the retired starter-template systems.
+- Rebuild and verification steps and the local comparison gallery are linked from presets/README.md.
+
+
+## 2026-11-18 - Project plan visual preset selection
+
+Scope: FR-083 through FR-088, FR-096, FR-097, FR-129; RE-07 and RE-11. See Decision 0049. No image attachment support, cloud work, starter templates or multi-scene restyle added.
+
+- Project plan asks for Dark grid or Light graph paper through preview cards. A new plan without an existing project style requires selection before approval. The choice is a persistent draft; approving education activates a separate immutable project style alongside that educational package. Educational revisions preserve the style.
+- An approved current plan can explicitly Apply project style independently of education. Scene chats show inherited style only. Selecting the already-active package does not create a new style revision. Existing scene code and media are retained; the normal theme mismatch/export acknowledgement remains.
+- Trusted compiled package data is checked against per-file manifest hashes. Only bounded task/preset IDs cross new mutation commands. The selected background is copied into a content-addressed project-relative asset path. A stale draft cannot overwrite a changed project style.
+- Optional style content visualPreset freezes package identity, exact asset/hash, render recipe and generation rules inside the existing immutable style reference. Production materialization binds its required background resource. Planning, composition, repairs and code-only follow-ups inherit the frozen context. Accepted proposals record their task's frozen style instead of the then-current project style.
+- Preview/export preflight verifies each scene's frozen style asset. The render controller verifies the style content and background hash and stages only that image into the isolated job before cache lookup/subprocess launch. It does not import an engine or execute scene code in the persistent agent. Copied projects do not need the app's preset catalog to render.
+- Updated the closed task/style schemas, including the existing project-education workflow, education reuse fields and the project plan's supported 30-minute duration. Prompt provenance: phase5-v13-project-preset; phase7-v16-project-preset (CE); phase7-v17-gx-project-preset (GX), with historical producer versions retained. Charter prose/hash unchanged; manifest updated.
+
+Verification:
+
+- pnpm test: 147 passed across 20 frontend files, including preset-required approval, project-only selection, inherited scene display, project-switch reset and explicit later application.
+- pnpm typecheck passed. pnpm lint: zero errors, existing SequenceWorkspace fast-refresh warning only. pnpm build passed and bundles both preview PNGs; existing large-chunk warning remains.
+- cargo test --lib project_manager::tests: 38 passed after final changes. cargo clippy --all-targets --all-features -- -D warnings passed; Rust formatting applied. Coverage includes draft versus activation, scene inheritance, reopen, independent second project, preservation of educational references and refusal of scene-level selection.
+- Renderer suite: 544 passed, 2 skipped before the final prompt-version/schema additions. Final focused planning/composer/preset-asset/API-schema regression: 89 passed. Covers required resource binding, inherited code-follow-up/repair context, staged frozen assets without a catalog, tampering/missing-asset rejection and the closed project-plan task contract.
+- scripts/verify-visual-presets.py: both packages pass, 66 hashed files. Changed source diff whitespace check clean.
+- A first broad Rust run hit an unrelated existing device-probe elapsed-time assertion (a_device_probe_that_hangs_is_timed_out_rather_than_waited_on). Runtime provisioning/probe code was not changed; the targeted project suite and all-target Clippy pass. Do not describe this as a clean full Rust suite.
+
+Acceptance limits: no live AI generation or rebuilt native desktop session was exercised. Native layout, real generated backgrounds/fonts and reference-video fidelity remain unverified. The source-derived backgrounds remain still plates and fonts remain candidate matches; this increment does not certify exact cloning or install fonts.
+
+## 2026-11-19 - Composer import-allowlist prompt gate
+
+Status: implemented (prevention half; PRD FR-086 flat import allowlist, RE-12, FR-127).
+
+Problem: composed scene code sometimes did `import numpy`, which the pre-render AST gate rejects (`CODE_SAFETY_INVALID` / `FORBIDDEN_TEMPLATE_IMPORT`). The composer rule said only "Use only Manim, Python standard math, ...", which reads as numpy-friendly.
+
+- [x] `renderer/renderer_agent/planning/composer.py`: `_ENGINE_RULE_IMPORTS_CE` / `_ENGINE_RULE_IMPORTS_GX` became `_engine_rule_imports_ce(engine)` / `_engine_rule_imports_gx(engine)`. Both list the exact allowed top-level modules by calling `import_allowlist_for(engine)` (the same function the gate uses), state that every other import blocks the proposal (naming numpy, scipy, pandas, matplotlib, sympy, PIL and third-party plugins) and give the replacement. The CE rule also says `from manim import *` already provides NumPy as `np` (measured in the pinned venv: `np` is defined after `from manim import *` on Manim 0.22.0; the gate checks import statements only, so `np.<fn>` use is accepted, verified by test). The GX rule names no CE specifics and defers engine helpers to apiContext. The allowlist is not loosened; numpy stays forbidden.
+- [x] Prompt provenance bumped (text changed): `PROMPT_VERSION` `phase7-v16-project-preset` -> `phase7-v18-import-allowlist` (CE), `GX_PROMPT_VERSION` `phase7-v17-gx-project-preset` -> `phase7-v19-gx-import-allowlist` (GX). Added to the `scene-code-proposal` enum (and the GX branch lists); `charters/scene-composer-manifest.json` `promptTemplateVersion` updated. Charter prose/hash unchanged (the rule lives in the prompt builder, not in the hashed charter document).
+- [x] Tests (`renderer/tests/test_scene_composer.py`): CE and GX rule lists equal `import_allowlist_for(engine)` exactly and name the forbidden libraries; the GX rule has no CE specifics; a monkeypatched `import_allowlist_for` sentinel shows the rule has no hardcoded copy (CE and GX); `import numpy` is still rejected with `FORBIDDEN_TEMPLATE_IMPORT` while an `np`-through-star-import scene materializes and passes the gate. Pinned prompt-version assertions updated in `test_scene_composer.py` and `test_sol_planning.py`.
+
+Verification (Windows, `.\.venv\Scripts\python.exe`, `PYTHONPATH=renderer`):
+
+- `pytest renderer/tests/test_scene_composer.py renderer/tests/test_scene_code_safety.py -q`: all pass.
+- `pytest renderer/tests -q`: all pass (1 skip).
+- `python -m renderer_agent.planning.charters validate`: valid, 6 stages, 0 model calls. `... charters evaluate`: passed.
+
+Acceptance limit: no live model call was made; whether the new wording stops the model from importing numpy is unmeasured.
+
+
+## 2026-11-19 - Pre-proposal automatic correction of a rejected scene-code source
+
+Scope: FR-074 (extended, not changed), FR-127, RE-12, FR-086, PRD section 22.4; [Decision 0050](decisions/0050-pre-proposal-auto-repair.md). Backend only (steps 2 and 3 of a four-step change); the Rust host and the frontend are not changed here.
+
+- Behavior: when the offline validation of a model proposal rejects it with `CODE_SYNTAX_INVALID`, `SCENE_CLASS_INVALID`, `CODE_SAFETY_INVALID` or `CODE_STATIC_VALIDATION_BLOCKED`, `PlanningJobManager` re-invokes the same isolated child (same launch function, same filtered environment, same output schema and session) up to two times with the rejected source and structured findings. Each reply passes the full `materialize_scene_code` against the original parameters. No render, no scene-code execution; output-contract, grounding/citation, repair-evidence, cancellation and infrastructure failures are not retried. An identical source ends as `DUPLICATE_CORRECTION_PROPOSAL`. After two corrections the final failure is surfaced unchanged.
+- Separation from the post-render repair: new prompt field `preProposalCorrection` plus one rule in `composer.build_scene_code_prompt`; `repairAttempt`, `renderError`, `repairHistory`, `previousProposalHashes` are not overloaded and the two-proposal quota is untouched. `ComposerFailure` gains an optional `issues` list; the repairable raise sites attach it. Prompt template versions are not bumped (first-attempt payload unchanged).
+- Evidence: `rejected-proposal.json` in the failed job directory (`.cache/planning-runs/<runId>/jobs/<jobId>/`), schema `schemas/rejected-scene-code.schema.json` (new); optional `preProposalRepair` in `schemas/planning-execution.schema.json`; progress stage `auto-repair` (attempt, maxAttempts, failureCode, categories, lines); failed/cancelled event `result` gains `autoRepairAttempts` and `rejectedProposalAvailable`, and a failed event's `error.evidence` carries the final attempt's issues.
+- Files: `renderer/renderer_agent/planning/pre_proposal_repair.py` (new), `planning/sol.py`, `planning/composer.py` (failure issues and the prompt field; the import-rule constants belong to another increment), `schemas/rejected-scene-code.schema.json`, `schemas/planning-execution.schema.json`, `renderer/tests/test_pre_proposal_repair.py` (17 tests), `docs/agent-pipeline.md`, `docs/decisions/0050-pre-proposal-auto-repair.md`.
+- Verification: `pytest renderer/tests`: 567 passed, 2 skipped (full suite, Windows `.venv`). New tests cover the numpy-then-fixed path with the finding and line in the second prompt, syntax then static-gate corrections, a duplicate source, exhaustion after two corrections (three attempts, line numbers, schema-valid file, execution and event records), cancellation before and during a correction, no retry for `CODE_OUTPUT_INVALID`, `API_CITATIONS_MISSING` and `API_GROUNDING_REQUIRED`, a grounded ManimGX correction, and an unchanged post-render repair path (`REPAIR_EVIDENCE_MISSING`, `DUPLICATE_REPAIR_PROPOSAL`, `repairAttempt` preserved while corrected). A stand-in model child was used throughout.
+- Not done: no live Codex or Claude call, so whether a real model fixes its own import in one round is unmeasured. Rust (read `rejected-proposal.json` by job ID, record the job ID on the task diagnostic) and the frontend (the `auto-repair` stage label and a rejected-source view) are the next steps. PRD section 22.4 text is not rewritten.
+
+
+## 2026-11-19 - Rejected scene code in the desktop (read-by-ID command, Manim code panel, auto-repair stage label)
+
+Scope: FR-074, FR-127 / RE-12, PRD section 22.4; [Decision 0050](decisions/0050-pre-proposal-auto-repair.md). Step 3 of a four-step change: the Rust host command and the frontend display. The manual "Fix with AI" action is step 4 and is not part of this entry; `renderer/` is untouched.
+
+- Host: `record_scene_task_job_outcome` now has a job-aware sibling, `record_scene_task_job_outcome_for_job`, used by the agent event loop on a failed or cancelled planning job; it persists `lastFailedJobId` (a `planning_` job ID, otherwise dropped) on `planning/tasks/<taskId>/task.json`. The key is declared in `schemas/scene-task.schema.json` (optional, nullable, `^planning_[A-Za-z0-9_]+$`), so legacy tasks without it stay valid and read as "no evidence". A later render failure clears it, so a render failure is never explained by an earlier code rejection.
+- New bounded command `read_rejected_scene_code(task_id) -> Result<Option<Value>, String>` (registered beside `read_scene_code`; no capability or allowlist entry exists for app commands). It takes the task ID only, reads the task, returns `None` unless the task is `failed` or `cancelled` with no `lastRenderFailure` and has `lastFailedJobId`, then reads `.cache/planning-runs/<taskId>/jobs/<jobId>/rejected-proposal.json` through the same checks as `read_task_job_file` (job ID shape, task ID shape, `projectId` equals the active project, `runId` equals the task), additionally requires `jobId` to match, caps the file at 2 MiB and checks the structure the UI needs (the Rust host has no JSON Schema engine; the agent validates the full schema when writing). A missing file is `None`; no path crosses to React.
+- Frontend: `RejectedSceneCode`, `RejectedAttempt`, `RejectedIssue`, the widened planning-event result for `stage: "auto-repair"` (`attempt`, `maxAttempts`, `failureCode`, `categories`, `lines`, `autoRepairAttempts`, `rejectedProposalAvailable`), `PlanningExecution.preProposalRepair` and `SceneTask.lastFailedJobId` in `types/agent.ts`; `readRejectedSceneCode(taskId)` in `services/tauriCommands.ts`; the `auto-repair` stage reads "Fixing validation error - attempt n/2" in `App.tsx`.
+- UI: new exported `components/RejectedCodeView.tsx` (props `rejected`, optional `onFixWithAi`, `className`). A danger status card says "Rejected code, not applied" with the terminal code, the final attempt's blocking-error count, "Auto-corrected N times, still failing" (or "then stopped" for a cancelled job), and that the source was never saved, rendered or run. Attempt tabs (Original / Correction 1 / Correction 2) carry per-attempt blocking counts; a read-only Monaco shows the selected source with whole-line and glyph-margin decorations and hover messages (Markdown-escaped, since messages quote model output); issue rows (`Line N`, category, message, suggestion) are buttons that reveal the line, and findings without a line sit under "No line". `ManimCodePanel` mounts it in place of the scene editor when `rejectedCode` is supplied and offers a Rejected / Scene code switch; `App.tsx` resolves the scene's failed task and loads the evidence with `hooks/useRejectedSceneCode.ts` (re-read when the task id, status or update time changes, which also covers project reload). The "Technical diagnostics" disclosure in the chat is unchanged. The button renders only when `onFixWithAi` is provided; it is not wired here.
+- Files: `apps/desktop/src-tauri/src/{project_manager,agent_manager,lib}.rs`, `schemas/scene-task.schema.json`, `apps/desktop/src/{App.tsx,App.css}`, `apps/desktop/src/components/{RejectedCodeView,ManimCodePanel}.tsx`, `apps/desktop/src/hooks/useRejectedSceneCode.ts`, `apps/desktop/src/services/tauriCommands.ts`, `apps/desktop/src/types/agent.ts`, tests `RejectedCodeView.test.tsx`, `useRejectedSceneCode.test.tsx`, `tauriCommands.test.ts`.
+- Verification: `cargo fmt --check` clean; `cargo clippy --all-targets --all-features -- -D warnings` clean; `cargo test`: 147 passed (new `rejected_scene_code_is_resolved_from_the_recorded_failed_job` covers a missing job file and an unrecorded job as `None`, the happy path, a render-status task as `None`, evidence of another project rejected, malformed evidence rejected, a path-shaped job or task ID rejected, and a path-shaped job ID dropped on record). `pnpm lint` 0 errors (1 existing warning in `SequenceWorkspace.tsx`); `pnpm typecheck` clean; vitest 159 passed in 22 files (11 new: numpy at line 3 rendered as a per-line row with decorations, final-attempt counts, attempt switching, click reveals the line, no `onFixWithAi` means no button and the payload carries IDs not source, cancelled and duplicate wording, panel toggle, hook-level failed-with-evidence versus failed-without-evidence with the old diagnostics intact, command takes the task ID only). Schema check: `scene-task.schema.json` rejects `lastFailedJobId` of `../x`; `pytest test_api_schema_contracts.py test_schema_tombstones.py` pass.
+- Not done: no live run in the Tauri window (the display is covered by jsdom tests with a mocked Monaco, so decoration appearance, glyph-margin sizing and the panel layout at the real column width are unchecked by eye); no App-level test through the Tauri bridge, because `App` renders project data only inside the desktop runtime, so the panel/diagnostics pairing is tested with the same hook, panel and chat components instead; the "Fix with AI" action is step 4.
+
+## 2026-11-19 - Manual "Fix with AI" for rejected scene code (step 4 of Decision 0050)
+
+- Status: implemented, automated suites pass. Not exercised in the live Tauri window and not with a live model.
+- Requirements: FR-074 (bounded repair, no unbounded loops), FR-079 (task-safe retry of the code checkpoint), FR-127 / RE-12 (the offline gate still runs on every reply), PRD section 22.4 (the user reviews and accepts every proposal). Decision 0050 (status and a "Manual Fix with AI" section updated; no divergence from the PRD, so no new decision).
+- Design: the fix is a retry of the failed task's own CODE checkpoint in the same scene chat, not a new task and not the post-render repair (`repair_scene_code` and its two-proposal quota are untouched). A new bounded Tauri command `fix_rejected_scene_code(taskId, jobId, attempt, note?)` takes IDs only. Rust (`ProjectManager::begin_fix_rejected_scene_code`) checks the task is failed or cancelled with no render failure, that `jobId` equals the `lastFailedJobId` it recorded, and that the attempt exists in its own `rejected-proposal.json` (the shared 2 MiB / project / run / job checks of `read_rejected_scene_code` apply). It builds `preProposalCorrection` itself from that file (source, issues, SHA-256 of every refused source recomputed by the host, a source-free history, the optional note), re-runs the normal `scene_code_request` (so the plan must still be approved), writes `manualFixAttempts + 1` and a source-free `manualFixes[]` record (summary, note, hashes) on the task, sets `generatingCode`, and the normal API grounding and `generateSceneCode` job follow. React never carries source or a path.
+- Python contract (`pre_proposal_repair.manual_correction`): `params.preProposalCorrection` = `{origin:"manual", failureCode in the four repairable codes, rejectedSource, rejectedSourceHash (recomputed, must match), rejectedSourceHashes[1..40 sha256], issues[<=50], history[], userNote? (<=2000 chars)}`; unknown keys are dropped, a malformed value fails the job as `PRE_PROPOSAL_CORRECTION_INVALID` before any model call. The first model call carries it (plus `staticFindings` derived from the issues and a `userNote` rule only when a note exists); the ordinary first-attempt payload is byte-identical when the field is absent, so the prompt version is not bumped. The duplicate guard now also covers the first reply: a source whose hash is in `rejectedSourceHashes` fails as `DUPLICATE_CORRECTION_PROPOSAL` and costs no second call. Full `materialize_scene_code` still runs on every reply. A manual job keeps its own two automatic corrections (so at most three model replies per manual request, 3 requests per task); those corrections keep the earlier hashes, the history and the note. The execution record gains `preProposalRepair.manualFix: true`.
+- Bound (PRD says unlimited planning or repair loops are out of scope): `MAX_MANUAL_FIX_ATTEMPTS = 3` per task, enforced in Rust and declared as `manualFixAttempts` (0..3) and `manualFixes` (source-free, maxItems 3) in `schemas/scene-task.schema.json`. A fourth request returns "This task has used all 3 AI fix attempts. Edit the code yourself or start a new request." and changes nothing. A request refused for any other reason (stale job, unknown attempt, long note, no evidence) does not consume an attempt. An infrastructure failure after the request was accepted does consume it (documented, not refunded).
+- UI: the Rejected code view's button and a new action in the chat's task-result card both call one `fixRejectedCode` in `App.tsx` (IDs + optional note). While rejected evidence exists on the open failed task and fixes remain, the chat composer shows a chip "Fixing rejected code: 1 error on line 3: ..." and a message sent there is the fix instruction (the note); removing the chip restores the ordinary new-request path. The scene chat shows each fix as a user message ("Fix rejected code" + note) and an assistant message "Fixing rejected code: <summary>" from the persisted `manualFixes`; the live job shows the existing "Fixing validation error - attempt n/2" stage. At the limit the button and chip are replaced by a message. The result is an ordinary `needs_review` proposal behind the same diff review; nothing is auto-installed or auto-accepted.
+- Files: `renderer/renderer_agent/planning/{pre_proposal_repair,sol,composer}.py`, `schemas/{scene-task,planning-execution}.schema.json`, `apps/desktop/src-tauri/src/{project_manager,lib}.rs`, `apps/desktop/src/{App.tsx,types/agent.ts,services/tauriCommands.ts,state/rejectedIssues.ts}`, `apps/desktop/src/components/{EditWorkspace,RejectedCodeView,ManimCodePanel}.tsx`, tests `renderer/tests/test_pre_proposal_repair.py`, `useRejectedSceneCode.test.tsx`, `RejectedCodeView.test.tsx`, `tauriCommands.test.ts`, and two new Rust tests plus a summary test in `project_manager.rs`; `docs/decisions/{0050,README}`, `docs/agent-pipeline.md`.
+- Verification: `pytest renderer/tests`: 583 passed, 2 skipped (16 new in `test_pre_proposal_repair.py`: first call shows the rejected source, findings with line and the note, no note rule without a note, duplicate on the first reply, duplicate of an older job's hash, the manual job's own two automatic corrections keep hashes, history and note, an automatic correction cannot return the supplied source, three replies at most, nine malformed-input cases fail before any model call, unknown keys are not forwarded; the existing ordinary-job tests are unchanged). `cargo fmt --check` clean, `cargo clippy --all-targets --all-features -- -D warnings` clean, `cargo test`: 150 passed (new: correction built from the host's own copy with host-computed hashes and source-free task record; stale job, unknown attempt, long note, render failure, path-shaped IDs refused without consuming an attempt; three accepted and a fourth refused; summary wording). `pnpm lint` 0 errors (1 existing warning in `SequenceWorkspace.tsx`), `pnpm typecheck` clean, vitest 168 passed in 22 files (new: button to command with IDs only and no source in the call, same action in the chat card with the stored summary, a message sent in fix mode becomes the note and does not start a task, removing the chip restores the ordinary path, absent without evidence or while a job runs, limit message, persisted fixes rendered as chat messages, command invoked with exactly taskId/jobId/attempt[/note], summary helper).
+- Not done / not verified: no live Tauri window and no live model run, so the first-call prompt is verified against the stand-in child only; the chat and chip layout is unchecked by eye (jsdom only); no App-level test through the Tauri bridge (App renders project data only inside the desktop runtime), so the App handler is mirrored by the test harness; vitest reports 3 "el.getAnimations is not a function" unhandled errors from popup close animations in `Phase5Planning.test.tsx` tests this change does not touch (all 168 tests pass; the errors make the run exit non-zero) and were not compared against a clean baseline.
+
+## 2026-11-19 - Eased sequence fades and complementary crossfades
+
+Scope: EX-08, FR-114, FR-115, FR-118, SEQ-06 and SEQ-07. Clarified EX-08's rendering behavior in the PRD. Existing gutter UI, Cut/Fade/Crossfade types, Tauri commands, project schema and soundtrack pipeline are preserved; no additional edge controls or general timeline features.
+
+- Fade now uses smoothstep alpha ramps: the outgoing picture eases to black at the join, then the incoming picture eases from black. Crossfade uses complementary picture weights rather than two opaque black fades, eliminating the dark dip and hidden outgoing scene.
+- Crossfade handles straddle the join using held first/last frames, keeping each scene's content clock aligned with its original slot. The same isolated FFmpeg assembly serves rendered sequence previews and exports. Tail padding precedes timestamp rewriting (rewriting first can clear frame-rate metadata required by tpad); bounded trimming covers short/VFR holds and limits the picture to its original sequence duration.
+- Each overlay has an explicit time window and disables last-frame repetition, preventing stale pictures over missing previews. Non-cut render hashes include smooth-alpha-v2; cut-only hash identity stays compatible. Continuous voice-over mux is unchanged.
+- Verification: `.venv/Scripts/python.exe -m pytest renderer/tests/test_sequence.py renderer/tests/test_exporting.py renderer/tests/test_jobs.py renderer/tests/test_api_schema_contracts.py -q` passed. Eleven new regression cases include real FFmpeg 7.1 pixel checks at 15/30 fps for cut, eased black fades and brightness-preserving crossfades; exact frame counts; consecutive joins on short slots with held short sources and a missing preview; an incoming blue-to-green change occurring at its original slot-relative time; and versioned non-cut hashes. Existing normalization/VFR, export, job and API-contract checks pass. `git diff --check` passed.
+- Acceptance limit: no rebuilt native Tauri session or visual check with an actual lesson. Use Render preview to audition the new transitions and Export to regenerate the final video; instant per-scene Play remains the existing cut-based audition. Previously encoded videos are not rewritten.
+
+## 2026-11-19 - Transition audition uses the stitched video player
+
+Scope: FR-113, FR-115 (amended), FR-117, EX-08, SEQ-03/04/07; Decision 0051. Follow-up to the eased-joins increment above. No ManimGX scene-source injection, AI work, new transition types or layout changes.
+
+- Found that ordinary Play still swapped individual preview sources, while Render preview mounted a separate video without the transport ref. The previous increment improved encoded joins but did not apply them to ordinary editor playback.
+- For a non-cut sequence, Play now requests the existing bounded 480p stitch when needed and starts it on completion. Cut-only Play stays immediate. Failed/cancelled preparation does not fall back to cuts. Encoded preview playback uses its own media clock for timeline progress and transport seek/pause/end/volume; the separate soundtrack and animation-frame clock are stopped.
+- Project snapshot updates invalidate the stitch, including timeline edits, new scene renders, saves and settings. Host-event completion only installs a stitch from the current revision. Job identity busts the fixed preview file URL cache; elapsed milliseconds are no longer used as identity.
+- Verified: SequenceWorkspace component suite, 15 passed (four new regression cases: prepare/play handoff, rendered clock and transport with no second audio source, failed preparation, and immediate cut-only Play). pnpm typecheck passed. pnpm lint: no errors, existing fast-refresh warning only. git diff --check clean. The prior 56 Python/FFmpeg checks remain the evidence for the encoded joins; no Python code changed in this follow-up.
+- Limits: no native WebView session or actual user project was played. Tests mock media playback and Tauri URL conversion; they do not measure visible flicker, decoder behavior or native autoplay policy. App revision filtering is inspected and typechecked, without an App-level Tauri integration test. ManimGX documents FadeIn/FadeOut for mobjects inside scenes; those do not themselves join separately encoded scene files.
+
+## 2026-11-19 - Automatic transition preview with progress in the video area
+
+Scope: FR-115/117 and Decision 0051 (amended); EX-08 picture assembly unchanged. No ManimGX source modification or new render path.
+
+- Choosing a different gutter transition now displays Updating preview immediately, waits for the allowlisted save command to succeed, then requests the existing 480p stitch. The host snapshot/invalidation is committed before requesting the stitch, preventing the new result from being treated as stale. No Play press is required to start preparation. Choosing the current type is a no-op; transition choices are disabled while saving or the renderer is occupied.
+- The stage replaces its video with a spinner, explanation, current stage, scene count and progress bar. Cancel becomes available once the host job has an ID. Missing-preview notices are suppressed while loading. The floating progress panel is hidden while the sequence workspace shows the same progress inline; outside that workspace the panel remains available.
+- Completion restores the refreshed paused preview. Existing explicit Play/render behavior is preserved. Saving failure exits the loader without rendering an unsaved transition. Playback and the separate soundtrack are stopped while the loader replaces the video. Reduced-motion preference disables spinner rotation.
+- Verification: SequenceWorkspace and SequencePreviewPanel suites passed, 21 tests total. New coverage exercises immediate loading, save-before-render ordering, progress updates through completion, stage replacement with the updated video, save failure, cancellation and same-selection no-op. pnpm typecheck passed; pnpm lint has zero errors and only the existing fast-refresh warning. git diff --check passed.
+- Acceptance limit: progress and lifecycle are tested in jsdom with mocked native/media APIs; no native WebView visual check or live ManimGX project was run. Python assembly and scene-rendering code are unchanged by this increment.
+
+## 2026-11-19 - Sidebar playback intent, one-way media transport and shadcn loading
+
+Scope: FR-112/113/115/117/120, Decision 0051 (rewritten around final behavior). The earlier immediate cut-only audition is superseded: Sequence prepares its existing 480p preview on entry for every join type, without invoking Manim. No engine/source changes or new Tauri commands.
+
+- Sidebar Play now carries a numbered playback request into Sequence and starts preparation immediately when needed. The same request works when Sequence is already open. A loader is present before playback is possible and stays until a first video frame has decoded; cached stitches preload without an extra Play press. Preparation is gated by renderer availability and attempted once per entry; failures offer explicit Retry preview instead of looping.
+- Removed the per-scene file-swapping/animation-frame clock and separate soundtrack element from this workspace. Preview and final video use the same stage video/transport implementation; Show in folder remains in the header. Neither video exposes native controls. The existing lower transport owns play/pause, seek, volume and fullscreen.
+- Fixed media feedback: ordinary time updates only update displayed time, never seek or toggle playback. Explicit seek gestures alone set currentTime. Pause intent is checked again when asynchronous play settles; interrupted old play errors are ignored. Source replacement and unmount pause the old element, and a detached element is paused if its earlier play finishes late. Volume changes do not issue another play. Failed media loading exposes Retry instead of a dark stage or perpetual loader.
+- Replaced the stage loader with existing shadcn Card/Header/Description/Content primitives and shared dark theme, with progress and reduced-motion-aware spinner. Removed Cancel from this stage. Global progress cancellation outside Sequence remains. Completion notice says Sequence preview is ready instead of implementation details.
+- Verification: SequenceWorkspace (22) and SequencePreviewPanel (2), 24 component tests pass. Coverage includes real ProjectSidebar-to-workspace entry, first-frame handoff, repeat sidebar Play, deferred play settlement after Pause, aborted play after Pause/Resume, detached-media cleanup, failure/retry, no stage native controls, no duplicate audio, transport seek/volume, transition save/render ordering and no Cancel. Media APIs and Tauri URLs are mocked. TypeScript passes. ESLint has no errors; the existing SequenceWorkspace fast-refresh warning remains. A temporary ignored harness also produced a fast-refresh warning and was removed. Final diff whitespace check passed.
+- Browser/native acceptance: a local real-video harness and server were prepared, but cua reported The browser access host is unavailable. No successful browser interaction, screenshot, WebView or user-project playback verification is claimed. The temporary server was stopped and harness files removed. The actual App command/event round trip remains outside the component integration harness. Python assembly and its prior FFmpeg evidence are unchanged.
+
+
+## 2026-11-20 - Licence enforcement in the host, and ManimGX made a requirement
+
+Scope: Decision 0052 (new, deviates from the PRD section 7 non-goal on authentication) and Decision 0053 (new, amends ENG-04). Touches NFR-01, ENG-04, ENG-07, FR-128. No change to the renderer agent, the planning pipeline, the render queue or any schema.
+
+- `apps/desktop/src-tauri/src/license.rs` verifies an Ed25519-signed token against a public key compiled into the host. The signature is checked before the payload is deserialized. Verdicts are runs / runs-and-warns-in-grace / locked-with-a-reason. A persisted watermark of the highest issuedAt and validUntil accepted, plus the last wall-clock time observed, blocks a clock rollback and a replay of a superseded token.
+- The gate is one call, `license::require_licensed` from `AgentManager::start`. Every command that needs the agent starts it first, so the single check covers roughly ninety commands, and scene code cannot execute because the Manim subprocess is spawned only by the agent. Three commands are exposed (read status, install a pasted token, refresh now) and none reveals the endpoint, the store path, the key or the token.
+- Startup refresh runs on a background thread against the deployed Cloudflare Worker. A failed fetch is silent and keeps the cached token. A fetched token is verified before it is stored.
+- `licensing/` holds the signing side: keygen, signer, publisher, and `verify.mjs`, which is the oracle the Rust tests are written against. The Worker in `licensing/worker` holds no key and makes no trust decision. The renewal window is 14 days with 7 days offline grace, deliberately short while terms with the client are unagreed.
+- Decision 0053: a failed ManimGX device probe is now a failed setup rather than a silent move to Manim CE. The fallback is provisioned only through a new `install_fallback_engine` command, surfaced as an explicit action on the device-failure block. `allow_fallback` is false for both install and repair.
+- Product identity reverted to what v1.0.1 shipped: productName, mainBinaryName, window title and the identifier `com.educationalvideostudio.desktop`. The interim rename would have changed the NSIS install directory, the uninstall registry key and the app data directory, stranding any existing install on update.
+- Verification: `cargo test` 166 passed, 0 failed, including 16 new licence tests. `cargo clippy --all-targets --all-features -- -D warnings` clean; `cargo fmt --check` clean. Three of the licence tests drive a real token signed by the real key and assert the same verdicts `verify.mjs` reports, including the grace boundary to the second and a one-byte mutation. `pnpm typecheck` passed. `pnpm lint` zero errors, with only the pre-existing SequenceWorkspace fast-refresh warning. `pnpm test` 181 passed across 22 files with zero errors, after a jsdom `Element.getAnimations` polyfill was added to the test setup; that unhandled `@ui-sdk/core` TypeError predates this increment and was failing the suite's exit code while every assertion passed.
+- Live endpoint evidence: the Worker is deployed and was exercised by hand end to end. Sign, publish, fetch, verify the signature over the wire, then revoke, publish and re-verify. `/health` 200, unknown licence 404, non-GET 405, `cache-control: no-store`. The ECO-TEST key used for that run was deleted; the KV store holds only the client licence.
+- Acceptance limit: **no installed build has been run against any of this.** The lock screen, the grace banner, the background refresh over a real network interruption, and the ManimGX-required stop path on hardware that actually lacks a usable device are all untested outside unit and component tests. Distribution remains blocked by Decision 0036.
+- Pre-existing failure, unrelated and not fixed: `renderer/tests/test_scene_composer.py::test_task_operations_map_to_the_frozen_query_kind_create_modify_repair` fails on this machine. The retrieval index path it writes is exactly 260 characters, the Windows MAX_PATH limit. Reproduced with all local changes stashed. The same `.cache/rag/api/.<hash>.<pid>.<uuid>.tmp/index/` shape is built under a user's project directory, so a client with a deep project path could hit it at planning or render time. Out of this increment's scope; recorded because it is a distribution risk.
+
+## 2026-11-21 - Console scripts resolved by sysconfig, unblocking the release build
+
+Scope: bug fix to `renderer/renderer_agent/engine_selection.py`. Touches ENG-01 and ENG-04 (engine and checker resolution) and the static gate's reporting under FR-128. No PRD divergence and no unsettled question, so no decision record: the "resolve from this interpreter's environment, never from a machine-global `PATH`" rule is unchanged, only the way that directory is found.
+
+- `environment_scripts_dir()` asked `Path(sys.executable).resolve().parent` for the console-script directory. That holds only inside a virtual environment, where `python.exe` and the scripts share `Scripts/`. In a base Windows install the interpreter sits at `<prefix>/python.exe` while console scripts are installed to `<prefix>/Scripts/`, so every script lookup returned `None`. It now asks `sysconfig.get_path("scripts")`, which is correct for both layouts and on every platform.
+- The effect was invisible locally and total on CI. `pnpm test:python` passes on a developer machine because the suite runs from `.venv`. The release workflow uses `actions/setup-python`, which has no virtual environment, so `ty` and the engine CLI were both unfindable: the static gate's type-check stage reported `degraded` with "the static checker ty is not installed in the selected environment", every rule that depends on that stage stopped firing, and `test_render_engine` saw `MISSING_DEPENDENCY` where it expected an output-path refusal.
+- Evidence of the failure: release run 44778134595 for tag v1.1.0 failed at the Python tests step after 3m46s, before the licence bundling or the bundle build were reached. 24 failed, 552 passed, 20 skipped, across `test_static_gate.py` (13), `test_gx_render_pipeline.py` (4), `test_jobs.py` (3), `test_pre_proposal_repair.py` (2), `test_render_engine.py` (1) and `test_scene_composer.py` (1). All 24 trace to this one lookup.
+- `test_executables_come_from_the_selected_environment_not_the_machine_path` asserted the buggy identity against `sys.executable`'s parent and was updated to assert the `sysconfig` directory. The two are equal in the venv the suite runs in, so this is not a weakened assertion; the surrounding assertions that a machine-global name does not resolve are unchanged.
+- Verification: `renderer/tests/test_static_gate.py` and `test_render_engine_dispatch.py` pass, 81 tests. Full `pytest renderer/tests` has one failure, the pre-existing MAX_PATH one recorded in the 2026-11-20 entry, reproduced with these changes stashed and therefore not caused by them; it passed on CI, whose temporary paths are shorter.
+- Acceptance limit: the CI layout was reasoned about and demonstrated locally — the base interpreter this venv derives from has `python.exe` at its prefix root and its scripts in `<prefix>/Scripts/` — but the fix is proven on CI only when the release run reaches a green Python tests step.
+- Released as 1.1.1. The v1.1.0 tag stays on the commit whose run failed; nothing was ever published under it.
+
+## 2026-11-23 - Native Intel macOS build (x86_64-apple-darwin), unsigned, beside the Windows build
+
+Scope: Decision 0054 (new). Touches ENG-01, ENG-02, ENG-03, ENG-06, ENG-07, ENG-08, ENG-10, ENG-11, section 16 (export's `ffmpeg`/`ffprobe`), section 17.3 (macOS x86_64 with a usable Metal device added as a supported environment) and section 17.4 (Apple Silicon, signing and notarization deferred). Answers `OPENSPEC_MANIMGX.md` §11 questions 1 (Intel) and 2 (yes). The Windows build is kept and its behaviour is unchanged apart from the FFmpeg fix below, which applies to both. No change to the planning pipeline or the render queue. One additive schema change: `ffprobe` joins the `dependency-report.schema.json` name enum.
+
+Status: **Implemented; automatically verified on Windows; macOS compile, test and native acceptance pending (gate 5 on the client's MacBook).**
+
+- `uv` on macOS: Intel pins `UV_ARCHIVE_MACOS_X64` / `UV_SHA256_MACOS_X64` / `UV_MEMBER_MACOS_X64` from the 0.12.10 release page (`5296d5aa…9304d30`, matching a fresh download); the Windows literals stay first so `fetch-uv.ps1`'s first-match read is unchanged, and a test asserts that. The pinned-download fallback is Windows-only; a macOS bundle without `Resources/uv/uv` fails with "The application bundle is missing its package installer; reinstall the app." `--no-registry` is passed only on Windows; `--no-bin` everywhere.
+- `scripts/fetch-uv.sh` (`pnpm fetch:uv:mac`) reads the pins from `python_runtime.rs`, keeps a binary that runs, downloads with `curl -fsSL`, verifies with `shasum -a 256` (discarding a mismatch), unpacks, `chmod 755`, and supports `--force`. `scripts/build-local-dmg.sh` (`pnpm package:local:mac`) fetches uv, builds `--target x86_64-apple-darwin --bundles app,dmg` without updater artifacts, refuses a bundle whose `Contents/Resources/uv/uv` is not executable, copies the `.dmg` to `dist-local/` and prints the `~/.mx/runtime` and licence reset commands with the identifier read from `tauri.conf.json`. `*.sh` is checked out LF; `uv/uv` is gitignored.
+- Runtime root `$HOME/.mx/runtime` on macOS; no bare `python3`/`python` system candidate on macOS (the `/usr/bin/python3` stub can raise the developer-tools dialog); `TMPDIR`, `USER`, `LOGNAME`, `LANG` inherited by provisioning children; `TMPDIR`, `USER`, `LOGNAME`, `SHELL` added to the Codex and Claude Code allowlists, with `FORBIDDEN_ENV_PARTS` filtering unchanged.
+- Finder-launch `PATH`: new `launch_path.rs`, called first in `run()`, appends existing `/usr/local/bin`, `/opt/homebrew/bin`, `/Library/TeX/texbin`, `$HOME/.local/bin`, `$HOME/.npm-global/bin`, `/usr/local/sbin`; no login shell is run. Pure join/dedupe function unit-tested.
+- FFmpeg reachable as `ffmpeg` (pre-existing bug on both platforms): the host makes `<runtime>/bin/ffmpeg` (symlink) or `<runtime>\bin\ffmpeg.exe` (copy, skipped when size and mtime already match) after verification and on every resolve, inside the owned root only, and passes `EVS_FFMPEG`. `renderer_agent/tools.py` resolves `EVS_FFMPEG`/`EVS_FFPROBE`, then `PATH`, then the bare name, and every former bare `"ffmpeg"`/`"ffprobe"` in `exporting.py`, `sequence.py` and `jobs.py` uses it. The dependency report checks the host's FFmpeg and adds an `ffprobe` row (not required for rendering) with `brew install ffmpeg` guidance on macOS. An export without ffprobe now stops before encoding with a sanitized `MISSING_DEPENDENCY`; a preview whose thumbnail FFmpeg cannot start keeps its render and loses only the still. Dependency probes now run with `stdin=DEVNULL`, so a probed tool cannot read the agent's JSONL request pipe.
+- Platform wording: device-probe failure names Metal on macOS and keeps the Direct3D 12 / graphics-driver text on Windows (the previously hard-wrapped, space-riddled Windows message is now clean prose); the setup gate's remedy line and the reveal failure ("Finder") follow the platform. Cmd+B / Cmd+T on macOS with ⌘ labels, via a read-only `lib/platform.ts`; no platform value is sent to Rust.
+- Tauri: `tauri.macos.conf.json` (`app` + `dmg`, `minimumSystemVersion` 11.0, `signingIdentity` null). `icons/icon.icns` exists.
+- CI: new `checks-macos` job on `macos-15-intel` (Homebrew `cairo pkg-config ffmpeg` for pycairo and the export tests; JS, Python, Rust checks; `bash -n scripts/*.sh`; a real `fetch-uv.sh`). Release: macOS matrix entry with `target: x86_64-apple-darwin`, OS-conditional uv fetch, recursive installer collection including `*.app.tar.gz(.sig)`, and a separate `publish` job writing one `latest.json` with `windows-x86_64` and `darwin-x86_64`, failing if either signature is missing. Release body gains a macOS install section and the stale "Manim CE 0.22.0 … application data folder" text is replaced. Noted, not changed: `ci.yml` triggers on pushes to `main`, but the default branch is `master`.
+- Verification (Windows 11 host, this checkout): `cargo fmt --check` clean; `cargo clippy --all-targets --all-features -- -D warnings` clean; `cargo test` 182 passed, 0 failed (new: macOS and Windows uv pins, the PowerShell first-match guard, `--no-registry` gating, stable-FFmpeg path, creation, stale replacement and folder refusal, platform device message, POSIX inheritance with no secret, six `launch_path` tests). `pnpm lint` 0 errors (the pre-existing SequenceWorkspace fast-refresh warning only); `pnpm typecheck` clean; `pnpm test` 185 passed across 23 files, including `lib/platform.test.ts` and a Mac Cmd-shortcut App test. Python (`pytest renderer/tests` with a Python 3.13 venv; bare `python` here is 3.11): the last full run collected 610 tests and finished 607 passed, 1 failed (the pre-existing MAX_PATH failure below), 2 skipped (no ManimGX environment on this machine); the one test added after it, the probe-stdin test, passes in the 79-test dependency/contract/tools run. An earlier full run also failed `test_api_acceptance_failure_matrix.py::test_one_persistent_agent_answers_every_failure_then_still_serves_over_strict_utf8` once; it passed alone (14/14) and in the next full run, and was not investigated further, so it is recorded as flaky rather than explained. `scripts/fetch-uv.sh` was run under Git Bash in a scratch copy of the checkout: it read all four pins, downloaded the Intel tarball, verified the checksum, unpacked and placed `uv`, and failed only at running a Mach-O binary on Windows, as expected; a deliberately altered pin produced the checksum-mismatch error and exit 1. `build-local-dmg.sh` was syntax-checked and refuses to run off macOS. Both workflows parse as YAML.
+- **Not verified, and must not be read as verified:** nothing was compiled, tested or run on macOS. A `cargo clippy --target x86_64-apple-darwin` cross-check from Windows could not be completed because `ring` and `objc2-exception-helper` need an Apple C toolchain, so every `#[cfg(target_os = "macos")]` / `#[cfg(unix)]` path in this change was reviewed by hand only. The `checks-macos` job has not run. No `.dmg` has been built, the exec bit on `Contents/Resources/uv/uv` is unconfirmed, and the native smoke test — Gatekeeper → Open Anyway, first-run setup into `~/.mx/runtime`, the Metal device probe on Iris Plus 655, one preview, one MP4 export, the dependency view, and `codex`/`claude` discovery from a Finder launch — is entirely pending.
+- Risks to report back from the Mac run: the device probe on Iris Plus 655 / Metal is unmeasured (`DEVICE_PROBE_TIMEOUT` 60 s); python-build-standalone CPython 3.13 for `x86_64-apple-darwin` is expected but unobserved through uv 0.12.10; Claude Code keeps macOS credentials in the Keychain, which the filtered environment may not reach. Confirmed before starting: `ty` 0.0.89 ships `macosx_10_12_x86_64`, and every pinned ManimGX distribution has an Intel-macOS or pure-Python wheel. `macos-15-intel` is announced as supported until the macOS 15 image retires in 2027.
+- Pre-existing, unchanged: `test_scene_composer.py::test_task_operations_map_to_the_frozen_query_kind_create_modify_repair` fails on this machine with the MAX_PATH-length retrieval index path recorded in the 2026-11-20 entry; nothing in this change touches retrieval.
+- Distribution remains blocked by Decision 0036. No tag was pushed and nothing was published.
+
+## 2026-11-25 - ManimGX install pins its measured dependency set; colorama required on Windows only
+
+Scope: bug fix to `apps/desktop/src-tauri/src/python_runtime.rs`. Touches ENG-01 and ENG-02 (engine provisioning and verification) and section 17.3 (macOS x86_64). No PRD divergence and no unsettled question, so no decision record: the eighteen measured pins are unchanged; the installer now uses them and verification applies them per platform.
+
+- Reported from the client's Intel MacBook Pro (13-inch 2019, Iris Plus 655, macOS 15.7.7) on the 1.1.2 DMG: setup failed at verification with "ManimGX is installed but its pinned packages do not match: annotated-doc … (needs 0.0.5), colorama (missing), markdown-it-py 4.3.0 (needs 4.2.0), numpy 2.5.5 (needs 2.5.4), typer 0.29.2 (needs 0.27.3)". ManimGX itself was 0.1.1. The device probe was never reached.
+- Cause 1, all platforms: the install handed uv only `manimgx==0.1.1 ty==0.0.89` plus the support packages. ManimGX declares lower bounds (`numpy>=2.4.3`, `typer>=0.27.2`, `annotated-doc>=0.0.2`, …), so uv resolved whatever was newest that day, and verification then rejected the environment it had just built against the versions measured in October. A fresh Windows install today fails the same way; existing environments pass only because they were provisioned before those releases. `pinned_requirements()` now appends every applicable pin as `name==version` to the `uv pip install` command (the engine distribution is skipped because the package set already names it; Manim CE, which pins only its engine, gets nothing extra).
+- Cause 2, macOS: `typer` requires `colorama; platform_system == "Windows"`. The eighteen were measured on Windows, so they include colorama, which no resolver installs on macOS — the macOS runtime could never verify. `WINDOWS_ONLY_PINS = ["colorama"]` and `pin_applies()` exclude it from both the install requirements and the verification loop off Windows. `MANIMGX.pinned` still holds eighteen.
+- Not changed: the engine row shows "Wrong version" when the engine matches but a pinned dependency does not (existing behaviour, `engine_state` mapped to Unsupported on mismatch). Misleading in this case; left for a separate change.
+- Verification (Windows 11 host): `cargo test python_runtime` 85 passed, 0 failed, including two new tests — `colorama_is_required_on_windows_only` and `the_install_pins_every_applicable_distribution_exactly`. `cargo clippy --all-targets --all-features -- -D warnings` clean; `cargo fmt` applied. The full pinned set plus `ty` and the support packages was resolved by the bundled uv 0.12.10 with `pip compile --python-platform x86_64-apple-darwin --python-version 3.13 --only-binary :all:`: every one of the eighteen resolves to its pinned version from a wheel, and colorama is not pulled in.
+- Not verified: no macOS build was made or run with this change. Client workaround for the 1.1.2 build until a new DMG is installed: install the five expected versions into `~/.mx/runtime/envs/manimgx` with the app's bundled `Contents/Resources/uv/uv pip install --python …` (colorama included, since 1.1.2 still requires it), then "Check again". The Metal device probe on Iris Plus 655 remains unmeasured.
+- Released as 1.1.3 (tag v1.1.3); v1.1.2 stays on 8d5eb5b, the build the client reported against.
+
+## 2026-12-03 - Licence banner displays NaN days
+
+Scope: repair the existing Decision 0052 licence-status contract; PRD section 7's already-recorded exception and NFR-05 (host logic remains independent from React). No new PRD divergence.
+
+- Cause on both Windows and macOS: Verdict's Serde rename_all renamed variants but not their fields. The flattened status emitted days_left, while React expected daysLeft; Math.max(0, undefined) produced NaN and the healthy-licence warning threshold also failed.
+- Fix: apply rename_all_fields = "camelCase" to the verdict enum so licensed and grace responses carry daysLeft. Licence verification, expiry calculation and enforcement stay in Rust.
+- Regression coverage: serialize the complete frontend status for licensed, grace and locked verdicts and compare the exact JSON, including the existing customer, licence ID and expiry fields.
+- Verification: cargo test license::tests passed: 18 tests, 0 failures, including the new serialization regression; rustfmt --check --edition 2021 src/license.rs passed. Repository-wide cargo fmt --check also reports an unrelated formatting difference in the concurrently edited project_manager.rs, left untouched.
+- Installed Windows/macOS acceptance and rebuilt installers remain pending; this source fix does not update already-installed applications.
+
+## 2026-12-03 - Projects can be started on macOS; example project removed
+
+Scope: bug fix and first-run change on both platforms. FR-001, FR-002, FR-013/FR-094 (delete confirmation), FR-005; PRD section 17.3 (macOS x86_64). No PRD divergence, so no decision record.
+
+- Reported from the macOS build: after choosing a folder nothing happens, and no field asks for a project name.
+- Cause 1: creation asked for the title with `window.prompt`. wry 0.55.1 implements no WKWebView text-input panel, so on macOS the prompt returns null without being shown and creation silently stopped.
+- Cause 2: Open on a new empty folder only reported the missing `project.json` in a toast.
+- Cause 3, both platforms: tauri-plugin-dialog replaces `window.confirm` with an async function, whose Promise is always truthy. Every confirmation (discard edits, delete chat, export) was skipped.
+- Cause 4, macOS: preview paths were joined with backslashes, so previews could not load.
+- Fix: in-app dialogs (`useAsk`, `AskDialog`) replace every prompt and confirm. Both buttons share one flow: `inspect_project_folder` reports project, empty or occupied. A project opens; an empty folder is named and becomes the project (`create_in_folder`); an occupied one gets a new folder inside. Media paths use the root's own separator. Titles without ASCII letters or digits no longer produce an empty folder name.
+- The example project and its sample scenes are gone; with no project open the workspace shows New project / Open project.
+- Verification (Windows 11 host): see tests in `App.test.tsx` and two new Rust tests; `cargo test` 187 passed, clippy clean, Vitest, typecheck, lint and `pnpm build` pass.
+- Not verified: not run in a native window on either platform. Installers are not rebuilt.
+
+## 2026-12-03 - Prepare version 1.1.4 and renew Zein's licence
+
+Scope: release packaging under PRD sections 17.3/17.4 and Decision 0028; licence maintenance under Decision 0052. Includes the licence countdown fix (NFR-05) and current project fixes (FR-001, FR-002, FR-005, FR-013, FR-094). No new PRD divergence.
+
+- Version 1.1.4 agrees across the root and desktop package manifests, tauri.conf.json, Cargo.toml and Cargo.lock. The renderer package retains its existing independent version.
+- Signed and locally verified ECO-0001 for Zein: issued 2026-12-03T00:08:41.430Z, valid until 2026-12-17T00:08:41.430Z, with seven days of offline grace. Refreshed the gitignored local bundle and GitHub CLIENT_LICENCE_TOKEN secret without printing the token or committing customer tokens.
+- Live renewal publication is pending: Cloudflare rejected the KV write with authentication error 10000 because Wrangler is signed into the Smart Car Services account instead of the licence service owner's account. The local signed licence and CI bundle secret are ready; the live endpoint is not claimed renewed.
+- Local verification: pnpm lint passed with the existing SequenceWorkspace fast-refresh warning; pnpm typecheck, pnpm test and pnpm build passed. Python 3.13 pytest renderer/tests passed with one skip using a short dedicated temp path. cargo fmt --check, cargo clippy --all-targets --all-features -- -D warnings and all 187 Rust tests passed. Sandbox-blocked child processes and pytest temp access required reruns outside the sandbox; the timeout test and then the full Rust suite passed there.
+- Workflow behaviour checked: branch push CI is restricted to master, with PR/manual triggers; pushing a v* tag runs checked Windows and Intel macOS release builds and creates a draft in firasglai/Manim-X-releases. The existing CI trigger edits are included.
+- Release tag/build and native installed acceptance are pending at preparation time. A draft build is not evidence of installed application acceptance.
+- Follow-up: after the owner authorized the correct Cloudflare account, node licensing/publish.mjs zein succeeded. The live ECO-0001 endpoint was fetched and its signature, active status and 2026-12-17T00:08:41.430Z expiry verified at 2026-12-03T00:42:10.591Z.
+- Committed all current changes as 13a092c and pushed feat/editor plus annotated v1.1.4. Release run 47005146306 and pull-request CI run 47005156201 are in progress on Windows and Intel macOS. A duplicate manually dispatched CI run (47005300156) was cancelled; the original PR checks remain running.
+- CI run 47005156201 completed successfully on both Windows and Intel macOS for 13a092c. The release run also passed frontend, Python and Rust checks on both platforms, bundled the refreshed client licence, and reached desktop-bundle compilation.
+- Release run 47005146306 completed successfully: macOS build 24m17s, Windows build 31m37s, draft publication 11s. The draft carries eight uploaded assets: Windows EXE/MSI with signatures, Intel macOS DMG, macOS app updater archive with signature, and latest.json. Release notes were replaced with the verified change summary and installation instructions.
+- Downloaded latest.json from the draft and checked version 1.1.4, Windows/Intel macOS platform entries, expected final v1.1.4 payload URLs, and non-empty base64 signature fields against the uploaded asset list. This is manifest/asset consistency verification, not a native install or a separate cryptographic payload verification.
+- Draft URL: https://github.com/firasglai/Manim-X-releases/releases/tag/untagged-5af60baa969d0c14198e . The release remains a draft; public publication and native installed-app acceptance are pending. Runtime changes are committed/tagged as 13a092c / v1.1.4; this follow-up verification evidence is a local ledger update after the immutable release tag.
+
+## 2026-12-09 - Verify macOS folder workflow and finish the project welcome screen
+
+Scope: FR-001, FR-002, FR-005, FR-094; PRD sections 8.2, 9.2 and 17.3. Bounded first-run presentation and regression verification. No PRD divergence or new native command, runtime, renderer or AI behavior.
+
+- Confirmed the December 3 folder fixes are present in the current checkout (13a092c): New/Open share folder inspection; existing projects open directly, empty folders get an in-app title dialog and initialize in place, occupied folders get a named child project. No runtime calls to window.prompt or window.confirm remain. The sample project module is deleted and the studio starts with no example scenes.
+- Welcome and sidebar now share --academia-sidebar (#06101e). Added a folder mark, clearer copy, primary New project treatment and visible hover/focus states. Moved the notification container outside the main grid: browser inspection proved it previously occupied a second row and shortened the sidebar/workspace to about 522px in a 751px window.
+- Expanded App regression checks to require the scene workspace after opening an existing macOS-style path with spaces and accented characters from either button, creating a nested project from an occupied folder, and cancelling either native picker. Existing empty-folder/name/skip-soundtrack checks remain.
+- Verification on Windows: full frontend suite 196/196 passed; after the final notification layout correction, App tests 21/21 passed again. Rust project-manager suite 44/44 passed, including create-in-place with Finder clutter, reopening, occupied-folder protection, schema validation and move/reopen. pnpm build (including TypeScript) passed on final source. pnpm lint passed with the existing SequenceWorkspace fast-refresh warning. Initial sandbox EPERM failures were rerun with approval outside the sandbox; Vitest also emitted non-fatal jsdom stylesheet parsing diagnostics.
+- Visual verification: Playwright Chromium at 1440x900, 1036x751 and 1024x680, with sidebar visible/hidden/restored. Computed welcome/sidebar backgrounds both rgb(6, 16, 30); full-height layout and no document overflow confirmed. Screenshots under output/playwright/project-welcome*.png. Only browser console error was the missing development favicon (404).
+- Acceptance limit: no native macOS window, native folder picker, macOS filesystem permission test or rebuilt installer was run here. The existing folder fix addresses the diagnosed browser-prompt/empty-folder failure; macOS installed-app acceptance remains pending. This welcome-screen update is local and is not part of the existing v1.1.4 tag or installer.
+
+## 2026-12-10 - Intel macOS CI UI-test scheduling and timeout budget
+
+Scope: verification infrastructure for FR-001, FR-002, FR-094 and PRD section 17.3. No product behavior or PRD divergence; native project commands and architecture unchanged.
+
+- Owner-provided macos-15-intel Actions log: 193/196 frontend tests passed; three full-App workflows exceeded Vitest's default 5,000ms test budget (suggestion paging 5,333ms, Parameters 5,182ms, nested project creation 5,586ms). Another App test already had 15,000ms and passed at 6,680ms. The reported failures are timeouts, not assertion or folder-permission failures.
+- Set the shared Vitest testTimeout to 15,000ms and maxWorkers to 2 in apps/desktop/vite.config.ts. This bounds simultaneous jsdom instances and allows the full UI workflows time on slower runners. Removed the redundant single-test timeout in App.test.tsx. All assertions and native-command checks remain; no retries or skipped tests were added, and hangs still time out.
+- Evidence for bounding workers: the initial full local run with only an App-specific timeout took 163.35s and still had six timeouts across App, Phase5Planning and useRejectedSceneCode (including App tests over 15s). With the final shared budget and worker cap, all 23 files / 196 tests passed in 58.09s; all 21 App tests passed, including the three reported workflows. These sequential measurements are from the local Windows host, not the GitHub macOS runner.
+- Verification: final full frontend suite 196/196 passed; pnpm typecheck passed; pnpm lint passed with the existing SequenceWorkspace fast-refresh warning; git diff --check passed. Initial sandbox EPERM starting esbuild required the test rerun with approval outside the sandbox. No application build or native installer was needed for this test-only change.
+- Pending: the hosted macOS Actions job must be rerun against this source change. Local Windows/jsdom checks do not establish macOS CI or installed-app acceptance.
+
+## 2026-12-10 - Prepare and build version 1.1.5
+
+Scope: PRD sections 17.3/17.4; release verification for FR-001, FR-002, FR-005 and FR-094. Includes the macOS folder fixes, removal of the example project, welcome-screen layout and Intel macOS CI test scheduling fix. Decision 0055 records the owner's explicit authorization for this tag and draft build while Decision 0036 remains open; public publication and client distribution are not performed.
+
+- Source baseline 9337f40b47655fc5596e65d60e4d50c183ad864a matches origin/feat/editor. CI run 48568220448 passed Windows and Intel macOS checks on that commit. The branch was clean before release preparation.
+- Bumped root/desktop package.json, Tauri config, Cargo.toml and the application entry in Cargo.lock to 1.1.5. No dependency, runtime or updater identity changes. Node validation confirmed all five versions match; cargo metadata --locked --offline --no-deps accepted the manifest/lockfile; git diff --check passed.
+- Confirmed v1.1.5 is unused in the source/release repositories, the workflow targets firasglai/Manim-X-releases, and the three required secret names are configured (values were not retrieved). Prepared docs/releases/v1.1.5.md for the draft.
+- Next: commit, push feat/editor and annotated v1.1.5, run the existing checked Release workflow and verify draft artifacts/manifest. Hosted release outcome and native macOS installed-app acceptance are pending at commit time. No checks are skipped and no public release is published.
+
+## 2026-12-10 - Recover Intel macOS dependency setup and prepare 1.1.6
+
+Scope: PRD sections 17.3/17.4; release verification for FR-001, FR-002, FR-005 and FR-094. CI/release setup only; React/Tauri/Python/isolated-render architecture and application behavior are unchanged. Decision 0055 records the owner's authorization to fix the failed draft build and use a fresh v1.1.6 tag without moving v1.1.5. Public publication and client delivery remain pending.
+
+- Release 48594429233 (v1.1.5 / 23b4742) ended with Windows success, macOS failure and draft publication skipped. Full macOS log identifies the failure at 17:22:31Z: Homebrew Python 3.15 could not symlink bin/idle3.15 because /usr/local/bin/idle3.15 already linked to /Library/Frameworks/Python.framework/Versions/3.15/bin/idle3.15. Homebrew continued compiling FFmpeg, then returned exit 1 at 18:10:00Z. The Tier 3 warning explains source-build exposure, not this specific linking failure.
+- Both macOS prerequisite steps now disable auto-update, upgrades of already-installed requested formulae and install cleanup. They remove only that exact IDLE symlink, guarded by both symlink type and target; no framework or normal file is deleted. brew install --overwrite covers requested formula links. Homebrew source review confirmed dependency FormulaInstaller instances do not inherit overwrite, so the targeted preflight is required for the recorded Python dependency conflict.
+- Both steps explicitly verify Cairo via pkg-config, FFmpeg, ffprobe and the setup-python 3.13 interpreter before proceeding. Failures are not ignored and checks are not skipped. Missing packages may still require compilation on Intel; the fix does not promise bottles or a fixed build duration.
+- Bumped all five app version records to 1.1.6; prepared docs/releases/v1.1.6.md. Verified YAML parsing, identical setup commands, Bash syntax and ten mocked shell scenarios covering success and non-zero brew/Cairo/ffprobe/Python probes. Cargo metadata --locked --offline --no-deps accepted 1.1.6. git diff --check passed. Git Bash initially failed to initialize in the sandbox; the same checks passed with approval outside it.
+- Local verification used Windows/Git Bash with mocked tools. Native macOS symlink handling, real Homebrew installation, hosted suites and installer output remain pending the new release run. These checks do not establish native project-folder acceptance.
+- Release preparation committed/pushed as e814c66c7e69038ce3724525e9a208fc51b99f31; annotated v1.1.6 points to that same commit. The working tree was clean after the push.
+- Release run https://github.com/firasglai/Manim-X/actions/runs/48631395479 failed before either platform executed any steps (both step arrays empty); draft publication was skipped. Both check-run annotations say the job was not started because recent account payments failed or the spending limit needs increasing. This is an account-level Actions block, not a tested rejection of the Homebrew fix. No DMG or other v1.1.6 installer was produced.
+- Next action requires the account owner to resolve GitHub Billing & Licensing / Actions budget or payment status. Rerun the existing v1.1.6 workflow after that; no tag rewrite or new version is needed. No account billing setting was changed. Native Homebrew verification and client acceptance remain pending.

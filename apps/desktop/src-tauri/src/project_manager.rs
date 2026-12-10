@@ -12,12 +12,11 @@ use uuid::Uuid;
 use crate::latex_source::{self, ApprovedLatexSourceRef};
 use crate::python_runtime;
 use crate::recent_projects;
-use crate::reference_template_library;
 
-use crate::template_library::{
-    self, PreparedTemplate, ProjectTemplateLibrary, TemplateContent, TemplateLibrarySnapshot,
-    TemplateOrigin,
-};
+mod api_evidence;
+mod visual_presets;
+pub use api_evidence::ApiPreparation;
+pub use visual_presets::list as list_visual_presets;
 
 const ARTIFACT_TYPES: [&str; 8] = [
     "intent-brief",
@@ -29,6 +28,10 @@ const ARTIFACT_TYPES: [&str; 8] = [
     "storyboard",
     "scene-spec",
 ];
+const MAX_REJECTED_PROPOSAL_BYTES: u64 = 2 * 1024 * 1024;
+/// Manual "Fix with AI" requests per scene task (Decision 0050): PRD 22.4 forbids unbounded repair loops.
+const MAX_MANUAL_FIX_ATTEMPTS: u64 = 3;
+const MAX_FIX_NOTE_CHARS: usize = 2000;
 const DEFAULT_AI_MODEL: &str = "gpt-5.6-sol";
 const DEFAULT_REASONING_EFFORT: &str = "medium";
 const PREVIEW_TIMEOUT_FLOOR_SECONDS: f64 = 60.0;
@@ -73,6 +76,15 @@ pub struct ArtifactRef {
     pub revision: u64,
     pub content_hash: String,
 }
+
+/// The approved project-wide educational plan (Decision 0035): the five project-scoped artifacts
+/// in `ARTIFACT_TYPES[..5]` order, frozen by exact revision and content hash.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EducationPackageRef {
+    pub task_id: String,
+    pub artifacts: Vec<ArtifactRef>,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SceneRecord {
@@ -89,8 +101,13 @@ pub struct SceneRecord {
     pub preview_path: Option<String>,
     pub final_path: Option<String>,
     pub thumbnail_path: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub template_origin: Option<TemplateOrigin>,
+    /// Deprecated tombstone. The template systems were removed in ladder step
+    /// C1, but shipped builds wrote this key, so a scene record from an earlier
+    /// build still has to deserialize. The value is free-form, never read and
+    /// never serialized, so the first ordinary save drops the key.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
+    pub template_origin: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style_charter_ref: Option<ArtifactRef>,
     pub current_code_hash: String,
@@ -112,10 +129,16 @@ pub struct ProjectDocument {
     pub updated_at: String,
     pub engine: Engine,
     pub render_settings: RenderSettings,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub template_library: Option<ProjectTemplateLibrary>,
+    /// Deprecated tombstone. Every project any shipped build created carries
+    /// this key, so it stays accepted on read; the value is free-form, never
+    /// read and never serialized, so the first ordinary save drops it.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
+    pub template_library: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_style_charter: Option<ArtifactRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_education_package: Option<EducationPackageRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soundtrack: Option<ProjectSoundtrack>,
     pub scene_order: Vec<String>,
@@ -166,14 +189,18 @@ pub struct StartSceneTaskRequest {
     pub target_scene_id: Option<String>,
     pub video_category: Option<String>,
     pub output_language: Option<String>,
-    pub reference_template_id: Option<String>,
     pub model: Option<String>,
+    #[serde(default)]
+    pub composition_model: Option<String>,
     pub reasoning_effort: Option<String>,
     pub latex_source_ref: Option<ApprovedLatexSourceRef>,
     #[serde(default)]
     pub visual_focus_timestamps_ms: Option<Vec<u64>>,
     #[serde(default)]
     pub plan_mode: Option<bool>,
+    /// Plan the whole video once (Decision 0035) instead of one scene.
+    #[serde(default)]
+    pub project_plan: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -329,9 +356,34 @@ pub struct ExportHistory {
 pub struct ProjectManager {
     active_root: Option<PathBuf>,
     project: Option<ProjectDocument>,
+    /// The engine identity stamped into a new project record. Set from the
+    /// host's verified runtime selection before each creation, so a project made
+    /// on a machine running the ManimCE fallback records ManimCE rather than the
+    /// engine this build prefers. Defaults to that preferred engine, which is
+    /// what an unprovisioned machine would get anyway.
+    active_engine: Option<Engine>,
+    /// Host-resolved `engine-api` resource root (A3). Never set from a request.
+    engine_api_root: Option<PathBuf>,
 }
 
 impl ProjectManager {
+    /// Hands the manager the host-resolved engine identity. Rust owns this:
+    /// nothing from the frontend reaches it, and the identifiers are the bounded
+    /// ones the runtime module defines.
+    pub fn set_active_engine(&mut self, id: &str, version: &str) {
+        self.active_engine = Some(Engine {
+            name: id.to_owned(),
+            version: version.to_owned(),
+        });
+    }
+
+    fn engine_for_new_project(&self) -> Engine {
+        self.active_engine.clone().unwrap_or_else(|| Engine {
+            name: python_runtime::DEFAULT_ENGINE.id.to_owned(),
+            version: python_runtime::DEFAULT_ENGINE.version.to_owned(),
+        })
+    }
+
     pub fn active_path(&self) -> Result<String, String> {
         Ok(self.root()?.to_string_lossy().into_owned())
     }
@@ -351,11 +403,40 @@ impl ProjectManager {
         if !parent.is_dir() || title.trim().is_empty() {
             return Err("A project parent directory and title are required.".into());
         }
-        let root = parent.join(slug(title));
+        // A title without ASCII letters or digits has an empty slug, and joining
+        // that would name the parent itself.
+        let folder_name = match slug(title) {
+            name if name.is_empty() => "project".to_owned(),
+            name => name,
+        };
+        let root = parent.join(folder_name);
         if root.exists() {
             return Err("A project folder with that name already exists.".into());
         }
         fs::create_dir(&root).map_err(io_error)?;
+        self.initialize(root, title)
+    }
+
+    /// Creates the project directly inside `folder_path`, which must be empty:
+    /// the user made and chose that folder, so no second one is nested in it.
+    pub fn create_in_folder(
+        &mut self,
+        folder_path: &str,
+        title: &str,
+    ) -> Result<ProjectSnapshot, String> {
+        if title.trim().is_empty() {
+            return Err("A project title is required.".into());
+        }
+        if inspect_folder(folder_path)? != FolderKind::Empty {
+            return Err("The chosen folder is not empty.".into());
+        }
+        let root = PathBuf::from(folder_path)
+            .canonicalize()
+            .map_err(|e| format!("Project folder was not found: {e}"))?;
+        self.initialize(root, title)
+    }
+
+    fn initialize(&mut self, root: PathBuf, title: &str) -> Result<ProjectSnapshot, String> {
         for path in [
             "scenes",
             "assets/images",
@@ -378,17 +459,13 @@ impl ProjectManager {
         let project_id = format!("project_{}", Uuid::new_v4().simple());
         let scene = new_scene(&root, "Opening Scene", 0)?;
         let initial_scene_id = scene.id.clone();
-        let template_library = template_library::initialize(&root)?;
         let document = ProjectDocument {
             schema_version: 1,
             id: project_id.clone(),
             title: title.trim().to_owned(),
             created_at: now.clone(),
             updated_at: now,
-            engine: Engine {
-                name: "manim-ce".into(),
-                version: python_runtime::MANIM_VERSION.into(),
-            },
+            engine: self.engine_for_new_project(),
             render_settings: RenderSettings {
                 aspect_ratio: "16:9".into(),
                 width: 1920,
@@ -396,8 +473,9 @@ impl ProjectManager {
                 fps: 30,
                 background_color: "#000000".into(),
             },
-            template_library: Some(template_library),
+            template_library: None,
             active_style_charter: None,
+            active_education_package: None,
             soundtrack: None,
             scene_order: vec![scene.id.clone()],
             scenes: vec![scene],
@@ -513,7 +591,6 @@ impl ProjectManager {
         fs::write(root.join(&duplicate.code_path), &code).map_err(io_error)?;
         duplicate.current_code_hash = sha256(code.as_bytes());
         duplicate.class_name = source.class_name;
-        duplicate.template_origin = source.template_origin;
         let doc = self.document_mut()?;
         doc.scene_order.push(duplicate.id.clone());
         doc.scenes.push(duplicate);
@@ -644,6 +721,7 @@ impl ProjectManager {
         let artifact: Value =
             serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)?;
         validate_project_style_revision(&artifact, reference)?;
+        visual_presets::verify_asset(self.root()?, &artifact["content"])?;
         Ok(artifact)
     }
 
@@ -702,6 +780,9 @@ impl ProjectManager {
         }
         for scene_id in &doc.scene_order {
             let scene = find_scene(doc, scene_id)?;
+            if let Some(reference) = &scene.style_charter_ref {
+                self.read_project_style(reference)?;
+            }
             let source = safe_join(root, &scene.code_path)?;
             let code = fs::read_to_string(&source).map_err(io_error)?;
             if sha256(code.as_bytes()) != scene.current_code_hash {
@@ -752,6 +833,9 @@ impl ProjectManager {
         class_name: &str,
     ) -> Result<String, String> {
         let scene = find_scene(self.document()?, scene_id)?;
+        if let Some(reference) = &scene.style_charter_ref {
+            self.read_project_style(reference)?;
+        }
         if scene.code_path != code_path || scene.class_name != class_name {
             return Err("Render target must match the saved scene metadata.".into());
         }
@@ -1284,89 +1368,6 @@ impl ProjectManager {
         Ok(path)
     }
 
-    pub fn initialize_template_library(&mut self) -> Result<ProjectSnapshot, String> {
-        if self.document()?.template_library.is_some() {
-            return Err("This project already has an initialized template library.".into());
-        }
-        let root = self.root()?.to_owned();
-        let library = template_library::initialize(&root)?;
-        self.document_mut()?.template_library = Some(library);
-        self.persist()?;
-        self.snapshot()
-    }
-
-    pub fn template_library_snapshot(&self) -> Result<TemplateLibrarySnapshot, String> {
-        let doc = self.document()?;
-        Ok(template_library::snapshot(
-            self.root()?,
-            doc.template_library.as_ref(),
-            &doc.engine.version,
-            &doc.render_settings.aspect_ratio,
-        ))
-    }
-
-    pub fn read_project_template(&self, template_id: &str) -> Result<TemplateContent, String> {
-        let library = self
-            .document()?
-            .template_library
-            .as_ref()
-            .ok_or("This project has no initialized template library.")?;
-        template_library::read(self.root()?, library, template_id)
-    }
-
-    pub fn prepare_project_template(&self, template_id: &str) -> Result<PreparedTemplate, String> {
-        let doc = self.document()?;
-        let library = doc
-            .template_library
-            .as_ref()
-            .ok_or("This project has no initialized template library.")?;
-        template_library::prepare(
-            self.root()?,
-            library,
-            template_id,
-            &doc.engine.version,
-            &doc.render_settings.aspect_ratio,
-        )
-    }
-
-    pub fn create_scene_from_template(
-        &mut self,
-        template_id: &str,
-        title: &str,
-        expected_code_hash: &str,
-    ) -> Result<ProjectSnapshot, String> {
-        let root = self.root()?.to_owned();
-        let prepared = self.prepare_project_template(template_id)?;
-        if prepared.descriptor.code_hash != expected_code_hash {
-            return Err("Template changed after validation; reload the library and retry.".into());
-        }
-        let order = self.document()?.scenes.len();
-        let scene_title = if title.trim().is_empty() {
-            prepared.descriptor.title.as_str()
-        } else {
-            title.trim()
-        };
-        let origin = TemplateOrigin {
-            template_id: prepared.descriptor.id.clone(),
-            template_version: prepared.descriptor.version.clone(),
-            template_hash: prepared.descriptor.code_hash.clone(),
-        };
-        let scene = new_scene_from_code(
-            &root,
-            scene_title,
-            order,
-            &prepared.descriptor.scene_class,
-            &prepared.source,
-            Some(origin),
-        )?;
-        initialize_scene_spec(&root, &self.document()?.id, &scene.id)?;
-        let doc = self.document_mut()?;
-        doc.scene_order.push(scene.id.clone());
-        doc.scenes.push(scene);
-        self.persist()?;
-        self.snapshot()
-    }
-
     pub fn read_artifact(
         &self,
         artifact_type: &str,
@@ -1496,20 +1497,46 @@ impl ProjectManager {
         if !matches!(operation.as_str(), "create" | "modify") {
             return Err("Scene task operation must be create or modify.".into());
         }
+        let project_plan = request.project_plan.unwrap_or(false);
+        if project_plan && operation != "create" {
+            return Err("A project plan can only be created, not modified.".into());
+        }
         let prompt = request.prompt.trim().to_owned();
         if prompt.is_empty() {
-            return Err("Describe the scene you want to create or modify.".into());
+            return Err(if project_plan {
+                "Describe the video you want to plan."
+            } else {
+                "Describe the scene you want to create or modify."
+            }
+            .into());
         }
         let model = request
             .model
             .as_deref()
-            .unwrap_or(DEFAULT_AI_MODEL)
+            .unwrap_or("gpt-6.1-sol")
             .trim()
             .to_owned();
-        if !crate::app_settings::is_planning_model(&model) {
-            return Err(
-                "Model must be gpt-5.6-sol, gpt-5.6-terra, claude-sonnet, or claude-opus.".into(),
-            );
+        if !crate::app_settings::is_role_model("planning", &model) {
+            return Err(format!(
+                "Model {model} is not allowed for the planning role."
+            ));
+        }
+        let composition_model = request
+            .composition_model
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| model.clone());
+        if !crate::app_settings::is_role_model("composition", &composition_model) {
+            return Err(format!(
+                "Model {composition_model} is not allowed for the composition role."
+            ));
+        }
+        if crate::app_settings::engine_for_model(&model)
+            != crate::app_settings::engine_for_model(&composition_model)
+        {
+            return Err("Planning and composition models must use the same engine.".into());
         }
         let reasoning_effort = request
             .reasoning_effort
@@ -1541,23 +1568,31 @@ impl ProjectManager {
         if !matches!(output_language.as_str(), "English" | "French") {
             return Err("Output language must be English or French.".into());
         }
-        let reference_template_ref = request
-            .reference_template_id
-            .as_deref()
-            .map(reference_template_library::reference)
-            .transpose()?;
         let task_id = format!("task_{}", Uuid::new_v4().simple());
         let (target_scene_id, duration_seconds) = if operation == "create" {
             let duration = request
                 .duration_seconds
                 .ok_or("Create mode requires a duration.")?;
-            if ![5, 10, 15, 30, 45, 60].contains(&duration) {
+            if project_plan {
+                if !(30..=1800).contains(&duration) {
+                    return Err(
+                        "A project plan must cover between 30 seconds and 30 minutes.".into(),
+                    );
+                }
+            } else if ![5, 10, 15, 30, 45, 60].contains(&duration) {
                 return Err("Create duration must be 5, 10, 15, 30, 45, or 60 seconds.".into());
             }
             if request.target_scene_id.is_some() {
                 return Err("Create mode cannot reference an existing scene.".into());
             }
-            (format!("plan_{}_scene", task_id), duration as f64)
+            (
+                if project_plan {
+                    format!("plan_{}_project", task_id)
+                } else {
+                    format!("plan_{}_scene", task_id)
+                },
+                duration as f64,
+            )
         } else {
             if request.duration_seconds.is_some() {
                 return Err("Modify mode preserves the referenced scene duration.".into());
@@ -1612,8 +1647,8 @@ impl ProjectManager {
                     .and_then(Value::as_str)
                     == Some("approved");
             if planning_is_complete {
-                if latex_source_ref.is_some() || reference_template_ref.is_some() {
-                    return Err("Code-only scene follow-ups cannot attach a new source or template reference; start a newly planned scene for that context.".into());
+                if latex_source_ref.is_some() {
+                    return Err("Code-only scene follow-ups cannot attach a new source; start a newly planned scene for that context.".into());
                 }
                 let mut task = json!({
                     "schemaVersion": 5,
@@ -1626,10 +1661,10 @@ impl ProjectManager {
                     "planningSourceTaskId": planning_source_task_id,
                     "prompt": prompt,
                     "model": model,
+                    "compositionModel": composition_model,
                     "reasoningEffort": reasoning_effort,
                     "videoCategory": planning_source.get("videoCategory").cloned().unwrap_or(Value::String(video_category)),
                     "outputLanguage": planning_source.get("outputLanguage").cloned().unwrap_or(Value::String(output_language)),
-                    "referenceTemplateRef": planning_source.get("referenceTemplateRef").cloned().unwrap_or(Value::Null),
                     "durationSeconds": duration_seconds,
                     "targetSceneId": target_scene_id,
                     "styleMode": planning_source.get("styleMode").cloned().unwrap_or_else(|| Value::String("reuse".into())),
@@ -1681,7 +1716,11 @@ impl ProjectManager {
                 "Pinned Preview frames can only attach to a code-only scene follow-up.".into(),
             );
         }
-        let active_style_ref = self.document()?.active_style_charter.clone();
+        let active_style_ref = if project_plan {
+            None
+        } else {
+            self.document()?.active_style_charter.clone()
+        };
         let active_style = active_style_ref
             .as_ref()
             .map(|reference| self.read_project_style(reference))
@@ -1696,6 +1735,23 @@ impl ProjectManager {
             values.insert("style-charter".into(), artifact);
             values
         });
+        // Decision 0035: once the project owns an approved educational plan, a scene task
+        // inherits it and starts at its own production review.
+        let education_package = if project_plan {
+            None
+        } else {
+            self.document()?.active_education_package.clone()
+        };
+        if education_package.is_some() && latex_source_ref.is_some() {
+            return Err(
+                "Attach LaTeX sources to the project plan; scene chats reuse its approved sources."
+                    .into(),
+            );
+        }
+        let education_artifacts = education_package
+            .as_ref()
+            .map(|package| read_education_package(self.root()?, package))
+            .transpose()?;
         let mut source_entries = vec![json!({
             "sourceId": "source_prompt",
             "revision": 1,
@@ -1736,16 +1792,26 @@ impl ProjectManager {
             "retrievalEvidenceRefs": [],
             "content": source_content,
         });
-        initial_artifacts.insert("source-pack".into(), source_pack.clone());
         let plan_mode = request.plan_mode.unwrap_or(true);
+        let reuse_education = education_artifacts.is_some();
+        if let Some(artifacts) = education_artifacts {
+            for artifact in artifacts {
+                let kind = artifact["artifactType"].as_str().unwrap_or("").to_owned();
+                initial_artifacts.insert(kind, artifact);
+            }
+        } else {
+            initial_artifacts.insert("source-pack".into(), source_pack.clone());
+        }
         let initial_status = if latex_source_ref.is_some() {
             "preparingSources"
         } else if plan_mode {
             "planningInterview"
+        } else if reuse_education {
+            "planningProduction"
         } else {
             "planningEducational"
         };
-        let task = json!({
+        let mut task = json!({
             "schemaVersion": 5,
             "taskId": task_id,
             "runId": task_id,
@@ -1753,10 +1819,10 @@ impl ProjectManager {
             "operation": operation,
             "prompt": prompt,
             "model": model,
+            "compositionModel": composition_model,
             "reasoningEffort": reasoning_effort,
             "videoCategory": video_category,
             "outputLanguage": output_language,
-            "referenceTemplateRef": reference_template_ref,
             "durationSeconds": duration_seconds,
             "targetSceneId": target_scene_id,
             "styleMode": style_mode,
@@ -1768,7 +1834,7 @@ impl ProjectManager {
             "createdAt": now,
             "updatedAt": now,
             "sessionId": Value::Null,
-            "approvalGates": {"educational": "pending", "production": "pending"},
+            "approvalGates": {"educational": if reuse_education { "approved" } else { "pending" }, "production": "pending"},
             "artifacts": initial_artifacts,
             "latestJobId": Value::Null,
             "latestProposal": Value::Null,
@@ -1779,6 +1845,16 @@ impl ProjectManager {
             "repairHistory": [],
             "diagnostics": []
         });
+        if project_plan {
+            task["workflowMode"] = Value::String("project-education".into());
+            task["presetSelectionRequired"] =
+                json!(self.document()?.active_style_charter.is_none());
+        }
+        if reuse_education {
+            task["educationMode"] = Value::String("reuse".into());
+            task["educationPackageRef"] =
+                serde_json::to_value(&education_package).map_err(io_error)?;
+        }
         let root = self.root()?.to_owned();
         let directory = root.join("planning/tasks").join(&task_id);
         fs::create_dir_all(directory.join("revisions")).map_err(io_error)?;
@@ -1788,10 +1864,12 @@ impl ProjectManager {
         fs::create_dir_all(directory.join("source-revisions")).map_err(io_error)?;
         fs::create_dir_all(directory.join("sources")).map_err(io_error)?;
         fs::create_dir_all(directory.join("retrieval-evidence")).map_err(io_error)?;
-        write_immutable_json(
-            &task_revision_path(&root, &task_id, &source_pack)?,
-            &source_pack,
-        )?;
+        if !reuse_education {
+            write_immutable_json(
+                &task_revision_path(&root, &task_id, &source_pack)?,
+                &source_pack,
+            )?;
+        }
         write_json_atomic(&directory.join("task.json"), &task)?;
         fs::create_dir_all(root.join("planning/tasks")).map_err(io_error)?;
         write_json_atomic(
@@ -1802,6 +1880,8 @@ impl ProjectManager {
             self.latex_retrieval_request(task["taskId"].as_str().unwrap())
         } else if plan_mode {
             self.scene_task_planning_request(task["taskId"].as_str().unwrap(), "interview", None)
+        } else if reuse_education {
+            self.scene_task_planning_request(task["taskId"].as_str().unwrap(), "production", None)
         } else {
             self.scene_task_planning_request(task["taskId"].as_str().unwrap(), "educational", None)
         }
@@ -2227,13 +2307,6 @@ impl ProjectManager {
         } else {
             Vec::new()
         };
-        let reference_template = if task["referenceTemplateRef"].is_object() {
-            let content =
-                reference_template_library::resolve_reference(&task["referenceTemplateRef"])?;
-            Some(json!({"descriptor":content.descriptor,"source":content.source}))
-        } else {
-            None
-        };
         let evidence_refs = task["retrievalEvidenceRefs"]
             .as_array()
             .cloned()
@@ -2279,11 +2352,13 @@ impl ProjectManager {
             "targetSceneId": target,
             "durationSeconds": task["durationSeconds"],
             "prompt": if checkpoint == "production" { Value::String(String::new()) } else { task["prompt"].clone() },
+            "sceneRequest": if checkpoint != "educational" && task["educationMode"] == "reuse" { task["prompt"].clone() } else { Value::Null },
+            "planScope": if task["workflowMode"] == "project-education" { "project" } else { "scene" },
+            "educationMode": task.get("educationMode").cloned().unwrap_or(Value::Null),
             "model": task.get("model").cloned().unwrap_or_else(|| Value::String(DEFAULT_AI_MODEL.into())),
             "reasoningEffort": task.get("reasoningEffort").cloned().unwrap_or_else(|| Value::String(DEFAULT_REASONING_EFFORT.into())),
             "videoCategory": task["videoCategory"],
             "outputLanguage": task.get("outputLanguage").cloned().unwrap_or_else(|| Value::String("English".into())),
-            "referenceTemplate": reference_template,
             "notes": [],
             "sessionId": session_id,
             "renderSettings": self.document()?.render_settings,
@@ -2293,7 +2368,21 @@ impl ProjectManager {
             "retrievalEvidenceRefs": evidence_refs,
             "frozenRetrievalEvidence": frozen_evidence,
             "currentScenes": current_scenes,
-            "currentArtifacts": if checkpoint == "educational" { vec![task["artifacts"]["source-pack"].clone()] } else { artifacts },
+            "currentArtifacts": if checkpoint == "educational" {
+                if task["workflowMode"] == "project-education" {
+                    // A revision of the project plan starts from what it already says.
+                    artifacts
+                        .into_iter()
+                        .filter(|artifact| {
+                            ARTIFACT_TYPES[..5].contains(&artifact["artifactType"].as_str().unwrap_or(""))
+                        })
+                        .collect()
+                } else {
+                    vec![task["artifacts"]["source-pack"].clone()]
+                }
+            } else {
+                artifacts
+            },
             "currentInterview": task.get("interview").cloned().unwrap_or(Value::Null),
             "authoritativeInterview": task.get("interview").cloned().unwrap_or(Value::Null),
             "interviewRound": interview_round,
@@ -2371,15 +2460,67 @@ impl ProjectManager {
         Ok(task)
     }
 
+    /// Promote a just-approved project plan's five artifacts to immutable project-scoped revisions
+    /// and make them the project's active educational package (mirrors `activate_project_style`).
+    fn activate_education_package(&mut self, task: &mut Value) -> Result<(), String> {
+        let task_id = task["taskId"].as_str().ok_or("Scene task ID is missing.")?;
+        let root = self.root()?.to_owned();
+        let mut references = Vec::with_capacity(5);
+        for kind in &ARTIFACT_TYPES[..5] {
+            let mut artifact = task
+                .pointer(&format!("/artifacts/{kind}"))
+                .cloned()
+                .ok_or_else(|| format!("The approved {kind} is unavailable."))?;
+            if artifact["status"] != "approved" {
+                return Err(format!(
+                    "The {kind} must be approved before it becomes the project plan."
+                ));
+            }
+            artifact["scope"] = Value::String("project".into());
+            let reference = artifact_ref(&artifact)?;
+            write_immutable_json(&education_revision_path(&root, kind, &reference), &artifact)?;
+            references.push(reference);
+        }
+        let package = EducationPackageRef {
+            task_id: task_id.to_owned(),
+            artifacts: references,
+        };
+        read_education_package(&root, &package)?;
+        write_json_atomic(
+            &root.join("planning/project-education/current.json"),
+            &serde_json::to_value(&package).map_err(io_error)?,
+        )?;
+        let previous = self.document()?.clone();
+        self.apply_selected_preset(task)?;
+        self.document_mut()?.active_education_package = Some(package);
+        if let Err(error) = self.persist() {
+            self.project = Some(previous);
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub fn approve_educational_task(&mut self, task_id: &str) -> Result<Value, String> {
         let mut task = self.read_scene_task(task_id)?;
         validate_reused_task_style(self.root()?, &task)?;
         if task["status"] != "waitingEducationalApproval" {
             return Err("The educational planning package is not ready for approval.".into());
         }
+        if task["workflowMode"] == "project-education" {
+            self.selected_preset_artifact(&task)?;
+        }
         approve_task_artifact_batch(self.root()?, &mut task, &ARTIFACT_TYPES[..5])?;
         write_task_approval(self.root()?, &task, "educational", &ARTIFACT_TYPES[..5])?;
         task["approvalGates"]["educational"] = Value::String("approved".into());
+        if task["workflowMode"] == "project-education" {
+            // Decision 0035: this approval activates the plan for the whole project. There is no
+            // production checkpoint behind it; each scene plans its own.
+            self.activate_education_package(&mut task)?;
+            task["status"] = Value::String("completed".into());
+            task["updatedAt"] = Value::String(timestamp());
+            write_scene_task(self.root()?, &task)?;
+            return Ok(json!({"deferred": true, "taskId": task_id}));
+        }
         task["approvalGates"]["production"] = Value::String("pending".into());
         task["status"] = Value::String("planningProduction".into());
         task["updatedAt"] = Value::String(timestamp());
@@ -2406,6 +2547,12 @@ impl ProjectManager {
             "production"
         };
         let mut task = self.read_scene_task(task_id)?;
+        if task["educationMode"] == "reuse" && from_index < 5 {
+            return Err(
+                "This scene reuses the project educational plan. Revise the project plan instead."
+                    .into(),
+            );
+        }
         validate_reused_task_style(self.root()?, &task)?;
         let mut artifacts = task["artifacts"].as_object().cloned().unwrap_or_default();
         for kind in ARTIFACT_TYPES.iter().skip(from_index) {
@@ -2494,10 +2641,26 @@ impl ProjectManager {
             interview["round"] = Value::Number(1.into());
         }
         task["interview"] = interview;
-        task["status"] = Value::String("planningEducational".into());
+        let reuse_education = task["educationMode"] == "reuse";
+        task["status"] = Value::String(
+            if reuse_education {
+                "planningProduction"
+            } else {
+                "planningEducational"
+            }
+            .into(),
+        );
         task["updatedAt"] = Value::String(timestamp());
         write_scene_task(self.root()?, &task)?;
-        self.scene_task_planning_request(task_id, "educational", None)
+        self.scene_task_planning_request(
+            task_id,
+            if reuse_education {
+                "production"
+            } else {
+                "educational"
+            },
+            None,
+        )
     }
 
     pub fn revise_scene_task_plan(&mut self, task_id: &str, text: &str) -> Result<Value, String> {
@@ -2506,12 +2669,17 @@ impl ProjectManager {
             return Err("Describe the plan change before regenerating.".into());
         }
         let mut task = self.read_scene_task(task_id)?;
-        if task["planMode"] != true {
+        let project_plan = task["workflowMode"] == "project-education";
+        if task["planMode"] != true && !project_plan {
             return Err("Turn on Plan mode to revise the typed plan from chat.".into());
         }
         let status = task["status"].as_str().unwrap_or("");
         let from = match status {
             "waitingEducationalApproval" => "intent-brief",
+            // The project plan stays editable after approval. The active package is untouched
+            // until the revised plan is approved, and scenes keep the revisions they were
+            // approved against.
+            "completed" if project_plan => "intent-brief",
             "waitingProductionApproval" if task["styleMode"] == "reuse" => "storyboard",
             "waitingProductionApproval" => "style-charter",
             _ => {
@@ -2592,7 +2760,12 @@ impl ProjectManager {
             task["styleCharterRef"] = serde_json::to_value(reference).map_err(io_error)?;
             self.persist()?;
         }
-        write_task_approval(self.root()?, &task, "production", &ARTIFACT_TYPES[5..])?;
+        let approval_set: &[&str] = if task["educationMode"] == "reuse" {
+            &ARTIFACT_TYPES[..]
+        } else {
+            &ARTIFACT_TYPES[5..]
+        };
+        write_task_approval(self.root()?, &task, "production", approval_set)?;
         task["approvalGates"]["production"] = Value::String("approved".into());
         task["status"] = Value::String("generatingCode".into());
         task["updatedAt"] = Value::String(timestamp());
@@ -2655,33 +2828,7 @@ impl ProjectManager {
             .iter()
             .filter_map(|proposal| proposal["proposedCodeHash"].as_str())
             .collect();
-        let template_context = if let Some(origin) = scene.template_origin.as_ref() {
-            let library = self.document()?.template_library.as_ref().ok_or(
-                "The scene references a template, but the project template library is unavailable.",
-            )?;
-            let content = template_library::read(self.root()?, library, &origin.template_id)?;
-            if content.descriptor.version != origin.template_version
-                || content.descriptor.code_hash != origin.template_hash
-            {
-                return Err(
-                    "The originating template no longer matches its verified scene provenance."
-                        .into(),
-                );
-            }
-            Some(
-                json!({"templateId":origin.template_id,"templateVersion":origin.template_version,"templateHash":origin.template_hash,"source":content.source}),
-            )
-        } else {
-            None
-        };
-        let reference_template = if task["referenceTemplateRef"].is_object() {
-            let content =
-                reference_template_library::resolve_reference(&task["referenceTemplateRef"])?;
-            Some(json!({"descriptor":content.descriptor,"source":content.source}))
-        } else {
-            None
-        };
-        Ok(json!({
+        let params = json!({
             "projectPath": self.root()?.to_string_lossy(),
             "projectId": self.document()?.id,
             "runId": task_id,
@@ -2694,25 +2841,24 @@ impl ProjectManager {
             "planningSourceTaskId": task.get("planningSourceTaskId").cloned().unwrap_or(Value::Null),
             "targetSceneId": scene_id,
             "durationSeconds": task["durationSeconds"],
-            "model": task.get("model").cloned().unwrap_or_else(|| Value::String(DEFAULT_AI_MODEL.into())),
+            "model": task.get("compositionModel").or_else(|| task.get("model")).cloned().unwrap_or_else(|| Value::String(DEFAULT_AI_MODEL.into())),
             "reasoningEffort": task.get("reasoningEffort").cloned().unwrap_or_else(|| Value::String(DEFAULT_REASONING_EFFORT.into())),
             "videoCategory": task["videoCategory"],
             "outputLanguage": planning_source.get("outputLanguage").cloned().unwrap_or_else(|| Value::String("English".into())),
-            "referenceTemplate": reference_template,
             "retrievalEvidenceRefs": task["retrievalEvidenceRefs"],
             "currentArtifacts": artifacts,
             "currentScenes": [{"id":scene.id,"title":scene.title,"className":scene.class_name,"order":scene.order}],
             "currentSource": source,
             "baseCodeHash": scene.current_code_hash,
             "renderSettings": self.document()?.render_settings,
-            "templateOrigin": template_context,
             "renderError": render_error,
             "repairAttempt": attempt,
             "repairHistory": task.get("repairHistory").cloned().unwrap_or_else(|| json!([])),
             "previousProposalHashes": previous_proposal_hashes,
             "rootProposalId": task.pointer("/latestProposal/rootProposalId").cloned().unwrap_or(Value::Null),
             "sessionId": Value::Null,
-        }))
+        });
+        self.with_api_context(task_id, params)
     }
 
     pub fn begin_repair(&mut self, task_id: &str) -> Result<Value, String> {
@@ -2818,6 +2964,7 @@ impl ProjectManager {
                     .into(),
             );
         }
+        self.verify_proposal_api_provenance(task_id, &proposal)?;
         write_json_atomic(
             &self
                 .root()?
@@ -2845,6 +2992,7 @@ impl ProjectManager {
             return Err("No code proposal is waiting for review.".into());
         }
         let proposal = task["latestProposal"].clone();
+        self.verify_proposal_api_provenance(task_id, &proposal)?;
         let scene_id = proposal["sceneId"]
             .as_str()
             .ok_or("Proposal scene ID is missing.")?
@@ -2884,7 +3032,16 @@ impl ProjectManager {
                 class_name: Some(class_name),
             },
         )?;
-        let active_style = self.document()?.active_style_charter.clone();
+        let active_style = task
+            .get("styleCharterRef")
+            .filter(|value| !value.is_null())
+            .map(|value| serde_json::from_value::<ArtifactRef>(value.clone()).map_err(io_error))
+            .transpose()?
+            .or_else(|| {
+                self.document()
+                    .ok()
+                    .and_then(|doc| doc.active_style_charter.clone())
+            });
         find_scene_mut(self.document_mut()?, &scene_id)?.style_charter_ref = active_style;
         self.persist()?;
         task["latestProposal"]["status"] = Value::String("accepted".into());
@@ -2965,10 +3122,26 @@ impl ProjectManager {
         event_name: &str,
         error: Option<&Value>,
     ) -> Result<(), String> {
+        self.record_scene_task_job_outcome_for_job(task_id, None, event_name, error)
+    }
+
+    /// Records a failed or cancelled planning job and remembers which job it was, so the
+    /// rejected-proposal evidence that job wrote can be found again (Decision 0050, FR-127).
+    /// A job ID that is not a planning job ID is dropped rather than stored.
+    pub fn record_scene_task_job_outcome_for_job(
+        &mut self,
+        task_id: &str,
+        job_id: Option<&str>,
+        event_name: &str,
+        error: Option<&Value>,
+    ) -> Result<(), String> {
         if !task_id.starts_with("task_") || !matches!(event_name, "failed" | "cancelled") {
             return Ok(());
         }
         let mut task = self.read_scene_task(task_id)?;
+        if let Some(job_id) = job_id.filter(|id| validate_planning_job_id(id).is_ok()) {
+            task["lastFailedJobId"] = Value::String(job_id.to_owned());
+        }
         task["status"] = Value::String(if event_name == "cancelled" {
             "cancelled".into()
         } else {
@@ -3001,6 +3174,9 @@ impl ProjectManager {
         };
         task["status"] = Value::String("failed".into());
         task["lastRenderFailure"] = error.clone();
+        // This failure is a render, not an offline code rejection: stale rejected-code
+        // evidence from an earlier planning job must not be presented as its cause.
+        task["lastFailedJobId"] = Value::Null;
         task["updatedAt"] = Value::String(timestamp());
         let repair_record = json!({
             "attempt": task.pointer("/latestProposal/attempt").and_then(Value::as_u64).unwrap_or(0),
@@ -3044,25 +3220,208 @@ impl ProjectManager {
         }))
     }
 
-    fn read_task_job_file(&self, job_id: &str, name: &str) -> Result<Value, String> {
-        if !job_id.starts_with("planning_")
-            || !job_id
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    /// The offline-rejected scene code of a failed or cancelled scene task, if the failed
+    /// planning job left any (FR-074, FR-127, RE-12, Decision 0050). The frontend supplies
+    /// only the task ID; the job ID is the one the host recorded and the file is read from
+    /// the task's own job directory. The returned sources are untrusted model output meant
+    /// for display: nothing here installs, accepts or executes them.
+    pub fn read_rejected_scene_code(&self, task_id: &str) -> Result<Option<Value>, String> {
+        let task = self.read_scene_task(task_id)?;
+        if !matches!(task["status"].as_str(), Some("failed" | "cancelled"))
+            || !task["lastRenderFailure"].is_null()
         {
-            return Err("Planning job ID is invalid.".into());
+            return Ok(None);
         }
+        let Some(job_id) = task["lastFailedJobId"].as_str() else {
+            return Ok(None);
+        };
+        let path = self.task_job_file_path(task_id, job_id, "rejected-proposal.json")?;
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let metadata = fs::metadata(&path).map_err(io_error)?;
+        if metadata.len() > MAX_REJECTED_PROPOSAL_BYTES {
+            return Err("Rejected scene code evidence is too large to display.".into());
+        }
+        let value = self.read_job_file_for_task(task_id, job_id, "rejected-proposal.json")?;
+        if value["jobId"].as_str() != Some(job_id) {
+            return Err("Rejected scene code evidence does not belong to the failed job.".into());
+        }
+        validate_rejected_scene_code(&value)?;
+        Ok(Some(value))
+    }
+
+    /// Starts a manual "Fix with AI" for a scene task whose code was rejected offline before any
+    /// render (FR-074, FR-079, FR-127, RE-12, PRD 22.4, Decision 0050). The caller names the task, the
+    /// failed job and the rejected attempt by ID only. The host re-reads its own
+    /// `rejected-proposal.json`, checks that the job is the one it recorded as the task's last
+    /// failure, enforces `MAX_MANUAL_FIX_ATTEMPTS` per task, and returns the ordinary code-checkpoint
+    /// request with a `preProposalCorrection` built from its own copy of the evidence. The result is
+    /// a normal proposal that still waits for the user's review: nothing is installed or rendered.
+    pub fn begin_fix_rejected_scene_code(
+        &mut self,
+        task_id: &str,
+        job_id: &str,
+        attempt: u64,
+        note: Option<&str>,
+    ) -> Result<Value, String> {
+        validate_task_id(task_id)?;
+        validate_planning_job_id(job_id)?;
+        let note = note.map(str::trim).filter(|text| !text.is_empty());
+        if note.is_some_and(|text| text.chars().count() > MAX_FIX_NOTE_CHARS) {
+            return Err(format!(
+                "The note for the AI fix is limited to {MAX_FIX_NOTE_CHARS} characters."
+            ));
+        }
+        let mut task = self.read_scene_task(task_id)?;
+        let used = task["manualFixAttempts"].as_u64().unwrap_or(0);
+        if used >= MAX_MANUAL_FIX_ATTEMPTS {
+            return Err(format!(
+                "This task has used all {MAX_MANUAL_FIX_ATTEMPTS} AI fix attempts. Edit the code yourself or start a new request."
+            ));
+        }
+        if task["lastFailedJobId"].as_str() != Some(job_id) {
+            return Err(
+                "The rejected code changed since it was shown. Reopen the task and try again."
+                    .into(),
+            );
+        }
+        let Some(evidence) = self.read_rejected_scene_code(task_id)? else {
+            return Err("No rejected scene code is available to fix for this task.".into());
+        };
+        let attempts = evidence["attempts"].as_array().cloned().unwrap_or_default();
+        let selected = attempts
+            .iter()
+            .find(|item| item["attempt"].as_u64() == Some(attempt))
+            .ok_or("That rejected attempt is not part of the stored evidence.")?;
+        let source = selected["sourceCode"]
+            .as_str()
+            .ok_or("Rejected scene code evidence is malformed.")?;
+        // The host's own digests: a hash written into the file is never trusted over the source.
+        let source_hash = sha256(source.as_bytes());
+        let mut hashes: Vec<String> = Vec::new();
+        for item in task["manualFixes"].as_array().into_iter().flatten() {
+            for value in item["rejectedSourceHashes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                if let Some(hash) = value.as_str() {
+                    hashes.push(hash.to_owned());
+                }
+            }
+        }
+        for item in &attempts {
+            if let Some(text) = item["sourceCode"].as_str() {
+                hashes.push(sha256(text.as_bytes()));
+            }
+        }
+        hashes.push(source_hash.clone());
+        let mut seen = std::collections::HashSet::new();
+        hashes.retain(|hash| seen.insert(hash.clone()));
+        let history: Vec<Value> = attempts
+            .iter()
+            .filter(|item| item["attempt"].as_u64() != Some(attempt))
+            .filter_map(|item| {
+                let hash = sha256(item["sourceCode"].as_str()?.as_bytes());
+                let list = item["issues"].as_array().cloned().unwrap_or_default();
+                let mut categories: Vec<&str> = list
+                    .iter()
+                    .filter_map(|issue| issue["category"].as_str())
+                    .collect();
+                categories.sort_unstable();
+                categories.dedup();
+                let mut lines: Vec<u64> = list
+                    .iter()
+                    .filter_map(|issue| issue["line"].as_u64())
+                    .collect();
+                lines.sort_unstable();
+                lines.dedup();
+                Some(json!({
+                    "sourceHash": hash,
+                    "failureCode": item["failureCode"],
+                    "categories": categories,
+                    "lines": lines,
+                }))
+            })
+            .collect();
+        let mut correction = json!({
+            "origin": "manual",
+            "attempt": 0,
+            "maxAttempts": 2,
+            "failureCode": selected["failureCode"],
+            "rejectedSource": source,
+            "rejectedSourceHash": source_hash,
+            "rejectedSourceHashes": hashes,
+            "issues": selected["issues"],
+            "history": history,
+        });
+        if let Some(text) = note {
+            correction["userNote"] = Value::String(text.to_owned());
+        }
+        let summary = summarize_rejected_issues(&selected["issues"]);
+
+        // Build the request first: it fails without touching the task when the plan is no longer approved.
+        let mut params = self.scene_code_request(task_id, None)?;
+        params["preProposalCorrection"] = correction;
+
+        let mut record = json!({
+            "requestedAt": timestamp(),
+            "fromJobId": job_id,
+            "attempt": attempt,
+            "summary": summary,
+            "rejectedSourceHashes": hashes,
+        });
+        if let Some(text) = note {
+            record["note"] = Value::String(text.to_owned());
+        }
+        if !task["manualFixes"].is_array() {
+            task["manualFixes"] = json!([]);
+        }
+        if let Some(list) = task["manualFixes"].as_array_mut() {
+            list.push(record);
+        }
+        task["manualFixAttempts"] = Value::Number((used + 1).into());
+        task["status"] = Value::String("generatingCode".into());
+        task["pendingRepairAttempt"] = Value::Null;
+        task["updatedAt"] = Value::String(timestamp());
+        write_scene_task(self.root()?, &task)?;
+        Ok(params)
+    }
+
+    fn read_task_job_file(&self, job_id: &str, name: &str) -> Result<Value, String> {
+        validate_planning_job_id(job_id)?;
         let latest = self.latest_scene_task()?;
         let task_id = latest["taskId"]
             .as_str()
             .ok_or("No active scene task is available.")?;
-        let path = self
+        self.read_job_file_for_task(task_id, job_id, name)
+    }
+
+    fn task_job_file_path(
+        &self,
+        task_id: &str,
+        job_id: &str,
+        name: &str,
+    ) -> Result<PathBuf, String> {
+        validate_task_id(task_id)?;
+        validate_planning_job_id(job_id)?;
+        Ok(self
             .root()?
             .join(".cache/planning-runs")
             .join(task_id)
             .join("jobs")
             .join(job_id)
-            .join(name);
+            .join(name))
+    }
+
+    fn read_job_file_for_task(
+        &self,
+        task_id: &str,
+        job_id: &str,
+        name: &str,
+    ) -> Result<Value, String> {
+        let path = self.task_job_file_path(task_id, job_id, name)?;
         let value: Value =
             serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)?;
         if value["taskId"].as_str().is_some_and(|id| id != task_id)
@@ -3557,7 +3916,7 @@ impl ProjectManager {
     fn document_mut(&mut self) -> Result<&mut ProjectDocument, String> {
         self.project.as_mut().ok_or("No project is open.".into())
     }
-    fn snapshot(&self) -> Result<ProjectSnapshot, String> {
+    pub fn snapshot(&self) -> Result<ProjectSnapshot, String> {
         Ok(ProjectSnapshot {
             root_path: self.root()?.to_string_lossy().into_owned(),
             project: self.document()?.clone(),
@@ -3620,7 +3979,80 @@ fn validate_project_style_revision(
     validate_project_style_content(&artifact["content"])
 }
 
+fn education_revision_path(root: &Path, kind: &str, reference: &ArtifactRef) -> PathBuf {
+    root.join("planning/project-education/revisions")
+        .join(kind)
+        .join(&reference.artifact_id)
+        .join(format!("{:04}.json", reference.revision))
+}
+
+/// Read and verify the project's approved educational package: five immutable, approved,
+/// project-scoped revisions in `ARTIFACT_TYPES[..5]` order whose refs and hashes match the project.
+fn read_education_package(
+    root: &Path,
+    package: &EducationPackageRef,
+) -> Result<Vec<Value>, String> {
+    if package.artifacts.len() != 5 {
+        return Err("The project educational plan must reference exactly five artifacts.".into());
+    }
+    let mut artifacts = Vec::with_capacity(5);
+    for (kind, reference) in ARTIFACT_TYPES[..5].iter().zip(&package.artifacts) {
+        let artifact: Value = serde_json::from_str(
+            &fs::read_to_string(education_revision_path(root, kind, reference))
+                .map_err(io_error)?,
+        )
+        .map_err(io_error)?;
+        if artifact["schemaVersion"] != 3
+            || artifact["scope"] != "project"
+            || artifact["artifactType"] != *kind
+            || artifact["status"] != "approved"
+            || artifact["content"].as_object().is_none()
+        {
+            return Err(format!(
+                "The project educational plan revision for {kind} is invalid."
+            ));
+        }
+        if artifact_ref(&artifact)? != *reference {
+            return Err(format!(
+                "The project educational plan revision for {kind} does not match project metadata."
+            ));
+        }
+        let content = serde_json::to_vec(&artifact["content"]).map_err(io_error)?;
+        if artifact["contentHash"].as_str() != Some(&sha256(&content)) {
+            return Err(format!(
+                "The project educational plan content hash for {kind} is invalid."
+            ));
+        }
+        artifacts.push(artifact);
+    }
+    Ok(artifacts)
+}
+
+fn validate_reused_task_education(root: &Path, task: &Value) -> Result<(), String> {
+    if task["educationMode"] != "reuse" {
+        return Ok(());
+    }
+    let package: EducationPackageRef = serde_json::from_value(
+        task.get("educationPackageRef")
+            .cloned()
+            .ok_or("The reused project educational plan reference is missing.")?,
+    )
+    .map_err(io_error)?;
+    for (kind, authoritative) in ARTIFACT_TYPES[..5]
+        .iter()
+        .zip(read_education_package(root, &package)?)
+    {
+        if task.pointer(&format!("/artifacts/{kind}")) != Some(&authoritative) {
+            return Err(format!(
+                "The reused project educational plan does not match its immutable revision for {kind}."
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn validate_reused_task_style(root: &Path, task: &Value) -> Result<(), String> {
+    validate_reused_task_education(root, task)?;
     if task["styleMode"] != "reuse" {
         return Ok(());
     }
@@ -3637,6 +4069,7 @@ fn validate_reused_task_style(root: &Path, task: &Value) -> Result<(), String> {
     let authoritative: Value =
         serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)?;
     validate_project_style_revision(&authoritative, &reference)?;
+    visual_presets::verify_asset(root, &authoritative["content"])?;
     if task_style != &authoritative {
         return Err(
             "The reused project theme does not match its immutable project revision.".into(),
@@ -3795,7 +4228,7 @@ fn valid_hex_color(value: &str) -> bool {
 
 fn new_scene(root: &Path, title: &str, order: usize) -> Result<SceneRecord, String> {
     let code = "from manim import *\n\n\nclass GenScene(Scene):\n    def construct(self):\n        self.add(Text(\"New scene\"))\n        self.wait(1)\n";
-    new_scene_from_code(root, title, order, "GenScene", code, None)
+    new_scene_from_code(root, title, order, "GenScene", code)
 }
 
 fn new_scene_from_code(
@@ -3804,10 +4237,9 @@ fn new_scene_from_code(
     order: usize,
     class_name: &str,
     code: &str,
-    template_origin: Option<TemplateOrigin>,
 ) -> Result<SceneRecord, String> {
     if !valid_identifier(class_name) {
-        return Err("Template scene class is invalid.".into());
+        return Err("Scene class is invalid.".into());
     }
     let id = format!("scene_{}", Uuid::new_v4().simple());
     let code_path = format!("scenes/{id}.py");
@@ -3825,7 +4257,7 @@ fn new_scene_from_code(
         preview_path: None,
         final_path: None,
         thumbnail_path: None,
-        template_origin,
+        template_origin: None,
         style_charter_ref: None,
         current_code_hash: sha256(code.as_bytes()),
         last_render_hash: None,
@@ -3865,6 +4297,107 @@ fn initialize_planning(root: &Path, project_id: &str, scene_id: &str) -> Result<
         .collect();
     let run = json!({"schemaVersion":1,"runId":format!("run_{}",Uuid::new_v4().simple()),"projectId":project_id,"status":"pending","createdAt":timestamp(),"stages":stages,"approvalGates":[{"gate":"educational","status":"pending","artifactRevisions":[]},{"gate":"production","status":"pending","artifactRevisions":[]}]});
     write_json_atomic(&root.join("planning/planning-run.json"), &run)
+}
+
+fn validate_planning_job_id(job_id: &str) -> Result<(), String> {
+    if !job_id.starts_with("planning_")
+        || !job_id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        return Err("Planning job ID is invalid.".into());
+    }
+    Ok(())
+}
+
+/// Structural check of `schemas/rejected-scene-code.schema.json` for the fields the desktop
+/// shows. There is no Rust-side JSON Schema engine; the Python agent that wrote the file
+/// validates it against the full schema.
+fn validate_rejected_scene_code(value: &Value) -> Result<(), String> {
+    let invalid = || "Rejected scene code evidence is malformed.".to_owned();
+    if value["schemaVersion"] != 1 || value["checkpoint"] != "code" {
+        return Err(invalid());
+    }
+    for key in ["projectId", "runId", "jobId", "terminalCode", "createdAt"] {
+        if !value[key].as_str().is_some_and(|text| !text.is_empty()) {
+            return Err(invalid());
+        }
+    }
+    let attempts = value["attempts"].as_array().ok_or_else(invalid)?;
+    if attempts.is_empty() || attempts.len() > 3 {
+        return Err(invalid());
+    }
+    for key in [
+        "finalAttempt",
+        "autoRepairAttempts",
+        "maxAutoRepairAttempts",
+    ] {
+        if !value[key].as_u64().is_some_and(|number| number <= 2) {
+            return Err(invalid());
+        }
+    }
+    for attempt in attempts {
+        if !attempt["attempt"]
+            .as_u64()
+            .is_some_and(|number| number <= 2)
+            || !attempt["sourceCode"]
+                .as_str()
+                .is_some_and(|code| !code.is_empty())
+            || !attempt["failureCode"].is_string()
+        {
+            return Err(invalid());
+        }
+        let issues = attempt["issues"].as_array().ok_or_else(invalid)?;
+        if issues.len() > 50 {
+            return Err(invalid());
+        }
+        for issue in issues {
+            if !issue["category"].is_string()
+                || !issue["message"].is_string()
+                || !matches!(issue["severity"].as_str(), Some("blocking" | "warning"))
+                || (!issue["line"].is_null() && !issue["line"].as_u64().is_some_and(|n| n >= 1))
+            {
+                return Err(invalid());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One chat line naming what the offline validation refused: "1 error on line 2: <message>".
+fn summarize_rejected_issues(issues: &Value) -> String {
+    let list = issues.as_array().cloned().unwrap_or_default();
+    let blocking: Vec<&Value> = list
+        .iter()
+        .filter(|issue| issue["severity"] != "warning")
+        .collect();
+    let shown: Vec<&Value> = if blocking.is_empty() {
+        list.iter().collect()
+    } else {
+        blocking
+    };
+    let mut lines: Vec<u64> = shown
+        .iter()
+        .filter_map(|issue| issue["line"].as_u64())
+        .collect();
+    lines.sort_unstable();
+    lines.dedup();
+    let count = shown.len();
+    let mut text = format!("{count} error{}", if count == 1 { "" } else { "s" });
+    if !lines.is_empty() {
+        let numbers: Vec<String> = lines.iter().take(5).map(u64::to_string).collect();
+        text.push_str(&format!(
+            " on line{} {}{}",
+            if lines.len() == 1 { "" } else { "s" },
+            numbers.join(", "),
+            if lines.len() > 5 { ", ..." } else { "" }
+        ));
+    }
+    if let Some(message) = shown.first().and_then(|issue| issue["message"].as_str()) {
+        text.push_str(": ");
+        text.push_str(message);
+    }
+    text.chars().take(600).collect()
 }
 
 fn validate_task_id(task_id: &str) -> Result<(), String> {
@@ -4027,10 +4560,9 @@ fn validate_task_chain(
         ) {
             return Err(format!("{kind} is stale and must be regenerated."));
         }
-        let is_reused_project_style = kind == "style-charter"
-            && artifact["scope"] == "project"
-            && artifact["taskId"].as_str() != Some(task_id);
-        if is_reused_project_style {
+        let is_reused_project_artifact =
+            artifact["scope"] == "project" && artifact["taskId"].as_str() != Some(task_id);
+        if is_reused_project_artifact {
             continue;
         }
         for dependency in artifact["upstreamArtifacts"]
@@ -4081,6 +4613,27 @@ fn commit_task_artifact_batch(
                 || artifact.get("revision") != authoritative.get("revision")
             {
                 return Err("The model did not return the exact authoritative source pack.".into());
+            }
+            // A source pack approved earlier descends from the previous intent brief. When a revised
+            // plan replaces that brief, the pack gets a new revision that points at the new one.
+            let authoritative = authoritative.clone();
+            if authoritative["upstreamArtifacts"]
+                .as_array()
+                .is_some_and(|upstream| !upstream.is_empty())
+            {
+                let mut refreshed = authoritative.clone();
+                rebind_task_upstream(&mut refreshed, &artifacts)?;
+                if refreshed["upstreamArtifacts"] != authoritative["upstreamArtifacts"] {
+                    refreshed["revision"] =
+                        Value::Number((authoritative["revision"].as_u64().unwrap_or(0) + 1).into());
+                    refreshed["status"] = Value::String("needs_review".into());
+                    validate_task_artifact_contract(&refreshed, &task_id, kind)?;
+                    pending.push((
+                        task_revision_path(root, &task_id, &refreshed)?,
+                        refreshed.clone(),
+                    ));
+                    artifacts.insert((*kind).to_owned(), refreshed);
+                }
             }
             continue;
         }
@@ -4405,7 +4958,14 @@ fn min_dimension(settings: &RenderSettings) -> u32 {
 }
 
 fn validate_project(root: &Path, doc: &ProjectDocument) -> Result<(), String> {
-    if doc.schema_version != 1 || doc.engine.name != "manim-ce" {
+    if doc.schema_version != 1 {
+        return Err("Unsupported project schema or engine.".into());
+    }
+    // Either supported engine opens. A project recorded against one engine while
+    // the other is the active runtime still opens, because whether its scenes
+    // can be *rendered* is the runtime's readiness question and not a reason to
+    // refuse the user their own saved work. An unknown engine is still refused.
+    if python_runtime::engine(&doc.engine.name).is_none() {
         return Err("Unsupported project schema or engine.".into());
     }
     if doc.scene_order.len() != doc.scenes.len() {
@@ -4627,6 +5187,34 @@ fn even_preview_dimension(value: f64) -> u32 {
         rounded + 1
     }
 }
+/// What a folder the user picked holds, so the frontend knows whether to open it
+/// or ask for a title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FolderKind {
+    Project,
+    Empty,
+    Occupied,
+}
+
+/// Files the operating system leaves in folders the user considers empty.
+const FOLDER_CLUTTER: [&str; 4] = [".DS_Store", ".localized", "desktop.ini", "Thumbs.db"];
+
+pub fn inspect_folder(folder_path: &str) -> Result<FolderKind, String> {
+    let folder = Path::new(folder_path);
+    let entries = fs::read_dir(folder).map_err(|e| format!("The folder could not be read: {e}"))?;
+    if folder.join("project.json").is_file() {
+        return Ok(FolderKind::Project);
+    }
+    for entry in entries {
+        let name = entry.map_err(io_error)?.file_name();
+        if !FOLDER_CLUTTER.iter().any(|clutter| name == *clutter) {
+            return Ok(FolderKind::Occupied);
+        }
+    }
+    Ok(FolderKind::Empty)
+}
+
 fn slug(value: &str) -> String {
     let slug: String = value
         .to_lowercase()
@@ -4679,6 +5267,25 @@ mod tests {
     }
 
     #[test]
+    fn gate_findings_evidence_without_fingerprint_gets_a_stable_fallback_fingerprint() {
+        // A pre-render gate block carries a v2 scene-code-findings document as
+        // evidence. It has no `fingerprint`, so the host must derive one.
+        let error = json!({
+            "category": "SCENE_CLASS_NOT_FOUND", "message": "No scene class", "details": "d",
+            "evidence": {"schemaVersion": 2, "checkRunId": "check_1", "status": "blocked", "findings": []}
+        });
+        let first = render_error_fingerprint(&error);
+        assert_eq!(first.len(), 64);
+        assert_eq!(first, render_error_fingerprint(&error));
+        let with_fingerprint = json!({"category":"LATEX_ERROR","message":"m",
+            "evidence":{"schemaVersion":1,"phase":"latex","fingerprint":"f".repeat(64)}});
+        assert_eq!(render_error_fingerprint(&with_fingerprint), "f".repeat(64));
+        // ManimGX categories the classifier now emits stay repairable.
+        assert!(repairable_render_category("SCENE_CLASS_NOT_FOUND"));
+        assert!(repairable_render_category("PYTHON_RUNTIME_ERROR"));
+    }
+
+    #[test]
     fn render_record_request_accepts_the_frontend_camel_case_contract() {
         let request: RenderRecordRequest = serde_json::from_value(json!({
             "sceneId": "scene_1",
@@ -4728,6 +5335,39 @@ mod tests {
         assert_eq!(preview_timeout_seconds(Some(-8.0)), 60.0);
     }
     #[test]
+    fn an_empty_chosen_folder_becomes_the_project_and_reopens() {
+        let temp = TestRoot::new();
+        let folder = temp.0.join("My Lesson");
+        fs::create_dir(&folder).unwrap();
+        let path = folder.to_str().unwrap();
+        // Finder writes this into a folder as soon as it is viewed.
+        fs::write(folder.join(".DS_Store"), b"").unwrap();
+        assert_eq!(inspect_folder(path).unwrap(), FolderKind::Empty);
+
+        let mut manager = ProjectManager::default();
+        assert!(manager.create_in_folder(path, "  ").is_err());
+        let snapshot = manager.create_in_folder(path, "دروس").unwrap();
+        assert_eq!(snapshot.project.title, "دروس");
+        assert!(folder.join("project.json").is_file());
+        assert_eq!(inspect_folder(path).unwrap(), FolderKind::Project);
+        assert!(manager.create_in_folder(path, "Again").is_err());
+        assert!(ProjectManager::default().open(path).is_ok());
+    }
+
+    #[test]
+    fn a_folder_with_other_files_is_never_initialized_in_place() {
+        let temp = TestRoot::new();
+        fs::write(temp.0.join("notes.txt"), b"keep").unwrap();
+        let path = temp.0.to_str().unwrap();
+        assert_eq!(inspect_folder(path).unwrap(), FolderKind::Occupied);
+        assert!(ProjectManager::default()
+            .create_in_folder(path, "Lesson")
+            .is_err());
+        assert!(!temp.0.join("project.json").exists());
+        assert!(inspect_folder(temp.0.join("missing").to_str().unwrap()).is_err());
+    }
+
+    #[test]
     fn slug_is_portable() {
         assert_eq!(slug("Energy & Relativity"), "energy-relativity");
     }
@@ -4745,12 +5385,13 @@ mod tests {
             target_scene_id,
             video_category: None,
             output_language: None,
-            reference_template_id: None,
             model: None,
+            composition_model: None,
             reasoning_effort: None,
             latex_source_ref: None,
             visual_focus_timestamps_ms: None,
             plan_mode: Some(false),
+            project_plan: None,
         }
     }
 
@@ -4791,6 +5432,19 @@ mod tests {
         let mut invalid_model = scene_task_request("create", "x", Some(30), None);
         invalid_model.model = Some("arbitrary-model".into());
         assert!(manager.begin_scene_task(invalid_model).is_err());
+        for (planning, composition) in [
+            ("claude-haiku-5-5", "claude-haiku-5-5"),
+            ("gpt-5.6-terra", "claude-sonnet-5-5"),
+            ("gpt-6.1", "gpt-6.1"),
+        ] {
+            let mut crossed = scene_task_request("create", "x", Some(30), None);
+            crossed.model = Some(planning.into());
+            crossed.composition_model = Some(composition.into());
+            assert!(
+                manager.begin_scene_task(crossed).is_err(),
+                "{planning}/{composition}"
+            );
+        }
         let mut invalid_effort = scene_task_request("create", "x", Some(30), None);
         invalid_effort.reasoning_effort = Some("ultra".into());
         assert!(manager.begin_scene_task(invalid_effort).is_err());
@@ -4847,33 +5501,24 @@ mod tests {
                 target_scene_id: None,
                 video_category: Some("Math".into()),
                 output_language: Some("French".into()),
-                reference_template_id: Some("permutations-combinations".into()),
                 model: Some("gpt-5.6-terra".into()),
+                composition_model: None,
                 reasoning_effort: Some("high".into()),
                 latex_source_ref: None,
                 visual_focus_timestamps_ms: None,
                 plan_mode: Some(false),
+                project_plan: None,
             })
             .unwrap();
         assert_eq!(referenced_params["videoCategory"], "Math");
         assert_eq!(referenced_params["outputLanguage"], "French");
         assert_eq!(referenced_params["model"], "gpt-5.6-terra");
         assert_eq!(referenced_params["reasoningEffort"], "high");
-        assert_eq!(
-            referenced_params["referenceTemplate"]["descriptor"]["id"],
-            "permutations-combinations"
-        );
         let referenced_task = manager
             .read_scene_task(referenced_params["taskId"].as_str().unwrap())
             .unwrap();
-        assert_eq!(
-            referenced_task["referenceTemplateRef"]["templateId"],
-            "permutations-combinations"
-        );
         assert_eq!(referenced_task["outputLanguage"], "French");
-        assert!(referenced_task["referenceTemplateRef"]
-            .get("source")
-            .is_none());
+        assert!(referenced_task.get("referenceTemplateRef").is_none());
         let modify_params = manager
             .begin_scene_task(scene_task_request(
                 "modify",
@@ -5352,6 +5997,306 @@ mod tests {
     }
 
     #[test]
+    fn project_plan_activates_one_educational_package_that_scene_tasks_reuse() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Project plan")
+            .unwrap();
+        let project_id = snapshot.project.id.clone();
+
+        // A project plan covers the whole video, so it may exceed the 60 second scene limit.
+        let mut plan_request =
+            scene_task_request("create", "Teach Dijkstra in 3 minutes", Some(180), None);
+        plan_request.project_plan = Some(true);
+        let plan_params = manager.begin_scene_task(plan_request).unwrap();
+        assert_eq!(plan_params["checkpoint"], "educational");
+        assert_eq!(plan_params["planScope"], "project");
+        let plan_id = plan_params["taskId"].as_str().unwrap().to_owned();
+        let mut plan = manager.read_scene_task(&plan_id).unwrap();
+        assert_eq!(plan["workflowMode"], "project-education");
+        let mut too_long = scene_task_request("create", "Too long", Some(3600), None);
+        too_long.project_plan = Some(true);
+        assert!(manager.begin_scene_task(too_long).is_err());
+
+        let mut educational: Vec<Value> = ARTIFACT_TYPES[..5]
+            .iter()
+            .map(|kind| task_artifact(&project_id, kind, json!({"kind":kind})))
+            .collect();
+        educational[1] = plan["artifacts"]["source-pack"].clone();
+        commit_task_artifact_batch(
+            manager.root().unwrap(),
+            &mut plan,
+            &educational,
+            &ARTIFACT_TYPES[..5],
+        )
+        .unwrap();
+        plan["status"] = Value::String("waitingEducationalApproval".into());
+        write_scene_task(manager.root().unwrap(), &plan).unwrap();
+
+        // Approval activates the package and starts no further checkpoint.
+        assert!(manager
+            .approve_educational_task(&plan_id)
+            .unwrap_err()
+            .contains("Choose a visual preset"));
+        manager
+            .select_project_plan_preset(&plan_id, "fractions-dark")
+            .unwrap();
+        assert!(manager.document().unwrap().active_style_charter.is_none());
+        let outcome = manager.approve_educational_task(&plan_id).unwrap();
+        assert_eq!(outcome["deferred"], true);
+        let plan = manager.read_scene_task(&plan_id).unwrap();
+        assert_eq!(plan["status"], "completed");
+        let package = manager
+            .document()
+            .unwrap()
+            .active_education_package
+            .clone()
+            .unwrap();
+        assert_eq!(package.task_id, plan_id);
+        assert_eq!(package.artifacts.len(), 5);
+        let original_style = manager
+            .document()
+            .unwrap()
+            .active_style_charter
+            .clone()
+            .unwrap();
+        assert_eq!(
+            manager.project_style_state().unwrap()["active"]["content"]["visualPreset"]["id"],
+            "fractions-dark"
+        );
+
+        // A scene task now starts at its own production review and never re-plans education.
+        let params = manager
+            .begin_scene_task(scene_task_request(
+                "create",
+                "Show relaxing one edge",
+                Some(30),
+                None,
+            ))
+            .unwrap();
+        assert_eq!(params["checkpoint"], "production");
+        assert_eq!(params["educationMode"], "reuse");
+        assert_eq!(params["styleMode"], "reuse");
+        assert_eq!(
+            params["activeStyleCharter"]["content"]["visualPreset"]["id"],
+            "fractions-dark"
+        );
+        assert!(manager
+            .select_project_plan_preset(params["taskId"].as_str().unwrap(), "matter-light")
+            .is_err());
+        let frozen_style = params["activeStyleCharter"].clone();
+        manager
+            .select_project_plan_preset(&plan_id, "matter-light")
+            .unwrap();
+        manager.apply_project_plan_preset(&plan_id).unwrap();
+        assert_eq!(
+            manager
+                .document()
+                .unwrap()
+                .active_education_package
+                .as_ref(),
+            Some(&package)
+        );
+        assert_ne!(
+            manager.document().unwrap().active_style_charter.as_ref(),
+            Some(&original_style)
+        );
+        assert_eq!(params["activeStyleCharter"], frozen_style);
+        let reopened = ProjectManager::default().open(&snapshot.root_path).unwrap();
+        assert_eq!(
+            reopened.project.active_style_charter,
+            manager.document().unwrap().active_style_charter
+        );
+        let mut other = ProjectManager::default();
+        other
+            .create(temp.0.to_str().unwrap(), "Other project")
+            .unwrap();
+        assert!(other.document().unwrap().active_style_charter.is_none());
+        assert_eq!(params["sceneRequest"], "Show relaxing one edge");
+        assert_eq!(params["planScope"], "scene");
+        let scene_id = params["taskId"].as_str().unwrap().to_owned();
+        let mut scene = manager.read_scene_task(&scene_id).unwrap();
+        assert_eq!(scene["status"], "planningProduction");
+        assert_eq!(scene["approvalGates"]["educational"], "approved");
+        for kind in &ARTIFACT_TYPES[..5] {
+            assert_eq!(scene["artifacts"][*kind]["scope"], "project");
+            assert_eq!(scene["artifacts"][*kind]["status"], "approved");
+        }
+        assert_eq!(params["currentArtifacts"].as_array().unwrap().len(), 6);
+        validate_reused_task_style(manager.root().unwrap(), &scene).unwrap();
+        assert!(manager
+            .regenerate_scene_task(&scene_id, "intent-brief")
+            .unwrap_err()
+            .contains("project plan"));
+
+        // Production commits and approval freeze the project revisions alongside the scene's own.
+        let production: Vec<Value> = ARTIFACT_TYPES[5..]
+            .iter()
+            .map(|kind| task_artifact(&project_id, kind, json!({"kind":kind})))
+            .collect();
+        commit_task_artifact_batch(
+            manager.root().unwrap(),
+            &mut scene,
+            &production,
+            &ARTIFACT_TYPES[5..],
+        )
+        .unwrap();
+        approve_task_artifact_batch(manager.root().unwrap(), &mut scene, &ARTIFACT_TYPES[5..])
+            .unwrap();
+        assert_eq!(
+            scene["artifacts"]["storyboard"]["upstreamArtifacts"]
+                .as_array()
+                .unwrap()
+                .len(),
+            6
+        );
+
+        // The reused plan is immutable: any drift from the project revision is refused.
+        let mut tampered = scene.clone();
+        tampered["artifacts"]["curriculum"]["content"]["kind"] = Value::String("edited".into());
+        assert!(
+            validate_reused_task_style(manager.root().unwrap(), &tampered)
+                .unwrap_err()
+                .contains("immutable revision")
+        );
+
+        // Without LaTeX attachments allowed per scene, the plan owns its sources.
+        let mut with_latex = scene_task_request("create", "x", Some(30), None);
+        with_latex.latex_source_ref = serde_json::from_value(json!({
+            "sourceId":"source_1","title":"t","citationId":"SRC_1","checksum":"a".repeat(64),
+            "storedRelativePath":"assets/sources/t.tex","lineCount":1,"byteSize":1
+        }))
+        .ok();
+        if with_latex.latex_source_ref.is_some() {
+            assert!(manager.begin_scene_task(with_latex).is_err());
+        }
+    }
+
+    #[test]
+    fn approved_project_plan_is_revised_from_chat_without_disturbing_existing_scenes() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Revisable plan")
+            .unwrap();
+        let project_id = snapshot.project.id.clone();
+        let mut plan_request = scene_task_request("create", "Teach Dijkstra", Some(120), None);
+        plan_request.project_plan = Some(true);
+        let plan_id = manager.begin_scene_task(plan_request).unwrap()["taskId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let mut plan = manager.read_scene_task(&plan_id).unwrap();
+        // The project theme never rides along with a project plan.
+        assert!(plan["artifacts"].get("style-charter").is_none());
+        let mut educational: Vec<Value> = ARTIFACT_TYPES[..5]
+            .iter()
+            .map(|kind| task_artifact(&project_id, kind, json!({"kind":kind,"v":1})))
+            .collect();
+        educational[1] = plan["artifacts"]["source-pack"].clone();
+        commit_task_artifact_batch(
+            manager.root().unwrap(),
+            &mut plan,
+            &educational,
+            &ARTIFACT_TYPES[..5],
+        )
+        .unwrap();
+        plan["status"] = Value::String("waitingEducationalApproval".into());
+        write_scene_task(manager.root().unwrap(), &plan).unwrap();
+        manager
+            .select_project_plan_preset(&plan_id, "fractions-dark")
+            .unwrap();
+        manager.approve_educational_task(&plan_id).unwrap();
+        let first = manager
+            .document()
+            .unwrap()
+            .active_education_package
+            .clone()
+            .unwrap();
+
+        let scene_id = manager
+            .begin_scene_task(scene_task_request(
+                "create",
+                "Relax one edge",
+                Some(30),
+                None,
+            ))
+            .unwrap()["taskId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        // A chat message after approval regenerates from the plan's own previous revision...
+        let params = manager
+            .revise_scene_task_plan(&plan_id, "Add a section on negative weights")
+            .unwrap();
+        assert_eq!(params["checkpoint"], "educational");
+        let context = params["currentArtifacts"].as_array().unwrap();
+        assert_eq!(context.len(), 5);
+        assert!(context
+            .iter()
+            .any(|artifact| artifact["artifactType"] == "curriculum"
+                && artifact["status"] == "stale"));
+        // ...and nothing the project or an existing scene uses changes until it is approved.
+        assert_eq!(
+            manager
+                .document()
+                .unwrap()
+                .active_education_package
+                .as_ref(),
+            Some(&first)
+        );
+        let existing_scene = manager.read_scene_task(&scene_id).unwrap();
+        validate_reused_task_style(manager.root().unwrap(), &existing_scene).unwrap();
+
+        let mut plan = manager.read_scene_task(&plan_id).unwrap();
+        assert_eq!(plan["status"], "planningEducational");
+        let mut revised: Vec<Value> = ARTIFACT_TYPES[..5]
+            .iter()
+            .map(|kind| task_artifact(&project_id, kind, json!({"kind":kind,"v":2})))
+            .collect();
+        revised[1] = plan["artifacts"]["source-pack"].clone();
+        commit_task_artifact_batch(
+            manager.root().unwrap(),
+            &mut plan,
+            &revised,
+            &ARTIFACT_TYPES[..5],
+        )
+        .unwrap();
+        plan["status"] = Value::String("waitingEducationalApproval".into());
+        write_scene_task(manager.root().unwrap(), &plan).unwrap();
+        manager.approve_educational_task(&plan_id).unwrap();
+
+        let second = manager
+            .document()
+            .unwrap()
+            .active_education_package
+            .clone()
+            .unwrap();
+        assert_ne!(first, second);
+        assert!(second.artifacts[3].revision > first.artifacts[3].revision);
+        // The old revisions stay on disk, so the scene planned earlier still verifies, while a
+        // scene created now inherits the revised plan.
+        validate_reused_task_style(manager.root().unwrap(), &existing_scene).unwrap();
+        let newer = manager
+            .begin_scene_task(scene_task_request(
+                "create",
+                "Show negative weights",
+                Some(30),
+                None,
+            ))
+            .unwrap();
+        let newer = manager
+            .read_scene_task(newer["taskId"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(
+            newer["educationPackageRef"]["artifacts"][3]["revision"],
+            second.artifacts[3].revision
+        );
+    }
+
+    #[test]
     fn task_regeneration_revokes_gates_and_marks_exact_downstream_stale() {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
@@ -5405,6 +6350,396 @@ mod tests {
         );
     }
 
+    fn rejected_scene_code_fixture(project_id: &str, task_id: &str, job_id: &str) -> Value {
+        json!({
+            "schemaVersion": 1,
+            "projectId": project_id,
+            "runId": task_id,
+            "jobId": job_id,
+            "taskId": task_id,
+            "checkpoint": "code",
+            "attempts": [{
+                "attempt": 0,
+                "sourceCode": "from manim import *\nimport numpy as np\n",
+                "sourceHash": "0".repeat(64),
+                "failureCode": "CODE_SAFETY_INVALID",
+                "issues": [{
+                    "category": "FORBIDDEN_TEMPLATE_IMPORT",
+                    "message": "numpy is not allowed.",
+                    "severity": "blocking",
+                    "line": 2
+                }],
+                "timestamp": "2026-01-01T00:00:00Z"
+            }],
+            "finalAttempt": 0,
+            "autoRepairAttempts": 0,
+            "maxAutoRepairAttempts": 2,
+            "terminalCode": "CODE_SAFETY_INVALID",
+            "createdAt": "2026-01-01T00:00:00Z"
+        })
+    }
+
+    fn write_rejected_fixture(
+        manager: &ProjectManager,
+        task_id: &str,
+        job_id: &str,
+        value: &Value,
+    ) {
+        let directory = manager
+            .root()
+            .unwrap()
+            .join(".cache/planning-runs")
+            .join(task_id)
+            .join("jobs")
+            .join(job_id);
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(
+            directory.join("rejected-proposal.json"),
+            serde_json::to_vec(value).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn rejected_scene_code_is_resolved_from_the_recorded_failed_job() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Rejected code")
+            .unwrap();
+        let project_id = snapshot.project.id.clone();
+        let scene_id = snapshot.project.scene_order[0].clone();
+        let params = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Rejected",
+                None,
+                Some(scene_id),
+            ))
+            .unwrap();
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        let job_id = "planning_abc123";
+        let failure = json!({"category":"CODE_SAFETY_INVALID","message":"Refused"});
+
+        // Nothing recorded yet: no evidence, not an error.
+        assert_eq!(manager.read_rejected_scene_code(&task_id).unwrap(), None);
+
+        manager
+            .record_scene_task_job_outcome_for_job(&task_id, Some(job_id), "failed", Some(&failure))
+            .unwrap();
+        assert_eq!(
+            manager.read_scene_task(&task_id).unwrap()["lastFailedJobId"],
+            job_id
+        );
+        // The job wrote no file (for example an unrelated failure): absent, not an error.
+        assert_eq!(manager.read_rejected_scene_code(&task_id).unwrap(), None);
+
+        let fixture = rejected_scene_code_fixture(&project_id, &task_id, job_id);
+        write_rejected_fixture(&manager, &task_id, job_id, &fixture);
+        assert_eq!(
+            manager.read_rejected_scene_code(&task_id).unwrap(),
+            Some(fixture.clone())
+        );
+
+        // A render failure afterwards is not caused by the rejected proposal.
+        let mut rendering = manager.read_scene_task(&task_id).unwrap();
+        rendering["status"] = "rendering".into();
+        write_scene_task(manager.root().unwrap(), &rendering).unwrap();
+        assert_eq!(manager.read_rejected_scene_code(&task_id).unwrap(), None);
+
+        // Evidence written for another project is refused.
+        let mut foreign = fixture.clone();
+        foreign["projectId"] = "project_other".into();
+        write_rejected_fixture(&manager, &task_id, job_id, &foreign);
+        let mut failed = manager.read_scene_task(&task_id).unwrap();
+        failed["status"] = "failed".into();
+        write_scene_task(manager.root().unwrap(), &failed).unwrap();
+        assert!(manager.read_rejected_scene_code(&task_id).is_err());
+
+        // So is malformed evidence and a job ID that is not a planning job ID.
+        let mut malformed = fixture;
+        malformed["attempts"] = json!([]);
+        write_rejected_fixture(&manager, &task_id, job_id, &malformed);
+        assert!(manager.read_rejected_scene_code(&task_id).is_err());
+        failed["lastFailedJobId"] = "../../escape".into();
+        write_scene_task(manager.root().unwrap(), &failed).unwrap();
+        assert!(manager.read_rejected_scene_code(&task_id).is_err());
+        assert!(manager.read_rejected_scene_code("../task_x").is_err());
+        failed["lastFailedJobId"] = job_id.into();
+        write_scene_task(manager.root().unwrap(), &failed).unwrap();
+        manager
+            .record_scene_task_job_outcome_for_job(
+                &task_id,
+                Some("../../escape"),
+                "failed",
+                Some(&failure),
+            )
+            .unwrap();
+        assert_eq!(
+            manager.read_scene_task(&task_id).unwrap()["lastFailedJobId"],
+            job_id
+        );
+    }
+
+    /// A task that finished its production approval, then had its code rejected offline by `job_id`.
+    fn task_with_rejected_code(
+        manager: &mut ProjectManager,
+        root: &str,
+        title: &str,
+        job_id: &str,
+        sources: &[&str],
+    ) -> (String, String, Value) {
+        let snapshot = manager.create(root, title).unwrap();
+        let project_id = snapshot.project.id.clone();
+        let scene_id = snapshot.project.scene_order[0].clone();
+        let params = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Rejected",
+                None,
+                Some(scene_id),
+            ))
+            .unwrap();
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        let mut task = manager.read_scene_task(&task_id).unwrap();
+        let mut artifacts = serde_json::Map::new();
+        for (index, kind) in ARTIFACT_TYPES.iter().enumerate() {
+            artifacts.insert(
+                (*kind).into(),
+                json!({
+                    "artifactId": format!("artifact_{index}"),
+                    "artifactType": kind,
+                    "revision": 1,
+                    "contentHash": format!("{:064x}", index + 1),
+                    "status": "approved"
+                }),
+            );
+        }
+        task["artifacts"] = Value::Object(artifacts);
+        task["approvalGates"]["production"] = Value::String("approved".into());
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        manager
+            .record_scene_task_job_outcome_for_job(
+                &task_id,
+                Some(job_id),
+                "failed",
+                Some(&json!({"category":"CODE_SAFETY_INVALID","message":"Refused"})),
+            )
+            .unwrap();
+        let mut evidence = rejected_scene_code_fixture(&project_id, &task_id, job_id);
+        let attempts: Vec<Value> = sources
+            .iter()
+            .enumerate()
+            .map(|(index, source)| {
+                json!({
+                    "attempt": index,
+                    "sourceCode": source,
+                    "sourceHash": "0".repeat(64),
+                    "failureCode": "CODE_SAFETY_INVALID",
+                    "issues": [{
+                        "category": "FORBIDDEN_TEMPLATE_IMPORT",
+                        "message": "Scene code cannot import 'numpy'.",
+                        "severity": "blocking",
+                        "line": index + 2
+                    }],
+                    "timestamp": "2026-01-01T00:00:00Z"
+                })
+            })
+            .collect();
+        evidence["finalAttempt"] = json!(sources.len() - 1);
+        evidence["attempts"] = Value::Array(attempts);
+        write_rejected_fixture(manager, &task_id, job_id, &evidence);
+        (task_id, project_id, evidence)
+    }
+
+    #[test]
+    fn a_manual_fix_builds_its_correction_from_the_hosts_own_copy_and_counts_against_a_limit() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let sources = [
+            "from manim import *\nimport numpy as np\n",
+            "from manim import *\n\nimport numpy as np\n",
+        ];
+        let (task_id, _project_id, _evidence) = task_with_rejected_code(
+            &mut manager,
+            temp.0.to_str().unwrap(),
+            "Fix rejected",
+            "planning_first",
+            &sources,
+        );
+
+        let params = manager
+            .begin_fix_rejected_scene_code(&task_id, "planning_first", 1, Some("  keep it blue  "))
+            .unwrap();
+        // The ordinary code-checkpoint request, plus the correction.
+        assert_eq!(params["checkpoint"], "code");
+        assert_eq!(params["repairAttempt"], 0);
+        assert!(params["renderError"].is_null());
+        let correction = &params["preProposalCorrection"];
+        assert_eq!(correction["origin"], "manual");
+        assert_eq!(correction["rejectedSource"], sources[1]);
+        assert_eq!(
+            correction["rejectedSourceHash"],
+            sha256(sources[1].as_bytes())
+        );
+        assert_eq!(
+            correction["rejectedSourceHashes"],
+            json!([sha256(sources[0].as_bytes()), sha256(sources[1].as_bytes())])
+        );
+        assert_eq!(correction["failureCode"], "CODE_SAFETY_INVALID");
+        assert_eq!(correction["issues"][0]["line"], 3);
+        assert_eq!(correction["userNote"], "keep it blue");
+        // Only source-free history of the other attempt travels.
+        assert_eq!(
+            correction["history"][0]["sourceHash"],
+            sha256(sources[0].as_bytes())
+        );
+        assert!(correction["history"][0].get("sourceCode").is_none());
+
+        let task = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(task["status"], "generatingCode");
+        assert_eq!(task["manualFixAttempts"], 1);
+        assert_eq!(task["manualFixes"][0]["fromJobId"], "planning_first");
+        assert_eq!(task["manualFixes"][0]["note"], "keep it blue");
+        assert_eq!(
+            task["manualFixes"][0]["summary"],
+            "1 error on line 3: Scene code cannot import 'numpy'."
+        );
+        // The stored record never carries source.
+        assert!(!task.to_string().contains("import numpy as np"));
+        // Evidence is hidden while the fix runs.
+        assert_eq!(manager.read_rejected_scene_code(&task_id).unwrap(), None);
+    }
+
+    #[test]
+    fn a_manual_fix_is_refused_without_evidence_for_stale_ids_and_after_three_attempts() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let source = "from manim import *\nimport numpy as np\n";
+        let (task_id, _project_id, evidence) = task_with_rejected_code(
+            &mut manager,
+            temp.0.to_str().unwrap(),
+            "Fix limit",
+            "planning_first",
+            &[source],
+        );
+
+        // IDs are validated; a different job or an unknown attempt is not the stored evidence.
+        assert!(manager
+            .begin_fix_rejected_scene_code("../task_x", "planning_first", 0, None)
+            .is_err());
+        assert!(manager
+            .begin_fix_rejected_scene_code(&task_id, "../../escape", 0, None)
+            .is_err());
+        let stale = manager
+            .begin_fix_rejected_scene_code(&task_id, "planning_other", 0, None)
+            .unwrap_err();
+        assert!(stale.contains("rejected code changed"), "{stale}");
+        let unknown = manager
+            .begin_fix_rejected_scene_code(&task_id, "planning_first", 2, None)
+            .unwrap_err();
+        assert!(
+            unknown.contains("not part of the stored evidence"),
+            "{unknown}"
+        );
+        let long_note = "x".repeat(MAX_FIX_NOTE_CHARS + 1);
+        assert!(manager
+            .begin_fix_rejected_scene_code(&task_id, "planning_first", 0, Some(&long_note))
+            .is_err());
+        // A refused request neither consumes an attempt nor changes the task.
+        let untouched = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(untouched["status"], "failed");
+        assert!(untouched["manualFixAttempts"].is_null());
+
+        // A render failure is not a rejected-code failure.
+        let mut rendering = untouched.clone();
+        rendering["lastRenderFailure"] =
+            json!({"category":"LATEX_ERROR","message":"Formula failed"});
+        write_scene_task(manager.root().unwrap(), &rendering).unwrap();
+        let no_evidence = manager
+            .begin_fix_rejected_scene_code(&task_id, "planning_first", 0, None)
+            .unwrap_err();
+        assert!(
+            no_evidence.contains("No rejected scene code"),
+            "{no_evidence}"
+        );
+        write_scene_task(manager.root().unwrap(), &untouched).unwrap();
+
+        // Three requests are allowed, a fourth is refused with a clear message; each failed job leaves
+        // its own evidence, which is the one the next request must name.
+        for round in 0..MAX_MANUAL_FIX_ATTEMPTS {
+            let job_id = if round == 0 {
+                "planning_first".to_owned()
+            } else {
+                format!("planning_retry{round}")
+            };
+            let params = manager
+                .begin_fix_rejected_scene_code(&task_id, &job_id, 0, None)
+                .unwrap();
+            assert!(params["preProposalCorrection"]["rejectedSource"].is_string());
+            assert_eq!(
+                manager.read_scene_task(&task_id).unwrap()["manualFixAttempts"],
+                round + 1
+            );
+            let next = format!("planning_retry{}", round + 1);
+            manager
+                .record_scene_task_job_outcome_for_job(
+                    &task_id,
+                    Some(&next),
+                    "failed",
+                    Some(&json!({"category":"CODE_SAFETY_INVALID","message":"Refused"})),
+                )
+                .unwrap();
+            let mut next_evidence = evidence.clone();
+            next_evidence["jobId"] = json!(next);
+            next_evidence["attempts"][0]["sourceCode"] = json!(format!(
+                "from manim import *\nimport numpy as np\n# round {round}\n"
+            ));
+            write_rejected_fixture(&manager, &task_id, &next, &next_evidence);
+        }
+        let limit = manager
+            .begin_fix_rejected_scene_code(&task_id, "planning_retry3", 0, None)
+            .unwrap_err();
+        assert!(limit.contains("all 3 AI fix attempts"), "{limit}");
+        let task = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(task["manualFixAttempts"], 3);
+        assert_eq!(task["status"], "failed");
+        // Hashes of every earlier refusal accumulate so a repeat is a duplicate in a later job.
+        assert_eq!(task["manualFixes"].as_array().unwrap().len(), 3);
+        assert!(
+            task["manualFixes"][2]["rejectedSourceHashes"]
+                .as_array()
+                .unwrap()
+                .len()
+                >= 3
+        );
+
+        // Evidence for another project is refused (the shared reader's check still applies).
+        let mut foreign = evidence;
+        foreign["projectId"] = json!("project_other");
+        write_rejected_fixture(&manager, &task_id, "planning_retry3", &foreign);
+        assert!(manager.read_rejected_scene_code(&task_id).is_err());
+    }
+
+    #[test]
+    fn rejected_issue_summaries_name_the_count_lines_and_first_message() {
+        assert_eq!(
+            summarize_rejected_issues(&json!([
+                {"category":"A","message":"First","severity":"blocking","line":5},
+                {"category":"B","message":"Second","severity":"blocking","line":2},
+                {"category":"C","message":"Hint","severity":"warning","line":9}
+            ])),
+            "2 errors on lines 2, 5: First"
+        );
+        assert_eq!(
+            summarize_rejected_issues(
+                &json!([{"category":"A","message":"No line","severity":"blocking"}])
+            ),
+            "1 error: No line"
+        );
+        assert_eq!(summarize_rejected_issues(&json!([])), "0 errors");
+    }
+
     #[test]
     fn task_failures_cancellations_and_proposal_hash_guards_are_persisted() {
         let temp = TestRoot::new();
@@ -5452,6 +6787,9 @@ mod tests {
         assert!(repairable_render_category("TIMEOUT"));
         assert!(!repairable_render_category("FFMPEG_ERROR"));
         assert!(!repairable_render_category("AGENT_INFRASTRUCTURE"));
+        // No change to scene code can shorten the project's own location, so a
+        // refused output path is diagnostic-only (RE-09, Decision 0042).
+        assert!(!repairable_render_category("OUTPUT_PATH_TOO_LONG"));
     }
 
     #[test]
@@ -5900,6 +7238,62 @@ mod tests {
     }
 
     #[test]
+    fn a_template_era_project_opens_and_the_next_save_drops_the_tombstoned_keys() {
+        // Ladder step C1 removed both template systems, but every project any
+        // shipped build created carries `templateLibrary`, and a scene created
+        // from a template carries `templateOrigin`. Both structs keep
+        // `deny_unknown_fields`, so the tombstones are what stand between this
+        // change and "my projects will not open".
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Template Era")
+            .unwrap();
+        let path = PathBuf::from(&snapshot.root_path).join("project.json");
+        let mut value: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        value["templateLibrary"] = json!({
+            "manifestPath": "templates/manifest.json",
+            "packId": "evs-default",
+            "packVersion": "1.0.0",
+            "manifestHash": "c".repeat(64),
+        });
+        value["scenes"][0]["templateOrigin"] = json!({
+            "templateId": "circle-transformation",
+            "templateVersion": "1.0.0",
+            "templateHash": "b".repeat(64),
+        });
+        fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+
+        let mut reopened = ProjectManager::default();
+        let opened = reopened.open(&snapshot.root_path).unwrap();
+        assert_eq!(opened.project.scenes.len(), 1);
+        let scene_id = opened.project.scene_order[0].clone();
+        assert!(!reopened.read_scene_code(&scene_id).unwrap().is_empty());
+
+        let written: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(written.get("templateLibrary").is_some());
+
+        // The scene is editable, and the edit is itself an ordinary save.
+        reopened
+            .write_scene_code(
+                &scene_id,
+                "from manim import *
+
+
+class GenScene(Scene):
+    def construct(self):
+        self.add(Text(\"Edited\"))
+        self.wait(1)
+",
+            )
+            .unwrap();
+        reopened.save().unwrap();
+        let resaved: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(resaved.get("templateLibrary").is_none());
+        assert!(resaved["scenes"][0].get("templateOrigin").is_none());
+    }
+
+    #[test]
     fn project_open_rejects_unknown_schema_fields() {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
@@ -5911,57 +7305,6 @@ mod tests {
         value["unexpected"] = Value::Bool(true);
         fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
         assert!(ProjectManager::default().open(&snapshot.root_path).is_err());
-    }
-    #[test]
-    fn scene_from_template_records_provenance_and_remains_independent() {
-        let temp = TestRoot::new();
-        let mut manager = ProjectManager::default();
-        let created = manager
-            .create(temp.0.to_str().unwrap(), "Templates")
-            .unwrap();
-        assert!(created.project.template_library.is_some());
-        let listed = manager.template_library_snapshot().unwrap();
-        assert_eq!(listed.templates.len(), 2);
-        let prepared = manager
-            .prepare_project_template("circle-transformation")
-            .unwrap();
-        let snapshot = manager
-            .create_scene_from_template(
-                "circle-transformation",
-                "My Circle",
-                &prepared.descriptor.code_hash,
-            )
-            .unwrap();
-        let scene = snapshot.project.scenes.last().unwrap();
-        let origin = scene.template_origin.as_ref().unwrap();
-        assert_eq!(origin.template_id, "circle-transformation");
-        assert_eq!(origin.template_hash, prepared.descriptor.code_hash);
-        assert_eq!(manager.read_scene_code(&scene.id).unwrap(), prepared.source);
-        assert!(PathBuf::from(&snapshot.root_path)
-            .join("planning/artifacts/scene-specs")
-            .join(format!("{}.json", scene.id))
-            .is_file());
-        manager
-            .write_scene_code(
-                &scene.id,
-                "from manim import Scene\nclass Changed(Scene):\n    pass\n",
-            )
-            .unwrap();
-        assert_eq!(
-            manager
-                .read_project_template("circle-transformation")
-                .unwrap()
-                .source,
-            prepared.source
-        );
-        manager.delete_scene(&scene.id).unwrap();
-        assert_eq!(
-            manager
-                .read_project_template("circle-transformation")
-                .unwrap()
-                .source,
-            prepared.source
-        );
     }
 
     #[test]
@@ -6225,5 +7568,386 @@ mod tests {
         manager.clear_soundtrack().unwrap();
         assert!(manager.snapshot().unwrap().project.soundtrack.is_none());
         assert!(!stored.exists());
+    }
+
+    // ---- A3: host-owned API evidence orchestration (tasks 4.1-4.4) ----
+
+    fn repo_api_root() -> PathBuf {
+        crate::engine_api::tests::repo_resource_root()
+            .canonicalize()
+            .unwrap()
+    }
+
+    /// A GX project with an approved plan awaiting code generation and the real snapshot wired in.
+    fn grounded_fixture() -> (TestRoot, ProjectManager, String) {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "API grounding")
+            .unwrap();
+        assert_eq!(manager.document().unwrap().engine.name, "manimgx");
+        let scene_id = snapshot.project.scene_order[0].clone();
+        let params = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Draw a circle and morph it into a square",
+                None,
+                Some(scene_id),
+            ))
+            .unwrap();
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        let mut task = manager.read_scene_task(&task_id).unwrap();
+        let mut artifacts = serde_json::Map::new();
+        for (index, kind) in ARTIFACT_TYPES.iter().enumerate() {
+            let content = if *kind == "scene-spec" {
+                json!({"sceneClass":"Scene","phases":[{"phaseNumber":1,"name":"Intro","durationSeconds":3.0,"description":"Show a circle"}],
+                    "objects":[{"id":"c","kind":"Circle","specification":{}}],
+                    "timeline":[{"step":1,"action":"Create the circle","targetIds":["c"],"seconds":1.0,"motionRecipe":"guided-reveal"}],
+                    "constraints":["x"],"acceptanceChecks":["y"]})
+            } else {
+                json!({})
+            };
+            artifacts.insert(
+                (*kind).into(),
+                json!({"artifactId":format!("artifact_{index}"),"artifactType":kind,"revision":1,
+                    "contentHash":format!("{:064x}", index + 1),"status":"approved","content":content}),
+            );
+        }
+        task["artifacts"] = Value::Object(artifacts);
+        task["approvalGates"] = json!({"educational":"approved","production":"approved"});
+        task["status"] = Value::String("generatingCode".into());
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        manager.set_engine_api_root(Some(repo_api_root()));
+        (temp, manager, task_id)
+    }
+
+    fn prepared_result(
+        manager: &ProjectManager,
+        task_id: &str,
+        render_error: Option<&Value>,
+    ) -> Value {
+        let ApiPreparation::Prepare(request) =
+            manager.api_preparation(task_id, render_error).unwrap()
+        else {
+            panic!("expected a preparation request");
+        };
+        let snapshot =
+            crate::engine_api::verify_snapshot(&repo_api_root(), "manimgx", "0.1.1").unwrap();
+        let evidence =
+            crate::engine_api::tests::sealed_evidence(&snapshot, &request["queryInputs"]);
+        let context = crate::engine_api::model_context(&evidence).unwrap();
+        json!({"schemaVersion":1,"taskId":task_id,"cacheKey":"a".repeat(64),"cacheHit":false,"evidence":evidence,"modelContext":context})
+    }
+
+    #[test]
+    fn gx_preparation_request_is_closed_host_owned_and_commits_immutably() {
+        let (_temp, mut manager, task_id) = grounded_fixture();
+        let ApiPreparation::Prepare(request) = manager.api_preparation(&task_id, None).unwrap()
+        else {
+            panic!("a GX code checkpoint must prepare before launch");
+        };
+        let mut keys: Vec<&str> = request
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "engineIdentity",
+                "projectPath",
+                "queryInputs",
+                "resourceRoot",
+                "schemaVersion",
+                "taskId"
+            ]
+        );
+        assert!(request["resourceRoot"]
+            .as_str()
+            .unwrap()
+            .replace('\\', "/")
+            .ends_with("engine-api/manimgx/0.1.1"));
+        assert_eq!(request["queryInputs"]["operation"]["kind"], "modify");
+        assert_eq!(
+            request["queryInputs"]["objectTypes"],
+            json!(["Scene", "Circle"])
+        );
+        // Nothing frozen yet: the request carries no grounding.
+        assert!(manager
+            .scene_code_request(&task_id, None)
+            .unwrap()
+            .get("apiGrounding")
+            .is_none());
+
+        let result = prepared_result(&manager, &task_id, None);
+        manager
+            .commit_api_retrieval(&task_id, None, &result)
+            .unwrap();
+        manager
+            .commit_api_retrieval(&task_id, None, &result)
+            .unwrap();
+        let task = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(task["apiEvidenceRefs"].as_array().unwrap().len(), 1);
+        assert!(task["retrievalEvidenceRefs"].as_array().unwrap().is_empty());
+        assert_eq!(
+            manager.api_preparation(&task_id, None).unwrap(),
+            ApiPreparation::Frozen
+        );
+        let request = manager.scene_code_request(&task_id, None).unwrap();
+        assert_eq!(
+            request["apiGrounding"]["evidence"]["bundleId"],
+            result["evidence"]["bundleId"]
+        );
+        assert_eq!(
+            request["apiGrounding"]["queryInputs"]["operation"]["kind"],
+            "modify"
+        );
+        let bundle = result["evidence"]["bundleId"].as_str().unwrap();
+        manager.read_task_api_evidence(&task_id, bundle).unwrap();
+        // Deleting derived indexes cannot change what a stored bundle resolves to.
+        let _ = fs::remove_dir_all(manager.root().unwrap().join(".cache/rag/api"));
+        manager.read_task_api_evidence(&task_id, bundle).unwrap();
+        // A tampered stored file is rejected on read, never trusted.
+        let path = manager
+            .root()
+            .unwrap()
+            .join("planning/tasks")
+            .join(&task_id)
+            .join("retrieval-evidence")
+            .join(format!("{bundle}.json"));
+        let mut stored: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        stored["orderedChunks"][0]["excerpt"] = json!("forged");
+        fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+        assert!(manager.read_task_api_evidence(&task_id, bundle).is_err());
+    }
+
+    #[test]
+    fn gx_commit_rejects_forged_stale_foreign_and_unowned_evidence_without_writing() {
+        let (_temp, mut manager, task_id) = grounded_fixture();
+        let good = prepared_result(&manager, &task_id, None);
+        let mut forged = good.clone();
+        forged["evidence"]["orderedChunks"][0]["excerpt"] = json!("forged excerpt");
+        assert!(manager
+            .commit_api_retrieval(&task_id, None, &forged)
+            .unwrap_err()
+            .starts_with("API_EVIDENCE_TAMPERED"));
+        let mut foreign = good.clone();
+        foreign["taskId"] = json!("task_other");
+        assert!(manager
+            .commit_api_retrieval(&task_id, None, &foreign)
+            .unwrap_err()
+            .starts_with("API_PREPARATION_INVALID"));
+        let mut context = good.clone();
+        context["modelContext"] = json!("not derived from the evidence");
+        assert!(manager
+            .commit_api_retrieval(&task_id, None, &context)
+            .unwrap_err()
+            .starts_with("API_EVIDENCE_TAMPERED"));
+        // A request edited after preparation changes the frozen inputs: the commit is stale.
+        let mut task = manager.read_scene_task(&task_id).unwrap();
+        task["prompt"] = json!("A completely different change");
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        assert!(manager
+            .commit_api_retrieval(&task_id, None, &good)
+            .unwrap_err()
+            .starts_with("API_PREPARATION_STALE"));
+        // Gates revoked mid-flight: no commit and no launch-ready plan.
+        task["status"] = json!("waitingCodeReview");
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        assert!(manager
+            .api_preparation(&task_id, None)
+            .unwrap_err()
+            .starts_with("API_PREPARATION_STALE"));
+        assert!(manager.commit_api_retrieval(&task_id, None, &good).is_err());
+        // An override pointing anywhere but the owned snapshot tree cannot supply the snapshot.
+        task["status"] = json!("generatingCode");
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        let project_root = manager.root().unwrap().to_owned();
+        manager.set_engine_api_root(Some(project_root));
+        assert!(manager
+            .api_preparation(&task_id, None)
+            .unwrap_err()
+            .starts_with("API_SNAPSHOT_MISSING"));
+        manager.set_engine_api_root(None);
+        assert!(manager
+            .api_preparation(&task_id, None)
+            .unwrap_err()
+            .starts_with("API_SNAPSHOT_MISSING"));
+        let after = manager.read_scene_task(&task_id).unwrap();
+        assert!(after.get("apiEvidenceRefs").is_none_or(Value::is_null));
+        let directory = manager
+            .root()
+            .unwrap()
+            .join("planning/tasks")
+            .join(&task_id)
+            .join("retrieval-evidence");
+        assert_eq!(fs::read_dir(directory).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn gx_engine_mismatch_and_ce_projects_are_handled_by_engine_identity() {
+        let (_temp, mut manager, task_id) = grounded_fixture();
+        manager.set_active_engine("manim-ce", "0.22.0");
+        assert!(manager
+            .api_preparation(&task_id, None)
+            .unwrap_err()
+            .starts_with("API_ENGINE_MISMATCH"));
+        manager.set_active_engine("manimgx", "0.1.1");
+        assert!(matches!(
+            manager.api_preparation(&task_id, None).unwrap(),
+            ApiPreparation::Prepare(_)
+        ));
+        // A CE project skips GX preparation entirely and never carries API grounding.
+        manager.set_active_engine("manim-ce", "0.22.0");
+        manager.document_mut().unwrap().engine = Engine {
+            name: "manim-ce".into(),
+            version: "0.22.0".into(),
+        };
+        assert_eq!(
+            manager.api_preparation(&task_id, None).unwrap(),
+            ApiPreparation::NotApplicable
+        );
+        assert!(manager
+            .scene_code_request(&task_id, None)
+            .unwrap()
+            .get("apiGrounding")
+            .is_none());
+        assert!(manager
+            .frozen_api_context(&task_id, None)
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn a_repair_gets_its_own_bundle_and_old_evidence_survives() {
+        let (_temp, mut manager, task_id) = grounded_fixture();
+        let first = prepared_result(&manager, &task_id, None);
+        manager
+            .commit_api_retrieval(&task_id, None, &first)
+            .unwrap();
+        let failure =
+            json!({"category":"STATIC_GATE_FAILED","message":"Unknown keyword 'foo' for Circle"});
+        let ApiPreparation::Prepare(request) =
+            manager.api_preparation(&task_id, Some(&failure)).unwrap()
+        else {
+            panic!("a repair is a new attempt and must prepare its own bundle");
+        };
+        assert_eq!(request["queryInputs"]["operation"]["kind"], "repair");
+        let second = prepared_result(&manager, &task_id, Some(&failure));
+        assert_ne!(
+            second["evidence"]["bundleId"],
+            first["evidence"]["bundleId"]
+        );
+        manager
+            .commit_api_retrieval(&task_id, Some(&failure), &second)
+            .unwrap();
+        let task = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(task["apiEvidenceRefs"].as_array().unwrap().len(), 2);
+        // Same-attempt resume reuses its frozen bundle; the original attempt still resolves its own.
+        assert_eq!(
+            manager.api_preparation(&task_id, Some(&failure)).unwrap(),
+            ApiPreparation::Frozen
+        );
+        assert_eq!(
+            manager.api_preparation(&task_id, None).unwrap(),
+            ApiPreparation::Frozen
+        );
+        let repaired = manager
+            .with_api_context(&task_id, json!({"renderError": failure}))
+            .unwrap();
+        assert_eq!(
+            repaired["apiGrounding"]["evidence"]["bundleId"],
+            second["evidence"]["bundleId"]
+        );
+        let original = manager.with_api_context(&task_id, json!({})).unwrap();
+        assert_eq!(
+            original["apiGrounding"]["evidence"]["bundleId"],
+            first["evidence"]["bundleId"]
+        );
+    }
+
+    fn v2_proposal(manager: &ProjectManager, task_id: &str) -> Value {
+        let task = manager.read_scene_task(task_id).unwrap();
+        let reference = task["apiEvidenceRefs"][0].clone();
+        let evidence = manager
+            .read_task_api_evidence(task_id, reference["bundleId"].as_str().unwrap())
+            .unwrap();
+        let chunk = &evidence["orderedChunks"][0];
+        json!({"schemaVersion":2,"taskId":task_id,"attempt":0,
+            "engineIdentity":{"engineId":"manimgx","engineVersion":"0.1.1"},
+            "apiEvidenceRefs":[reference],
+            "apiCitations":[{"bundleId":evidence["bundleId"],"chunkId":chunk["chunkId"],"citationId":chunk["citationId"]}]})
+    }
+
+    #[test]
+    fn proposal_citations_and_engine_binding_are_verified_on_the_host() {
+        let (_temp, mut manager, task_id) = grounded_fixture();
+        // An ungrounded task rejects API provenance and accepts a plain v1 proposal.
+        assert!(manager
+            .verify_proposal_api_provenance(&task_id, &json!({"schemaVersion":1,"attempt":0}))
+            .is_ok());
+        assert!(manager
+            .verify_proposal_api_provenance(&task_id, &json!({"schemaVersion":2,"attempt":0}))
+            .is_err());
+        let result = prepared_result(&manager, &task_id, None);
+        manager
+            .commit_api_retrieval(&task_id, None, &result)
+            .unwrap();
+        let good = v2_proposal(&manager, &task_id);
+        manager
+            .verify_proposal_api_provenance(&task_id, &good)
+            .unwrap();
+        type Mutation = Box<dyn Fn(&mut Value)>;
+        let cases: Vec<(&str, Mutation)> = vec![
+            (
+                "v1 on a grounded task",
+                Box::new(|p| p["schemaVersion"] = json!(1)),
+            ),
+            (
+                "missing citations",
+                Box::new(|p| p["apiCitations"] = json!([])),
+            ),
+            (
+                "unknown chunk",
+                Box::new(|p| p["apiCitations"][0]["chunkId"] = json!("chunk_0000000000000000")),
+            ),
+            (
+                "foreign bundle",
+                Box::new(|p| {
+                    p["apiCitations"][0]["bundleId"] = json!("evidence_000000000000000000000000")
+                }),
+            ),
+            (
+                "duplicate",
+                Box::new(|p| {
+                    let c = p["apiCitations"][0].clone();
+                    p["apiCitations"] = json!([c.clone(), c]);
+                }),
+            ),
+            (
+                "wrong engine",
+                Box::new(|p| p["engineIdentity"]["engineVersion"] = json!("9.9.9")),
+            ),
+            (
+                "forged evidence ref",
+                Box::new(|p| p["apiEvidenceRefs"][0]["contentHash"] = json!("f".repeat(64))),
+            ),
+            (
+                "no evidence ref",
+                Box::new(|p| p["apiEvidenceRefs"] = json!([])),
+            ),
+        ];
+        for (name, mutate) in cases {
+            let mut forged = good.clone();
+            mutate(&mut forged);
+            assert!(
+                manager
+                    .verify_proposal_api_provenance(&task_id, &forged)
+                    .is_err(),
+                "{name}"
+            );
+        }
     }
 }

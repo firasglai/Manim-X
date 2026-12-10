@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "checkRunId": "check_abc123",
+  "codeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "className": "Demo",
+  "engine": {
+    "manimVersion": "0.22.0",
+    "pythonVersion": "3.13.15",
+    "surfaceHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "surfaceClassCount": 412,
+    "typeCheckerVersion": "1.11.2"
+  },
+  "status": "blocked",
+  "findings": [
+    {
+      "ruleId": "CODE_UNKNOWN_KEYWORD",
+      "severity": "blocking",
+      "message": "CODE_UNKNOWN_KEYWORD occurred.",
+      "line": 7,
+      "className": "Circle",
+      "keyword": "colour",
+      "suggestion": "color",
+      "symbol": "circle",
+      "source": "keyword-surface",
+      "column": 8,
+      "repeatedAt": [
+        {
+          "line": 12,
+          "column": 8,
+          "symbol": "other"
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-09-01T10:00:00Z",
+  "coverage": {
+    "constructorCallsTotal": 4,
+    "constructorCallsChecked": 3,
+    "keywordsTotal": 9,
+    "keywordsChecked": 7,
+    "unknownClasses": [
+      "CustomThing"
+    ]
+  }
+}

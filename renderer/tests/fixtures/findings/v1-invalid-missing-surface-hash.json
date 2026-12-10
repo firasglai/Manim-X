@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "checkRunId": "check_abc123",
+  "codeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "className": "Demo",
+  "engine": {
+    "manimVersion": "0.22.0"
+  },
+  "status": "passed",
+  "findings": [],
+  "createdAt": "2026-09-01T10:00:00Z"
+}

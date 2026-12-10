@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/api-retrieval-request.schema.json",
+  "title": "Bounded local engine-API retrieval request (internal host to agent)",
+  "description": "Sent only by the native host. projectPath and resourceRoot are host-owned canonical directories; the agent additionally requires resourceRoot to end in engine-api/<engineId>/<engineVersion> and to hold only the verified snapshot. No URL, source path or evidence reference is accepted: the contract is closed. queryInputs are the frozen, bounded inputs from which the deterministic query is assembled in a fixed order (objectives, objectTypes, motionResources, engineIdentifiers, operation.text).",
+  "type": "object",
+  "required": ["schemaVersion", "taskId", "projectPath", "resourceRoot", "engineIdentity", "queryInputs"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "taskId": { "type": "string", "pattern": "^task_[A-Za-z0-9_]+$" },
+    "projectPath": { "type": "string", "minLength": 1, "maxLength": 4096 },
+    "resourceRoot": { "type": "string", "minLength": 1, "maxLength": 4096 },
+    "engineIdentity": {
+      "type": "object",
+      "required": ["engineId", "engineVersion"],
+      "properties": {
+        "engineId": { "const": "manimgx" },
+        "engineVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" }
+      },
+      "additionalProperties": false
+    },
+    "queryInputs": {
+      "type": "object",
+      "required": ["objectives", "objectTypes", "motionResources", "engineIdentifiers", "operation"],
+      "properties": {
+        "objectives": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 2000 } },
+        "objectTypes": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
+        "motionResources": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
+        "engineIdentifiers": { "type": "array", "maxItems": 128, "items": { "type": "string", "minLength": 1, "maxLength": 128 } },
+        "operation": {
+          "type": "object",
+          "required": ["kind", "text"],
+          "properties": {
+            "kind": { "enum": ["generate", "modify", "repair"] },
+            "text": { "type": "string", "maxLength": 8000 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

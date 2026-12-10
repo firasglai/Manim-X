@@ -1,0 +1,8 @@
+{
+  "stage": "failed",
+  "percentage": 0,
+  "engineId": "manimgx",
+  "message": "Runtime installation failed.",
+  "error": "The ManimGX device probe found no usable Direct3D 12 device.",
+  "components": []
+}

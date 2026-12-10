@@ -1,0 +1,195 @@
+{
+  "id": "fractions-dark",
+  "name": "Graph paper · Dark mathematics",
+  "version": "1.0.0",
+  "status": "authored-reference-preset; native-fidelity-unverified",
+  "source": "2_Comparer des fractions_1.mp4",
+  "sourceSha256": "d935ab76d0570cea620883bac5a99a3acf437e55d5f08ae00d92c92414f1d305",
+  "styleCharterContent": "style-charter.content.json",
+  "renderRecipe": "render-recipe.json",
+  "generationInstructions": "GENERATION.md",
+  "analysis": "ANALYSIS.md",
+  "preview": "example.png",
+  "activation": "not-connected-to-project-runtime",
+  "requirements": [
+    "FR-083",
+    "FR-084",
+    "FR-086",
+    "FR-087",
+    "FR-088",
+    "FR-096",
+    "FR-097"
+  ],
+  "files": [
+    {
+      "path": "ANALYSIS.md",
+      "sha256": "cfe82c4281b9a019c937dcd4a6783f58931bd6c617f2ca78d153eef2038ed562",
+      "bytes": 4889
+    },
+    {
+      "path": "background.png",
+      "sha256": "f94d829d6a867cfd4311d5c023b2b0b8072e8c76b967cfac7869e155083b72d1",
+      "bytes": 19644
+    },
+    {
+      "path": "evidence/font-analysis.json",
+      "sha256": "b9117351b86a961294f7024f3ebf8918b9f66a3eb50fa83519fe69fba75751c7",
+      "bytes": 2121
+    },
+    {
+      "path": "evidence/font-comparison.jpg",
+      "sha256": "fd52b81af4cccd661bd3ad6c4b435f9d44d70227fda94a602ff560b14ce3c64d",
+      "bytes": 421954
+    },
+    {
+      "path": "evidence/frame-000.png",
+      "sha256": "f94d829d6a867cfd4311d5c023b2b0b8072e8c76b967cfac7869e155083b72d1",
+      "bytes": 19644
+    },
+    {
+      "path": "evidence/frame-004.png",
+      "sha256": "9fad0769f74fc1e3b85170a4b289023dca8710ac191342196d766c2671ecfd78",
+      "bytes": 79382
+    },
+    {
+      "path": "evidence/frame-012.png",
+      "sha256": "4d7875901d2a28c76ec050f4a1df3120cac560617471695ba0a4e90427ba2e68",
+      "bytes": 48832
+    },
+    {
+      "path": "evidence/frame-028.png",
+      "sha256": "4a89d7ef6617298bd11141af51ea0519921486b46af75ddc61f1c7d8ea9906b5",
+      "bytes": 19553
+    },
+    {
+      "path": "evidence/frame-036.png",
+      "sha256": "c43403c1ae5d9c47cda6753d2871fd9cbb8855dcdcd6fc57436a71dc96a08791",
+      "bytes": 61754
+    },
+    {
+      "path": "evidence/frame-068.png",
+      "sha256": "b0a9802a3d9e70d079b5bb96fe1e2922dfa5928de5de1d37334710812f3c10a8",
+      "bytes": 51191
+    },
+    {
+      "path": "evidence/frame-084.png",
+      "sha256": "97c0863d2a761158decd8b200d398384a2f19daee028b5e864b87a7fff4ab6c3",
+      "bytes": 70187
+    },
+    {
+      "path": "evidence/frame-100.png",
+      "sha256": "f6ffc43cc35322390c086cf5f2163f9527c8e64f0fd926ee7433a962720aea00",
+      "bytes": 83766
+    },
+    {
+      "path": "evidence/frame-132.png",
+      "sha256": "2d1b0e6e084a786b1182c2bd7358ee3834a5f9393b506a323b88ed18126a0d33",
+      "bytes": 73610
+    },
+    {
+      "path": "evidence/frame-164.png",
+      "sha256": "056d3aeb9ecee9ce708c360715e0d185e8a9ee0bffd4476c5fc207d5788033e1",
+      "bytes": 59664
+    },
+    {
+      "path": "evidence/frame-180.png",
+      "sha256": "bea68eeb7e87d5179c86cee72dc26a2f14db5ad447810ae06be99f5ab0ea4473",
+      "bytes": 54791
+    },
+    {
+      "path": "evidence/frame-200.png",
+      "sha256": "15dea200008556089635d9ac5ccb8da587335bb63b671ad730c70ea6a7a3c77c",
+      "bytes": 74799
+    },
+    {
+      "path": "evidence/measurements.json",
+      "sha256": "c6c51c63cf41554e6c2e5557fd97d0b2b4e987236d3290e2796bb9c976d1f13a",
+      "bytes": 2039
+    },
+    {
+      "path": "evidence/motion-000-004.jpg",
+      "sha256": "44a29f1a28c499ed3b022bfe2bc873d2d5e0193091692ffc974b91a20c7a3d08",
+      "bytes": 157874
+    },
+    {
+      "path": "evidence/motion-007-011.jpg",
+      "sha256": "39401f41379df22ae876f43c5c2cc20479181410c7a18363b9889b74378500dc",
+      "bytes": 111222
+    },
+    {
+      "path": "evidence/motion-026-030.jpg",
+      "sha256": "59f3fc6d6ba1b51425d060e7537510552e59687c3118e01733f8531d39eeaefd",
+      "bytes": 122726
+    },
+    {
+      "path": "evidence/numeral/analysis.json",
+      "sha256": "0670501b04333c8a642c80a1fc84e410358c6b4c3cc5d8d0d905acaef5404bc2",
+      "bytes": 2091
+    },
+    {
+      "path": "evidence/numeral/font-comparison.jpg",
+      "sha256": "24a146c980c122b04c8489469a1f6c6e78bc41249dff4bfda99f247907ddd725",
+      "bytes": 78416
+    },
+    {
+      "path": "evidence/numeral/title-mask.png",
+      "sha256": "6940a9f36ef30bf456919c258d31dee9221435223ff19571039ac0e9d48f7cf0",
+      "bytes": 874
+    },
+    {
+      "path": "evidence/overview-1.jpg",
+      "sha256": "4091a54fc6f92f58490d898dff08eaf8670f56423e4f08cff671753ac676e4c8",
+      "bytes": 336658
+    },
+    {
+      "path": "evidence/overview-2.jpg",
+      "sha256": "b741dddd04ca47f1a5ffd8710a89e77e617057febebfb3612da363d87861a25f",
+      "bytes": 357836
+    },
+    {
+      "path": "evidence/palette-samples.json",
+      "sha256": "752e6df1a45a0beea83f8462b50056646761c894d7922242d7efbca3dee56c81",
+      "bytes": 7777
+    },
+    {
+      "path": "evidence/source.json",
+      "sha256": "9677e7e2729c10de81947d290e3c1e61a2c865ba7611618966c9ac5240d5cc0f",
+      "bytes": 4321
+    },
+    {
+      "path": "evidence/title-mask.png",
+      "sha256": "1e4f4be1e152a5a3425949a9ba238709ae2b90d3ecca0e32ac3cd5116a17901b",
+      "bytes": 4196
+    },
+    {
+      "path": "example.png",
+      "sha256": "e6474b036fa08af14930ac1c5712664c9c7489814ef4ef581c3936046dfbda72",
+      "bytes": 43670
+    },
+    {
+      "path": "GENERATION.md",
+      "sha256": "6090521b8e8eabcc06d6435d25ea257d1c9e653d0760a378b9535b79e293689d",
+      "bytes": 2746
+    },
+    {
+      "path": "render-recipe.json",
+      "sha256": "d3ca5b6014fbcb260c291b0be32d93d3befc3cc621f55dd7d6115e299f572cdd",
+      "bytes": 3993
+    },
+    {
+      "path": "style-charter.content.json",
+      "sha256": "af9b311feb0330b6a4031c046222805181217820ae9425b037dde7abaea0e69f",
+      "bytes": 7523
+    },
+    {
+      "path": "thumbnail.jpg",
+      "sha256": "8bb28cad6cff679cd041f206f3ed6dba50f4f4dceaeb10c222c8e70290363cb9",
+      "bytes": 25277
+    },
+    {
+      "path": "title-calibration.png",
+      "sha256": "0bbe0592993b209eef481395b1c7f96c76b417f95a829f5fcf292d527283c982",
+      "bytes": 84187
+    }
+  ]
+}

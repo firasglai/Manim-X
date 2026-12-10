@@ -4,6 +4,7 @@ import { EditWorkspace } from "./EditWorkspace";
 import { ProjectSidebar } from "./ProjectSidebar";
 import { SettingsWorkspace } from "./SettingsWorkspace";
 import type { SceneTask } from "../types/agent";
+import { DEFAULT_APP_SETTINGS } from "../settings/modelCatalog";
 import { open } from "@tauri-apps/plugin-dialog";
 import { approveLatexAttachment, inspectLatexAttachment, readTaskRetrievalEvidence } from "../services/tauriCommands";
 
@@ -20,53 +21,55 @@ vi.mock("../services/tauriCommands", () => ({
 
 const scene = {id:"scene_1",title:"Existing",className:"ExistingScene",codePath:"scenes/scene_1.py",status:"ready" as const,durationLabel:"12 sec",durationSeconds:12,code:"class ExistingScene(Scene): pass"};
 const task: SceneTask = {schemaVersion:1,taskId:"task_1",runId:"task_1",projectId:"project_1",operation:"create",prompt:"Explain derivatives",durationSeconds:30,targetSceneId:"scene_new",status:"waitingEducationalApproval",createdAt:"2026-08-05T00:00:00Z",updatedAt:"2026-08-05T00:00:00Z",approvalGates:{educational:"pending",production:"pending"},artifacts:{"intent-brief":{artifactId:"artifact_1",artifactType:"intent-brief",revision:1,status:"needs_review",contentHash:"a".repeat(64),content:{audience:"Beginners",language:"en",durationSeconds:30,learningObjectives:["Understand slope"],scopeIn:["Basic algebra"]}}},repairAttempts:0,diagnostics:[]};
-const callbacks = {onStart:vi.fn(async()=>{}),onApproveEducational:vi.fn(async()=>{}),onApproveProduction:vi.fn(async()=>{}),onAccept:vi.fn(async()=>{}),onReject:vi.fn(async()=>{}),onRepair:vi.fn(async()=>{}),onRetryRender:vi.fn(async()=>{}),onRegenerate:vi.fn(async()=>{}),onCancelPlanning:vi.fn(async()=>{}),onCancelRender:vi.fn(async()=>{}),onCopyLegacyPrompt:vi.fn()};
-const baseProps = {projectOpen:true,scenes:[scene],activeTask:null,legacyOpen:false,legacyPlanning:null,seedPrompt:"",runningTaskId:null,status:"Idle",renderActive:false,renderPercentage:null,renderElapsedMs:0,...callbacks};
+const callbacks = {onStart:vi.fn(async()=>{}),onApproveEducational:vi.fn(async()=>{}),onApproveProduction:vi.fn(async()=>{}),onAccept:vi.fn(async()=>{}),onReject:vi.fn(async()=>{}),onRepair:vi.fn(async()=>{}),onRetryRender:vi.fn(async()=>{}),onRegenerate:vi.fn(async()=>{}),onCancelPlanning:vi.fn(async()=>{}),onCancelRender:vi.fn(async()=>{})};
+const baseProps = {projectOpen:true,scenes:[scene],activeTask:null,runningTaskId:null,status:"Idle",renderActive:false,renderPercentage:null,renderElapsedMs:0,...callbacks};
+
+const openSection = (name:string) => fireEvent.mouseDown(screen.getByRole("tab",{name:new RegExp(name)}),{button:0,ctrlKey:false});
 
 describe("project AI chat", () => {
   it("shows category, language, and timer in the new-scene planning options", () => {
     render(<EditWorkspace {...baseProps}/>);
     fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
-    expect(screen.getByRole("button",{name:"30s"})).toHaveClass("is-active");
-    expect(screen.getByText("Timer")).toBeInTheDocument();
     expect(screen.getByText("Language")).toBeInTheDocument();
-    expect(screen.getByRole("button",{name:"French"})).toHaveAttribute("aria-pressed","true");
-    expect(screen.getByRole("button",{name:"English"})).toHaveAttribute("aria-pressed","false");
+    expect(screen.getByRole("radio",{name:"French"})).toBeChecked();
+    expect(screen.getByRole("radio",{name:"English"})).not.toBeChecked();
+    fireEvent.click(screen.getByRole("button",{name:"Timer: 30s"}));
+    expect(screen.getByRole("radio",{name:"30s"})).toBeChecked();
+    expect(screen.getByText("Timer")).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Create"})).not.toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Modify"})).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Reference template")).not.toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Start scene task"})).toBeDisabled();
     expect(screen.queryByLabelText(/notes/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Toggle plan mode"})).toHaveAttribute("aria-pressed","true");
-    expect(screen.getByRole("button",{name:"Model: GPT-5.6 Sol"})).toBeInTheDocument();
+    expect(screen.getByRole("combobox",{name:"Model: GPT-6.1 Sol"})).toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Reasoning effort: Medium"})).toBeInTheDocument();
   });
 
-  it("resolves a copied template reference code into the bounded task request", async () => {
+  it("submits a reference-shaped token as ordinary prose without resolving it", async () => {
     const onStart=vi.fn(async()=>{});
-    const reference={id:"permutations-combinations",version:"1.0.0",title:"Permutations vs combinations",description:"Phased tree",category:"Math" as const,tags:["phases"],sceneClass:"PermutationsCombinations",manimVersion:"0.22.0",sourceHash:"a".repeat(64)};
-    render(<EditWorkspace {...baseProps} onStart={onStart} referenceTemplates={[reference]}/>);
-    fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
-    fireEvent.change(screen.getByLabelText("Video category"),{target:{value:"Math"}});
-    fireEvent.click(screen.getByRole("button",{name:"French"}));
-    fireEvent.click(screen.getByRole("button",{name:"Model: GPT-5.6 Sol"}));
-    fireEvent.click(screen.getByRole("button",{name:"Reasoning effort: Medium"}));
-    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:`@reference:${reference.id}\nExplain combinations`}});
-    expect(screen.getByText(reference.title)).toBeInTheDocument();
+    render(<EditWorkspace {...baseProps} onStart={onStart}/>);
+    const prompt="@reference:permutations-combinations and @reference:never-existed explain combinations";
+    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:prompt}});
+    expect(screen.queryByText(/unknown template reference/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
-    expect(onStart).toHaveBeenCalledWith({operation:"create",prompt:"Explain combinations",durationSeconds:30,videoCategory:"Math",outputLanguage:"French",referenceTemplateId:reference.id,model:"gpt-5.6-terra",reasoningEffort:"high",planMode:true});
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({prompt}));
+    expect(onStart).toHaveBeenCalledWith(expect.not.objectContaining({referenceTemplateId:expect.anything()}));
   });
 
   it("starts from the saved Claude Code default and cycles only that engine's models", async () => {
     const onStart=vi.fn(async()=>{});
-    render(<EditWorkspace {...baseProps} onStart={onStart} defaultModel="claude-sonnet" defaultReasoningEffort="low"/>);
+    render(<EditWorkspace {...baseProps} onStart={onStart} defaultModel="claude-haiku-5-5" defaultCompositionModel="claude-opus-5-5" defaultReasoningEffort="low"/>);
     expect(screen.getByRole("button",{name:"Reasoning effort: Low"})).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button",{name:"Model: Claude Sonnet"}));
-    fireEvent.click(screen.getByRole("button",{name:"Model: Claude Opus"}));
-    expect(screen.queryByRole("button",{name:/GPT-5\.6/})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("combobox",{name:"Model: Claude Haiku 5.5"}));
+    expect(screen.queryByRole("option",{name:/GPT/})).not.toBeInTheDocument();
+    expect(screen.getAllByRole("option").map((item)=>item.textContent)).toEqual(["Claude Haiku 5.5","Claude Sonnet 5.5"]);
+    fireEvent.click(screen.getByRole("option",{name:"Claude Sonnet 5.5"}));
+    expect(screen.getByRole("combobox",{name:"Model: Claude Sonnet 5.5"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("combobox",{name:"Model: Claude Sonnet 5.5"}));
+    fireEvent.click(screen.getByRole("option",{name:"Claude Haiku 5.5"}));
     fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Explain limits"}});
     fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
-    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({model:"claude-sonnet",reasoningEffort:"low"}));
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({model:"claude-haiku-5-5",compositionModel:"claude-opus-5-5",reasoningEffort:"low"}));
   });
 
     it("keeps pinned Preview frames in Sol follow-up chat so a second moment can be attached", () => {
@@ -74,7 +77,7 @@ describe("project AI chat", () => {
     const proposal={proposalId:"proposal_1",rootProposalId:"proposal_1",taskId:"task_1",projectId:"project_1",sceneId:"scene_1",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"class ExistingScene(Scene): pass",className:"ExistingScene",summary:"Accepted",assumptions:[],attempt:0,status:"accepted" as const};
     const completed:SceneTask={...task,schemaVersion:4,operation:"modify",targetSceneId:"scene_1",status:"completed",approvalGates:{educational:"approved",production:"approved"},latestProposal:proposal};
     const view = render(<EditWorkspace {...baseProps} activeTask={completed} currentPreviewTimeSeconds={4.25} onStart={onStart}/>);
-    expect(screen.getByRole("button",{name:"Model: GPT-5.6 Sol"})).toBeInTheDocument();
+    expect(screen.getByRole("combobox",{name:"Model: GPT-6.1 Sol"})).toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Pin current preview frame"})).toBeEnabled();
     fireEvent.click(screen.getByRole("button",{name:"Pin current preview frame"}));
     expect(screen.getByText("00:04.250")).toBeInTheDocument();
@@ -85,7 +88,7 @@ describe("project AI chat", () => {
     expect(screen.getByText("00:08.100")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Move the equation, then brighten the later label"}});
     fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
-    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({operation:"modify",prompt:"Move the equation, then brighten the later label",targetSceneId:"scene_1",model:"gpt-5.6-sol",visualFocusTimestampsMs:[4250,8100],planMode:false}));
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({operation:"modify",prompt:"Move the equation, then brighten the later label",targetSceneId:"scene_1",model:"gpt-6.1-sol",visualFocusTimestampsMs:[4250,8100],planMode:false}));
   });
 
   it("inspects, explicitly confirms, replaces, and submits an approved LaTeX attachment", async()=>{
@@ -123,11 +126,12 @@ describe("project AI chat", () => {
     const completedTask:SceneTask={...task,operation:"modify",targetSceneId:"scene_1",status:"completed",approvalGates:{educational:"approved",production:"approved"}};
     const view = render(<EditWorkspace {...baseProps} activeTask={completedTask} sceneSessionId="scene_1" onStart={onStart}/>);
     fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
-    expect(screen.getByText("12s")).toBeInTheDocument();
-    expect(screen.getByText("kept from this scene")).toBeInTheDocument();
     expect(screen.getByText("Code-only follow-up")).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Toggle plan mode"})).not.toBeInTheDocument();
     expect(screen.getByText("English (kept)")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Timer: 12s"}));
+    expect(screen.getByText("12s")).toBeInTheDocument();
+    expect(screen.getByText("kept from this scene")).toBeInTheDocument();
     expect(screen.queryByLabelText("Video category")).not.toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Attach LaTeX source"})).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Attach scene")).not.toBeInTheDocument();
@@ -199,6 +203,32 @@ describe("project AI chat", () => {
     expect(callbacks.onReject).toHaveBeenCalledWith("task_1");
   });
 
+  it("keeps v1 and grounded v2 proposals reviewable and preserves their API provenance", () => {
+    const base = {proposalId:"proposal_2",rootProposalId:"proposal_2",taskId:"task_1",projectId:"project_1",sceneId:"scene_1",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"class Revised(Scene): pass",className:"Revised",summary:"Grounded update",assumptions:[],attempt:0,status:"needs_review" as const};
+    const bundle={bundleId:"evidence_"+"a".repeat(24),contentHash:"c".repeat(64)};
+    const v2: SceneTask = {...task,operation:"modify",targetSceneId:"scene_1",status:"waitingCodeReview",apiEvidenceRefs:[bundle],latestProposal:{...base,schemaVersion:2,engineIdentity:{engineId:"manimgx",engineVersion:"0.1.1"},apiEvidenceRefs:[bundle],apiCitations:[{bundleId:bundle.bundleId,chunkId:"chunk_"+"b".repeat(16),citationId:"API_MANIMGX_"+"c".repeat(12)}]}};
+    const view = render(<EditWorkspace {...baseProps} activeTask={v2} status="Code review"/>);
+    expect(screen.getByText("Grounded update")).toBeInTheDocument();
+    expect(v2.latestProposal?.apiCitations).toHaveLength(1);
+    expect(v2.apiEvidenceRefs?.[0].bundleId).toBe(v2.latestProposal?.apiEvidenceRefs?.[0].bundleId);
+    // Reopening a task as plain JSON keeps the typed provenance intact (no silent source replacement).
+    const reopened = JSON.parse(JSON.stringify(v2)) as SceneTask;
+    expect(reopened.latestProposal?.schemaVersion).toBe(2);
+    expect(reopened.latestProposal?.sourceCode).toBe("class Revised(Scene): pass");
+    view.unmount();
+    const v1: SceneTask = {...task,operation:"modify",targetSceneId:"scene_1",status:"waitingCodeReview",latestProposal:{...base,summary:"Historical update"}};
+    render(<EditWorkspace {...baseProps} activeTask={v1} status="Code review"/>);
+    expect(screen.getByText("Historical update")).toBeInTheDocument();
+    expect(v1.latestProposal?.apiCitations).toBeUndefined();
+  });
+
+  it("surfaces an API preparation failure through the existing diagnostics without a launch", () => {
+    const failed: SceneTask = {...task,operation:"modify",targetSceneId:"scene_1",status:"failed",approvalGates:{educational:"approved",production:"approved"},diagnostics:[{code:"API_SNAPSHOT_MISSING",message:"No bundled API snapshot exists for manimgx 0.1.1.",createdAt:"2026-08-05T00:00:00Z"}]};
+    render(<EditWorkspace {...baseProps} activeTask={failed} status="Failed"/>);
+    expect(screen.getByText("Diagnostics")).toBeInTheDocument();
+    expect(screen.getByText(/API_SNAPSHOT_MISSING: No bundled API snapshot exists/)).toBeInTheDocument();
+  });
+
   it("offers reviewed repair only for eligible stored failures", () => {
     const failedTask: SceneTask = {...task,status:"failed",repairAttempts:1,latestProposal:{proposalId:"proposal_1",rootProposalId:"proposal_1",taskId:"task_1",projectId:"project_1",sceneId:"scene_new",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"class Revised(Scene): pass",className:"Revised",summary:"Repair",assumptions:[],attempt:0,status:"accepted"},lastRenderFailure:{category:"LATEX_ERROR",message:"Formula failed"}};
     render(<EditWorkspace {...baseProps} activeTask={failedTask} status="Failed"/>);
@@ -216,7 +246,7 @@ describe("project AI chat", () => {
     const onDeleteTask=vi.fn();
     const sceneTask:SceneTask={...task,operation:"modify",targetSceneId:"scene_1",status:"completed"};
     const olderTask:SceneTask={...sceneTask,taskId:"task_older",runId:"task_older",createdAt:"2026-08-04T00:00:00Z",updatedAt:"2026-08-04T00:00:00Z"};
-    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen templatesActive={false} recentPaths={["C:\\Projects\\Physics","C:\\Projects\\Biology"]} scenes={[scene]} tasks={[sceneTask,olderTask]} activeWorkTaskIds={[]} legacyAvailable legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenTemplates={vi.fn()} onOpenRecent={onOpenRecent} onNewChat={onNewChat} onSelectScene={onSelectScene} onDeleteScene={onDeleteScene} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
+    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen recentPaths={["C:\\Projects\\Physics","C:\\Projects\\Biology"]} scenes={[scene]} tasks={[sceneTask,olderTask]} activeWorkTaskIds={[]}  onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={onOpenRecent} onNewChat={onNewChat} onSelectScene={onSelectScene} onDeleteScene={onDeleteScene} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()}/>);
 
     const physics=screen.getByRole("button",{name:"Physics"});
     expect(physics).toHaveAttribute("aria-expanded","true");
@@ -241,7 +271,7 @@ describe("project AI chat", () => {
   it("opens Sequence from Play without collapsing the folder and names Trash as recents removal", () => {
     const onOpenSequence=vi.fn();
     const onRemoveProject=vi.fn();
-    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen templatesActive={false} recentPaths={["C:\\Projects\\Physics"]} scenes={[scene]} tasks={[]} activeWorkTaskIds={[]} legacyAvailable={false} legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenTemplates={vi.fn()} onOpenSequence={onOpenSequence} onRemoveProject={onRemoveProject} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
+    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen recentPaths={["C:\\Projects\\Physics"]} scenes={[scene]} tasks={[]} activeWorkTaskIds={[]}  onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenSequence={onOpenSequence} onRemoveProject={onRemoveProject} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()}/>);
     const physics=screen.getByRole("button",{name:"Physics"});
     expect(physics).toHaveAttribute("aria-expanded","true");
     fireEvent.click(screen.getByRole("button",{name:"Open sequence layout"}));
@@ -260,7 +290,7 @@ describe("project AI chat", () => {
     const newerSceneTask:SceneTask={...task,taskId:"task_new",runId:"task_new",operation:"modify",targetSceneId:"scene_2",createdAt:"2026-08-07T00:00:00Z",updatedAt:"2026-08-07T00:00:00Z"};
     const middleDraftTask:SceneTask={...task,taskId:"task_draft",runId:"task_draft",targetSceneId:"scene_draft",prompt:"Middle draft chat",createdAt:"2026-08-06T00:00:00Z",updatedAt:"2026-08-06T00:00:00Z"};
     const onDeleteTask=vi.fn();
-    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId={null} recentPaths={[]} scenes={[scene,newerScene]} tasks={[olderSceneTask,newerSceneTask,middleDraftTask]} activeWorkTaskIds={[]} legacyAvailable={false} legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
+    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId={null} recentPaths={[]} scenes={[scene,newerScene]} tasks={[olderSceneTask,newerSceneTask,middleDraftTask]} activeWorkTaskIds={[]}  onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()}/>);
 
     expect(Array.from(view.container.querySelectorAll(".scene-chat-title"),node=>node.textContent)).toEqual([longTitle,"Middle draft chat","Existing"]);
     expect(screen.getByRole("button",{name:`Open ${longTitle}`})).toHaveAttribute("title",longTitle);
@@ -273,21 +303,15 @@ describe("project AI chat", () => {
 
   it("keeps the draft-chat trash icon visible but disabled during active work", () => {
     const activeDraft:SceneTask={...task,taskId:"task_active",runId:"task_active",targetSceneId:"scene_draft",prompt:"Active draft chat",status:"planningEducational"};
-    render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId={null} recentPaths={[]} scenes={[scene]} tasks={[activeDraft]} activeWorkTaskIds={[]} legacyAvailable={false} legacyOpen={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()} onSelectLegacy={vi.fn()}/>);
+    render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId={null} recentPaths={[]} scenes={[scene]} tasks={[activeDraft]} activeWorkTaskIds={[]}  onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()}/>);
 
     expect(screen.getByRole("button",{name:"Delete Active draft chat"})).toBeDisabled();
   });
 
-  it("keeps legacy project planning read-only and seeds a new chat", () => {
-    render(<EditWorkspace {...baseProps} legacyOpen legacyPlanning={{run:{status:"failed"},prompt:"legacy prompt"}}/>);
-    expect(screen.queryByLabelText("Scene task prompt")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button",{name:"Copy prompt to new chat"}));
-    expect(callbacks.onCopyLegacyPrompt).toHaveBeenCalledWith("legacy prompt");
-  });
-
   it("shows logged-out manual authentication without application login", () => {
     render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={{available:true,ready:false,binary:"codex",version:"0.146.0",versionSupported:true,authenticated:false,authMethod:null,missingFeatures:[],model:"gpt-5.6-sol",message:"Login required",manualCommands:["codex login","codex login --device-auth"]}} execution={null} onCheckCodex={vi.fn()} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
-    expect(screen.getByText(/Login: missing/)).toBeInTheDocument();
+    openSection("Engine & health");
+    expect(screen.getByText(/login missing/)).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:/^Login$/})).not.toBeInTheDocument();
   });
 
@@ -306,7 +330,7 @@ describe("project AI chat", () => {
     expect(screen.getAllByText("Tree diagram").length).toBeGreaterThan(0);
     expect(screen.getAllByText("field-reconfiguration").length).toBeGreaterThan(0);
     expect(screen.getByText(/Runtime: Manim core only/)).toBeInTheDocument();
-    expect(screen.getAllByText(/Manim 0.22.0/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Engine 0.22.0/).length).toBeGreaterThan(0);
     expect(screen.getByText("Inspect phases, areas, and motion")).toBeInTheDocument();
   });
 
@@ -411,6 +435,7 @@ describe("project AI chat", () => {
     const onCheckCodex = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
     const props = {aspectRatio:"16:9" as const,exportWidth:1920,exportHeight:1080,exportFps:30,execution:null,onCheckCodex,onAspectRatioChange:vi.fn(),onExportQualityChange:vi.fn(),onExportFpsChange:vi.fn()};
     const view = render(<SettingsWorkspace {...props} doctor={null}/>);
+    openSection("Engine & health");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:/Check Codex/}));
     expect(await screen.findByRole("button",{name:/Checking Codex/})).toBeDisabled();
@@ -425,36 +450,157 @@ describe("project AI chat", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Renderer agent is not running.");
   });
 
-  it("saves a Claude Code engine default and checks its own CLI", async () => {
+  it("saves per-role models for Claude Code and checks its own CLI", async () => {
     const onSaveAppSettings = vi.fn(async()=>{});
     const onCheckClaudeCode = vi.fn(async()=>{});
     const onCheckCodex = vi.fn(async()=>{});
     render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={null} execution={null}
-      appSettings={{schemaVersion:1,engine:"codex-cli",model:"gpt-5.6-sol",reasoningEffort:"medium"}}
+      appSettings={DEFAULT_APP_SETTINGS}
       claudeDoctor={{available:true,ready:false,adapter:"claude-code-cli",binary:"claude",version:"2.1.270",versionSupported:true,authenticated:false,authMethod:null,missingFeatures:[],model:"claude-sonnet",message:"Claude Code is not authenticated.",manualCommands:["claude auth login"]}}
       onSaveAppSettings={onSaveAppSettings} onCheckClaudeCode={onCheckClaudeCode} onCheckCodex={onCheckCodex} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
-    expect(screen.getByRole("button",{name:"Save engine default"})).toBeDisabled();
-    fireEvent.click(screen.getByRole("button",{name:"Use Claude Code CLI"}));
-    expect(screen.getByLabelText("Default model")).toHaveValue("claude-sonnet");
+    expect(screen.getByRole("button",{name:"Save defaults"})).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio",{name:"Provider: Claude Code"}));
+    expect(screen.getByRole("radio",{name:"Planning Claude Haiku 5.5"})).toBeChecked();
+    expect(screen.getByRole("radio",{name:"Composition Claude Sonnet 5.5"})).toBeChecked();
+    fireEvent.click(screen.getByRole("radio",{name:"Composition Claude Opus 5.5"}));
+    fireEvent.click(screen.getByRole("radio",{name:"Effort: High"}));
+    openSection("Engine & health");
     expect(screen.getByText("Claude Code is not authenticated.")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Default model"),{target:{value:"claude-opus"}});
-    fireEvent.change(screen.getByLabelText("Default effort"),{target:{value:"high"}});
     fireEvent.click(screen.getByRole("button",{name:/Check Claude Code/}));
     expect(onCheckClaudeCode).toHaveBeenCalled();
     expect(onCheckCodex).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button",{name:"Save engine default"}));
-    await waitFor(()=>expect(onSaveAppSettings).toHaveBeenCalledWith({schemaVersion:1,engine:"claude-code-cli",model:"claude-opus",reasoningEffort:"high"}));
+    fireEvent.click(screen.getByRole("button",{name:"Save defaults"}));
+    await waitFor(()=>expect(onSaveAppSettings).toHaveBeenCalledWith({schemaVersion:2,engine:"claude-code-cli",roleModels:{"codex-cli":{planning:"gpt-5.6-terra",composition:"gpt-6.1-sol"},"claude-code-cli":{planning:"claude-haiku-5-5",composition:"claude-opus-5-5"}},reasoningEffort:"high"}));
+  });
+
+  it("offers only role-allowed models and defaults Codex composition to GPT-6.1 Sol", () => {
+    render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={null} execution={null}
+      appSettings={DEFAULT_APP_SETTINGS} onCheckCodex={vi.fn()} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
+    expect(screen.getByRole("radio",{name:"Planning GPT-5.6 Terra"})).toBeChecked();
+    const gpt61 = screen.getByRole("radio",{name:"Composition GPT-6.1 Sol"});
+    expect(gpt61).toBeChecked();
+    expect(gpt61).not.toHaveTextContent("unverified");
+    fireEvent.click(screen.getByRole("radio",{name:"Provider: Claude Code"}));
+    expect(screen.queryByRole("radio",{name:"Planning Claude Opus 5.5"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio",{name:"Composition Claude Haiku 5.5"})).not.toBeInTheDocument();
   });
 
   it("probes the selected Settings model against its own CLI", async () => {
     const onProbeModel = vi.fn(async (model: string) => ({ok:true, model, adapter:"codex-cli" as const, configured:true, message:"Codex CLI is ready for Phase 5 planning.", latencyMs:12, replyPreview:null}));
     render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={null} execution={null}
       onProbeModel={onProbeModel} onCheckCodex={vi.fn()} onAspectRatioChange={vi.fn()} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
-    expect(screen.getByRole("button",{name:"Select GPT-5.6 Sol"})).toHaveAttribute("aria-pressed","true");
-    fireEvent.click(screen.getByRole("button",{name:"Select GPT-5.6 Terra"}));
+    openSection("Engine & health");
+    expect(screen.getByRole("radio",{name:"Select GPT-5.6 Terra"})).toBeChecked();
+    fireEvent.click(screen.getByRole("radio",{name:"Select GPT-5.6 Sol"}));
     fireEvent.click(screen.getByRole("button",{name:"Test model"}));
-    await waitFor(()=>expect(onProbeModel).toHaveBeenCalledWith("gpt-5.6-terra"));
+    await waitFor(()=>expect(onProbeModel).toHaveBeenCalledWith("gpt-5.6-sol"));
     expect(screen.getByText(/Codex CLI is ready for Phase 5 planning/)).toBeInTheDocument();
     expect(screen.queryByText(/sk-or-/)).not.toBeInTheDocument();
+  });
+
+  it("filters sections from the search box and applies video controls", () => {
+    const onAspectRatioChange = vi.fn();
+    render(<SettingsWorkspace aspectRatio="16:9" exportWidth={1920} exportHeight={1080} exportFps={30} doctor={null} execution={null}
+      onCheckCodex={vi.fn()} onAspectRatioChange={onAspectRatioChange} onExportQualityChange={vi.fn()} onExportFpsChange={vi.fn()}/>);
+    const search = screen.getByLabelText("Search settings");
+    fireEvent.change(search,{target:{value:"fps"}});
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    fireEvent.keyDown(search,{key:"Enter"});
+    fireEvent.click(screen.getByRole("radio",{name:"Aspect ratio: Shorts 9:16"}));
+    expect(onAspectRatioChange).toHaveBeenCalledWith("9:16");
+  });
+});
+
+
+describe("project-wide educational plan (Decision 0035)", () => {
+  const preset = {id:"fractions-dark" as const,name:"Dark grid",version:"1.0.0",manifestHash:"a".repeat(64),backgroundPath:"assets/images/presets/fractions-dark/background.png",backgroundHash:"b".repeat(64),renderRecipe:{},generationRules:"Keep this style"};
+
+  it("asks for one project preset before approval and only displays inheritance in scene chats", async () => {
+    const onSelect=vi.fn(async()=>{});
+    const projectTask:SceneTask={...task,workflowMode:"project-education",presetSelectionRequired:true};
+    const {rerender}=render(<EditWorkspace {...baseProps} activeTask={projectTask} onSelectProjectPreset={onSelect}/>);
+    expect(screen.getByRole("button",{name:"Approve project plan"})).toBeDisabled();
+    fireEvent.click(screen.getByRole("button",{name:/Dark grid/}));
+    await waitFor(()=>expect(onSelect).toHaveBeenCalledWith("task_1","fractions-dark"));
+    rerender(<EditWorkspace {...baseProps} activeTask={{...projectTask,presetSelection:preset,presetSelectionApplied:false}}/>);
+    expect(screen.getByRole("button",{name:"Approve project plan"})).toBeEnabled();
+    expect(screen.getByText(/Takes effect when you approve/)).toBeInTheDocument();
+    rerender(<EditWorkspace {...baseProps} projectVisualPreset={preset}/>);
+    expect(screen.getByText(/inherited from Project plan/)).toBeInTheDocument();
+    expect(screen.queryByRole("group",{name:"Visual preset choices"})).not.toBeInTheDocument();
+    rerender(<EditWorkspace {...baseProps} projectVisualPreset={null}/>);
+    expect(screen.queryByText(/inherited from Project plan/)).not.toBeInTheDocument();
+  });
+
+  it("requires an explicit style apply after the plan is approved", async () => {
+    const onApply=vi.fn(async()=>{});
+    render(<EditWorkspace {...baseProps} activeTask={{...task,workflowMode:"project-education",status:"completed",presetSelection:preset,presetSelectionApplied:false}} onApplyProjectPreset={onApply}/>);
+    expect(onApply).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button",{name:"Apply project style"}));
+    await waitFor(()=>expect(onApply).toHaveBeenCalledWith("task_1"));
+  });
+  it("plans the whole video once with a project-length timer and no scene timer", async () => {
+    const onStart=vi.fn(async()=>{});
+    render(<EditWorkspace {...baseProps} projectPlanMode onStart={onStart}/>);
+    expect(screen.getByText("Plan the whole video")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:/^Timer:/}));
+    fireEvent.click(screen.getByRole("radio",{name:"3 min"}));
+    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Teach Dijkstra"}});
+    fireEvent.click(screen.getByRole("button",{name:"Start project plan"}));
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({operation:"create",projectPlan:true,durationSeconds:180}));
+  });
+
+  it("approves a project plan as such and tells the user scenes will reuse it", async () => {
+    const onApprove=vi.fn(async()=>{});
+    const projectTask: SceneTask = {...task,workflowMode:"project-education",durationSeconds:180};
+    const {rerender}=render(<EditWorkspace {...baseProps} activeTask={projectTask} onApproveEducational={onApprove}/>);
+    expect(screen.getByText("Project educational plan")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Approve project plan"}));
+    expect(onApprove).toHaveBeenCalledWith("task_1");
+    rerender(<EditWorkspace {...baseProps} activeTask={{...projectTask,status:"completed",approvalGates:{educational:"approved",production:"pending"}}} onApproveEducational={onApprove}/>);
+    expect(screen.getByText("Project plan active")).toBeInTheDocument();
+  });
+
+  it("updates an approved project plan from chat instead of starting a second plan", async () => {
+    const onRevise=vi.fn(async()=>{});
+    const onStart=vi.fn(async()=>{});
+    const approved: SceneTask = {...task,workflowMode:"project-education",status:"completed",durationSeconds:180,planMode:false,approvalGates:{educational:"approved",production:"pending"}};
+    render(<EditWorkspace {...baseProps} activeTask={approved} onRevisePlan={onRevise} onStart={onStart}/>);
+    expect(screen.getByText(/Chat to update the project plan/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Add a section on negative weights"}});
+    fireEvent.click(screen.getByRole("button",{name:"Revise project plan"}));
+    await waitFor(()=>expect(onRevise).toHaveBeenCalledWith("task_1","Add a section on negative weights"));
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it("shows a scene that reuses the project plan without an educational approval", () => {
+    const reused: SceneTask = {...task,status:"waitingProductionApproval",educationMode:"reuse",approvalGates:{educational:"approved",production:"pending"}};
+    render(<EditWorkspace {...baseProps} activeTask={reused}/>);
+    expect(screen.getByText("This scene reuses the approved project plan; only its visual production is reviewed here.")).toBeInTheDocument();
+    expect(screen.queryByText("Educational review")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:/Approve (& continue|project plan)/})).not.toBeInTheDocument();
+  });
+
+  it("offers the project plan from a new scene chat only until one exists", () => {
+    const open=vi.fn();
+    const {rerender}=render(<EditWorkspace {...baseProps} onOpenProjectPlan={open}/>);
+    fireEvent.click(screen.getByRole("button",{name:"Plan the whole video"}));
+    expect(open).toHaveBeenCalled();
+    rerender(<EditWorkspace {...baseProps} hasProjectPlan onOpenProjectPlan={open}/>);
+    expect(screen.queryByRole("button",{name:"Plan the whole video"})).not.toBeInTheDocument();
+    expect(screen.getByText(/New scenes reuse the approved project plan/)).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Attach LaTeX source"})).not.toBeInTheDocument();
+  });
+
+  it("lists the project plan beside scene chats and keeps its task out of the scene list", () => {
+    const projectTask: SceneTask = {...task,workflowMode:"project-education",targetSceneId:"plan_task_1_project"};
+    const open=vi.fn();
+    render(<ProjectSidebar activeProject="Demo" activePath="C:/demo" activeSceneId="scene_1" activeTaskId={null} recentPaths={[]} scenes={[scene]} tasks={[projectTask]} activeWorkTaskIds={[]} 
+      projectPlanStatus="approved" onOpenProjectPlan={open}
+      onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()}/>);
+    fireEvent.click(screen.getByRole("button",{name:/Project plan/}));
+    expect(open).toHaveBeenCalled();
+    expect(screen.getByText("Approved - scenes reuse it")).toBeInTheDocument();
+    expect(screen.queryByTitle("Explain derivatives")).not.toBeInTheDocument();
   });
 });

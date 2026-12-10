@@ -19,10 +19,25 @@ def _schemas() -> tuple[dict[str, Any], Registry]:
     return schemas, registry
 
 
+def _report(schema: dict[str, Any], registry: Registry, value: Any) -> dict[str, Any]:
+    errors = sorted(Draft202012Validator(schema, registry=registry, format_checker=FormatChecker()).iter_errors(value), key=lambda error: list(error.path))
+    return {"valid": not errors, "errors": [{"path": "/" + "/".join(map(str, error.path)), "message": error.message} for error in errors]}
+
+
 def validate(schema_name: str, value: Any) -> dict[str, Any]:
     schemas, registry = _schemas()
-    errors = sorted(Draft202012Validator(schemas[schema_name], registry=registry, format_checker=FormatChecker()).iter_errors(value), key=lambda error: list(error.path))
-    return {"valid": not errors, "errors": [{"path": "/" + "/".join(map(str, error.path)), "message": error.message} for error in errors]}
+    return _report(schemas[schema_name], registry, value)
+
+
+def validate_with_schema_file(schema_path: Path, value: Any) -> dict[str, Any]:
+    """Validate against the exact schema file handed to the model.
+
+    A derived per-job schema (e.g. the GX producer schema) lives outside `schemas/`, so a
+    name lookup in the shared schema set would raise `KeyError`. Shared `$ref` targets still
+    resolve through the repository registry.
+    """
+    _, registry = _schemas()
+    return _report(json.loads(schema_path.read_text(encoding="utf-8-sig")), registry, value)
 
 
 def validate_artifact(value: Any) -> dict[str, Any]:

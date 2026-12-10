@@ -11,6 +11,21 @@
           "type": "object",
           "required": ["typography", "palette", "layout", "camera", "pacing", "captions", "accessibility"],
           "properties": {
+            "visualPreset": {
+              "type":"object",
+              "required":["id","name","version","manifestHash","backgroundPath","backgroundHash","renderRecipe","generationRules"],
+              "properties": {
+                "id":{"enum":["fractions-dark","matter-light"]},
+                "name":{"type":"string","minLength":1},
+                "version":{"type":"string","minLength":1},
+                "manifestHash":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+                "backgroundPath":{"type":"string","pattern":"^assets/images/presets/(fractions-dark|matter-light)/[a-f0-9]{64}/background\\.png$"},
+                "backgroundHash":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+                "renderRecipe":{"type":"object"},
+                "generationRules":{"type":"string","minLength":1}
+              },
+              "additionalProperties":false
+            },
             "typography": {
               "type": "object",
               "required": ["fontFamily", "headlineSize", "bodySize", "mathSize"],

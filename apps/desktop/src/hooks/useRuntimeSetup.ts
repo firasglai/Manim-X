@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   cancelPythonRuntimeInstall,
   getPythonRuntimeStatus,
+  installFallbackEngine,
   installPythonRuntime,
   isDesktopRuntime,
   listenToRuntimeSetupEvents,
@@ -21,6 +22,8 @@ export interface RuntimeSetupResult {
   checking: boolean;
   error: string | null;
   install: () => Promise<void>;
+  /** Installs Manim CE instead, after a ManimGX device failure. */
+  installFallback: () => Promise<void>;
   repair: () => Promise<void>;
   cancel: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -92,6 +95,7 @@ export function useRuntimeSetup(): RuntimeSetupResult {
   }, []);
 
   const install = useCallback(() => begin(installPythonRuntime, "downloadingTools"), [begin]);
+  const installFallback = useCallback(() => begin(installFallbackEngine, "provisioningFallback"), [begin]);
   const repair = useCallback(() => begin(repairPythonRuntime, "downloadingTools"), [begin]);
 
   const cancel = useCallback(async () => {
@@ -105,5 +109,5 @@ export function useRuntimeSetup(): RuntimeSetupResult {
     }
   }, []);
 
-  return { supported: isDesktopRuntime(), status, progress, checked, checking, error, install, repair, cancel, refresh, openLog };
+  return { supported: isDesktopRuntime(), status, progress, checked, checking, error, install, installFallback, repair, cancel, refresh, openLog };
 }

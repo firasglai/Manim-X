@@ -12,7 +12,7 @@
     "projectId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
     "checkpoint": { "enum": ["educational", "production", "code", "interview"] },
     "adapter": { "enum": ["codex-cli", "claude-code-cli"] },
-    "model": { "enum": ["gpt-5.6-sol", "gpt-5.6-terra", "claude-sonnet", "claude-opus"] },
+    "model": { "enum": ["gpt-6.1-sol", "gpt-5.6-sol", "gpt-5.6-terra", "claude-sonnet", "claude-opus", "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"] },
     "reasoningEffort": { "enum": ["low", "medium", "high"] },
     "cliVersion": { "type": "string", "minLength": 1 },
     "sessionId": { "type": ["string", "null"] },
@@ -25,6 +25,26 @@
       "type": "array",
       "items": { "$ref": "planning-artifact.schema.json#/$defs/retrievalEvidenceReference" },
       "uniqueItems": true
+    },
+    "apiEvidenceRefs": {
+      "description": "A3: the immutable engine-API bundle (retrieval-evidence v2) this GX code-checkpoint execution was frozen with. An execution owns exactly one bundle; a repair or follow-up is a new attempt and records its own. Absent on every historical or non-GX execution. The educational retrievalEvidenceRefs above are never used for API bundles.",
+      "type": "array",
+      "maxItems": 1,
+      "items": { "$ref": "planning-artifact.schema.json#/$defs/retrievalEvidenceReference" },
+      "uniqueItems": true
+    },
+    "preProposalRepair": {
+      "description": "Decision 0050: the offline pre-proposal self-correction a code-checkpoint execution used. Absent when none was requested. It is not the post-render repair (`repairAttempt`), has its own bound of two, and never spent a render.",
+      "type": "object",
+      "required": ["autoRepairAttempts", "maxAutoRepairAttempts"],
+      "properties": {
+        "autoRepairAttempts": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "maxAutoRepairAttempts": { "const": 2 },
+        "rejectedAttempts": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "rejectedProposalFile": { "const": "rejected-proposal.json" },
+        "manualFix": { "description": "True when the job was started by the user's Fix with AI action from the host's own copy of a rejected proposal. The automatic corrections counted above stay bounded independently.", "const": true }
+      },
+      "additionalProperties": false
     },
     "usage": {
       "type": "object",

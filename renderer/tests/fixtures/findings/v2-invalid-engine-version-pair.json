@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 2,
+  "checkRunId": "check_abc123",
+  "codeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "className": "Demo",
+  "engine": {
+    "engineId": "manimgx",
+    "engineVersion": "0.22.0",
+    "pythonVersion": "3.13.15"
+  },
+  "status": "passed",
+  "stages": {
+    "ast": {
+      "state": "completed"
+    },
+    "typeCheck": {
+      "state": "completed"
+    },
+    "keywordCheck": {
+      "state": "completed"
+    }
+  },
+  "coverage": {
+    "constructorCallsTotal": 3,
+    "constructorCallsChecked": 3
+  },
+  "findings": [],
+  "createdAt": "2026-10-22T10:00:00Z"
+}

@@ -1,0 +1,2 @@
+play_bare_mobject.py:7:19: error[invalid-argument-type] Argument to bound method `Scene.play` is incorrect: Expected `Animation[Mobject]`, found `Circle`
+Found 1 diagnostic

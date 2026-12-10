@@ -1,0 +1,5 @@
+missing_asset.py:6: in construct
+    image = m.ImageMobject("definitely_not_here.png")
+Image.py:3654: in open
+    fp = builtins.open(filename, "rb")
+FileNotFoundError: [Errno 2] No such file or directory: 'definitely_not_here.png'

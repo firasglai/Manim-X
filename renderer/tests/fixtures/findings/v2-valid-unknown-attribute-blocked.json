@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 2,
+  "checkRunId": "check_abc123",
+  "codeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "className": "Demo",
+  "engine": {
+    "engineId": "manimgx",
+    "engineVersion": "0.1.1",
+    "pythonVersion": "3.13.15",
+    "typeCheckerName": "ty",
+    "typeCheckerVersion": "0.0.89",
+    "typeCheckHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "status": "blocked",
+  "stages": {
+    "ast": {
+      "state": "completed"
+    },
+    "typeCheck": {
+      "state": "completed"
+    },
+    "keywordCheck": {
+      "state": "completed"
+    }
+  },
+  "coverage": {
+    "constructorCallsTotal": 3,
+    "constructorCallsChecked": 3
+  },
+  "findings": [
+    {
+      "ruleId": "CODE_UNKNOWN_ATTRIBUTE",
+      "severity": "blocking",
+      "message": "CODE_UNKNOWN_ATTRIBUTE occurred.",
+      "line": 7,
+      "className": "Circle",
+      "symbol": "circle",
+      "source": "type-checker",
+      "checkerRule": "unresolved-attribute",
+      "column": 8
+    }
+  ],
+  "createdAt": "2026-10-22T10:00:00Z"
+}

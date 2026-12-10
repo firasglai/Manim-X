@@ -153,3 +153,15 @@ def test_claude_cancellation_is_structured(tmp_path, monkeypatch):
     with pytest.raises(SolFailure) as failure:
         run_claude_json("cancel me", tmp_path / "cancel", SCHEMA, cancel)
     assert failure.value.code == "CANCELLED"
+
+
+def test_claude_environment_keeps_the_posix_essentials_a_mac_needs():
+    """macOS sets TMPDIR rather than TEMP; USER, LOGNAME and SHELL carry no secret."""
+    result = build_claude_environment({
+        "PATH": "bin", "TMPDIR": "/private/var/folders/x/T/", "USER": "someone", "LOGNAME": "someone",
+        "SHELL": "/bin/zsh", "ANTHROPIC_API_KEY": "secret", "GITHUB_TOKEN": "secret",
+    })
+    assert result == {
+        "PATH": "bin", "TMPDIR": "/private/var/folders/x/T/", "USER": "someone", "LOGNAME": "someone",
+        "SHELL": "/bin/zsh", "NO_COLOR": "1",
+    }

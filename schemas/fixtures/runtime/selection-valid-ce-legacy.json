@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "engineId": "manim-ce",
+  "engineVersion": "0.22.0",
+  "selectionSource": "legacy",
+  "verifiedAt": "2026-10-19T08:00:00Z",
+  "fingerprint": {
+    "interpreterVersion": "3.13.15",
+    "platform": "windows",
+    "architecture": "AMD64",
+    "packageIdentity": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "deviceProbe": {
+    "outcome": "notApplicable",
+    "checkedAt": "2026-10-19T08:00:00Z",
+    "reason": null
+  },
+  "fallbackReason": null
+}

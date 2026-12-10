@@ -23,10 +23,13 @@ from renderer_agent.planning.sol import (
     redact_sensitive_text,
     utc_now,
 )
-from renderer_agent.planning.validation import validate
+from renderer_agent.planning.validation import validate_with_schema_file
 
 MODEL = "claude-sonnet"
-CLI_MODEL_ALIASES = {"claude-sonnet": "sonnet", "claude-opus": "opus"}
+CLI_MODEL_ALIASES = {
+    "claude-sonnet": "sonnet", "claude-opus": "opus",
+    "claude-haiku-5-5": "claude-haiku-5-5", "claude-sonnet-5-5": "claude-sonnet-5-5", "claude-opus-5-5": "claude-opus-5-5",
+}
 VERSION_PATTERN = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 REQUIRED_FLAGS = (
     "--print", "--output-format", "--json-schema", "--tools", "--safe-mode",
@@ -35,6 +38,9 @@ REQUIRED_FLAGS = (
 SAFE_ENV_KEYS = {
     "APPDATA", "CLAUDE_CONFIG_DIR", "COMSPEC", "HOME", "LANG", "LC_ALL", "LOCALAPPDATA",
     "PATH", "PATHEXT", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "WINDIR",
+    # POSIX: the per-user temporary folder macOS sets instead of TEMP, who the
+    # user is, and their shell. None of them carries a credential.
+    "TMPDIR", "USER", "LOGNAME", "SHELL",
 }
 MANUAL_COMMANDS = [
     "claude --version", "claude auth status", "claude auth login",
@@ -256,7 +262,7 @@ def run_claude_json(
     result = envelope.get("structured_output")
     if not isinstance(result, dict):
         raise SolFailure("CLAUDE_OUTPUT_MISSING", "Claude Code completed without a structured final response.")
-    validation = validate(schema_path.name, result)
+    validation = validate_with_schema_file(schema_path, result)
     if not validation["valid"]:
         raise SolFailure("CLAUDE_OUTPUT_SCHEMA", json.dumps(validation["errors"], ensure_ascii=False))
     return CodexRun(

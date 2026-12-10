@@ -1,6 +1,8 @@
 # Decision 0009: Separate global AI references from project templates
 
-Status: Accepted for Increment 7.4.
+Status: Superseded
+
+> **Superseded by [Decision 0039](0039-retire-the-template-systems.md) on 2026-10-20.** Ladder step C1 removed both template systems, so nothing below is in force except the task video category this record also introduced, which survives under FR-090. The record is kept because it explains why the separation existed and what its boundary was.
 
 ## Context
 

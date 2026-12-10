@@ -10,7 +10,7 @@ affected PRD identifiers, prerequisite state and source-access limitations are i
   production composition. Verify template removal, selected host/agent GX identity and
   the A2 static/render path in source and retained checks; do not infer readiness from
   their archived specs. Independent offline schema/corpus work need not wait for activation.
-- [ ] 1.2 Acquire the official snapshot identified in the proposal, inspect its actual
+- [x] 1.2 Acquire the official snapshot identified in the proposal, inspect its actual
   structure and line endings, and retain exact bytes, SHA-256, size, capture metadata,
   version-association evidence and redistribution attribution under
   `resources/engine-api/manimgx/0.1.1/`. Verify its association with pinned GX 0.1.1 using
@@ -18,7 +18,7 @@ affected PRD identifiers, prerequisite state and source-access limitations are i
   `schemas/engine-api-snapshot.schema.json` after task 2.1. Stop if acquisition, association
   or redistribution cannot be established; no invented hash, latest-doc substitution or
   live scene-job fetch. Retain representative parser fixtures from the actual snapshot.
-- [ ] 1.3 Before production changes, add a short decision record under `docs/decisions/`
+- [x] 1.3 Before production changes, add a short decision record under `docs/decisions/`
   and index it, covering the narrow PRD §22.5/RAG-02/RAG-06/LTX-13 distinction: bundled
   technical API evidence prepared by the application versus approved educational sources.
   Verify it cites A3, keeps LaTeX optional, preserves the eight artifact types and names
@@ -26,23 +26,23 @@ affected PRD identifiers, prerequisite state and source-access limitations are i
 
 ## 2. Schemas: version the cross-process contracts
 
-- [ ] 2.1 Add `schemas/engine-api-snapshot.schema.json` and dual v1/v2 branches in
+- [x] 2.1 Add `schemas/engine-api-snapshot.schema.json` and dual v1/v2 branches in
   `schemas/retrieval-evidence.schema.json` as designed. Verify Draft 2020-12 fixtures for
   unchanged historical LaTeX, valid API identity/provenance and rejection of mixed source
   kinds, forged hashes, missing version association and unknown fields. Document exact
   hash inputs, settings, positive scores and citation namespace beside the fixtures.
-- [ ] 2.2 Add `schemas/api-retrieval-request.schema.json` and
+- [x] 2.2 Add `schemas/api-retrieval-request.schema.json` and
   `schemas/api-retrieval-result.schema.json`; register only `prepareApiRetrieval` and its
   parameter condition in `schemas/agent-message.schema.json`. Verify valid internal
   host/agent messages and failure fixtures for oversized/invalid inputs and arbitrary
   extra URL/path fields. Keep existing protocol methods/requests valid without unrelated
   protocol cleanup.
-- [ ] 2.3 Add optional `apiEvidenceRefs` to `schemas/scene-task.schema.json` and
+- [x] 2.3 Add optional `apiEvidenceRefs` to `schemas/scene-task.schema.json` and
   `schemas/planning-execution.schema.json`, reusing the existing reference definition in
   `schemas/planning-artifact.schema.json`. Verify all historical task versions remain
   valid, educational fields are untouched, and multiple attempt references do not overwrite
   history. Document which execution owns which immutable bundle.
-- [ ] 2.4 Extend `schemas/scene-code-output.schema.json` with optional typed API citations
+- [x] 2.4 Extend `schemas/scene-code-output.schema.json` with optional typed API citations
   and `schemas/scene-code-proposal.schema.json` with the distinct required grounded-GX v2
   branch and new prompt-template version. Verify v1 CE/history still validates and v2
   rejects missing engine/evidence/citations and unknown fields. Cover nonempty GX output
@@ -50,23 +50,23 @@ affected PRD identifiers, prerequisite state and source-access limitations are i
 
 ## 3. Python agent: local corpus and deterministic retrieval
 
-- [ ] 3.1 Implement verified snapshot loading and structural API extraction in new
+- [x] 3.1 Implement verified snapshot loading and structural API extraction in new
   `renderer_agent/planning/api_retrieval.py`, bounded to 16 MiB and no code execution or
   network access. Verify actual-source fixtures preserve symbols/signatures, code fences,
   Unicode and original line/section locators; reject bad encoding/checksum/version and
   path escape/symlink cases. Document the measured format and parser version in the module.
-- [ ] 3.2 Implement structural chunks and the fixed-order scene/operation query described
+- [x] 3.2 Implement structural chunks and the fixed-order scene/operation query described
   in the design. Reuse shared lexical/hash primitives without changing educational
   extraction. Verify stable content IDs, prose overlap, signature context, code-line
   splitting, over-budget omission diagnostics and exact input hashes in
   `renderer/tests/test_api_retrieval.py`; rerun `test_latex_retrieval.py` for regressions.
-- [ ] 3.3 Build/load the identity-separated BM25S cache and rank positive scores with
+- [x] 3.3 Build/load the identity-separated BM25S cache and rank positive scores with
   stable ties; cap the exact formatted result at 12 chunks/24,000 Unicode characters.
   Verify fresh/warm/corrupt/rebuilt results match, changed engine/source/tool identity
   misses the cache, near-tie rounding does not change order, empty/zero-hit requests fail,
   and a header alone cannot exceed the budget. Verify serialized-index and chunk hashes
   before load, owned atomic replacement and no deletion of immutable evidence.
-- [ ] 3.4 Emit `schemas/api-retrieval-result.schema.json` containing the v2
+- [x] 3.4 Emit `schemas/api-retrieval-result.schema.json` containing the v2
   `schemas/retrieval-evidence.schema.json` bundle and the exact supplied context. Wire
   `prepareApiRetrieval` into `agent.py` under `schemas/agent-message.schema.json` with
   structured errors, strict UTF-8, a 60-second deadline and cancellation. Verify timeout,
@@ -76,7 +76,7 @@ affected PRD identifiers, prerequisite state and source-access limitations are i
 
 ## 4. Rust host: resolve, prepare and commit immutable evidence
 
-- [ ] 4.1 Register the snapshot/manifest in installed resource packaging and resolve them
+- [x] 4.1 Register the snapshot/manifest in installed resource packaging and resolve them
   natively in development/release. Pass only the known source root/engine/task inputs under
   `schemas/api-retrieval-request.schema.json` through `agent_manager.rs`; verify resource
   presence from an installed-layout fixture and matching checksums without relying on the
@@ -95,7 +95,7 @@ affected PRD identifiers, prerequisite state and source-access limitations are i
   changes require a new attempt, and cancellation releases ownership without launching a
   child. Verify manual rendering, educational planning and CE selection skip GX preparation;
   document the remaining CE/J1 composition-policy release gates.
-- [ ] 4.4 Verify v2 `schemas/scene-code-proposal.schema.json` citations and engine/evidence
+- [x] 4.4 Verify v2 `schemas/scene-code-proposal.schema.json` citations and engine/evidence
   binding again on native commit/acceptance; retain each immutable proposal's references.
   Verify reopen after deleting only derived indexes still resolves the original evidence,
   forged citations cannot replace source, and existing review/rejection/two-repair limits
@@ -103,25 +103,25 @@ affected PRD identifiers, prerequisite state and source-access limitations are i
 
 ## 5. Python composer: engine facts and verifiable citations
 
-- [ ] 5.1 Update `composer.py` to consume the frozen host/agent-validated GX API context,
+- [x] 5.1 Update `composer.py` to consume the frozen host/agent-validated GX API context,
   include it in the prompt and replace only conflicting engine-fact sentences on that
   branch. Verify the prompt specifies GX 0.1.1, contains exactly the supplied slices/IDs,
   contains no CE-only hardcoded class/import rule, and retains approved artifact hashes,
   accepted source, output language, follow-up scope and A2 findings. Keep CE behavior and
   hashed charter content unchanged; document J1's pending rewrite beside the branch.
-- [ ] 5.2 In `sol.py`, revalidate evidence before model launch and record exact references
+- [x] 5.2 In `sol.py`, revalidate evidence before model launch and record exact references
   in `schemas/planning-execution.schema.json` and the invocation input hash. Verify source,
   engine, query and hash mismatches block launch; same-attempt resume uses frozen context;
   the existing single-child/credential-filtered transport is retained. Reconcile only the
   code-checkpoint engine assertion needed here, leaving educational prompt/stamping changes
   to J1; test the direct approved-fixture harness without bypassing gate/charter validation.
-- [ ] 5.3 Validate `schemas/scene-code-output.schema.json` API citations against only
+- [x] 5.3 Validate `schemas/scene-code-output.schema.json` API citations against only
   supplied chunks, and emit the v2 `schemas/scene-code-proposal.schema.json` with engine
   and evidence references. Verify missing/unknown/omitted/duplicate citations fail before
   materialization, returned source still passes A2 validation, keyword warnings remain
   advisory, and failed materialization retains accepted source. Add focused fixtures to
   `test_scene_composer.py`; preserve historical v1 reads and CE output validation.
-- [ ] 5.4 Cover repair/follow-up attempt provenance, citation retention and resume failures
+- [x] 5.4 Cover repair/follow-up attempt provenance, citation retention and resume failures
   in `test_sol_planning.py` and `test_scene_composer.py` using
   `schemas/scene-task.schema.json`, `schemas/planning-execution.schema.json` and
   `schemas/scene-code-proposal.schema.json`. Verify a new repair has its own frozen query
@@ -130,7 +130,7 @@ affected PRD identifiers, prerequisite state and source-access limitations are i
 
 ## 6. Frontend: compatible existing review and diagnostic surfaces
 
-- [ ] 6.1 Update native/TypeScript readers and bounded service response types for
+- [x] 6.1 Update native/TypeScript readers and bounded service response types for
   `schemas/scene-task.schema.json`, `schemas/planning-execution.schema.json` and v1/v2
   `schemas/scene-code-proposal.schema.json` only as required by existing diff/reopen flows.
   Verify old tasks/proposals render and v2 metadata survives reopening; expose preparation

@@ -13,7 +13,12 @@ requires-python = ">=3.13"
 dependencies = ["bm25s==0.3.10", "jsonschema>=4.23,<5", "PyYAML>=6,<7"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.3", "mypy>=1.11"]
+# `ty` is pinned exactly, not floated: the static gate's rule mapping was
+# measured against this release's diagnostic identities and message shapes, so a
+# different version's output cannot be trusted to mean what the mapping says. The
+# gate detects a mismatch and degrades rather than misreporting. mypy is gone
+# with the stage that used it; nothing else in the repository consumed it.
+dev = ["pytest>=8.3", "ty==0.0.89"]
 render = ["manim==0.22.0", "imageio-ffmpeg==0.6.0"]
 
 [project.scripts]

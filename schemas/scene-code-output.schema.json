@@ -7,7 +7,23 @@
   "properties": {
     "sourceCode": { "type": "string", "minLength": 1 },
     "summary": { "type": "string", "minLength": 1 },
-    "assumptions": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+    "assumptions": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "apiCitations": {
+      "description": "A3: the API excerpts the source relies on, as exact bundleId/chunkId/citationId triples copied from the supplied API context. Optional here so historical and CE output stays valid; the GX producer contract (composer.gx_producer_output_schema) makes it required and nonempty, and the application resolves every triple against the supplied bundle, which a schema cannot do.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": ["bundleId", "chunkId", "citationId"],
+        "properties": {
+          "bundleId": { "type": "string", "pattern": "^evidence_[a-f0-9]{24}$" },
+          "chunkId": { "type": "string", "pattern": "^chunk_[a-f0-9]{16}$" },
+          "citationId": { "type": "string", "pattern": "^API_MANIMGX_[a-f0-9]{12}$" }
+        },
+        "additionalProperties": false
+      }
+    }
   },
   "additionalProperties": false
 }
