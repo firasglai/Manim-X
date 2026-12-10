@@ -71,7 +71,25 @@ jobs:
       # export tests run here rather than skip.
       - name: Install native build prerequisites (macOS)
         if: runner.os == 'macOS' && !inputs.skip_checks
-        run: brew install cairo pkg-config ffmpeg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        shell: bash
+        run: |
+          # The hosted Intel image's framework IDLE link conflicts with a
+          # Homebrew Python dependency. --overwrite does not reach dependencies.
+          if [[ -L /usr/local/bin/idle3.15 && "$(readlink /usr/local/bin/idle3.15)" == /Library/Frameworks/Python.framework/Versions/3.15/bin/idle3.15 ]]; then
+            echo "Removing the conflicting hosted-runner IDLE symlink"
+            unlink /usr/local/bin/idle3.15
+          fi
+          # Replace parent-formula links on this disposable runner and retain
+          # installed versions of the explicitly requested formulae.
+          brew install --overwrite cairo pkg-config ffmpeg
+          pkg-config --modversion cairo
+          ffmpeg -version
+          ffprobe -version
+          python -c 'import sys; assert sys.version_info[:2] == (3, 13), sys.version'
 
       - name: Install JavaScript dependencies
         run: pnpm install --frozen-lockfile

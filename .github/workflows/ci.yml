@@ -110,7 +110,22 @@ jobs:
       # wheel and builds against Homebrew's cairo. FFmpeg (with ffprobe) is
       # installed so the export and real-render tests run here rather than skip.
       - name: Install native build prerequisites
-        run: brew install cairo pkg-config ffmpeg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        shell: bash
+        run: |
+          # Match release setup, including the exact hosted-image link conflict.
+          if [[ -L /usr/local/bin/idle3.15 && "$(readlink /usr/local/bin/idle3.15)" == /Library/Frameworks/Python.framework/Versions/3.15/bin/idle3.15 ]]; then
+            echo "Removing the conflicting hosted-runner IDLE symlink"
+            unlink /usr/local/bin/idle3.15
+          fi
+          brew install --overwrite cairo pkg-config ffmpeg
+          pkg-config --modversion cairo
+          ffmpeg -version
+          ffprobe -version
+          python -c 'import sys; assert sys.version_info[:2] == (3, 13), sys.version'
       - name: Install JavaScript dependencies
         run: pnpm install --frozen-lockfile
       - name: Install Python package

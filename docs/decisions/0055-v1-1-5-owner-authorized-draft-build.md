@@ -28,3 +28,12 @@ public publication and distribution remain pending.
 The implementation ledger records version consistency, the release commit/tag,
 workflow outcome and draft assets. A successful CI or installer build does not
 establish native installed-app acceptance.
+
+## 2026-12-10: Recovery build 1.1.6
+
+Release run 48594429233 failed in Homebrew setup before macOS application
+checks/building: Python 3.15 could not link an existing idle3.15 path. Windows
+passed. After receiving that diagnosis, the owner requested the fix and another
+build. The same authorization extends to the corrected CI/release setup and a
+fresh v1.1.6 tag/draft. The v1.1.5 tag is preserved. Checks remain enabled and
+the publication/distribution limits above remain in force.
