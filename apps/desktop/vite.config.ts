@@ -20,5 +20,10 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: "./src/test/setup.ts",
     css: true,
+    // Full UI workflows can exceed the default 5s on hosted Intel macOS runners.
+    // Keep a finite budget without retrying failures or weakening assertions.
+    testTimeout: 15_000,
+    // Bound concurrent jsdom instances so full-studio tests do not starve each other.
+    maxWorkers: 2,
   },
 });

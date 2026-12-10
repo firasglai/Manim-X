@@ -81,7 +81,7 @@ describe("Academia Studio workflow", () => {
     expect((screen.getByRole("textbox",{name:"Manim code editor"}) as HTMLTextAreaElement).value).toContain("class GenScene");
     expect(screen.queryByLabelText("Timeline playhead")).not.toBeInTheDocument();
     expect(document.querySelector(".project-bar")).not.toBeInTheDocument();
-  }, 15000);
+  });
 
   it("pages empty-chat suggestions with the arrow controls", async () => {
     await renderWithProject();
