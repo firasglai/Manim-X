@@ -2422,3 +2422,19 @@ Scope: FR-078/083-087; unblocks Build scene chats that fail after production app
 - Host already keys commits by event `runId` (see prior ledger entry). Added `retry_scene_code_generation` / `begin_code_generation_retry` so a failed, production-approved task without a reviewable proposal can restart Manim composition without re-approving production.
 - UI: Task result + Diagnostics expose **Retry code generation** and surface the checkpoint-commit message instead of a bare "Task failed."
 - Verified: `cargo test --lib failed_code_commit_after_production_approval_can_retry_generation` and `suggested_scene_checkpoint_commit_uses_run_id_not_latest_pointer`. Rebuild with `pnpm desktop`, open the failed benzene scene chat, click **Retry code generation**.
+## 2026-12-10 - Publish v1.1.6 installers after making the source repo public
+
+Scope: PRD sections 17.3/17.4; release verification for FR-001, FR-002, FR-005 and FR-094. Operational release only; no version bump and no application code change. Decision 0055 remains the authorization for this tag.
+
+- Source repository firasglai/Manim-X is PUBLIC. Reran the existing failed v1.1.6 Release workflow (run 48631395479) without rewriting the tag. Windows (x64) and macOS (x64 / macos-15-intel) build jobs both succeeded; Homebrew prerequisite, checks, Tauri bundle, and artifact upload completed on Intel macOS.
+- Softprops publish to firasglai/Manim-X-releases failed with `Bad credentials` for secret RELEASE_REPO_TOKEN (present but rejected). Build artifacts remained available from the Actions run.
+- Manually published https://github.com/firasglai/Manim-X-releases/releases/tag/v1.1.6 from the authenticated gh CLI using the run artifacts: DMG, app.tar.gz (+sig), Windows setup exe/msi (+sigs), and latest.json. No version bump.
+- Client macOS DMG: https://github.com/firasglai/Manim-X-releases/releases/download/v1.1.6/Educational.Video.Studio_1.1.6_x64.dmg
+- Follow-up: refresh RELEASE_REPO_TOKEN so the next tag publish can write to Manim-X-releases automatically. Native installed-app acceptance on the client Intel Mac remains pending.
+
+## 2026-12-16 - Merge PR base branch into Engine-Fix
+
+Scope: PRD sections 17.3/17.4; release-status documentation for FR-001, FR-002, FR-005 and FR-094. Documentation-only integration of `origin/feat/editor` at `0de084d` into PR #7; no application behavior or architecture change and no PRD divergence.
+
+- Resolved the append-only conflict in this ledger by retaining both the Engine-Fix implementation history and the base branch's v1.1.6 publication entry verbatim. The imported entry is historical release evidence, not a new release verification performed during this merge.
+- Verified: exact preservation of both branches' ledger contents, no unresolved conflict markers, no application-file changes relative to the pre-merge head, and `git diff --check`. Application tests were not rerun for this documentation-only merge.
