@@ -49,6 +49,26 @@ def _request(project: Path, objectives=(), identifiers=(), kind="generate", text
     }
 
 
+def test_french_particle_scene_keeps_every_required_visual_signature(tmp_path):
+    """Regression: French prose formerly ranked voice language-code docs over required visuals."""
+    req = _request(
+        _project(tmp_path),
+        objectives=["Présenter l'atome : révéler protons, neutrons et électrons ; tracer les contours bleus et orange."],
+        text="Expliquer la notation nucléaire en français avec le fond exact et la typographie approuvée.",
+        types=["Scene", "image", "text", "editable_particle_diagram", "particle_outline_group", "formula"],
+        motion=["guided-reveal", "progressive-accumulation", "reading-hold"],
+    )
+    symbols = ["ImageMobject", "stretch_to_fit_width", "stretch_to_fit_height", "set_z_index", "Text", "Circle", "Group", "set_fill", "set_stroke", "MathTex"]
+    req["queryInputs"]["requiredSymbols"] = symbols
+    cold = api.prepare_api_retrieval(req)
+    assert cold["evidence"] == api.prepare_api_retrieval(req)["evidence"]
+    evidence = cold["evidence"]
+    api.verify_required_symbols(evidence["orderedChunks"], symbols)
+    api.verify_api_evidence(evidence, api.load_snapshot(BUNDLED, "manimgx", "0.1.1"))
+    assert len(evidence["orderedChunks"]) <= 12
+    assert len(api.model_context(evidence["orderedChunks"])) <= 24_000
+
+
 # (case id, category, request kwargs, expected section-path substring, worst accepted 1-based rank)
 # Expected substrings are hand-picked documented sections; worst ranks are measured ranks plus slack.
 CORPUS: list[tuple[str, str, dict[str, Any], str, int]] = [

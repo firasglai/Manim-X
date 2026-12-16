@@ -654,9 +654,19 @@ fn spawn_reader(
                                 .lock()
                                 .map_err(|_| "Project state is unavailable.".to_owned())?;
                             if checkpoint == "code" {
-                                project.commit_scene_code_proposal(job_id).map(|_| ())
+                                if !run_id.starts_with("task_") {
+                                    return Err(
+                                        "Completed code proposal omitted its scene-task run ID."
+                                            .to_owned(),
+                                    );
+                                }
+                                project
+                                    .commit_scene_code_proposal(run_id, job_id)
+                                    .map(|_| ())
                             } else if run_id.starts_with("task_") {
-                                project.commit_scene_task_checkpoint(job_id).map(|_| ())
+                                project
+                                    .commit_scene_task_checkpoint(run_id, job_id)
+                                    .map(|_| ())
                             } else {
                                 project.commit_planning_checkpoint(job_id).map(|_| ())
                             }

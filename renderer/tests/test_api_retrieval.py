@@ -438,6 +438,44 @@ def test_request_schema_is_closed_and_bounded(tmp_path: Path) -> None:
         assert caught.value.code == "API_REQUEST_INVALID"
 
 
+def test_required_signatures_reserve_coverage_without_changing_score_order(tmp_path):
+    text = '''# Images and SVG
+## ImageMobject
+```python
+m.ImageMobject(filename_or_array)
+```
+# Text
+## Text
+```python
+m.Text(text, font='', weight=NORMAL)
+```
+# Voice
+## French
+French French French language code.
+'''
+    project, resource = make_project(tmp_path), make_resource(tmp_path, text)
+    req = request(project, resource, objectives=["French language code " * 50])
+    req["queryInputs"]["requiredSymbols"] = ["ImageMobject", "Text"]
+    first = api.prepare_api_retrieval(req)
+    assert first["evidence"] == api.prepare_api_retrieval(req)["evidence"]
+    evidence = first["evidence"]
+    api.verify_required_symbols(evidence["orderedChunks"], ["ImageMobject", "Text"])
+    assert evidence["queryAssemblyVersion"] == api.REQUIRED_QUERY_VERSION
+    assert evidence["inputHashes"]["requiredSymbols"] == hashlib.sha256(_canonical(["ImageMobject", "Text"])).hexdigest()
+    api.verify_api_evidence(evidence, api.load_snapshot(resource, "manimgx", "0.1.1"))
+    req["queryInputs"]["requiredSymbols"].append("MissingSymbol")
+    with pytest.raises(ApiRetrievalFailure) as caught:
+        api.prepare_api_retrieval(req)
+    assert caught.value.code == "API_CONTEXT_INCOMPLETE"
+
+
+def test_a_symbol_mention_does_not_satisfy_required_reference_coverage():
+    fake = {"locator": {"sectionPath": ["Gallery"]}, "excerpt": 'm.ImageMobject("background.png")'}
+    with pytest.raises(ApiRetrievalFailure) as caught:
+        api.verify_required_symbols([fake], ["ImageMobject"])
+    assert caught.value.code == "API_CONTEXT_INCOMPLETE"
+
+
 def test_preparation_failures_never_touch_the_network_or_other_projects(tmp_path: Path, mini_snapshot_text: str, monkeypatch: pytest.MonkeyPatch) -> None:
     import socket
 

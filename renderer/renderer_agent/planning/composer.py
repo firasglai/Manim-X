@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 from datetime import UTC, datetime
@@ -20,10 +21,10 @@ from renderer_agent.template_validation import validate_template_scene
 
 MODEL = "gpt-6.1-sol"
 DEFAULT_REASONING_EFFORT = "medium"
-PROMPT_VERSION = "phase7-v18-import-allowlist"
+PROMPT_VERSION = "phase7-v20-complete-scene"
 #: A3: the grounded ManimGX branch. A distinct version, because its engine-fact rules and
 #: its required citation contract differ from the CE prompt; historical versions remain readable.
-GX_PROMPT_VERSION = "phase7-v19-gx-import-allowlist"
+GX_PROMPT_VERSION = "phase7-v21-gx-required-api"
 SCHEMA_ROOT = ROOT / "schemas"
 CHARTER = ROOT / "charters" / "07-manim-scene-composer.md"
 
@@ -109,8 +110,13 @@ def verify_api_grounding(params: dict[str, Any]) -> dict[str, Any]:
         raise ComposerFailure(exc.code, str(exc)) from exc
     if evidence["engineIdentity"] != identity:
         raise ComposerFailure("API_ENGINE_MISMATCH", "API evidence targets a different engine or version than the selected one.")
-    if query != evidence["query"] or hashes != evidence["inputHashes"]:
+    query_version = api_retrieval.REQUIRED_QUERY_VERSION if "requiredSymbols" in grounding["queryInputs"] else api_retrieval.QUERY_ASSEMBLY_VERSION
+    if query != evidence["query"] or hashes != evidence["inputHashes"] or evidence["queryAssemblyVersion"] != query_version:
         raise ComposerFailure("API_QUERY_MISMATCH", "API evidence does not match its frozen query inputs.")
+    try:
+        api_retrieval.verify_required_symbols(evidence["orderedChunks"], grounding["queryInputs"].get("requiredSymbols", []))
+    except ApiRetrievalFailure as exc:
+        raise ComposerFailure(exc.code, str(exc)) from exc
     if grounding["queryInputs"]["operation"]["kind"] != grounding_operation_kind(params):
         raise ComposerFailure("API_OPERATION_MISMATCH", "API evidence was prepared for a different operation than this attempt.")
     return evidence
@@ -260,6 +266,7 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
             _engine_rule_imports_gx(engine) if grounded else _engine_rule_imports_ce(engine or ENGINES["manim-ce"]),
             "Do not read arbitrary files, access the network, spawn processes, inspect environment variables, or use eval/exec.",
             "Return a complete replacement proposal; never include markdown fences.",
+            "Return a functional scene, never a refusal encoded as Python. Do not replace construct with pass, an ellipsis, or an unconditional raise (including RuntimeError or NotImplementedError). If an essential API is missing, explain the precise gap in assumptions; never disguise a failure stub as renderable source.",
             "For workflowMode code-follow-up, implement only changeRequest against acceptedSource. Preserve every unrelated educational, visual, timing, composition, and motion decision from the approved artifacts and accepted source.",
             "For a code follow-up, do not reinterpret the request as a new lesson or redesign the scene. Make the smallest complete source change that satisfies the instruction and keep the existing scene class unless changing it is technically required.",
             "When visualFocus lists one or two scene-local Preview timestamps on a code-follow-up, treat those exact moments as the visual locations the changeRequest refers to. Change only the smallest source regions needed at those times. Do not infer unseen fine-grained timing or redesign unrelated parts of the scene.",
@@ -338,6 +345,21 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> tu
         raise ComposerFailure(
             "SCENE_CLASS_INVALID", "The proposal must define exactly one supported Manim scene class.",
             issues=[{"category": "SCENE_CLASS_INVALID", "message": f"Found {len(classes)} supported scene classes ({', '.join(classes) or 'none'}); define exactly one."}],
+        )
+    # A valid class and valid API citations do not make an explicit failure stub a scene.
+    # Inspect syntax only: never execute model source in this persistent process.
+    tree = ast.parse(source)
+    entrypoints = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == classes[0]]
+    statements = list(tree.body)
+    for scene in entrypoints:
+        for method in scene.body:
+            if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)) and method.name == "construct":
+                statements.extend(method.body)
+    stub = next((node for node in statements if isinstance(node, ast.Raise)), None)
+    if stub is not None:
+        raise ComposerFailure(
+            "CODE_IMPLEMENTATION_INCOMPLETE", "The proposal unconditionally raises an exception instead of implementing a renderable scene.",
+            issues=[{"category": "INCOMPLETE_SCENE", "message": "Implement the approved scene; remove the unconditional failure stub. Report missing API context as a generation issue, not executable failure code.", "line": stub.lineno}],
         )
     template_validation = validate_template_scene(source, classes[0])
     if not template_validation.get("valid"):

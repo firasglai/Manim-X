@@ -45,3 +45,7 @@ apps/desktop/src-tauri/uv/uv.tmp
 
 # Locally built installers
 dist-local/
+
+# Automated desktop and rendered-video evidence
+.artifacts/
+pytest-cache-files-*/

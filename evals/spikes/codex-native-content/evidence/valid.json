@@ -1,0 +1,119 @@
+{
+  "startedAt": "2026-12-15T18:32:24.704107Z",
+  "case": "valid",
+  "model": "gpt-6.1-sol",
+  "reasoningEffort": "medium",
+  "schemaSha256": "50780ea2d3bcbdff7cc8b3b483956f0c4bda37646350d52f5c78c1fc6de04323",
+  "doctor": {
+    "ready": true,
+    "binary": "C:\\Users\\Firas\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.EXE",
+    "version": "0.177.4",
+    "authenticated": true,
+    "missingFeatures": [],
+    "message": "Codex CLI is ready for Phase 5 planning."
+  },
+  "promptSha256": "3e1ca98d0f889408644bb0bcb7067a51ade2f6e1eb557f9b2798f307563ed7da",
+  "argv": [
+    "C:\\Users\\Firas\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.EXE",
+    "exec",
+    "--ignore-user-config",
+    "--ignore-rules",
+    "--skip-git-repo-check",
+    "--disable",
+    "plugins",
+    "--disable",
+    "apps",
+    "--config",
+    "mcp_servers={}",
+    "--config",
+    "web_search=\"disabled\"",
+    "--config",
+    "model_reasoning_effort=\"medium\"",
+    "--model",
+    "gpt-6.1-sol",
+    "--json",
+    "--output-schema",
+    "C:\\Users\\Firas\\orca\\workspaces\\educational-video-studio\\Engine-Fix\\evals\\spikes\\codex-native-content\\storyboard.schema.json",
+    "--output-last-message",
+    "C:\\Users\\Firas\\orca\\workspaces\\educational-video-studio\\Engine-Fix\\.artifacts\\codex-native-content\\valid\\last-message.json",
+    "--sandbox",
+    "read-only",
+    "--ephemeral",
+    "-"
+  ],
+  "outcome": "PASS",
+  "cliExitCode": 0,
+  "cliVersion": "0.177.4",
+  "usage": {
+    "inputTokens": 12352,
+    "cachedInputTokens": 0,
+    "outputTokens": 145
+  },
+  "proposal": {
+    "schemaVersion": 1,
+    "checkpoint": "production",
+    "artifacts": [
+      {
+        "artifactType": "storyboard",
+        "sceneId": null,
+        "content": {
+          "scenes": [
+            {
+              "sceneId": "scene_dot",
+              "title": "Dot moves right",
+              "actNumbers": [
+                1
+              ],
+              "shots": [
+                {
+                  "shotId": "shot_1",
+                  "verb": "show",
+                  "description": "Show one bright dot on the left against the approved dark background.",
+                  "seconds": 4,
+                  "citationIds": [
+                    "SRC_NOTE"
+                  ]
+                },
+                {
+                  "shotId": "shot_2",
+                  "verb": "transform",
+                  "description": "Move the dot horizontally to the right.",
+                  "seconds": 6,
+                  "citationIds": [
+                    "SRC_NOTE"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "limitations": [],
+    "nextAction": "apply-scene-plan"
+  },
+  "authoritativeContentValid": true,
+  "storyboardSeconds": 10,
+  "directObjectIdentityPreserved": true,
+  "matchesLegacyDecode": true,
+  "unchangedLiveDecoder": {
+    "code": "ARTIFACT_CONTENT_INVALID",
+    "message": "Every artifact must contain JSON text in contentJson."
+  },
+  "localNegativeControls": {
+    "string-content": [
+      "'{\"scenes\": [{\"sceneId\": \"scene_dot\", \"title\": \"Dot moves right\", \"actNumbers\": [1], \"shots\": [{\"shotId\": \"shot_1\", \"verb\": \"show\", \"description\": \"Show one bright dot on the left against the approved dark background.\", \"seconds\": 4, \"citationIds\": [\"SRC_NOTE\"]}, {\"shotId\": \"shot_2\", \"verb\": \"transform\", \"description\": \"Move the dot horizontally to the right.\", \"seconds\": 6, \"citationIds\": [\"SRC_NOTE\"]}]}]}' is not of type 'object'"
+    ],
+    "missing-scenes": [
+      "'scenes' is a required property"
+    ],
+    "string-seconds": [
+      "'six' is not of type 'number'"
+    ],
+    "missing-actNumbers": [
+      "'actNumbers' is a required property"
+    ]
+  },
+  "elapsedSeconds": 9.043,
+  "finishedAt": "2026-12-15T18:32:34.616873Z"
+}

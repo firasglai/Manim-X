@@ -1,0 +1,80 @@
+[
+  {
+    "name": "narrow",
+    "errors": [],
+    "metrics": {
+      "viewport": 360,
+      "documentWidth": 360,
+      "choices": [
+        {
+          "width": 300,
+          "scrollWidth": 300,
+          "height": 137,
+          "scrollHeight": 137,
+          "whiteSpace": "pre-wrap",
+          "pressed": "true"
+        },
+        {
+          "width": 300,
+          "scrollWidth": 300,
+          "height": 97,
+          "scrollHeight": 97,
+          "whiteSpace": "pre-wrap",
+          "pressed": "false"
+        },
+        {
+          "width": 300,
+          "scrollWidth": 300,
+          "height": 38,
+          "scrollHeight": 38,
+          "whiteSpace": "pre-wrap",
+          "pressed": "false"
+        }
+      ],
+      "prompt": {
+        "width": 302,
+        "scrollWidth": 302
+      }
+    },
+    "submitted": true
+  },
+  {
+    "name": "desktop",
+    "errors": [],
+    "metrics": {
+      "viewport": 1080,
+      "documentWidth": 1080,
+      "choices": [
+        {
+          "width": 644,
+          "scrollWidth": 644,
+          "height": 77,
+          "scrollHeight": 77,
+          "whiteSpace": "pre-wrap",
+          "pressed": "true"
+        },
+        {
+          "width": 644,
+          "scrollWidth": 644,
+          "height": 58,
+          "scrollHeight": 58,
+          "whiteSpace": "pre-wrap",
+          "pressed": "false"
+        },
+        {
+          "width": 644,
+          "scrollWidth": 644,
+          "height": 38,
+          "scrollHeight": 38,
+          "whiteSpace": "pre-wrap",
+          "pressed": "false"
+        }
+      ],
+      "prompt": {
+        "width": 646,
+        "scrollWidth": 646
+      }
+    },
+    "submitted": true
+  }
+]

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://educational-video-studio.local/schemas/api-retrieval-request.schema.json",
   "title": "Bounded local engine-API retrieval request (internal host to agent)",
-  "description": "Sent only by the native host. projectPath and resourceRoot are host-owned canonical directories; the agent additionally requires resourceRoot to end in engine-api/<engineId>/<engineVersion> and to hold only the verified snapshot. No URL, source path or evidence reference is accepted: the contract is closed. queryInputs are the frozen, bounded inputs from which the deterministic query is assembled in a fixed order (objectives, objectTypes, motionResources, engineIdentifiers, operation.text).",
+  "description": "Sent only by the native host. projectPath and resourceRoot are host-owned canonical directories; the agent additionally requires resourceRoot to end in engine-api/<engineId>/<engineVersion> and to hold only the verified snapshot. No URL, source path or evidence reference is accepted: the contract is closed. queryInputs are frozen inputs assembled in a fixed order: objectives, objectTypes, motionResources, engineIdentifiers, optional requiredSymbols, operation.text. requiredSymbols reserves exact reference-signature coverage inside the same context budget; absence preserves historical request identity.",
   "type": "object",
   "required": ["schemaVersion", "taskId", "projectPath", "resourceRoot", "engineIdentity", "queryInputs"],
   "properties": {
@@ -27,6 +27,7 @@
         "objectTypes": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
         "motionResources": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
         "engineIdentifiers": { "type": "array", "maxItems": 128, "items": { "type": "string", "minLength": 1, "maxLength": 128 } },
+        "requiredSymbols": { "type": "array", "maxItems": 12, "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$" } },
         "operation": {
           "type": "object",
           "required": ["kind", "text"],

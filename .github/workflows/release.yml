@@ -131,6 +131,18 @@ jobs:
           cargo clippy --all-targets --all-features -- -D warnings
           cargo test
 
+      - name: Real Tauri desktop regression (fixture prerequisites)
+        if: ${{ !inputs.skip_checks }}
+        run: pnpm test:desktop
+
+      - name: Preserve desktop failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-regression-release-${{ runner.os }}
+          path: .artifacts/desktop/
+          if-no-files-found: ignore
+
       # The client's licence is gitignored, so a CI checkout has none and the
       # built installer would ask for activation on first run. The secret holds
       # the bare token, not the JSON wrapper: a token is one line of base64url

@@ -49,6 +49,7 @@
         "objectTypes": { "$ref": "#/$defs/hash" },
         "motionResources": { "$ref": "#/$defs/hash" },
         "engineIdentifiers": { "$ref": "#/$defs/hash" },
+        "requiredSymbols": { "$ref": "#/$defs/hash" },
         "operationKind": { "$ref": "#/$defs/hash" },
         "operationText": { "$ref": "#/$defs/hash" }
       },

@@ -57,6 +57,16 @@ def params(*, repair_attempt: int = 0) -> dict[str, object]:
     return value
 
 
+@pytest.mark.parametrize("exception", ["RuntimeError", "NotImplementedError"])
+def test_failure_stubs_are_rejected_before_the_static_gate(exception, monkeypatch):
+    source = f'from manim import *\nclass Generated(Scene):\n    def construct(self):\n        raise {exception}("API context missing")\n'
+    monkeypatch.setattr(composer_module, "run_gate", lambda *a, **k: pytest.fail("Failure stub reached the gate"))
+    with pytest.raises(ComposerFailure) as caught:
+        materialize_scene_code(params(), {"sourceCode": source, "summary": "Blocked", "assumptions": []})
+    assert caught.value.code == "CODE_IMPLEMENTATION_INCOMPLETE"
+    assert caught.value.issues[0]["line"] == 4
+
+
 def test_composer_inherits_exact_project_preset_on_followups_and_repairs():
     preset = {"id":"matter-light", "backgroundPath":"assets/images/presets/matter-light/"+"a"*64+"/background.png", "renderRecipe":{"fonts":{"primaryFamily":"Times New Roman"}}, "generationRules":"Keep the approved graph paper."}
     for attempt in (0, 1):
@@ -80,7 +90,7 @@ def test_composer_prompt_requires_exact_approved_context_and_bounded_inputs() ->
     request = params()
     request.update({"videoCategory": "Math", "outputLanguage": "French"})
     payload = json.loads(build_scene_code_prompt(request))
-    assert payload["promptTemplateVersion"] == "phase7-v18-import-allowlist"
+    assert payload["promptTemplateVersion"] == "phase7-v20-complete-scene"
     assert payload["sceneId"] == "scene_1"
     assert payload["durationSeconds"] == 30
     assert payload["videoCategory"] == "Math"
@@ -314,11 +324,20 @@ def grounded_params(tmp_path, kind="generate", repair_attempt=0):
     return request, result["evidence"]
 
 
+def test_valid_gx_citations_do_not_turn_a_failure_stub_into_a_scene(tmp_path, monkeypatch):
+    use_gx(monkeypatch)
+    request, evidence = grounded_params(tmp_path)
+    source = 'import manimgx as m\nclass Generated(m.Scene):\n    def construct(self):\n        raise NotImplementedError("Required background API missing")\n'
+    with pytest.raises(ComposerFailure) as caught:
+        materialize_scene_code(request, gx_output(evidence, source=source))
+    assert caught.value.code == "CODE_IMPLEMENTATION_INCOMPLETE"
+
+
 def test_grounded_prompt_supplies_exactly_the_frozen_slices_and_no_ce_engine_rule(tmp_path, monkeypatch) -> None:
     use_gx(monkeypatch)
     request, evidence = grounded_params(tmp_path)
     payload = json.loads(build_scene_code_prompt(request))
-    assert payload["promptTemplateVersion"] == GX_PROMPT_VERSION == "phase7-v19-gx-import-allowlist"
+    assert payload["promptTemplateVersion"] == GX_PROMPT_VERSION == "phase7-v21-gx-required-api"
     assert "ManimGX 0.1.1" in payload["task"] and "0.22.0" not in payload["task"]
     assert payload["engine"] == {"engineId": "manimgx", "engineVersion": "0.1.1"}
     chunks = payload["apiContext"]["chunks"]

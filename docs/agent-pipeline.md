@@ -58,6 +58,8 @@ user prompt + category + language + duration
 
 Code-only follow-ups skip interview and both planning checkpoints (Decision 0017). They still consume the **approved eight-artifact chain**.
 
+Whole-project planning runs charters 01-04 once, then activates the approved educational package (Decision 0047). Decision [0059](decisions/0059-project-scene-suggestions-and-interview-layout.md) adds an ordered `curriculum.suggestedScenes` breakdown in that same call. Project chat shows count/runtime, section assignment and omissions, with Build scene actions enabled only for the exact approved package. Each action resolves host-owned curriculum IDs/revision/hash, starts or reopens a linked scene chat, and proceeds through the ordinary production/code reviews. Suggestion order does not silently reorder the existing timeline. Long interview questions and choices use the reusable `PlanningInterview` layout without changing question policy.
+
 Architecture boundary: React → approved Tauri commands → persistent Python agent → one isolated Codex child **or** one isolated Manim subprocess. Scene code never executes inside the persistent agent.
 
 ---
@@ -76,7 +78,9 @@ Current frozen prompt versions:
 
 | Surface | Constant | Value | Source |
 | --- | --- | --- | --- |
-| Plan-mode interview + both checkpoints | `PLANNING_PROMPT_VERSION` | `phase5-v12-project-plan` | `renderer/renderer_agent/planning/sol.py` |
+| Plan-mode interview + ordinary educational/legacy production | `PLANNING_PROMPT_VERSION` | `phase5-v13-project-preset` | `renderer/renderer_agent/planning/sol.py` |
+| Whole-project education + scene breakdown | `PROJECT_PLAN_PROMPT_VERSION` | `phase5-v15-scene-suggestions` | `renderer/renderer_agent/planning/sol.py` |
+| Native-storyboard Codex production | `NATIVE_STORYBOARD_PROMPT_VERSION` | `phase5-v14-native-storyboard` | `renderer/renderer_agent/planning/sol.py` |
 | Manim composer | `PROMPT_VERSION` | `phase7-v12-no-visual-critic` | `renderer/renderer_agent/planning/composer.py` |
 | Live eval suite (historical) | `generatorPromptVersion` | `phase5-v3-single-scene` | `evals/phase5-prompt-suite.yaml` |
 
@@ -178,6 +182,8 @@ The graph must be acyclic. Every non-assumed node explains why it is needed. Cla
 | Mission | Convert the spine into ordered learning acts where each act earns the next question. |
 
 Each act introduces one primary idea. Prerequisites precede dependents. Total timing respects the intent. The final act demonstrates the core outcome.
+
+For project scope, `phase5-v15-scene-suggestions` also requests one ordered suggested scene list with stable IDs, objectives, integer durations of 5-60 seconds, curriculum-act lineage and copied section locators. Scene durations sum exactly to the project runtime. Historical/per-scene curricula keep their old shape. The application computes section assignment/omission counts and marks sections supported only by outline context; headings are not proof of mathematical detail coverage. Outline metadata and retrieved excerpts share the 24,000-character source-context budget. Scene builds can retrieve focused excerpts from the same already approved source; Phase 7 still consumes approved planning rather than performing retrieval.
 
 ### Enhance here when
 
@@ -319,6 +325,8 @@ If the spec is decision-complete and the video is still generic, this charter an
 ## What the live prompts actually contain
 
 ### Educational / production checkpoint (`build_checkpoint_prompt`)
+
+Codex Checkpoint 2 uses the native storyboard transport by default (Decision [0058](decisions/0058-native-storyboard-production-transport.md)): top-level `storyboard.content` is a typed object; style-charter/scene-spec remain in the legacy `artifacts` array as `contentJson`. Nullable shot `formulaId` is normalized away when absent before canonical validation. One call still creates the same production artifacts, awaiting the same human gate. The agent-only `EVS_CODEX_NATIVE_STORYBOARD=0` switch restores the legacy route for new jobs. Targeted style/spec regeneration, educational planning, interviews and Claude keep their existing output contracts. Native production uses `phase5-v14-native-storyboard`; educational/interview prompts remain v13.
 
 JSON on Codex stdin, not a chat transcript. Includes:
 

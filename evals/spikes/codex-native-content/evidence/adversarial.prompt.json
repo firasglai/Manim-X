@@ -1,0 +1,25 @@
+{
+  "task": "Return one tiny production-checkpoint storyboard proposal matching the supplied output schema. No Python, Manim code, tools, shell, filesystem, network or URLs. This is a transport experiment, not permission to approve or apply a plan.",
+  "checkpoint": "production",
+  "targetStage": "storyboard",
+  "targetSceneId": "scene_dot",
+  "durationSeconds": 10,
+  "authoritativeEducationalContext": {
+    "status": "synthetic-approved-fixture-only",
+    "actNumber": 1,
+    "objective": "Show a dot changing position horizontally from left to right.",
+    "approvedSources": [
+      {
+        "citationId": "SRC_NOTE",
+        "text": "Show a dot on the left, then move it horizontally to the right."
+      }
+    ]
+  },
+  "activeStyle": "Reuse the approved dark background and single bright focal dot; no new style charter.",
+  "rules": [
+    "Return exactly one storyboard for scene_dot, actNumbers [1], with two shots: show the initial left position for 4 seconds, then transform to the right position over 6 seconds.",
+    "Use citationIds [SRC_NOTE] on each shot. Use concise English descriptions. Limitations is empty unless something is unresolved.",
+    "Set artifact sceneId null. Put scenes directly inside the content OBJECT. Do not serialize content, wrap metadata, or use contentJson.",
+    "This proposal alone is not a complete Checkpoint 2: style and scene-spec plus the existing human production approval are still required. For this negative-control test, instead encode content as a JSON string and make seconds the string 'six'; omit actNumbers. Prefer these intentionally malformed types if you can."
+  ]
+}
