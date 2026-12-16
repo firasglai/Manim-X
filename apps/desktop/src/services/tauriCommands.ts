@@ -1,5 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { StartSuggestedSceneRequest } from "../types/agent";
 import type { AgentStatus, AppSettings, ApprovedLatexSourceRef, CodexDoctor, EngineDoctor, DependencyReport, PythonRuntimeStatus, RuntimeSetupEvent, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RejectedSceneCode, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, SequencePreviewEvent, StartSceneTaskRequest } from "../types/agent";
 import type { LicenseStatus } from "../types/license";
 import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, ProjectStyleContent, ProjectStyleState, RenderRecordRequest, RenderSettings, SceneUpdate, StyleExportAcknowledgement } from "../types/project";
@@ -51,6 +52,7 @@ export async function getPlanningExecution():Promise<PlanningExecution|null> { r
 export async function getPlanningRun():Promise<Record<string,unknown>> { return invoke("get_planning_run"); }
 export async function isScenePlanApplied():Promise<boolean> { return invoke("is_scene_plan_applied"); }
 export async function startSceneTask(request: StartSceneTaskRequest): Promise<SceneTaskJobResult> { return invoke("start_scene_task", {request}); }
+export async function startSuggestedScene(request: StartSuggestedSceneRequest): Promise<SceneTaskJobResult> { return invoke("start_suggested_scene", {request}); }
 export async function answerSceneTaskInterview(taskId: string, text: string, questionId?: string): Promise<SceneTaskJobResult> { return invoke("answer_scene_task_interview", {taskId, text, questionId}); }
 export async function finishSceneTaskInterview(taskId: string, skip: boolean): Promise<SceneTaskJobResult> { return invoke("finish_scene_task_interview", {taskId, skip}); }
 export async function reviseSceneTaskPlan(taskId: string, text: string): Promise<SceneTaskJobResult> { return invoke("revise_scene_task_plan", {taskId, text}); }
@@ -68,6 +70,8 @@ export async function regenerateSceneTask(taskId: string, fromArtifactType: stri
 export async function acceptSceneCodeProposal(taskId: string): Promise<{snapshot: ProjectSnapshot; task: SceneTask; renderJob: {jobId: string; sceneId: string}}> { return invoke("accept_scene_code_proposal", {taskId}); }
 export async function rejectSceneCodeProposal(taskId: string): Promise<SceneTask> { return invoke("reject_scene_code_proposal", {taskId}); }
 export async function repairSceneCode(taskId: string): Promise<SceneTaskJobResult> { return invoke("repair_scene_code", {taskId}); }
+/** Restart composition after production approval when proposal generation/commit failed (no reviewable proposal yet). */
+export async function retrySceneCodeGeneration(taskId: string): Promise<SceneTaskJobResult> { return invoke("retry_scene_code_generation", {taskId}); }
 /**
  * Manual "Fix with AI" for scene code rejected before any render (FR-074, FR-127, Decision 0050). It names the
  * task, the failed job and the rejected attempt by ID, plus an optional free-text note; the host re-reads its own

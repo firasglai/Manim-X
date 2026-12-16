@@ -1,5 +1,10 @@
+#[cfg(all(feature = "desktop-e2e", not(debug_assertions)))]
+compile_error!("desktop-e2e instrumentation is restricted to debug test builds");
+
 mod agent_manager;
 mod app_settings;
+#[cfg(feature = "desktop-e2e")]
+mod desktop_e2e;
 mod engine_api;
 mod latex_source;
 mod launch_path;
@@ -12,7 +17,7 @@ use agent_manager::{AgentManager, AgentStatus};
 use project_manager::{
     preview_timeout_seconds, ApiPreparation, ArtifactRevisionRequest, ExportRecordRequest,
     ProjectManager, ProjectSnapshot, RenderRecordRequest, SceneUpdate, StartSceneTaskRequest,
-    StyleExportAcknowledgement,
+    StartSuggestedSceneRequest, StyleExportAcknowledgement,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -364,6 +369,32 @@ fn start_scene_task(
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .begin_scene_task(request)?;
+    start_scene_task_from_params(app, agent, project, params)
+}
+
+#[tauri::command]
+fn start_suggested_scene(
+    app: AppHandle,
+    agent: State<'_, AgentState>,
+    project: State<'_, ProjectState>,
+    request: StartSuggestedSceneRequest,
+) -> Result<Value, String> {
+    let params = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .begin_suggested_scene(request)?;
+    if let Some(task) = params.get("existingTask") {
+        return Ok(json!({"task":task}));
+    }
+    start_scene_task_from_params(app, agent, project, params)
+}
+
+fn start_scene_task_from_params(
+    app: AppHandle,
+    agent: State<'_, AgentState>,
+    project: State<'_, ProjectState>,
+    params: Value,
+) -> Result<Value, String> {
     let task_id = params["taskId"]
         .as_str()
         .ok_or("Scene task ID is unavailable.")?
@@ -750,6 +781,28 @@ fn repair_scene_code(
         .begin_repair(&task_id)?;
     let params = ground_scene_code_params(&app, &agent, &project, &task_id, params)?;
     let job = start_scene_task_job(app, &agent, &project, &task_id, "repairSceneCode", params)?;
+    let task = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .read_scene_task(&task_id)?;
+    Ok(json!({"task":task,"job":job}))
+}
+
+/// Restart composition after production approval when proposal commit/generation failed
+/// (CHECKPOINT_COMMIT_FAILED with no reviewable proposal). Not a render repair.
+#[tauri::command]
+fn retry_scene_code_generation(
+    app: AppHandle,
+    agent: State<'_, AgentState>,
+    project: State<'_, ProjectState>,
+    task_id: String,
+) -> Result<Value, String> {
+    let params = project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .begin_code_generation_retry(&task_id)?;
+    let params = ground_scene_code_params(&app, &agent, &project, &task_id, params)?;
+    let job = start_scene_task_job(app, &agent, &project, &task_id, "generateSceneCode", params)?;
     let task = project
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
@@ -1587,6 +1640,23 @@ pub fn run() {
     // launchd's bare PATH, which holds no Homebrew, MacTeX or npm globals.
     launch_path::augment_for_gui_launch();
     let mut builder = tauri::Builder::default();
+    #[cfg(feature = "desktop-e2e")]
+    {
+        builder = builder
+            .manage(desktop_e2e::DialogSelection::default())
+            .plugin(desktop_e2e::dialog())
+            .plugin(tauri_plugin_wdio::init())
+            .plugin(tauri_plugin_wdio_webdriver::init())
+            .plugin(
+                tauri::plugin::Builder::<tauri::Wry>::new("desktop-e2e-fixtures")
+                    .js_init_script(include_str!("../tests/desktop-bootstrap.js"))
+                    .build(),
+            );
+    }
+    #[cfg(not(feature = "desktop-e2e"))]
+    {
+        builder = builder.plugin(tauri_plugin_dialog::init());
+    }
     // The updater is desktop-only; the plugin does not build for mobile targets.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
@@ -1595,7 +1665,6 @@ pub fn run() {
             .plugin(tauri_plugin_process::init());
     }
     builder
-        .plugin(tauri_plugin_dialog::init())
         .manage(license::LicenseGate::default())
         .manage(python_runtime::RuntimeInstaller::default())
         .manage(Mutex::new(AgentManager::default()))
@@ -1608,100 +1677,112 @@ pub fn run() {
             license::spawn_refresh(handle);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            license::get_license_status,
-            license::activate_license,
-            license::refresh_license,
-            get_python_runtime_status,
-            install_python_runtime,
-            repair_python_runtime,
-            install_fallback_engine,
-            cancel_python_runtime_install,
-            reveal_runtime_log,
-            start_render_agent,
-            check_dependencies,
-            detect_scene_classes,
-            validate_planning_artifact,
-            validate_planning_run,
-            check_codex,
-            check_claude_code,
-            get_app_settings,
-            update_app_settings,
-            probe_model_health,
-            inspect_latex_attachment,
-            approve_latex_attachment,
-            read_task_retrieval_evidence,
-            start_scene_task,
-            answer_scene_task_interview,
-            finish_scene_task_interview,
-            revise_scene_task_plan,
-            get_latest_scene_task,
-            list_scene_tasks,
-            get_scene_task,
-            delete_scene_task,
-            list_scene_task_artifact_revisions,
-            approve_educational_and_continue,
-            regenerate_scene_task,
-            approve_production_and_generate,
-            accept_scene_code_proposal,
-            reject_scene_code_proposal,
-            repair_scene_code,
-            fix_rejected_scene_code,
-            retry_scene_task_render,
-            start_planning_run,
-            resume_planning_run,
-            regenerate_planning_stage,
-            cancel_planning_job,
-            apply_scene_plan,
-            get_planning_execution,
-            get_planning_run,
-            is_scene_plan_applied,
-            render_scene,
-            export_project,
-            get_project_style,
-            list_visual_presets,
-            select_project_plan_preset,
-            apply_project_plan_preset,
-            activate_project_style,
-            cancel_render,
-            cancel_export,
-            stop_render_agent,
-            inspect_project_folder,
-            create_project,
-            open_project,
-            save_project,
-            update_render_settings,
-            create_scene,
-            update_scene,
-            duplicate_scene,
-            delete_scene,
-            reorder_scenes,
-            read_scene_code,
-            read_rejected_scene_code,
-            write_scene_code,
-            record_render_result,
-            record_export_result,
-            list_export_history,
-            reveal_export,
-            reveal_project_path,
-            download_scene_preview,
-            export_scene_preview_to_project,
-            import_assets,
-            attach_project_soundtrack,
-            clear_project_soundtrack,
-            set_soundtrack_offset,
-            set_coverage_policy,
-            set_scene_transition,
-            set_scene_slot_start,
-            render_sequence_preview,
-            list_recent_projects,
-            remove_project_from_recents,
-            read_planning_artifact,
-            list_planning_artifact_revisions,
-            save_planning_artifact_revision,
-            revoke_planning_gate,
-            approve_planning_gate
-        ])
+        .invoke_handler({
+            let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+                license::get_license_status,
+                license::activate_license,
+                license::refresh_license,
+                get_python_runtime_status,
+                install_python_runtime,
+                repair_python_runtime,
+                install_fallback_engine,
+                cancel_python_runtime_install,
+                reveal_runtime_log,
+                start_render_agent,
+                check_dependencies,
+                detect_scene_classes,
+                validate_planning_artifact,
+                validate_planning_run,
+                check_codex,
+                check_claude_code,
+                get_app_settings,
+                update_app_settings,
+                probe_model_health,
+                inspect_latex_attachment,
+                approve_latex_attachment,
+                read_task_retrieval_evidence,
+                start_scene_task,
+                start_suggested_scene,
+                answer_scene_task_interview,
+                finish_scene_task_interview,
+                revise_scene_task_plan,
+                get_latest_scene_task,
+                list_scene_tasks,
+                get_scene_task,
+                delete_scene_task,
+                list_scene_task_artifact_revisions,
+                approve_educational_and_continue,
+                regenerate_scene_task,
+                approve_production_and_generate,
+                accept_scene_code_proposal,
+                reject_scene_code_proposal,
+                repair_scene_code,
+                retry_scene_code_generation,
+                fix_rejected_scene_code,
+                retry_scene_task_render,
+                start_planning_run,
+                resume_planning_run,
+                regenerate_planning_stage,
+                cancel_planning_job,
+                apply_scene_plan,
+                get_planning_execution,
+                get_planning_run,
+                is_scene_plan_applied,
+                render_scene,
+                export_project,
+                get_project_style,
+                list_visual_presets,
+                select_project_plan_preset,
+                apply_project_plan_preset,
+                activate_project_style,
+                cancel_render,
+                cancel_export,
+                stop_render_agent,
+                inspect_project_folder,
+                create_project,
+                open_project,
+                save_project,
+                update_render_settings,
+                create_scene,
+                update_scene,
+                duplicate_scene,
+                delete_scene,
+                reorder_scenes,
+                read_scene_code,
+                read_rejected_scene_code,
+                write_scene_code,
+                record_render_result,
+                record_export_result,
+                list_export_history,
+                reveal_export,
+                reveal_project_path,
+                download_scene_preview,
+                export_scene_preview_to_project,
+                import_assets,
+                attach_project_soundtrack,
+                clear_project_soundtrack,
+                set_soundtrack_offset,
+                set_coverage_policy,
+                set_scene_transition,
+                set_scene_slot_start,
+                render_sequence_preview,
+                list_recent_projects,
+                remove_project_from_recents,
+                read_planning_artifact,
+                list_planning_artifact_revisions,
+                save_planning_artifact_revision,
+                revoke_planning_gate,
+                approve_planning_gate
+            ];
+            move |invoke| {
+                #[cfg(feature = "desktop-e2e")]
+                if desktop_e2e::owns_command(invoke.message.command()) {
+                    desktop_e2e::handle(invoke);
+                    return true;
+                }
+                handler(invoke)
+            }
+        })
         .on_window_event(|window, event| {
             if matches!(event, WindowEvent::CloseRequested { .. }) {
                 if let Ok(mut agent) = window.state::<AgentState>().lock() {

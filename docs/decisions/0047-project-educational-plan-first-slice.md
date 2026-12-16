@@ -25,6 +25,8 @@ Affected requirements: FR-060, FR-062, FR-065, FR-075, FR-076, FR-078, FR-084 (p
 - **Charters 01-04 and their manifest hashes are unchanged.** Whole-video behavior is carried by prompt rules (`phase5-v12-project-plan`), not charter prose. If live evaluation shows the charters need project-scope wording, that edit re-hashes the manifest as a separate change.
 - **B1 is not done.** A `.tex` source can still be attached, but only to the project plan; scene chats reuse the plan's approved sources and reject a new attachment. It is still stored per task, not on the project record.
 - **B3 is not done.** The curriculum does not emit the scene list or allocate duration; the user creates scenes and each plans which acts it covers.
+
+Follow-through on 2026-12-16: [Decision 0059](0059-project-scene-suggestions-and-interview-layout.md) implements the bounded B3 slice: ordered scene suggestions and duration allocation inside curriculum, source-outline assignment/omission visibility, and individual host-resolved Build scene actions. The statement above records the original 0047 delivery boundary; existing timelines and scenes are still not automatically rewritten.
 - **B4 is partly done.** The interview prompt is scoped (project: audience, objectives, lesson arc; scene: phases, areas, motion). The interview schema is unchanged.
 - No new artifact type, no change to the eight-type freeze or to the specialist capability limits.
 

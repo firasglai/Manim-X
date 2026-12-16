@@ -12,6 +12,15 @@ const monacoGlobal = globalThis as typeof globalThis & {
 monacoGlobal.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 loader.config({ monaco });
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode><App /></React.StrictMode>,
-);
+function mount() {
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode><App /></React.StrictMode>,
+  );
+}
+
+// Compile-time false in normal builds; neither test bridge nor fixture is shipped.
+if (import.meta.env.VITE_DESKTOP_E2E === "1") {
+  void import("@wdio/tauri-plugin").then(mount);
+} else {
+  mount();
+}

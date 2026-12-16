@@ -4,6 +4,10 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 
 ## Accepted records
 
+- [0059: Project scene suggestions and readable interview messages](0059-project-scene-suggestions-and-interview-layout.md)
+
+- [0058: Native storyboard content in Codex Checkpoint 2](0058-native-storyboard-production-transport.md)
+
 - [0001: Generative Manim reuse](0001-generative-manim-reuse.md)
 - [0002: Typed AI planning pipeline](0002-typed-ai-planning-pipeline.md)
 - [0003: Offline specialist charters](0003-offline-specialist-charters.md)
@@ -65,3 +69,5 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 - [0052: Licence enforcement in the Tauri host, by signed offline-verifiable token](0052-licence-enforcement-in-the-host.md) - deviates from the section 7 non-goal on auth; the gate sits at agent startup, with 16 tests including a real signed fixture checked against the verify.mjs oracle.
 - [0053: ManimGX is required; the Manim CE fallback is offered, never substituted](0053-manimgx-is-required-not-preferred.md) - amends ENG-04's automatic fallback, and sharpens the open Decision 0036 without resolving it.
 - [0054: A native Intel macOS build, unsigned, beside the Windows build](0054-native-macos-x86_64-build.md) - answers OPENSPEC_MANIMGX §11 q1 (Intel) and q2 (yes); FFmpeg given a stable name; `~/.mx/runtime` on macOS; fixed Finder-launch PATH list. Decision 0036 still blocks distribution.
+- [0056: Require visual API coverage and reject executable failure stubs](0056-required-visual-api-coverage.md) - bounded reference coverage before composition; rejects unconditional failure stubs before proposal review/rendering.
+- [0057: Native desktop regressions and real ManimGX frame acceptance](0057-desktop-and-render-acceptance.md) - debug-only Tauri driver, deterministic native approval tests, current-state diagnostic display, and separate GPU video checks.

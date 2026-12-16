@@ -1,6 +1,7 @@
 """Schema-bound Codex planning through the installed Codex CLI."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -28,6 +29,7 @@ from renderer_agent.planning.engines import (
     CLAUDE_CODE_ADAPTER, CODEX_MODELS, PLANNING_MODELS, adapter_for_model, model_allowed_for_role,
 )
 from renderer_agent.planning.validation import ROOT, validate, validate_artifact_chain, validate_with_schema_file
+from renderer_agent.planning.scene_suggestions import validate_project_suggestions
 from renderer_agent.protocol import AgentError, event, failed
 
 MODEL = "gpt-6.1-sol"
@@ -35,6 +37,10 @@ ALLOWED_MODELS = CODEX_MODELS
 DEFAULT_REASONING_EFFORT = "medium"
 ALLOWED_REASONING_EFFORTS = ("low", "medium", "high")
 PLANNING_PROMPT_VERSION = "phase5-v13-project-preset"
+NATIVE_STORYBOARD_PROMPT_VERSION = "phase5-v14-native-storyboard"
+PROJECT_PLAN_PROMPT_VERSION = "phase5-v15-scene-suggestions"
+NATIVE_STORYBOARD_TRANSPORT = "production-native-storyboard-v1"
+NATIVE_STORYBOARD_SCHEMA = "planning-production-native-storyboard.schema.json"
 PINNED_MANIM_VERSION = "0.22.0"
 MAX_INTERVIEW_QUESTIONS = 6
 MAX_INTERVIEW_ROUNDS = 2
@@ -544,7 +550,29 @@ def _terminate_process_tree(process: subprocess.Popen[str]) -> None:
         process.kill(); process.wait(timeout=3)
 
 
-def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
+def _native_storyboard_eligible(params: dict[str, Any], checkpoint: str) -> bool:
+    model, _ = resolve_generation_config(params)
+    return (
+        checkpoint == "production"
+        and adapter_for_model(model) != CLAUDE_CODE_ADAPTER
+        and params.get("stageId") in (None, "storyboard")
+    )
+
+
+def native_storyboard_enabled(params: dict[str, Any], checkpoint: str) -> bool:
+    """Host-only rollback switch; freeze once per job, never forward it to a child."""
+    return _native_storyboard_eligible(params, checkpoint) and os.environ.get("EVS_CODEX_NATIVE_STORYBOARD", "1") == "1"
+
+
+def _prompt_retrieval_evidence(value: Any) -> Any:
+    # Raw chunk excerpts are retained for verification; the bounded modelContext
+    # already carries the selected excerpts, so never duplicate them in the prompt.
+    return {key: item for key, item in value.items() if key != "orderedChunks"} if isinstance(value, dict) else value
+
+
+def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str, *, native_storyboard: bool = False) -> str:
+    if native_storyboard and not _native_storyboard_eligible(params, checkpoint):
+        raise SolFailure("OUTPUT_TRANSPORT_INVALID", "Native storyboard transport is only available for Codex production storyboard output.")
     output_language = resolve_output_language(params)
     manifest = load_manifest()
     stage_order = {
@@ -577,7 +605,7 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
     engine_version = project_manim_version(params)
     payload = {
         "task": "Produce only the requested Educational Video Studio planning checkpoint. Do not generate Python or Manim code and do not use files, URLs, network, shell, or tools.",
-        "promptTemplateVersion": PLANNING_PROMPT_VERSION,
+        "promptTemplateVersion": NATIVE_STORYBOARD_PROMPT_VERSION if native_storyboard else PROJECT_PLAN_PROMPT_VERSION if plan_scope == "project" else PLANNING_PROMPT_VERSION,
         "checkpoint": checkpoint,
         "projectId": params["projectId"],
         "runId": params["runId"],
@@ -598,15 +626,22 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
         "renderSettings": params.get("renderSettings", {}),
         "currentScenes": params.get("currentScenes", []),
         "authoritativeArtifacts": params.get("currentArtifacts", []),
-        "frozenRetrievalEvidence": params.get("frozenRetrievalEvidence"),
+        "frozenRetrievalEvidence": _prompt_retrieval_evidence(params.get("frozenRetrievalEvidence")),
         "targetStage": params.get("stageId"),
         "charters": charters,
         "contentSchemas": schemas,
         "rules": [
             "Return JSON matching the supplied output schema.",
             "For each artifact, set sceneId to the scene ID only for scene-spec and null otherwise.",
-            "Encode only the artifact's content object as JSON text in contentJson; never encode an artifact envelope, metadata, or another content wrapper.",
-            "The decoded contentJson object must validate against the matching content schema supplied here.",
+            *([
+                "Return the storyboard once in the top-level storyboard field, with artifactType storyboard, sceneId null, and a real content object containing scenes. Never serialize storyboard content or put storyboard in artifacts.",
+                "Each storyboard shot must include formulaId: use an approved formula ID when applicable, otherwise null. The application removes null formulaId before canonical validation; never invent a formula ID.",
+                "The artifacts array contains only style-charter (bootstrap only) and scene-spec. Encode their content objects as JSON text in contentJson; never encode metadata or another content wrapper. For targetStage storyboard, artifacts must be empty.",
+                "Native storyboard content and decoded contentJson must validate against the matching content schemas supplied here.",
+            ] if native_storyboard else [
+                "Encode only the artifact's content object as JSON text in contentJson; never encode an artifact envelope, metadata, or another content wrapper.",
+                "The decoded contentJson object must validate against the matching content schema supplied here.",
+            ]),
             "When targetStage is set, return only that artifact stage; scene-spec may return one item per storyboard scene.",
             "Every citationIds value must resolve to allowedSources.citationId.",
             "Return source-pack content byte-for-byte equivalent as JSON to the application-owned authoritative source-pack content. Do not add, remove, summarize, rewrite, or reorder its entries.",
@@ -650,6 +685,8 @@ _PROJECT_PLAN_RULES = [
     "planScope is project: plan the educational package for the WHOLE video once. durationSeconds is the total runtime of the finished video, and request describes the entire lesson, not one scene.",
     "The curriculum must partition the whole video into ordered acts whose estimatedSeconds sum to durationSeconds within 5 percent. Size each act so that it, or a few consecutive acts, can later be produced as one 5 to 60 second scene.",
     "Assign stable symbol, notation, and citation identities once for the whole video so every later scene uses the same meaning for the same symbol.",
+    "The curriculum must also provide one ordered suggestedScenes list, not alternatives. Each scene has a stable id, concise title/objective, estimatedSeconds as an integer from 5 to 60, nonempty curriculumActs, and sourceSections. Its durations must sum EXACTLY to durationSeconds and together its curriculumActs must cover every curriculum act. Split long sections into multiple teachable scenes; combine short related sections only when the teaching sequence remains clear.",
+    "For each suggested scene, copy sourceSections only from frozenRetrievalEvidence.documentOutline.sections (all fields exactly). The outline describes the whole source but headings alone are not evidence for mathematical claims. Use supplied excerpts for claims; disclose missing details. Account for every displayed outline section either in suggestedScenes or in curriculum.omittedSections with sectionId and an honest reason. Never claim whole-document coverage when the outline is truncated. With no outline use empty sourceSections and omittedSections. Do not author sourceCoverage; the application computes it.",
     "If authoritativeArtifacts already contains earlier educational artifacts (status stale), you are REVISING that plan from the latest interview answers: keep every decision, act, symbol, and citation those answers do not change, and apply only what they ask for.",
 ]
 
@@ -707,7 +744,7 @@ def build_interview_prompt(params: dict[str, Any]) -> str:
         "targetSceneId": params.get("targetSceneId"),
         "durationSeconds": params.get("durationSeconds", 30),
         "request": params.get("prompt"),
-        "frozenRetrievalEvidence": params.get("frozenRetrievalEvidence"),
+        "frozenRetrievalEvidence": _prompt_retrieval_evidence(params.get("frozenRetrievalEvidence")),
         "approvedProjectPlan": _project_plan_digest(params) if education_reused else None,
         "currentInterview": current or None,
         "interviewRound": round_number,
@@ -965,12 +1002,30 @@ def _bind_reused_project_style(
     return limitation
 
 
-def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: str) -> dict[str, Any]:
+def materialize_checkpoint(
+    params: dict[str, Any], run: CodexRun, checkpoint: str, *, native_storyboard: bool = False,
+) -> dict[str, Any]:
     model, reasoning_effort = resolve_generation_config(params)
     proposal = run.result
     if proposal.get("checkpoint") != checkpoint:
         raise SolFailure("CHECKPOINT_MISMATCH", "Codex returned the wrong planning checkpoint.")
+    if native_storyboard:
+        if not _native_storyboard_eligible(params, checkpoint):
+            raise SolFailure("OUTPUT_TRANSPORT_INVALID", "Native storyboard transport is only available for Codex production storyboard output.")
+        validation = validate_with_schema_file(SCHEMA_ROOT / NATIVE_STORYBOARD_SCHEMA, proposal)
+        if not validation["valid"]:
+            raise SolFailure("CODEX_OUTPUT_SCHEMA", json.dumps(validation["errors"], ensure_ascii=False))
+    elif "storyboard" in proposal:
+        raise SolFailure("OUTPUT_TRANSPORT_INVALID", "Native storyboard output was not requested for this job.")
     proposed = _decode_proposed_artifacts(proposal.get("artifacts", []))
+    if native_storyboard:
+        content = copy.deepcopy(proposal["storyboard"]["content"])
+        for scene in content["scenes"]:
+            for shot in scene["shots"]:
+                if shot["formulaId"] is None:
+                    del shot["formulaId"]
+        proposed.append({"artifactType": "storyboard", "sceneId": None, "content": content})
+    prompt_version = NATIVE_STORYBOARD_PROMPT_VERSION if native_storyboard else PROJECT_PLAN_PROMPT_VERSION if params.get("planScope") == "project" else PLANNING_PROMPT_VERSION
     target = params.get("stageId")
     production_types = PRODUCTION_TYPES if params.get("styleMode", "bootstrap") == "bootstrap" else ["storyboard", "scene-spec"]
     expected = [target] if target else (EDUCATIONAL_TYPES if checkpoint == "educational" else production_types)
@@ -1029,7 +1084,17 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
             if "visualPreset" in content:
                 raise SolFailure("APPLICATION_OWNED_PRESET", "Choose the visual preset in Project plan; models cannot author preset bindings.")
             validate_visual_style_content(content, required=bool(params.get("taskId")))
-        artifact = _artifact_envelope(params, kind, content, accumulated, source_refs)
+        if kind == "curriculum" and params.get("planScope") == "project":
+            contract = _content_contract(json.loads((SCHEMA_ROOT / "curriculum.schema.json").read_text(encoding="utf-8")), "curriculum.schema.json")
+            from jsonschema import Draft202012Validator
+            errors = list(Draft202012Validator(contract).iter_errors(content))
+            if errors:
+                raise SolFailure("SCENE_SUGGESTIONS_INVALID", errors[0].message)
+            try:
+                application_limitations.extend(validate_project_suggestions(content, params))
+            except (ValueError, KeyError, TypeError) as exc:
+                raise SolFailure("SCENE_SUGGESTIONS_INVALID", str(exc)) from exc
+        artifact = _artifact_envelope(params, kind, content, accumulated, source_refs, prompt_version=prompt_version)
         accumulated.append(artifact); created.append(artifact)
     if checkpoint == "production" and (not target or target == "scene-spec"):
         storyboard = (next((item for item in created if item["artifactType"] == "storyboard"), None)
@@ -1083,7 +1148,10 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
             )
             if params.get("educationMode") == "reuse":
                 validate_curriculum_lineage(item["content"], accumulated)
-            artifact = _artifact_envelope(params, "scene-spec", item["content"], accumulated, source_refs, scene_id)
+                suggested = params.get("suggestedSceneRef")
+                if isinstance(suggested, dict) and set(item["content"].get("curriculumActs", [])) != set(suggested["curriculumActs"]):
+                    raise SolFailure("CURRICULUM_LINEAGE_INVALID", "The scene specification must teach exactly the selected suggestion's curriculum acts.")
+            artifact = _artifact_envelope(params, "scene-spec", item["content"], accumulated, source_refs, scene_id, prompt_version=prompt_version)
             created.append(artifact)
         if counts["scene-spec"] != len(scene_ids):
             raise SolFailure("SCENE_PLAN_INVALID", "Production output contains scene specifications outside the storyboard.")
@@ -1423,6 +1491,8 @@ def _artifact_envelope(
     accumulated: list[dict[str, Any]],
     source_refs: list[dict[str, Any]],
     scene_id: str | None = None,
+    *,
+    prompt_version: str = PLANNING_PROMPT_VERSION,
 ) -> dict[str, Any]:
     model, reasoning_effort = resolve_generation_config(params)
     existing = next((item for item in params.get("currentArtifacts", []) if item.get("artifactType") == kind and item.get("sceneId") == scene_id), None)
@@ -1446,7 +1516,7 @@ def _artifact_envelope(
         "producer": {
             "kind": "ai", "adapter": adapter_for_model(model), "model": model,
             "reasoningEffort": reasoning_effort,
-            "promptTemplateVersion": PLANNING_PROMPT_VERSION,
+            "promptTemplateVersion": prompt_version,
         },
         "createdAt": utc_now(),
         "contentHash": canonical_hash(content),
@@ -1527,6 +1597,7 @@ class PlanningJobManager:
         params = job.params
         checkpoint = params["checkpoint"]
         model, reasoning_effort = resolve_generation_config(params)
+        native_storyboard = native_storyboard_enabled(params, checkpoint)
         project = Path(str(params["projectPath"])).resolve()
         run_root = project / ".cache" / "planning-runs" / str(params["runId"])
         job_dir = run_root / "jobs" / job.job_id
@@ -1539,7 +1610,9 @@ class PlanningJobManager:
             if not project.is_dir() or not (project / "project.json").is_file():
                 raise SolFailure("PROJECT_NOT_FOUND", "Planning requires an open portable project.")
             job_dir.mkdir(parents=True, exist_ok=False)
-            input_hash = invocation_input_hash(params)
+            input_hash = invocation_input_hash(
+                {**params, "outputTransport": NATIVE_STORYBOARD_TRANSPORT} if native_storyboard else params
+            )
             doctor = check_engine(model)
             execution = {
                 "schemaVersion": 1, "executionId": f"execution_{uuid4().hex}", "jobId": job.job_id,
@@ -1553,6 +1626,8 @@ class PlanningJobManager:
             if checkpoint == "code" and "apiGrounding" in params:
                 # Recorded before verification so a rejected attempt still names the bundle it carried.
                 execution["apiEvidenceRefs"] = api_evidence_refs(params)
+            if native_storyboard:
+                execution["outputTransport"] = NATIVE_STORYBOARD_TRANSPORT
             write_execution(execution_path, execution)
             self._emit(event(job.request_id, "started", {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint}))
             self._emit(event(job.request_id, "stage", {
@@ -1578,7 +1653,7 @@ class PlanningJobManager:
             elif checkpoint == "interview":
                 prompt = build_interview_prompt(params)
             else:
-                prompt = build_checkpoint_prompt(params, checkpoint)
+                prompt = build_checkpoint_prompt(params, checkpoint, native_storyboard=native_storyboard)
             self._emit(event(job.request_id, "stage", {
                 "jobId": job.job_id, "kind": "planning", "runId": params["runId"],
                 "checkpoint": checkpoint, "stage": f"{checkpoint}-reasoning",
@@ -1595,6 +1670,7 @@ class PlanningJobManager:
                 "scene-code-output.gx.schema.json" if grounded_code
                 else "scene-code-output.schema.json" if checkpoint == "code"
                 else "planning-interview.schema.json" if checkpoint == "interview"
+                else NATIVE_STORYBOARD_SCHEMA if native_storyboard
                 else "planning-checkpoint-proposal.schema.json"
             )
             try:
@@ -1642,7 +1718,7 @@ class PlanningJobManager:
                 staged = materialize_interview(params, codex_run)
                 staged_path.write_text(json.dumps(staged, indent=2, ensure_ascii=False), encoding="utf-8")
             else:
-                staged = materialize_checkpoint(params, codex_run, checkpoint)
+                staged = materialize_checkpoint(params, codex_run, checkpoint, native_storyboard=native_storyboard)
                 staged_path.write_text(json.dumps(staged, indent=2, ensure_ascii=False), encoding="utf-8")
                 if any(str(item).startswith("SAFE_FRAME_NORMALIZED:") for item in staged.get("limitations", [])):
                     self._emit(event(job.request_id, "stage", {
@@ -1672,7 +1748,7 @@ class PlanningJobManager:
                     repair_summary["rejectedProposalFile"] = pre_proposal_repair.REJECTED_FILE
                 result["autoRepairAttempts"] = repair_summary["autoRepairAttempts"]
                 result["rejectedProposalAvailable"] = wrote_rejected
-            self._record_failure(execution_path, params, job, checkpoint, started, exc, repair_summary)
+            self._record_failure(execution_path, params, job, checkpoint, started, exc, repair_summary, native_storyboard=native_storyboard)
             if exc.code == "CANCELLED":
                 message = event(job.request_id, "cancelled", result)
             else:
@@ -1698,7 +1774,7 @@ class PlanningJobManager:
                 "PLANNING_ERROR",
                 f"{type(exc).__name__}: {exc}. Detailed traceback: {relative_trace}",
             )
-            self._record_failure(execution_path, params, job, checkpoint, started, failure)
+            self._record_failure(execution_path, params, job, checkpoint, started, failure, native_storyboard=native_storyboard)
             message = failed(job.request_id, AgentError(failure.code, str(failure)))
             message["result"] = {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint}
             self._emit(message)
@@ -1781,6 +1857,7 @@ class PlanningJobManager:
     def _record_failure(
         path: Path, params: dict[str, Any], job: PlanningJob, checkpoint: str, started: str, exc: SolFailure | ComposerFailure,
         repair_summary: dict[str, Any] | None = None,
+        *, native_storyboard: bool = False,
     ) -> None:
         if not path.parent.exists():
             return
@@ -1792,13 +1869,17 @@ class PlanningJobManager:
             "adapter": adapter_for_model(model), "model": model, "reasoningEffort": reasoning_effort,
             "cliVersion": str(check_engine(model).get("version") or "unknown"),
             "sessionId": params.get("sessionId"), "status": status, "startedAt": started, "completedAt": utc_now(),
-            "inputHash": invocation_input_hash(params),
+            "inputHash": invocation_input_hash(
+                {**params, "outputTransport": NATIVE_STORYBOARD_TRANSPORT} if native_storyboard else params
+            ),
             "resumeMode": "same-session" if params.get("sessionId") else "new-session",
             "retrievalEvidenceRefs": params.get("retrievalEvidenceRefs", []),
             "error": {"code": exc.code, "message": str(exc)},
         }
         if checkpoint == "code" and "apiGrounding" in params:
             payload["apiEvidenceRefs"] = api_evidence_refs(params)
+        if native_storyboard:
+            payload["outputTransport"] = NATIVE_STORYBOARD_TRANSPORT
         if repair_summary is not None:
             payload["preProposalRepair"] = repair_summary
         write_execution(path, payload)

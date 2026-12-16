@@ -1,0 +1,97 @@
+.planning-interview-card {
+  width: 100%;
+  max-width: 42rem;
+  min-width: 0;
+}
+
+/* Let the question and options use the entire chat column, below the compact topic header. */
+.planning-interview-card > div:nth-child(2),
+.planning-interview-card > div:nth-child(3) {
+  min-width: 0;
+  padding-left: 0;
+}
+
+.planning-interview-text {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  text-align: start;
+  line-height: 1.65;
+}
+
+.planning-interview-prompt {
+  color: var(--evs-fg, #ededee);
+  font-size: 13px;
+}
+
+.planning-interview-choices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 7px;
+  margin-top: 3px;
+}
+
+.planning-interview-choice {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  height: auto;
+  padding: 9px 11px;
+  border: 1px solid var(--evs-line, #232327);
+  border-radius: 7px;
+  color: var(--evs-fg, #ededee);
+  background: var(--evs-surface-2, #17171a);
+  font: inherit;
+  font-size: 12px;
+  text-align: start;
+  white-space: normal;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.planning-interview-choice:hover:not(:disabled) {
+  border-color: var(--evs-line-strong, #34343a);
+}
+
+.planning-interview-choice[aria-pressed="true"] {
+  border-color: var(--evs-accent, #2dd4bf);
+  background: var(--evs-accent-soft, rgba(45, 212, 191, 0.12));
+}
+
+.planning-interview-choice:focus-visible {
+  outline: 2px solid var(--evs-accent, #2dd4bf);
+  outline-offset: 2px;
+}
+
+.planning-interview-choice:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.planning-interview-choice-indicator {
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  margin-top: 3px;
+  border: 1px solid var(--evs-line-strong, #34343a);
+  border-radius: 50%;
+  color: var(--evs-accent-fg, #04201c);
+}
+
+.planning-interview-choice[aria-pressed="true"] .planning-interview-choice-indicator {
+  border-color: var(--evs-accent, #2dd4bf);
+  background: var(--evs-accent, #2dd4bf);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .planning-interview-choice { transition: none; }
+}

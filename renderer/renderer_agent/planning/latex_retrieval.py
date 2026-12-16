@@ -14,7 +14,7 @@ import bm25s
 
 from renderer_agent.planning.validation import validate
 
-EXTRACTOR_VERSION = "latex-safe-text-v1"
+EXTRACTOR_VERSION = "latex-safe-text-v2-outline"
 CHUNKER_VERSION = "structural-1600-160-v1"
 INDEX_VERSION = "bm25s-lucene-v1"
 MAX_CHUNK_CHARACTERS = 1600
@@ -127,6 +127,7 @@ def structural_units(text: str) -> list[Unit]:
     lines = text.splitlines()
     units: list[Unit] = []
     section_path: list[str] = []
+    section_levels: list[int] = []
     paragraph: list[tuple[int, str]] = []
 
     def flush_paragraph() -> None:
@@ -151,7 +152,10 @@ def structural_units(text: str) -> list[Unit]:
             flush_paragraph()
             level = _HEADING_LEVELS[heading.group(1)]
             title = latex_to_plain(heading.group(2)) or heading.group(2).strip()
-            section_path[:] = section_path[:level]
+            while section_levels and section_levels[-1] >= level:
+                section_levels.pop()
+                section_path.pop()
+            section_levels.append(level)
             section_path.append(title)
             units.append(Unit(tuple(section_path), line_number, line_number, line, title, ()))
             index += 1
@@ -315,7 +319,44 @@ def _load_or_build_cache(project: Path, source_checksum: str, text: str) -> tupl
     return cache_key, False, chunks, retriever
 
 
-def _context(ordered: list[dict[str, Any]]) -> str:
+def document_outline(chunks: list[dict[str, Any]], checksum: str, citation_id: str, text: str | None = None) -> dict[str, Any]:
+    """Application-owned whole-source section locators, bounded independently of BM25 hits."""
+    grouped: list[dict[str, Any]] = []
+    for chunk in chunks:
+        path = chunk["sectionPath"]
+        if not grouped or grouped[-1]["sectionPath"] != path:
+            grouped.append({"sectionPath": list(path), "startLine": chunk["startLine"], "endLine": chunk["endLine"]})
+        grouped[-1]["endLine"] = max(grouped[-1]["endLine"], chunk["endLine"])
+    if text is not None:
+        headings = []
+        stack: list[tuple[int, str]] = []
+        lines = text.splitlines()
+        for number, line in enumerate(lines, 1):
+            match = _HEADING.match(_strip_comment(line))
+            if not match:
+                continue
+            level = _HEADING_LEVELS[match.group(1)]
+            while stack and stack[-1][0] >= level:
+                stack.pop()
+            stack.append((level, latex_to_plain(match.group(2)) or match.group(2)))
+            headings.append({"sectionPath": [title for _, title in stack], "startLine": number, "endLine": len(lines)})
+        if headings:
+            for current, following in zip(headings, headings[1:]):
+                current["endLine"] = following["startLine"] - 1
+            preamble = [item for item in grouped if not item["sectionPath"] and item["startLine"] < headings[0]["startLine"]]
+            grouped = ([{**preamble[0], "endLine": headings[0]["startLine"] - 1}] if preamble else []) + headings
+    sections = []
+    size = 0
+    for item in grouped:
+        section = {"sectionId": f"section_{sha256(checksum.encode() + canonical_json(item))[:16]}", "citationId": citation_id, **item}
+        size += len(canonical_json(section))
+        if len(sections) >= 256 or size > 10_000:
+            break
+        sections.append(section)
+    return {"totalSections": len(grouped), "truncated": len(sections) != len(grouped), "sections": sections}
+
+
+def _context(ordered: list[dict[str, Any]], limit: int = MODEL_CONTEXT_CHARACTER_LIMIT) -> str:
     sections: list[str] = []
     length = 0
     for item in ordered:
@@ -327,7 +368,7 @@ def _context(ordered: list[dict[str, Any]]) -> str:
             f"hash {item['contentHash']}\n{item['excerpt']}"
         )
         added = len(block) + (2 if sections else 0)
-        if length + added > MODEL_CONTEXT_CHARACTER_LIMIT:
+        if length + added > limit:
             break
         sections.append(block)
         length += added
@@ -363,7 +404,17 @@ def prepare_latex_retrieval(params: Any) -> dict[str, Any]:
         raise LatexRetrievalFailure("QUERY_EMPTY", "The normalized scene prompt is empty.")
     query_tokens = bm25s.tokenize(query, lower=True, stopwords=None, stemmer=None, return_ids=False, show_progress=False)
     scores = retriever.get_scores(query_tokens[0])
-    ranked = sorted(((float(score), chunk) for score, chunk in zip(scores, chunks)), key=lambda item: (-item[0], item[1]["chunkId"]))[:TOP_K]
+    outline = document_outline(chunks, checksum, params["latexSource"]["citationId"], text)
+    requested = params.get("requestedSections", [])
+    known_sections = {section["sectionId"]: section for section in outline["sections"]}
+    if any(known_sections.get(section["sectionId"]) != section for section in requested):
+        raise LatexRetrievalFailure("SOURCE_SECTION_INVALID", "Requested sections differ from the approved source outline.")
+    candidates = [(float(score), chunk) for score, chunk in zip(scores, chunks) if not requested or any(
+        chunk["sectionPath"] == section["sectionPath"] and chunk["startLine"] <= section["endLine"] and chunk["endLine"] >= section["startLine"] for section in requested
+    )]
+    if requested and not candidates:
+        raise LatexRetrievalFailure("SOURCE_SECTION_EMPTY", "No source excerpts resolve to the selected curriculum sections.")
+    ranked = sorted(candidates, key=lambda item: (-item[0], item[1]["chunkId"]))[:TOP_K]
     ordered: list[dict[str, Any]] = []
     for rank, (score, chunk) in enumerate(ranked, 1):
         excerpt = chunk["plainText"]
@@ -397,16 +448,18 @@ def prepare_latex_retrieval(params: Any) -> dict[str, Any]:
             "modelContextCharacterLimit": MODEL_CONTEXT_CHARACTER_LIMIT,
         },
         "orderedChunks": ordered,
+        "documentOutline": outline,
     }
     content_hash = sha256(canonical_json(body))
     evidence = {**body, "bundleId": f"evidence_{content_hash[:24]}", "contentHash": content_hash}
+    outline_text = canonical_json(outline).decode("utf-8")
     result = {
         "schemaVersion": 1,
         "taskId": params["taskId"],
         "cacheKey": cache_key,
         "cacheHit": cache_hit,
         "evidence": evidence,
-        "modelContext": _context(ordered),
+        "modelContext": _context(ordered, MODEL_CONTEXT_CHARACTER_LIMIT - len(outline_text) - 100),
     }
     result_validation = validate("latex-retrieval-result.schema.json", result)
     if not result_validation["valid"]:

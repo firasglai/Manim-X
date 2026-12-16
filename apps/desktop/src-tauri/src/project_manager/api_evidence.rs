@@ -26,6 +26,64 @@ const MAX_OBJECTIVES: usize = 32;
 const MAX_OBJECT_TYPES: usize = 64;
 const MAX_MOTION: usize = 64;
 
+/// Application-owned API requirements from the frozen plan, independent of its prose language.
+/// These reserve reference signatures; generic lexical relevance alone is not API coverage.
+fn required_api_symbols(planning: &Value) -> Result<Vec<String>, String> {
+    let mut symbols: Vec<String> = Vec::new();
+    let mut add = |names: &[&str]| {
+        for name in names {
+            if !symbols.iter().any(|value| value.as_str() == *name) {
+                symbols.push((*name).to_owned());
+            }
+        }
+    };
+    if planning["artifacts"]["style-charter"]["content"]
+        .get("visualPreset")
+        .is_some_and(Value::is_object)
+    {
+        add(&[
+            "ImageMobject",
+            "stretch_to_fit_width",
+            "stretch_to_fit_height",
+            "set_z_index",
+            "Text",
+        ]);
+    }
+    for object in planning["artifacts"]["scene-spec"]["content"]["objects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let kind = object["kind"].as_str().unwrap_or("").to_ascii_lowercase();
+        match kind.as_str() {
+            "image" | "imagemobject" => add(&[
+                "ImageMobject",
+                "stretch_to_fit_width",
+                "stretch_to_fit_height",
+                "set_z_index",
+            ]),
+            "text" => add(&["Text"]),
+            "formula" | "mathtex" => add(&["MathTex"]),
+            "circle" => add(&["Circle"]),
+            "dot" => add(&["Dot"]),
+            "square" => add(&["Square"]),
+            "rectangle" => add(&["Rectangle"]),
+            "line" => add(&["Line"]),
+            "arrow" => add(&["Arrow"]),
+            "axes" | "graph" => add(&["Axes", "plot"]),
+            "group" | "vgroup" => add(&["Group"]),
+            _ => {}
+        }
+        if kind.contains("particle") || kind.contains("nucleus") {
+            add(&["Circle", "Group", "set_fill", "set_stroke"]);
+        }
+    }
+    if symbols.len() > 12 {
+        return Err("API_CONTEXT_INCOMPLETE: Required scene APIs exceed the 12-block context budget; simplify the scene plan.".into());
+    }
+    Ok(symbols)
+}
+
 /// What the orchestrator must do before a code checkpoint may launch its composer.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ApiPreparation {
@@ -108,6 +166,7 @@ impl ProjectManager {
             .ok_or("Scene task target is missing.")?;
         find_scene(self.document()?, scene_id)?;
         let spec = &planning_source["artifacts"]["scene-spec"]["content"];
+        let required_symbols = required_api_symbols(&planning_source)?;
         let mut objectives = Vec::new();
         for phase in spec["phases"].as_array().into_iter().flatten() {
             let name = phase["name"].as_str().unwrap_or("");
@@ -181,6 +240,7 @@ impl ProjectManager {
             "objectTypes": object_types,
             "motionResources": motion,
             "engineIdentifiers": identifiers,
+            "requiredSymbols": required_symbols,
             "operation": {"kind": kind, "text": clip(text.trim(), 8000)},
         }))
     }
@@ -517,4 +577,36 @@ fn bundle_id_valid(id: &str) -> bool {
         && id[9..]
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+#[cfg(test)]
+mod required_api_tests {
+    use super::*;
+
+    #[test]
+    fn preset_and_semantic_particle_kinds_require_language_independent_apis() {
+        let task = json!({"artifacts": {
+            "style-charter": {"content": {"visualPreset": {"id":"matter-light"}}},
+            "scene-spec": {"content": {"objects": [
+                {"kind":"image"}, {"kind":"text"}, {"kind":"editable_particle_diagram"},
+                {"kind":"particle_outline_group"}, {"kind":"formula"}
+            ]}}
+        }});
+        let required = required_api_symbols(&task).unwrap();
+        assert_eq!(
+            required,
+            vec![
+                "ImageMobject",
+                "stretch_to_fit_width",
+                "stretch_to_fit_height",
+                "set_z_index",
+                "Text",
+                "Circle",
+                "Group",
+                "set_fill",
+                "set_stroke",
+                "MathTex"
+            ]
+        );
+    }
 }

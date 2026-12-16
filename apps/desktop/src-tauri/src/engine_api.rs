@@ -298,14 +298,19 @@ pub fn verify_snapshot(
 
 /// Per-field SHA-256 of the frozen query inputs, exactly as the agent records them.
 pub fn query_input_hashes(inputs: &Value) -> Value {
-    json!({
+    let mut hashes = json!({
         "objectives": canonical_hash(&inputs["objectives"]),
         "objectTypes": canonical_hash(&inputs["objectTypes"]),
         "motionResources": canonical_hash(&inputs["motionResources"]),
         "engineIdentifiers": canonical_hash(&inputs["engineIdentifiers"]),
         "operationKind": canonical_hash(&inputs["operation"]["kind"]),
         "operationText": canonical_hash(&inputs["operation"]["text"]),
-    })
+    });
+    // Omitted on historical requests, preserving their exact frozen identity.
+    if let Some(symbols) = inputs.get("requiredSymbols") {
+        hashes["requiredSymbols"] = json!(canonical_hash(symbols));
+    }
+    hashes
 }
 
 /// Names the accepted source imports from or reaches through `manimgx`, found without

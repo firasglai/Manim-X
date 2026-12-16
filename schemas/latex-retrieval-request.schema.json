@@ -21,7 +21,16 @@
       },
       "additionalProperties": false
     },
-    "query": { "type": "string", "minLength": 1 }
+    "query": { "type": "string", "minLength": 1 },
+    "requestedSections": {
+      "type":"array", "maxItems":256,
+      "items": {"type":"object","required":["sectionId","citationId","sectionPath","startLine","endLine"],"properties":{
+        "sectionId":{"type":"string","pattern":"^section_[a-f0-9]{16}$"},
+        "citationId":{"type":"string","pattern":"^[A-Za-z0-9_-]+$"},
+        "sectionPath":{"type":"array","items":{"type":"string","minLength":1}},
+        "startLine":{"type":"integer","minimum":1},"endLine":{"type":"integer","minimum":1}
+      },"additionalProperties":false}
+    }
   },
   "additionalProperties": false
 }

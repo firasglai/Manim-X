@@ -46,6 +46,10 @@ Lucene, no stemming, no stop words; symbol-aware tokenisation (``TOKENIZER_VERSI
 scores qualify; ranking is full-precision score descending, then chunk ID; at most 12
 complete formatted blocks totalling at most 24,000 characters are selected.
 
+Requests with application-owned requiredSymbols reserve each symbol's reference
+signature before filling by BM25. The list participates in query/input hashes;
+the final subset retains true score ordering. Missing coverage fails preparation.
+
 Out of scope here and reported as wiring: the ``prepareApiRetrieval`` agent method, the
 native commit, composer prompt and proposal citations (tasks 3.4 onwards).
 """
@@ -72,6 +76,7 @@ CHUNKER_VERSION = "api-structural-1600-160-v1"
 INDEX_VERSION = "bm25s-lucene-api-v1"
 TOKENIZER_VERSION = "api-symbol-aware-v1"
 QUERY_ASSEMBLY_VERSION = "api-query-fixed-order-v1"
+REQUIRED_QUERY_VERSION = "api-query-required-symbols-v2"
 MAX_CHUNK_CHARACTERS = 1600
 OVERLAP_CHARACTERS = 160
 TOP_K = 12
@@ -417,7 +422,7 @@ def extract_engine_identifiers(source: str) -> list[str]:
 def assemble_query(inputs: dict[str, Any]) -> tuple[str, dict[str, str]]:
     """Fixed-order deterministic query plus the SHA-256 of every frozen input."""
     operation = inputs["operation"]
-    parts = [*inputs["objectives"], *inputs["objectTypes"], *inputs["motionResources"], *inputs["engineIdentifiers"], operation["text"]]
+    parts = [*inputs["objectives"], *inputs["objectTypes"], *inputs["motionResources"], *inputs["engineIdentifiers"], *inputs.get("requiredSymbols", []), operation["text"]]
     query = normalize_query(" ".join(parts))
     hashes = {
         "objectives": sha256(canonical_json(inputs["objectives"])),
@@ -427,6 +432,8 @@ def assemble_query(inputs: dict[str, Any]) -> tuple[str, dict[str, str]]:
         "operationKind": sha256(canonical_json(operation["kind"])),
         "operationText": sha256(canonical_json(operation["text"])),
     }
+    if "requiredSymbols" in inputs:
+        hashes["requiredSymbols"] = sha256(canonical_json(inputs["requiredSymbols"]))
     return query, hashes
 
 
@@ -510,33 +517,66 @@ def load_or_build_index(project: Path, snapshot: Snapshot, deadline: Callable[[]
 
 # --------------------------------------------------------------------------- selection
 
-def select_context(ranked: list[tuple[float, dict[str, Any]]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Pick at most TOP_K complete blocks whose joined text fits the context limit."""
-    selected: list[dict[str, Any]] = []
+def _documents_symbol(chunk: dict[str, Any], symbol: str) -> bool:
+    """Require the symbol's own heading AND signature, not an incidental example mention."""
+    path = chunk.get("sectionPath", chunk.get("locator", {}).get("sectionPath", []))
+    return bool(
+        path and path[-1].replace("\\", "") == symbol
+        and re.search(rf"(?m)^(?:[A-Za-z_]\w*\.)?{re.escape(symbol)}\(", chunk["excerpt"])
+    )
+
+
+def verify_required_symbols(ordered: list[dict[str, Any]], symbols: list[str]) -> None:
+    missing = [symbol for symbol in symbols if not any(_documents_symbol(chunk, symbol) for chunk in ordered)]
+    if missing:
+        raise ApiRetrievalFailure(
+            "API_CONTEXT_INCOMPLETE", "Required scene APIs are missing from the frozen context: " + ", ".join(missing),
+            {"missingSymbols": missing},
+        )
+
+
+def select_context(
+    ranked: list[tuple[float, dict[str, Any]]], required_symbols: list[str] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Reserve required reference signatures, fill by BM25, then retain true score ordering."""
+    chosen: dict[str, tuple[float, dict[str, Any]]] = {}
+    for symbol in required_symbols or []:
+        candidate = next((pair for pair in ranked if _documents_symbol(pair[1], symbol)), None)
+        if candidate is None:
+            raise ApiRetrievalFailure("API_CONTEXT_INCOMPLETE", f"The pinned API snapshot has no retrievable signature for {symbol}.", {"missingSymbols": [symbol]})
+        chosen[candidate[1]["chunkId"]] = candidate
+    used = sum(len(format_block(chunk, round(score, 8))) for score, chunk in chosen.values()) + max(0, len(chosen) - 1) * len(_BLOCK_SEPARATOR)
+    if len(chosen) > TOP_K or used > MODEL_CONTEXT_CHARACTER_LIMIT:
+        raise ApiRetrievalFailure("API_CONTEXT_INCOMPLETE", "Required API signatures exceed the bounded context budget.")
     skipped: list[dict[str, Any]] = []
-    used = 0
     for score, chunk in ranked:
-        if len(selected) >= TOP_K:
+        if len(chosen) >= TOP_K:
             break
+        if chunk["chunkId"] in chosen:
+            continue
         rounded = round(score, 8)
         if rounded <= 0:
             continue
         block = format_block(chunk, rounded)
-        added = len(block) + (len(_BLOCK_SEPARATOR) if selected else 0)
+        added = len(block) + (len(_BLOCK_SEPARATOR) if chosen else 0)
         if used + added > MODEL_CONTEXT_CHARACTER_LIMIT:
             skipped.append({"chunkId": chunk["chunkId"], "reason": "BLOCK_DOES_NOT_FIT_REMAINING_CONTEXT"})
             continue
         used += added
+        chosen[chunk["chunkId"]] = (score, chunk)
+    selected: list[dict[str, Any]] = []
+    for score, chunk in sorted(chosen.values(), key=lambda pair: (-pair[0], pair[1]["chunkId"])):
         selected.append({
             "rank": len(selected) + 1,
             "chunkId": chunk["chunkId"],
             "citationId": chunk["citationId"],
             "sourceTitle": SOURCE_TITLE,
-            "score": rounded,
+            "score": round(score, 8),
             "locator": {"sectionPath": chunk["sectionPath"], "startLine": chunk["startLine"], "endLine": chunk["endLine"]},
             "excerpt": chunk["excerpt"],
             "contentHash": chunk["contentHash"],
         })
+    verify_required_symbols(selected, required_symbols or [])
     return selected, skipped
 
 
@@ -634,7 +674,7 @@ def prepare_api_retrieval(params: Any, *, deadline_seconds: float = PREPARATION_
         ((float(score), chunk) for score, chunk in zip(scores, chunks) if float(score) > 0),
         key=lambda item: (-item[0], item[1]["chunkId"]),
     )
-    ordered, _skipped = select_context(ranked)
+    ordered, _skipped = select_context(ranked, params["queryInputs"].get("requiredSymbols"))
     if not ordered:
         raise ApiRetrievalFailure("API_CONTEXT_UNAVAILABLE", "No API documentation matched the scene with a positive score that fits the context budget.", {"positiveHits": len(ranked)})
     association = snapshot.manifest["versionAssociation"]
@@ -649,7 +689,7 @@ def prepare_api_retrieval(params: Any, *, deadline_seconds: float = PREPARATION_
         },
         "query": query,
         "queryHash": sha256(query),
-        "queryAssemblyVersion": QUERY_ASSEMBLY_VERSION,
+        "queryAssemblyVersion": REQUIRED_QUERY_VERSION if "requiredSymbols" in params["queryInputs"] else QUERY_ASSEMBLY_VERSION,
         "inputHashes": input_hashes,
         "toolVersions": {"extractor": PARSER_VERSION, "chunker": CHUNKER_VERSION, "index": INDEX_VERSION, "tokenizer": TOKENIZER_VERSION, "bm25s": bm25s.__version__},
         "settings": {
