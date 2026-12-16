@@ -2333,3 +2333,13 @@ Scope: PRD sections 17.3/17.4; release verification for FR-001, FR-002, FR-005 a
 - Release preparation committed/pushed as e814c66c7e69038ce3724525e9a208fc51b99f31; annotated v1.1.6 points to that same commit. The working tree was clean after the push.
 - Release run https://github.com/firasglai/Manim-X/actions/runs/48631395479 failed before either platform executed any steps (both step arrays empty); draft publication was skipped. Both check-run annotations say the job was not started because recent account payments failed or the spending limit needs increasing. This is an account-level Actions block, not a tested rejection of the Homebrew fix. No DMG or other v1.1.6 installer was produced.
 - Next action requires the account owner to resolve GitHub Billing & Licensing / Actions budget or payment status. Rerun the existing v1.1.6 workflow after that; no tag rewrite or new version is needed. No account billing setting was changed. Native Homebrew verification and client acceptance remain pending.
+
+## 2026-12-10 - Publish v1.1.6 installers after making the source repo public
+
+Scope: PRD sections 17.3/17.4; release verification for FR-001, FR-002, FR-005 and FR-094. Operational release only; no version bump and no application code change. Decision 0055 remains the authorization for this tag.
+
+- Source repository firasglai/Manim-X is PUBLIC. Reran the existing failed v1.1.6 Release workflow (run 48631395479) without rewriting the tag. Windows (x64) and macOS (x64 / macos-15-intel) build jobs both succeeded; Homebrew prerequisite, checks, Tauri bundle, and artifact upload completed on Intel macOS.
+- Softprops publish to firasglai/Manim-X-releases failed with `Bad credentials` for secret RELEASE_REPO_TOKEN (present but rejected). Build artifacts remained available from the Actions run.
+- Manually published https://github.com/firasglai/Manim-X-releases/releases/tag/v1.1.6 from the authenticated gh CLI using the run artifacts: DMG, app.tar.gz (+sig), Windows setup exe/msi (+sigs), and latest.json. No version bump.
+- Client macOS DMG: https://github.com/firasglai/Manim-X-releases/releases/download/v1.1.6/Educational.Video.Studio_1.1.6_x64.dmg
+- Follow-up: refresh RELEASE_REPO_TOKEN so the next tag publish can write to Manim-X-releases automatically. Native installed-app acceptance on the client Intel Mac remains pending.
