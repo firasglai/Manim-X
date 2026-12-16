@@ -97,6 +97,11 @@ export interface ProposalEngineIdentity { engineId:"manimgx"; engineVersion:stri
 export interface VisualFocusTimestamp { timestampMs: number; }
 export interface StartSceneTaskRequest { operation: SceneTaskOperation; prompt: string; durationSeconds?: number; targetSceneId?: string; videoCategory: VideoCategory; outputLanguage: OutputLanguage; model: AiModel; compositionModel?: AiModel; reasoningEffort: ReasoningEffort; latexSourceRef?: ApprovedLatexSourceRef; visualFocusTimestampsMs?: number[]; planMode?: boolean; /** Plan the whole video once (Decision 0035); durationSeconds is then the total runtime. */ projectPlan?: boolean; }
 export interface PlanningArtifact { artifactId: string; artifactType: string; taskId?: string; revision: number; status: string; content: Record<string, unknown>; contentHash: string; [key: string]: unknown; }
+export interface SuggestedSourceSection { sectionId:string; citationId:string; sectionPath:string[]; startLine:number; endLine:number; }
+export interface SuggestedScene { id:string; title:string; objective:string; estimatedSeconds:number; curriculumActs:number[]; sourceSections:SuggestedSourceSection[]; }
+export interface StartSuggestedSceneRequest { curriculumArtifactId:string; curriculumRevision:number; curriculumContentHash:string; suggestionId:string; }
+export interface SuggestedSceneRef extends StartSuggestedSceneRequest { curriculumActs:number[]; }
+export interface SceneTask { suggestedSceneRef?:SuggestedSceneRef; }
 /**
  * v1 is historical/CE and carries no API provenance. v2 is the grounded ManimGX branch and always
  * carries `engineIdentity`, one `apiEvidenceRefs` bundle and nonempty `apiCitations` (schemas/scene-code-proposal.schema.json).

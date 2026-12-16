@@ -82,6 +82,15 @@ jobs:
       - name: Rust tests
         working-directory: apps/desktop/src-tauri
         run: cargo test
+      - name: Real Tauri desktop regression (fixture prerequisites)
+        run: pnpm test:desktop
+      - name: Preserve desktop failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-regression-windows
+          path: .artifacts/desktop/
+          if-no-files-found: ignore
 
   # Native Intel, matching the client's MacBook and the only macOS target this
   # build supports (Decision 0054). `macos-15-intel` is GitHub's x86_64 macOS
@@ -147,6 +156,15 @@ jobs:
       - name: Rust tests
         working-directory: apps/desktop/src-tauri
         run: cargo test
+      - name: Real Tauri desktop regression (fixture prerequisites)
+        run: pnpm test:desktop
+      - name: Preserve desktop failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-regression-macos
+          path: .artifacts/desktop/
+          if-no-files-found: ignore
       # The pinned Intel uv must still download, verify and run on Intel macOS.
       - name: Fetch the bundled uv
         run: bash scripts/fetch-uv.sh

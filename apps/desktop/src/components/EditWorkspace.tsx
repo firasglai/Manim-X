@@ -2,15 +2,18 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { describeFailureEvidence } from "../state/failureEvidence";
 import { shortcutLabel } from "../lib/platform";
 import { open } from "@tauri-apps/plugin-dialog";
-import { BrainCircuit, Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Code2, Crosshair, FileText, History, LoaderCircle, MessageCircleQuestion, PanelLeftOpen, PanelRightClose, PanelRightOpen, Plus, RotateCcw, SlidersHorizontal, Square, Timer, Wand2, X, Gauge } from "lucide-react";
+import { BrainCircuit, Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Code2, Crosshair, FileText, History, LoaderCircle, PanelLeftOpen, PanelRightClose, PanelRightOpen, Plus, RotateCcw, SlidersHorizontal, Square, Timer, Wand2, X, Gauge } from "lucide-react";
 import { ROLE_MODELS, engineOfModel, modelLabel as catalogModelLabel, modelShortLabel as catalogModelShort } from "../settings/modelCatalog";
-import { MAX_MANUAL_FIX_ATTEMPTS, type AiModel, type ApprovedLatexSourceRef, type LatexAttachmentInspection, type OutputLanguage, type PlanningInterview, type PlanningInterviewTopic, type ReasoningEffort, type RejectedSceneCode, type RetrievalEvidence, type SceneTask, type StartSceneTaskRequest } from "../types/agent";
+import { MAX_MANUAL_FIX_ATTEMPTS, type AiModel, type ApprovedLatexSourceRef, type LatexAttachmentInspection, type OutputLanguage, type PlanningInterviewTopic, type ReasoningEffort, type RejectedSceneCode, type RetrievalEvidence, type SceneTask, type StartSceneTaskRequest, type StartSuggestedSceneRequest } from "../types/agent";
 import type { SceneSummary } from "../state/studioStore";
-import type { ProjectSoundtrack, SceneRecord, VideoCategory } from "../types/project";
+import type { EducationPackageRef, ProjectSoundtrack, SceneRecord, VideoCategory } from "../types/project";
 import { CoverageRing } from "./CoverageRing";
 import { EducationalReviewCard, ProductionReviewCard } from "./PlanReviewCards";
 import { PlanningArtifactDetails } from "./PlanningArtifactDetails";
 import { ProjectPresetPicker } from "./ProjectPresetPicker";
+import { ProjectSceneSuggestions } from "./ProjectSceneSuggestions";
+import { InterviewQuestionCard, InterviewTranscript } from "./PlanningInterview";
+import { isSuggestedScenePrompt, SuggestedScenePrompt, suggestedScenePromptLabel } from "./SuggestedScenePrompt";
 import type { FixWithAiPayload } from "./RejectedCodeView";
 import { summarizeIssues } from "../state/rejectedIssues";
 import { Badge } from "@/components/ui/badge";
@@ -27,24 +30,6 @@ const durations = [5, 10, 15, 30, 45, 60] as const;
 const projectDurations = [{seconds:30,label:"30s"},{seconds:60,label:"1 min"},{seconds:120,label:"2 min"},{seconds:180,label:"3 min"},{seconds:300,label:"5 min"},{seconds:600,label:"10 min"}] as const;
 const educationalArtifacts = ["intent-brief","source-pack","knowledge-map","curriculum","math-dossier"];
 const productionArtifacts = ["style-charter","storyboard","scene-spec"];
-const interviewTopicLabel: Record<PlanningInterviewTopic, string> = { intent:"Intent", phases:"Phases", areas:"Areas", "motion-lifecycle":"Motion" };
-function InterviewTranscript({ interview }: { interview?: PlanningInterview | null }) {
-  if (!interview) return null;
-  const knownIds = new Set(interview.questions.map((question) => question.id));
-  return <>
-    {interview.questions.map((question) => {
-      const answer = interview.answers.find((item) => item.questionId === question.id);
-      if (!answer) return null;
-      return <Fragment key={question.id}>
-        <ChatMessage role="assistant" label={interviewTopicLabel[question.topic]}><p>{question.prompt}</p></ChatMessage>
-        <ChatMessage role="user"><p>{answer.text}</p></ChatMessage>
-      </Fragment>;
-    })}
-    {interview.answers.filter((answer) => !knownIds.has(answer.questionId)).map((answer) => (
-      <ChatMessage role="user" key={`${answer.questionId}-${answer.createdAt}`}><p>{answer.text}</p></ChatMessage>
-    ))}
-  </>;
-}
 const activityLabels: Partial<Record<SceneTask["status"], string>> = {
   preparingSources:"Preparing the approved LaTeX source",
   planningInterview:"Asking how the scene should teach and move",
@@ -88,12 +73,18 @@ interface Props {
   onApproveEducational: (taskId: string) => Promise<void>; onApproveProduction: (taskId: string) => Promise<void>;
   onAccept: (taskId: string) => Promise<void>; onReject: (taskId: string) => Promise<void>; onRepair: (taskId: string) => Promise<void>;
   onRetryRender: (taskId: string) => Promise<void>;
+  /** Production approved, composition/commit failed before code review — restart Manim generation. */
+  onRetryCodeGeneration?: (taskId: string) => Promise<void>;
   /** Evidence of rejected code for the shown scene's latest failed task (Decision 0050). Only its IDs are ever sent back. */
   rejectedCode?: RejectedSceneCode | null;
   /** Manual "Fix with AI" in this chat: IDs plus an optional note, never source. */
   onFixRejected?: (payload: FixWithAiPayload, note?: string) => Promise<void>;
   projectRootPath?:string|null; soundtrack?: ProjectSoundtrack | null; projectScenes?: SceneRecord[];
   /** Decision 0035: the chat plans the whole video once instead of one scene. */ projectPlanMode?: boolean; hasProjectPlan?: boolean; onOpenProjectPlan?: () => void;
+  sceneTasks?: SceneTask[];
+  activeEducationPackage?: EducationPackageRef | null;
+  onBuildSuggestedScene?: (request: StartSuggestedSceneRequest) => Promise<void>;
+  onOpenSuggestedScene?: (taskId: string) => void;
   onRegenerate: (taskId: string, from: string) => Promise<void>; onCancelPlanning: () => Promise<void>; onCancelRender: () => Promise<void>;
 }
 
@@ -183,7 +174,9 @@ export function EditWorkspace(props: Props) {
   const proposal = task?.latestProposal;
   const repairEligible = Boolean(task?.status === "failed" && proposal?.status === "accepted" && task.lastRenderFailure && repairableCategories.has(task.lastRenderFailure.category) && task.repairAttempts < 2);
   const renderRetryEligible = Boolean(task?.status === "failed" && proposal?.status === "accepted" && task.lastRenderFailure);
-  const stale = task?.diagnostics.some((item) => item.code === "STALE_DEPENDENCY_CHAIN");
+  const codeGenerationRetryEligible = Boolean(task?.status === "failed" && task.approvalGates.production === "approved" && !task.lastRenderFailure && proposal?.status !== "needs_review" && proposal?.status !== "accepted" && props.onRetryCodeGeneration);
+  const checkpointCommitFailure = task?.diagnostics.slice().reverse().find((item) => item.code === "CHECKPOINT_COMMIT_FAILED");
+  const stale = Object.values(task?.artifacts ?? {}).some((artifact) => artifact.status === "stale");
   const failedPlanning = Boolean(task?.status === "failed" && task.approvalGates.production !== "approved" && !task.lastRenderFailure && task.diagnostics.length > 0);
   const showDiagnostics = Boolean(task && (stale || failedPlanning || (task.status !== "completed" && task.diagnostics.length > 0)));
   const retryPlanningFrom = task?.approvalGates.educational === "approved" ? task.styleMode === "reuse" ? "storyboard" : "style-charter" : "intent-brief";
@@ -277,7 +270,16 @@ export function EditWorkspace(props: Props) {
         onSelect={id=>props.onSelectProjectPreset ? props.onSelectProjectPreset(task.taskId,id) : Promise.reject(new Error("Project preset selection is unavailable."))}
         onApply={()=>props.onApplyProjectPreset ? props.onApplyProjectPreset(task.taskId) : Promise.reject(new Error("Project style activation is unavailable."))}/>}
       {priorSceneTasks.map((historyTask) => <div className="task-cards scene-task-history" key={historyTask.taskId}>
-        <ChatMessage role="user" label={historyTask.operation === "create" ? "Create" : "Modify"} meta={Boolean(historyTask.visualFocus?.length) && historyTask.visualFocus!.map((focus)=><Badge variant="neutral" key={focus.timestampMs}><Crosshair size={11}/>{timestampLabel(focus.timestampMs)}</Badge>)}><p>{historyTask.prompt}</p></ChatMessage>
+        <ChatMessage
+          role="user"
+          className={isSuggestedScenePrompt(historyTask.prompt, historyTask.suggestedSceneRef) ? "w-full max-w-[min(100%,42rem)]" : undefined}
+          label={isSuggestedScenePrompt(historyTask.prompt, historyTask.suggestedSceneRef)
+            ? suggestedScenePromptLabel(historyTask)
+            : historyTask.operation === "create" ? "Create" : "Modify"}
+          meta={Boolean(historyTask.visualFocus?.length) && historyTask.visualFocus!.map((focus)=><Badge variant="neutral" key={focus.timestampMs}><Crosshair size={11}/>{timestampLabel(focus.timestampMs)}</Badge>)}
+        >{isSuggestedScenePrompt(historyTask.prompt, historyTask.suggestedSceneRef)
+          ? <SuggestedScenePrompt prompt={historyTask.prompt} suggestedSceneRef={historyTask.suggestedSceneRef} />
+          : <p>{historyTask.prompt}</p>}</ChatMessage>
         <InterviewTranscript interview={historyTask.interview} />
         <StatusCard tone="info" icon={<History size={13}/>} title={historyTask.workflowMode === "code-follow-up" ? "Code-only modification" : "Initial approved planning"} trailing={<Badge variant="neutral" dot>{historyTask.status}</Badge>}>
           {historyTask.workflowMode === "code-follow-up" ? <p>{historyTask.latestProposal?.summary ?? "The reviewed Manim update remains in this scene conversation."}</p> : <><p>The educational and visual plan remains immutable and available for inspection.</p><PlanningArtifactDetails task={historyTask} artifactTypes={[...educationalArtifacts,...productionArtifacts]} label="preserved initial plan"/></>}
@@ -290,7 +292,16 @@ export function EditWorkspace(props: Props) {
         <div>{suggestedPrompts.slice(suggestionPage * suggestionPageSize, suggestionPage * suggestionPageSize + suggestionPageSize).map((suggestion) => <button type="button" key={suggestion} onClick={() => setPrompt(suggestion)}>{suggestion}</button>)}</div>
       </div>}
       {task && <div className="task-cards">
-        <ChatMessage role="user" label={`${isProjectPlanTask ? "Project plan" : task.operation === "create" ? "Create" : "Modify"} · ${task.videoCategory ?? "General"} · ${task.outputLanguage ?? "English"}`} meta={<><Badge variant="neutral">{task.model ?? "legacy model"} / {task.reasoningEffort ?? "effort not recorded"}</Badge>{targetScene && <Badge variant="accent">@{targetScene.title}</Badge>}{task.visualFocus?.map((focus)=><Badge variant="neutral" key={focus.timestampMs}><Crosshair size={11}/>{timestampLabel(focus.timestampMs)}</Badge>)}{task.sourceRefs?.map((source)=><Badge variant="neutral" key={source.sourceId}><FileText size={11}/>{source.title} / {source.lineCount} lines</Badge>)}</>}><p>{task.prompt}</p></ChatMessage>
+        <ChatMessage
+          role="user"
+          className={isSuggestedScenePrompt(task.prompt, task.suggestedSceneRef) ? "w-full max-w-[min(100%,42rem)]" : undefined}
+          label={isSuggestedScenePrompt(task.prompt, task.suggestedSceneRef)
+            ? suggestedScenePromptLabel(task, { projectPlan: isProjectPlanTask })
+            : `${isProjectPlanTask ? "Project plan" : task.operation === "create" ? "Create" : "Modify"} · ${task.videoCategory ?? "General"} · ${task.outputLanguage ?? "English"}`}
+          meta={<><Badge variant="neutral">{task.model ?? "legacy model"} / {task.reasoningEffort ?? "effort not recorded"}</Badge>{targetScene && <Badge variant="accent">@{targetScene.title}</Badge>}{task.visualFocus?.map((focus)=><Badge variant="neutral" key={focus.timestampMs}><Crosshair size={11}/>{timestampLabel(focus.timestampMs)}</Badge>)}{task.sourceRefs?.map((source)=><Badge variant="neutral" key={source.sourceId}><FileText size={11}/>{source.title} / {source.lineCount} lines</Badge>)}</>}
+        >{isSuggestedScenePrompt(task.prompt, task.suggestedSceneRef)
+          ? <SuggestedScenePrompt prompt={task.prompt} suggestedSceneRef={task.suggestedSceneRef} />
+          : <p>{task.prompt}</p>}</ChatMessage>
         <InterviewTranscript interview={{
           schemaVersion: 1,
           round: task.interview?.round ?? 1,
@@ -323,11 +334,14 @@ export function EditWorkspace(props: Props) {
           {planningActive && <Button size="sm" className="w-fit" onClick={() => void run(props.onCancelPlanning)}><Square size={12}/> Stop generation</Button>}
           {renderingActive && <Button size="sm" className="w-fit" onClick={() => void run(props.onCancelRender)}><Square size={12}/> Cancel preview render</Button>}
         </ChatMessage>}
-        {currentInterviewQuestion && <StatusCard tone="info" icon={<MessageCircleQuestion size={13}/>} title={interviewTopicLabel[currentInterviewQuestion.topic]} className="w-full max-w-[560px]"
-          actions={<Button variant="default" disabled={!interviewAnswerText} onClick={() => void commitInterviewAnswer(interviewAnswerText)}>Submit answer</Button>}>
-          <p className="text-[13px] text-foreground">{currentInterviewQuestion.prompt}</p>
-          {Boolean(currentInterviewQuestion.choices?.length) && <div className="flex flex-wrap gap-1.5" role="group" aria-label="Answer choices">{currentInterviewQuestion.choices!.map((choice) => <Button key={choice} variant={selectedChoice === choice ? "default" : "secondary"} className="h-auto min-h-7 whitespace-normal py-1 text-left" aria-pressed={selectedChoice === choice} onClick={() => setSelectedChoice(choice)}>{choice}</Button>)}</div>}
-        </StatusCard>}
+        {currentInterviewQuestion && <InterviewQuestionCard
+          question={currentInterviewQuestion}
+          selectedChoice={selectedChoice}
+          onSelectChoice={setSelectedChoice}
+          canSubmit={Boolean(interviewAnswerText)}
+          disabled={Boolean(props.runningTaskId)}
+          onSubmit={() => void commitInterviewAnswer(interviewAnswerText)}
+        />}
         {reusedEducation && <StatusCard tone="ok" icon={<Check size={13}/>} title="Project educational plan" trailing={<Badge variant="ok" dot>Reused</Badge>}><p>This scene reuses the approved project plan; only its visual production is reviewed here.</p><PlanningArtifactDetails task={task} artifactTypes={educationalArtifacts} label="project educational plan"/></StatusCard>}
         {intent && !reusedEducation && <EducationalReviewCard
           task={task}
@@ -340,6 +354,14 @@ export function EditWorkspace(props: Props) {
           onApprove={() => void run(() => props.onApproveEducational(task.taskId))}
         />}
         {isProjectPlanTask && task.status === "completed" && <StatusCard tone="ok" icon={<Check size={13}/>} title="Project plan active" trailing={<Badge variant="ok" dot>Approved</Badge>}><p>Scenes you create from now on skip the educational review and start at their own production review. Chat below to change the plan at any time: the update becomes a new revision once you approve it, and scenes already planned keep the revision they were approved against.</p></StatusCard>}
+        {isProjectPlanTask && <ProjectSceneSuggestions
+          task={task}
+          sceneTasks={props.sceneTasks ?? []}
+          activeEducationPackage={props.activeEducationPackage}
+          busy={Boolean(props.runningTaskId)}
+          onBuild={props.onBuildSuggestedScene}
+          onOpenTask={props.onOpenSuggestedScene}
+        />}
         {storyboard && <ProductionReviewCard
           task={task}
           storyboard={storyboard as Record<string, unknown>}
@@ -354,10 +376,10 @@ export function EditWorkspace(props: Props) {
         {proposal && <StatusCard tone="info" icon={<Code2 size={13}/>} title={`Manim proposal / attempt ${proposal.attempt}`} trailing={<Badge variant="neutral" dot>{proposal.status}</Badge>}
           actions={task.status === "waitingCodeReview" ? <><Button variant="default" disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onAccept(task.taskId))}><Check size={13}/> Accept &amp; render</Button><Button disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onReject(task.taskId))}><X size={13}/> Reject</Button></> : undefined}><p>{proposal.summary}</p></StatusCard>}
         {(task.status === "completed" || task.status === "failed" || task.status === "cancelled" || task.status === "rejected") && <StatusCard tone={task.status === "completed" ? "ok" : task.status === "failed" ? "danger" : "neutral"} icon={task.status === "completed" ? <Check size={13}/> : <CircleAlert size={13}/>} title="Task result" trailing={<Badge variant={task.status === "completed" ? "ok" : task.status === "failed" ? "danger" : "neutral"} dot>{task.status}</Badge>}
-          actions={(repairEligible || renderRetryEligible || fixPayload) ? <>{fixPayload && <Button variant="default" onClick={() => void fixRejected()}><Wand2 size={13}/> Fix with AI ({fixesLeft} left)</Button>}{repairEligible && <Button onClick={() => void run(() => props.onRepair(task.taskId))}><RotateCcw size={13}/> Repair ({2 - task.repairAttempts} left)</Button>}{renderRetryEligible && <Button onClick={() => void run(() => props.onRetryRender(task.taskId))}><RotateCcw size={13}/> Retry preview render</Button>}</> : undefined}><p>{task.status === "completed" ? "Playable preview is ready." : task.status === "rejected" ? "Proposal rejected; accepted source was preserved." : task.lastRenderFailure?.message ?? `Task ${task.status}.`}</p>{fixEvidence && fixTarget && !task.lastRenderFailure && <p><b className="font-medium text-foreground">Rejected before rendering:</b> {fixSummary}</p>}{fixEvidence && fixesLeft === 0 && <p>AI fix limit reached ({MAX_MANUAL_FIX_ATTEMPTS} of {MAX_MANUAL_FIX_ATTEMPTS}). Edit the code yourself or start a new request.</p>}{task.status === "failed" && task.lastRenderFailure && !repairEligible && <p>This failure is diagnostic-only; retry the accepted source after resolving its environment or renderer cause.</p>}{task.lastRenderFailure?.evidence && <p><b className="font-medium text-foreground">Failure phase:</b> {describeFailureEvidence(task.lastRenderFailure.evidence)}</p>}</StatusCard>}
-        {(stale || showDiagnostics) && <StatusCard tone={stale ? "warn" : "danger"} icon={<CircleAlert size={13}/>} title={stale ? "The intent changed, so Sources through Math dossier must be refreshed." : failedPlanning ? "Planning output was rejected before Manim ran." : "Diagnostics"}
-          actions={(stale || failedPlanning) ? <>{stale && <Button disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onRegenerate(task.taskId,"source-pack"))}>Regenerate affected planning</Button>}{failedPlanning && <Button disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onRegenerate(task.taskId,retryPlanningFrom))}><RotateCcw size={13}/> {retryPlanningFrom === "intent-brief" ? "Retry educational planning" : "Retry visual planning"}</Button>}</> : undefined}>
-          <details><summary className="cursor-pointer text-[12px] text-muted hover:text-foreground">Technical diagnostics</summary>{task.diagnostics.map((item,index) => <pre className="mt-1.5 overflow-auto whitespace-pre-wrap rounded-md border border-solid border-line bg-background/60 p-2 font-mono text-[11px] text-muted" key={`${item.createdAt}-${index}`}>{item.code}: {item.message}</pre>)}</details></StatusCard>}
+          actions={(repairEligible || renderRetryEligible || codeGenerationRetryEligible || fixPayload) ? <>{fixPayload && <Button variant="default" onClick={() => void fixRejected()}><Wand2 size={13}/> Fix with AI ({fixesLeft} left)</Button>}{codeGenerationRetryEligible && <Button variant="default" disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onRetryCodeGeneration!(task.taskId))}><RotateCcw size={13}/> Retry code generation</Button>}{repairEligible && <Button onClick={() => void run(() => props.onRepair(task.taskId))}><RotateCcw size={13}/> Repair ({2 - task.repairAttempts} left)</Button>}{renderRetryEligible && <Button onClick={() => void run(() => props.onRetryRender(task.taskId))}><RotateCcw size={13}/> Retry preview render</Button>}</> : undefined}><p>{task.status === "completed" ? "Playable preview is ready." : task.status === "rejected" ? "Proposal rejected; accepted source was preserved." : checkpointCommitFailure ? `Code generation failed after production approval: ${checkpointCommitFailure.message}` : task.lastRenderFailure?.message ?? `Task ${task.status}.`}</p>{codeGenerationRetryEligible && <p>The approved production plan is intact. Retry composition to produce a reviewable Manim proposal.</p>}{fixEvidence && fixTarget && !task.lastRenderFailure && <p><b className="font-medium text-foreground">Rejected before rendering:</b> {fixSummary}</p>}{fixEvidence && fixesLeft === 0 && <p>AI fix limit reached ({MAX_MANUAL_FIX_ATTEMPTS} of {MAX_MANUAL_FIX_ATTEMPTS}). Edit the code yourself or start a new request.</p>}{task.status === "failed" && task.lastRenderFailure && !repairEligible && <p>This failure is diagnostic-only; retry the accepted source after resolving its environment or renderer cause.</p>}{task.lastRenderFailure?.evidence && <p><b className="font-medium text-foreground">Failure phase:</b> {describeFailureEvidence(task.lastRenderFailure.evidence)}</p>}</StatusCard>}
+        {(stale || showDiagnostics) && <StatusCard tone={stale ? "warn" : task.status === "failed" ? "danger" : "info"} icon={<CircleAlert size={13}/>} title={stale ? "Some planning artifacts are stale and must be refreshed." : failedPlanning ? "Planning output was rejected before Manim ran." : codeGenerationRetryEligible ? "Code generation failed after the production plan was approved." : task.status === "failed" ? "Diagnostics" : "Previous attempt diagnostics"}
+          actions={(stale || failedPlanning || codeGenerationRetryEligible) ? <>{stale && <Button disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onRegenerate(task.taskId,"source-pack"))}>Regenerate affected planning</Button>}{failedPlanning && <Button disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onRegenerate(task.taskId,retryPlanningFrom))}><RotateCcw size={13}/> {retryPlanningFrom === "intent-brief" ? "Retry educational planning" : "Retry visual planning"}</Button>}{codeGenerationRetryEligible && <Button disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onRetryCodeGeneration!(task.taskId))}><RotateCcw size={13}/> Retry code generation</Button>}</> : undefined}>
+          <details open={Boolean(checkpointCommitFailure)}><summary className="cursor-pointer text-[12px] text-muted hover:text-foreground">Technical diagnostics</summary>{task.diagnostics.map((item,index) => <pre className="mt-1.5 overflow-auto whitespace-pre-wrap rounded-md border border-solid border-line bg-background/60 p-2 font-mono text-[11px] text-muted" key={`${item.createdAt}-${index}`}>{item.code}: {item.message}</pre>)}</details></StatusCard>}
       </div>}
     </div>
     {composerVisible && <Composer className="evs-portal" data-evs-theme="dark">

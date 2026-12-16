@@ -515,6 +515,14 @@ describe("project AI chat", () => {
 describe("project-wide educational plan (Decision 0035)", () => {
   const preset = {id:"fractions-dark" as const,name:"Dark grid",version:"1.0.0",manifestHash:"a".repeat(64),backgroundPath:"assets/images/presets/fractions-dark/background.png",backgroundHash:"b".repeat(64),renderRecipe:{},generationRules:"Keep this style"};
 
+  it("keeps retry diagnostics as history after current artifacts were refreshed", () => {
+    const refreshed:SceneTask={...task,workflowMode:"project-education",diagnostics:[{code:"STALE_DEPENDENCY_CHAIN",message:"Historical retry",createdAt:"2026-12-15T00:00:00Z"}]};
+    render(<EditWorkspace {...baseProps} activeTask={refreshed}/>);
+    expect(screen.getByText("Previous attempt diagnostics")).toBeInTheDocument();
+    expect(screen.queryByText(/must be refreshed/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Regenerate affected planning"})).not.toBeInTheDocument();
+  });
+
   it("asks for one project preset before approval and only displays inheritance in scene chats", async () => {
     const onSelect=vi.fn(async()=>{});
     const projectTask:SceneTask={...task,workflowMode:"project-education",presetSelectionRequired:true};
@@ -602,5 +610,53 @@ describe("project-wide educational plan (Decision 0035)", () => {
     expect(open).toHaveBeenCalled();
     expect(screen.getByText("Approved - scenes reuse it")).toBeInTheDocument();
     expect(screen.queryByTitle("Explain derivatives")).not.toBeInTheDocument();
+  });
+
+  it("keeps a long multiline interview choice intact through chat selection and submission", async () => {
+    const question = "Quelle relation faut-il montrer en premier ?\n\nConservez les équations et expliquez le changement progressivement, avec un temps de lecture suffisant.";
+    const choice = "Commencer par l’intuition géométrique et une situation concrète avant de présenter la formule.\n\nPuis relier chaque symbole au dessin et terminer par un exemple entièrement expliqué.";
+    const waiting: SceneTask = {
+      ...task, status: "waitingInterview",
+      interview: {schemaVersion:1, round:1, status:"waiting_user", questions:[{id:"long_question", topic:"intent", prompt:question, choices:[choice,"Aller directement à la formule."]}], answers:[]},
+    };
+    const answer = vi.fn(async () => {});
+    render(<EditWorkspace {...baseProps} activeTask={waiting} onAnswerInterview={answer}/>);
+    expect(document.querySelector(".planning-interview-prompt")?.textContent).toBe(question);
+    expect(screen.getByRole("button", {name:"Submit answer"})).toBeDisabled();
+    const option = screen.getByRole("button", {name:choice.replace(/\s+/g, " ")});
+    fireEvent.click(option);
+    expect(option).toHaveAttribute("aria-pressed", "true");
+    expect(answer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", {name:"Submit answer"}));
+    await waitFor(() => expect(answer).toHaveBeenCalledWith("task_1", choice, "long_question"));
+    expect(document.querySelector(".planning-interview-prompt")).not.toBeInTheDocument();
+    expect(Array.from(document.querySelectorAll(".planning-interview-text")).some(node => node.textContent === choice)).toBe(true);
+  });
+
+  it("builds an approved project suggestion by identifiers and reopens its linked scene chat", async () => {
+    const curriculum = {
+      artifactId:"curriculum_suggestions", artifactType:"curriculum", revision:2,
+      status:"needs_review", contentHash:"d".repeat(64),
+      content:{acts:[],throughLine:"Explain the source in order.",suggestedScenes:[{
+        id:"suggestion_intro",title:"Understand the first definition",objective:"Connect the definition to a concrete example.",
+        estimatedSeconds:30,curriculumActs:[1],sourceSections:[],
+      }]},
+    };
+    const projectTask:SceneTask = {...task,workflowMode:"project-education",artifacts:{curriculum}};
+    const build = vi.fn(async () => {});
+    const openChat = vi.fn();
+    const view = render(<EditWorkspace {...baseProps} projectPlanMode activeTask={projectTask} onBuildSuggestedScene={build} onOpenSuggestedScene={openChat}/>);
+    expect(screen.getByRole("button",{name:"Build scene 1: Understand the first definition"})).toBeDisabled();
+    const approved:SceneTask = {...projectTask,status:"completed",approvalGates:{educational:"approved",production:"pending"},artifacts:{curriculum:{...curriculum,status:"approved"}}};
+    const activeEducationPackage = {taskId:approved.taskId,artifacts:[{artifactId:curriculum.artifactId,revision:2,contentHash:curriculum.contentHash}]};
+    view.rerender(<EditWorkspace {...baseProps} projectPlanMode activeTask={approved} activeEducationPackage={activeEducationPackage} sceneTasks={[]} onBuildSuggestedScene={build} onOpenSuggestedScene={openChat}/>);
+    fireEvent.click(screen.getByRole("button",{name:"Build scene 1: Understand the first definition"}));
+    const identifiers = {curriculumArtifactId:curriculum.artifactId,curriculumRevision:2,curriculumContentHash:curriculum.contentHash,suggestionId:"suggestion_intro"};
+    await waitFor(() => expect(build).toHaveBeenCalledWith(identifiers));
+    const linked:SceneTask = {...task,taskId:"task_suggestion_intro",status:"planningProduction",suggestedSceneRef:{...identifiers,curriculumActs:[1]}};
+    view.rerender(<EditWorkspace {...baseProps} projectPlanMode activeTask={approved} activeEducationPackage={activeEducationPackage} sceneTasks={[linked]} onBuildSuggestedScene={build} onOpenSuggestedScene={openChat}/>);
+    fireEvent.click(screen.getByRole("button",{name:"Open chat for Understand the first definition"}));
+    expect(openChat).toHaveBeenCalledWith("task_suggestion_intro");
+    expect(build).toHaveBeenCalledTimes(1);
   });
 });

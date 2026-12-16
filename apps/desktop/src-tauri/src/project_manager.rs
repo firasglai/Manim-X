@@ -14,8 +14,10 @@ use crate::python_runtime;
 use crate::recent_projects;
 
 mod api_evidence;
+mod scene_suggestions;
 mod visual_presets;
 pub use api_evidence::ApiPreparation;
+pub use scene_suggestions::StartSuggestedSceneRequest;
 pub use visual_presets::list as list_visual_presets;
 
 const ARTIFACT_TYPES: [&str; 8] = [
@@ -1489,6 +1491,14 @@ impl ProjectManager {
     }
 
     pub fn begin_scene_task(&mut self, request: StartSceneTaskRequest) -> Result<Value, String> {
+        self.begin_scene_task_inner(request, false)
+    }
+
+    fn begin_scene_task_inner(
+        &mut self,
+        request: StartSceneTaskRequest,
+        suggested_duration: bool,
+    ) -> Result<Value, String> {
         let latex_source_ref = request.latex_source_ref.clone();
         if let Some(reference) = latex_source_ref.as_ref() {
             latex_source::verify(self.root()?, reference)?;
@@ -1579,7 +1589,9 @@ impl ProjectManager {
                         "A project plan must cover between 30 seconds and 30 minutes.".into(),
                     );
                 }
-            } else if ![5, 10, 15, 30, 45, 60].contains(&duration) {
+            } else if !(suggested_duration && (5..=60).contains(&duration))
+                && ![5, 10, 15, 30, 45, 60].contains(&duration)
+            {
                 return Err("Create duration must be 5, 10, 15, 30, 45, or 60 seconds.".into());
             }
             if request.target_scene_id.is_some() {
@@ -2109,7 +2121,7 @@ impl ProjectManager {
         let source_pack = task
             .pointer("/artifacts/source-pack")
             .ok_or("The authoritative source pack is missing.")?;
-        Ok(json!({
+        let mut request = json!({
             "schemaVersion": 1,
             "projectPath": self.root()?.to_string_lossy(),
             "taskId": task_id,
@@ -2126,7 +2138,19 @@ impl ProjectManager {
                 "checksum": reference.checksum,
             },
             "query": task["prompt"],
-        }))
+        });
+        if let Some(suggestion_id) = task
+            .pointer("/suggestedSceneRef/suggestionId")
+            .and_then(Value::as_str)
+        {
+            let suggestion = task
+                .pointer("/artifacts/curriculum/content/suggestedScenes")
+                .and_then(Value::as_array)
+                .and_then(|scenes| scenes.iter().find(|scene| scene["id"] == suggestion_id))
+                .ok_or("The task's frozen curriculum suggestion is missing.")?;
+            request["requestedSections"] = suggestion["sourceSections"].clone();
+        }
+        Ok(request)
     }
 
     pub fn commit_latex_retrieval(
@@ -2210,6 +2234,7 @@ impl ProjectManager {
         if context.chars().count() > 24_000 {
             return Err("The retrieval context exceeded 24,000 characters.".into());
         }
+        scene_suggestions::validate_source_outline(&evidence, source, context)?;
         let directory = self
             .root()?
             .join("planning/tasks")
@@ -2223,6 +2248,8 @@ impl ProjectManager {
         task["retrievalEvidenceRefs"] = json!([{"bundleId":bundle_id,"contentHash":declared_hash}]);
         let next_status = if task["planMode"] == true {
             "planningInterview"
+        } else if task["educationMode"] == "reuse" {
+            "planningProduction"
         } else {
             "planningEducational"
         };
@@ -2231,6 +2258,8 @@ impl ProjectManager {
         write_scene_task(self.root()?, &task)?;
         let checkpoint = if task["planMode"] == true {
             "interview"
+        } else if task["educationMode"] == "reuse" {
+            "production"
         } else {
             "educational"
         };
@@ -2330,6 +2359,8 @@ impl ProjectManager {
                 "toolVersions": evidence["toolVersions"],
                 "settings": evidence["settings"],
                 "modelContext": fs::read_to_string(context_path).map_err(io_error)?
+                ,"documentOutline": evidence.get("documentOutline").cloned().unwrap_or(Value::Null)
+                ,"orderedChunks": evidence["orderedChunks"]
             }))
         } else {
             None
@@ -2367,6 +2398,7 @@ impl ProjectManager {
             "activeStyleCharter": task["artifacts"]["style-charter"],
             "retrievalEvidenceRefs": evidence_refs,
             "frozenRetrievalEvidence": frozen_evidence,
+            "suggestedSceneRef": task.get("suggestedSceneRef").cloned().unwrap_or(Value::Null),
             "currentScenes": current_scenes,
             "currentArtifacts": if checkpoint == "educational" {
                 if task["workflowMode"] == "project-education" {
@@ -2389,11 +2421,20 @@ impl ProjectManager {
         }))
     }
 
-    pub fn commit_scene_task_checkpoint(&mut self, job_id: &str) -> Result<Value, String> {
-        let checkpoint = self.read_task_job_file(job_id, "checkpoint.json")?;
-        let task_id = checkpoint["runId"]
+    pub fn commit_scene_task_checkpoint(
+        &mut self,
+        task_id: &str,
+        job_id: &str,
+    ) -> Result<Value, String> {
+        // FR-078: task.json / runId owns the job; latest.json is navigation-only and must not
+        // decide which staged checkpoint is committed (suggested scenes and reuse-mode jobs).
+        let checkpoint = self.read_task_job_file(task_id, job_id, "checkpoint.json")?;
+        let checkpoint_task_id = checkpoint["runId"]
             .as_str()
             .ok_or("Scene task run ID is missing.")?;
+        if checkpoint_task_id != task_id {
+            return Err("Staged scene-task checkpoint does not belong to the completed job.".into());
+        }
         let checkpoint_name = checkpoint["checkpoint"]
             .as_str()
             .ok_or("Checkpoint name is missing.")?;
@@ -2888,6 +2929,61 @@ impl ProjectManager {
         self.scene_code_request(task_id, Some(render_error))
     }
 
+    /// Restart Manim composition after production was approved but code generation / proposal
+    /// commit failed (for example CHECKPOINT_COMMIT_FAILED before waitingCodeReview).
+    pub fn begin_code_generation_retry(&mut self, task_id: &str) -> Result<Value, String> {
+        let mut task = self.read_scene_task(task_id)?;
+        if task["status"] != "failed" {
+            return Err("Only a failed scene task can retry code generation.".into());
+        }
+        if task
+            .pointer("/approvalGates/production")
+            .and_then(Value::as_str)
+            != Some("approved")
+        {
+            return Err("Approve the production plan before retrying code generation.".into());
+        }
+        if task["lastRenderFailure"].is_object() {
+            return Err(
+                "This failure is a render problem; use Repair or Retry preview render instead."
+                    .into(),
+            );
+        }
+        if task
+            .pointer("/latestProposal/status")
+            .and_then(Value::as_str)
+            == Some("needs_review")
+        {
+            return Err("A code proposal is already waiting for review.".into());
+        }
+        if task
+            .pointer("/latestProposal/status")
+            .and_then(Value::as_str)
+            == Some("accepted")
+        {
+            return Err(
+                "Accepted source already exists for this task; use Modify chat or Retry preview render."
+                    .into(),
+            );
+        }
+        // Ensure the create-mode scene materialization from production approval still exists.
+        let scene_id = task["targetSceneId"]
+            .as_str()
+            .ok_or("Scene task target is missing.")?;
+        find_scene(self.document()?, scene_id)?;
+        task["status"] = Value::String("generatingCode".into());
+        task["pendingRepairAttempt"] = Value::Null;
+        task["updatedAt"] = Value::String(timestamp());
+        append_task_diagnostic(
+            &mut task,
+            "CODE_GENERATION_RETRY",
+            "Retrying Manim code generation after a failed composition or proposal commit.",
+            None,
+        );
+        write_scene_task(self.root()?, &task)?;
+        self.scene_code_request(task_id, None)
+    }
+
     pub fn retry_scene_task_render_request(&self, task_id: &str) -> Result<Value, String> {
         let task = self.read_scene_task(task_id)?;
         if task["status"] != "failed"
@@ -2928,11 +3024,18 @@ impl ProjectManager {
         }))
     }
 
-    pub fn commit_scene_code_proposal(&mut self, job_id: &str) -> Result<Value, String> {
-        let proposal = self.read_task_job_file(job_id, "proposal.json")?;
-        let task_id = proposal["taskId"]
+    pub fn commit_scene_code_proposal(
+        &mut self,
+        task_id: &str,
+        job_id: &str,
+    ) -> Result<Value, String> {
+        let proposal = self.read_task_job_file(task_id, job_id, "proposal.json")?;
+        let proposal_task_id = proposal["taskId"]
             .as_str()
             .ok_or("Proposal task ID is missing.")?;
+        if proposal_task_id != task_id {
+            return Err("Staged scene-code proposal does not belong to the completed job.".into());
+        }
         let mut task = self.read_scene_task(task_id)?;
         let proposal_id = proposal["proposalId"]
             .as_str()
@@ -3389,12 +3492,12 @@ impl ProjectManager {
         Ok(params)
     }
 
-    fn read_task_job_file(&self, job_id: &str, name: &str) -> Result<Value, String> {
-        validate_planning_job_id(job_id)?;
-        let latest = self.latest_scene_task()?;
-        let task_id = latest["taskId"]
-            .as_str()
-            .ok_or("No active scene task is available.")?;
+    fn read_task_job_file(
+        &self,
+        task_id: &str,
+        job_id: &str,
+        name: &str,
+    ) -> Result<Value, String> {
         self.read_job_file_for_task(task_id, job_id, name)
     }
 
@@ -3422,8 +3525,14 @@ impl ProjectManager {
         name: &str,
     ) -> Result<Value, String> {
         let path = self.task_job_file_path(task_id, job_id, name)?;
-        let value: Value =
-            serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)?;
+        let value: Value = serde_json::from_str(
+            &fs::read_to_string(&path).map_err(|error| {
+                format!(
+                    "Staged planning output `{name}` was not found for this scene chat ({error})."
+                )
+            })?,
+        )
+        .map_err(io_error)?;
         if value["taskId"].as_str().is_some_and(|id| id != task_id)
             || value["runId"].as_str().is_some_and(|id| id != task_id)
             || value["projectId"] != self.document()?.id
@@ -5414,6 +5523,316 @@ mod tests {
         })
     }
 
+    fn suggested_scene_fixture(
+        with_source: bool,
+    ) -> (TestRoot, ProjectManager, StartSuggestedSceneRequest) {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Suggestions")
+            .unwrap();
+        let mut request = scene_task_request("create", "A whole lesson", Some(31), None);
+        request.project_plan = Some(true);
+        if with_source {
+            let source = temp.0.join("lesson.tex");
+            fs::write(&source, "\\section{Definition}\nA useful definition.\n").unwrap();
+            let inspection = crate::latex_source::inspect(source.to_str().unwrap());
+            request.latex_source_ref = Some(
+                manager
+                    .approve_latex_source(
+                        source.to_str().unwrap(),
+                        inspection.checksum.as_deref().unwrap(),
+                    )
+                    .unwrap(),
+            );
+        }
+        let plan_id = manager.begin_scene_task(request).unwrap()["taskId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let mut plan = manager.read_scene_task(&plan_id).unwrap();
+        let suggested_source_sections = if with_source {
+            let source = &plan["sourceRefs"][0];
+            let locator = json!({"sectionPath":["Definition"],"startLine":1,"endLine":2});
+            let identity = format!(
+                "{}{}",
+                source["checksum"].as_str().unwrap(),
+                serde_json::to_string(&locator).unwrap()
+            );
+            json!([{"sectionId":format!("section_{}",&sha256(identity.as_bytes())[..16]),"citationId":source["citationId"],"sectionPath":["Definition"],"startLine":1,"endLine":2}])
+        } else {
+            json!([])
+        };
+        let mut artifacts: Vec<Value> = ARTIFACT_TYPES[..5]
+            .iter()
+            .map(|kind| task_artifact(&snapshot.project.id, kind, json!({"kind":kind})))
+            .collect();
+        artifacts[1] = plan["artifacts"]["source-pack"].clone();
+        artifacts[3] = task_artifact(
+            &snapshot.project.id,
+            "curriculum",
+            json!({
+                "throughLine":"Definition then example", "acts":[{"actNumber":1}],
+                "suggestedScenes":[
+                {"id":"definition","title":"Definition","objective":"Explain the definition","estimatedSeconds":17,"curriculumActs":[1],"sourceSections":suggested_source_sections},
+                    {"id":"example","title":"Example","objective":"Apply it","estimatedSeconds":14,"curriculumActs":[1],"sourceSections":[]}
+                ],"omittedSections":[]
+            }),
+        );
+        commit_task_artifact_batch(
+            manager.root().unwrap(),
+            &mut plan,
+            &artifacts,
+            &ARTIFACT_TYPES[..5],
+        )
+        .unwrap();
+        plan["status"] = json!("waitingEducationalApproval");
+        write_scene_task(manager.root().unwrap(), &plan).unwrap();
+        manager
+            .select_project_plan_preset(&plan_id, "fractions-dark")
+            .unwrap();
+        manager.approve_educational_task(&plan_id).unwrap();
+        let curriculum = read_education_package(
+            manager.root().unwrap(),
+            manager
+                .document()
+                .unwrap()
+                .active_education_package
+                .as_ref()
+                .unwrap(),
+        )
+        .unwrap()
+        .remove(3);
+        let reference = artifact_ref(&curriculum).unwrap();
+        let request = StartSuggestedSceneRequest {
+            curriculum_artifact_id: reference.artifact_id,
+            curriculum_revision: reference.revision,
+            curriculum_content_hash: reference.content_hash,
+            suggestion_id: "definition".into(),
+        };
+        (temp, manager, request)
+    }
+
+    #[test]
+    fn suggested_scene_is_id_bound_deduplicated_and_survives_reopen_failure() {
+        let (_temp, mut manager, request) = suggested_scene_fixture(false);
+        let before = manager.list_scene_tasks().unwrap().len();
+        let scene_count = manager.document().unwrap().scenes.len();
+        let mut stale = request.clone();
+        stale.curriculum_revision += 1;
+        assert!(manager
+            .begin_suggested_scene(stale)
+            .unwrap_err()
+            .contains("different project-plan revision"));
+        let mut foreign = request.clone();
+        foreign.suggestion_id = "../../other".into();
+        assert!(manager.begin_suggested_scene(foreign).is_err());
+        assert_eq!(manager.list_scene_tasks().unwrap().len(), before);
+        assert!(manager
+            .begin_scene_task(scene_task_request("create", "Manual", Some(17), None))
+            .is_err());
+        let params = manager.begin_suggested_scene(request.clone()).unwrap();
+        assert_eq!(params["checkpoint"], "production");
+        assert_eq!(params["durationSeconds"], 17.0);
+        assert_eq!(params["suggestedSceneRef"]["curriculumActs"], json!([1]));
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        let duplicate = manager.begin_suggested_scene(request.clone()).unwrap();
+        assert_eq!(duplicate["existingTask"]["taskId"], task_id);
+        manager
+            .record_scene_task_job_outcome(
+                &task_id,
+                "failed",
+                Some(&json!({"message":"fixture failure"})),
+            )
+            .unwrap();
+        let root = manager.root().unwrap().to_owned();
+        let mut reopened = ProjectManager::default();
+        reopened.open(root.to_str().unwrap()).unwrap();
+        assert_eq!(
+            reopened.begin_suggested_scene(request).unwrap()["existingTask"]["taskId"],
+            task_id
+        );
+        assert_eq!(reopened.list_scene_tasks().unwrap().len(), before + 1);
+        assert_eq!(reopened.document().unwrap().scenes.len(), scene_count);
+    }
+
+    #[test]
+    fn suggested_scene_retrieves_only_the_approved_tex_and_keeps_educational_gate() {
+        let (_temp, mut manager, request) = suggested_scene_fixture(true);
+        let retrieval = manager.begin_suggested_scene(request).unwrap();
+        let task_id = retrieval["taskId"].as_str().unwrap();
+        let task = manager.read_scene_task(task_id).unwrap();
+        assert_eq!(task["status"], "preparingSources");
+        assert_eq!(
+            retrieval["requestedSections"][0]["sectionPath"],
+            json!(["Definition"])
+        );
+        let frozen_pack = task["artifacts"]["source-pack"].clone();
+        assert_eq!(task["approvalGates"]["educational"], "approved");
+        let body = json!({"schemaVersion":1,"sourcePackRef":retrieval["sourcePackRef"],"query":retrieval["query"],"queryHash":sha256(retrieval["query"].as_str().unwrap().as_bytes()),
+            "toolVersions":{"extractor":"latex-safe-text-v1","chunker":"structural-1600-160-v1","index":"bm25s-lucene-v1","bm25s":"0.3.10"},
+            "settings":{"method":"lucene","stemmer":Value::Null,"maxChunkCharacters":1600,"overlapCharacters":160,"topK":12,"modelContextCharacterLimit":24000},
+            "orderedChunks":[{"rank":1,"chunkId":"chunk_fixture","sourceId":retrieval["latexSource"]["sourceId"],"citationId":retrieval["latexSource"]["citationId"],"sourceTitle":"lesson.tex","score":1.0,"locator":{"sectionPath":["Definition"],"startLine":1,"endLine":2},"excerpt":"A useful definition.","contentHash":"a".repeat(64)}]});
+        let hash = sha256(&serde_json::to_vec(&body).unwrap());
+        let mut evidence = body.clone();
+        evidence["bundleId"] = json!(format!("evidence_{}", &hash[..24]));
+        evidence["contentHash"] = json!(hash);
+        let mut wrong = evidence.clone();
+        wrong["sourcePackRef"]["contentHash"] = json!("b".repeat(64));
+        assert!(manager
+            .commit_latex_retrieval(
+                task_id,
+                &json!({"taskId":task_id,"evidence":wrong,"modelContext":"Definition"})
+            )
+            .is_err());
+        let mut malformed_body = body.clone();
+        malformed_body["documentOutline"] = json!({"totalSections":1,"truncated":false,"sections":[{"sectionId":"section_0000000000000000","citationId":retrieval["latexSource"]["citationId"],"sectionPath":["Definition"],"startLine":1,"endLine":999}]});
+        let bad_hash = sha256(&serde_json::to_vec(&malformed_body).unwrap());
+        let mut malformed = malformed_body.clone();
+        malformed["bundleId"] = json!(format!("evidence_{}", &bad_hash[..24]));
+        malformed["contentHash"] = json!(bad_hash);
+        assert!(manager
+            .commit_latex_retrieval(
+                task_id,
+                &json!({"taskId":task_id,"evidence":malformed,"modelContext":"Definition"})
+            )
+            .unwrap_err()
+            .contains("outline locator"));
+        let production=manager.commit_latex_retrieval(task_id,&json!({"taskId":task_id,"evidence":evidence,"modelContext":"[chunk_fixture] Definition"})).unwrap();
+        assert_eq!(production["checkpoint"], "production");
+        let task = manager.read_scene_task(task_id).unwrap();
+        assert_eq!(task["artifacts"]["source-pack"], frozen_pack);
+        assert_eq!(task["approvalGates"]["educational"], "approved");
+        assert_eq!(task["approvalGates"]["production"], "pending");
+        assert_eq!(task["status"], "planningProduction");
+    }
+
+    #[test]
+    fn suggested_scene_checkpoint_commit_uses_run_id_not_latest_pointer() {
+        let (_temp, mut manager, request) = suggested_scene_fixture(false);
+        let params = manager.begin_suggested_scene(request).unwrap();
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        let project_id = manager.document().unwrap().id.clone();
+        let plan_id = manager
+            .document()
+            .unwrap()
+            .active_education_package
+            .as_ref()
+            .unwrap()
+            .task_id
+            .clone();
+        // Simulate a stale navigation pointer at the project plan while the suggested-scene job
+        // completes. Commit must still read `.cache/planning-runs/<taskId>/...`, never latest.json.
+        write_json_atomic(
+            &manager.root().unwrap().join("planning/tasks/latest.json"),
+            &json!({"taskId": plan_id}),
+        )
+        .unwrap();
+        assert_ne!(
+            manager.latest_scene_task().unwrap()["taskId"].as_str(),
+            Some(task_id.as_str())
+        );
+
+        let job_id = "planning_suggested_commit";
+        let job_dir = manager
+            .root()
+            .unwrap()
+            .join(".cache/planning-runs")
+            .join(&task_id)
+            .join("jobs")
+            .join(job_id);
+        fs::create_dir_all(&job_dir).unwrap();
+        let production: Vec<Value> = ARTIFACT_TYPES[6..]
+            .iter()
+            .map(|kind| task_artifact(&project_id, kind, json!({"kind": kind})))
+            .collect();
+        write_json_atomic(
+            &job_dir.join("checkpoint.json"),
+            &json!({
+                "runId": task_id,
+                "taskId": task_id,
+                "projectId": project_id,
+                "checkpoint": "production",
+                "sessionId": Value::Null,
+                "artifacts": production,
+                "limitations": []
+            }),
+        )
+        .unwrap();
+
+        let committed = manager
+            .commit_scene_task_checkpoint(&task_id, job_id)
+            .unwrap();
+        assert_eq!(committed["status"], "waitingProductionApproval");
+        assert_eq!(committed["latestJobId"], job_id);
+        assert!(committed["artifacts"]["storyboard"].is_object());
+        assert!(committed["artifacts"]["scene-spec"].is_object());
+    }
+
+    #[test]
+    fn failed_code_commit_after_production_approval_can_retry_generation() {
+        let (_temp, mut manager, request) = suggested_scene_fixture(false);
+        let params = manager.begin_suggested_scene(request).unwrap();
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        let project_id = manager.document().unwrap().id.clone();
+        let job_id = "planning_suggested_code_retry";
+        let job_dir = manager
+            .root()
+            .unwrap()
+            .join(".cache/planning-runs")
+            .join(&task_id)
+            .join("jobs")
+            .join(job_id);
+        fs::create_dir_all(&job_dir).unwrap();
+        let production: Vec<Value> = ARTIFACT_TYPES[6..]
+            .iter()
+            .map(|kind| {
+                if *kind == "storyboard" {
+                    task_artifact(
+                        &project_id,
+                        kind,
+                        json!({"scenes":[{"title":"Retry scene","objective":"x","estimatedSeconds":30}]}),
+                    )
+                } else {
+                    task_artifact(&project_id, kind, json!({"kind": kind}))
+                }
+            })
+            .collect();
+        write_json_atomic(
+            &job_dir.join("checkpoint.json"),
+            &json!({
+                "runId": task_id,
+                "taskId": task_id,
+                "projectId": project_id,
+                "checkpoint": "production",
+                "sessionId": Value::Null,
+                "artifacts": production,
+                "limitations": []
+            }),
+        )
+        .unwrap();
+        manager
+            .commit_scene_task_checkpoint(&task_id, job_id)
+            .unwrap();
+        manager.apply_and_approve_scene_task(&task_id).unwrap();
+        let mut task = manager.read_scene_task(&task_id).unwrap();
+        task["status"] = json!("failed");
+        append_task_diagnostic(
+            &mut task,
+            "CHECKPOINT_COMMIT_FAILED",
+            "Le chemin d’accès spécifié est introuvable. (os error 3)",
+            None,
+        );
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+
+        let retry = manager.begin_code_generation_retry(&task_id).unwrap();
+        assert_eq!(retry["checkpoint"], "code");
+        assert_eq!(retry["taskId"], task_id);
+        let restarted = manager.read_scene_task(&task_id).unwrap();
+        assert_eq!(restarted["status"], "generatingCode");
+        assert_eq!(restarted["approvalGates"]["production"], "approved");
+    }
+
     #[test]
     fn scene_task_requests_are_exclusive_and_preserve_modify_identity() {
         let temp = TestRoot::new();
@@ -6985,7 +7404,7 @@ mod tests {
             }),
         )
         .unwrap();
-        let committed = manager.commit_scene_code_proposal(job_id).unwrap();
+        let committed = manager.commit_scene_code_proposal(&task_id, job_id).unwrap();
         assert_eq!(committed["repairAttempts"], 1);
         assert!(committed["pendingRepairAttempt"].is_null());
     }
@@ -7646,6 +8065,7 @@ class GenScene(Scene):
         else {
             panic!("a GX code checkpoint must prepare before launch");
         };
+        assert_eq!(request["queryInputs"]["requiredSymbols"], json!(["Circle"]));
         let mut keys: Vec<&str> = request
             .as_object()
             .unwrap()

@@ -28,3 +28,4 @@ evs-render-scene = "renderer_agent.render_cli:main"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = ["manimgx_render: real pinned ManimGX subprocess render and decoded-frame acceptance"]

@@ -1,0 +1,16 @@
+- main:
+  - heading "Planning conversation" [level=1]
+  - img
+  - heading "Motion" [level=3]
+  - paragraph: "Comment souhaitez-vous expliquer le mouvement et ses phases ? Conservez les accents, les formules comme v_x(t) = v₀ cos(θ), et cette référence longue : https://example.test/sectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsectionsection. Choisissez l’approche qui correspond au public."
+  - group "Answer choices":
+    - button "Décomposer le mouvement étape par étape pour des débutants, en gardant chaque relation visible. Puis expliquer pourquoi la vitesse horizontale reste constante et comparer les trajectoires sans masquer les annotations."
+    - button "Montrer d’abord le résultat, puis remonter aux causes en conservant les objets et les symboles d’une phase à l’autre pour faciliter la comparaison."
+    - button "Garder une explication concise."
+  - button "Submit answer" [disabled]
+  - heading "Previous answer" [level=2]
+  - article:
+    - text: Intent
+    - paragraph: Quel public souhaitez-vous accompagner ? Précisez ses connaissances et le résultat à retenir.
+  - article:
+    - paragraph: Des élèves débutants. Conserver une intuition visuelle puis introduire les symboles sans changer leur sens.

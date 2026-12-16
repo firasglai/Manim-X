@@ -23,6 +23,16 @@
                        "presetSelectionRequired": { "type":"boolean" },
                        "educationMode": { "enum":["reuse"] },
                        "educationPackageRef": { "$ref":"project.schema.json#/properties/activeEducationPackage" },
+                       "suggestedSceneRef": {
+                           "type":"object", "required":["curriculumArtifactId","curriculumRevision","curriculumContentHash","suggestionId","curriculumActs"],
+                           "properties": {
+                               "curriculumArtifactId":{"type":"string","pattern":"^[A-Za-z0-9_-]+$"},
+                               "curriculumRevision":{"type":"integer","minimum":1},
+                               "curriculumContentHash":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+                               "suggestionId":{"type":"string","pattern":"^[A-Za-z0-9_-]+$"},
+                               "curriculumActs":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"integer","minimum":1}}
+                           }, "additionalProperties":false
+                       },
                        "presetSelectionApplied": { "type":"boolean" },
                        "presetSelection": { "$ref":"style-charter.schema.json#/allOf/1/properties/content/properties/visualPreset" },
                        "presetStyleContent": { "$ref":"style-charter.schema.json#/allOf/1/properties/content" },

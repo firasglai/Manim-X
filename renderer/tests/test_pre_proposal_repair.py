@@ -107,6 +107,15 @@ def harness(tmp_path, monkeypatch) -> Harness:
     return Harness(tmp_path, monkeypatch)
 
 
+def test_a_failure_stub_is_corrected_before_any_proposal_is_offered(harness):
+    stub = 'from manim import *\nclass Generated(Scene):\n    def construct(self):\n        raise NotImplementedError("API missing")\n'
+    harness.replies = [_reply(stub), _reply(GOOD)]
+    outcome = harness.run(harness.params())
+    assert len(harness.calls) == 2
+    assert outcome["proposal"]["sourceCode"] == GOOD
+    assert outcome["execution"]["preProposalRepair"]["autoRepairAttempts"] == 1
+
+
 # ---------------------------------------------------------------------------------------------
 # (i) a forbidden import is fixed on the second reply, which saw the finding and its line
 # ---------------------------------------------------------------------------------------------
@@ -351,7 +360,7 @@ def test_an_ordinary_job_is_unchanged_and_makes_one_call(harness) -> None:
 # ---------------------------------------------------------------------------------------------
 def test_the_bound_and_the_repairable_set_are_constants_not_settings() -> None:
     assert pre_proposal_repair.MAX_AUTO_REPAIRS == 2
-    assert pre_proposal_repair.REPAIRABLE_CODES == {"CODE_SYNTAX_INVALID", "SCENE_CLASS_INVALID", "CODE_SAFETY_INVALID", "CODE_STATIC_VALIDATION_BLOCKED"}
+    assert pre_proposal_repair.REPAIRABLE_CODES == {"CODE_SYNTAX_INVALID", "SCENE_CLASS_INVALID", "CODE_SAFETY_INVALID", "CODE_STATIC_VALIDATION_BLOCKED", "CODE_IMPLEMENTATION_INCOMPLETE"}
     assert validate("rejected-scene-code.schema.json", {"schemaVersion": 1})["valid"] is False
 
 

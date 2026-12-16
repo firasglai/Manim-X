@@ -1,0 +1,21 @@
+{
+  "identifier": "com.educationalvideostudio.desktop.e2e",
+  "build": {
+    "devUrl": null,
+    "frontendDist": "../../../.cache/desktop-frontend",
+    "beforeBuildCommand": "pnpm build --outDir ../../.cache/desktop-frontend --emptyOutDir"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{
+      "label": "main", "title": "Manim-X desktop regression - fixture prerequisites",
+      "width": 1360, "height": 860, "minWidth": 980, "minHeight": 660
+    }],
+    "security": {
+      "capabilities": ["main-capability", {
+        "identifier": "desktop-e2e-driver", "windows": ["main"],
+        "permissions": ["wdio-webdriver:default", "wdio:default", "core:window:default"]
+      }]
+    }
+  }
+}

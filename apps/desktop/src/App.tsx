@@ -36,13 +36,13 @@ import type { ProjectSnapshot, ProjectStyleState } from "./types/project";
 import { normalizeSettings } from "./settings/modelCatalog";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
-import { MAX_MANUAL_FIX_ATTEMPTS, type AiModel, type AppSettings, type CodexDoctor, type EngineDoctor, type PlanningExecution, type SceneTask, type StartSceneTaskRequest } from "./types/agent";
+import { MAX_MANUAL_FIX_ATTEMPTS, type AiModel, type AppSettings, type CodexDoctor, type EngineDoctor, type PlanningExecution, type SceneTask, type StartSceneTaskRequest, type StartSuggestedSceneRequest } from "./types/agent";
 import type { FixWithAiPayload } from "./components/RejectedCodeView";
 import {
   acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, attachProjectSoundtrack, cancelExport, cancelPlanningJob, cancelRender, checkClaudeCode, checkCodex, getAppSettings, updateAppSettings, clearProjectSoundtrack, createProject, deleteScene, exportScenePreviewToProject, exportProject, getPlanningExecution, inspectProjectFolder, probeModelHealth, projectMediaPath, revealProjectPath,
   getProjectStyle, selectProjectPlanPreset, applyProjectPlanPreset, isDesktopRuntime, listenToExportEvents, listenToRenderEvents, listenToSequencePreviewEvents, listExportHistory, listRecentProjects, removeProjectFromRecents, renderScene, renderSequencePreview,
-  deleteSceneTask, listSceneTasks, listenToPlanningEvents, localMediaUrl, openProject, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, repairSceneCode, fixRejectedSceneCode, retrySceneTaskRender,
-  reorderScenes, saveProject, setCoveragePolicy, setSceneSlotStart, setSceneTransition, setSoundtrackOffset, startSceneTask, answerSceneTaskInterview, finishSceneTaskInterview, reviseSceneTaskPlan, updateRenderSettings, updateScene, writeSceneCode, revealExport,
+  deleteSceneTask, listSceneTasks, listenToPlanningEvents, localMediaUrl, openProject, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, repairSceneCode, fixRejectedSceneCode, retrySceneCodeGeneration, retrySceneTaskRender,
+  reorderScenes, saveProject, setCoveragePolicy, setSceneSlotStart, setSceneTransition, setSoundtrackOffset, startSceneTask, startSuggestedScene, answerSceneTaskInterview, finishSceneTaskInterview, reviseSceneTaskPlan, updateRenderSettings, updateScene, writeSceneCode, revealExport,
 } from "./services/tauriCommands";
 
 const RECENT_KEY = "evs.recent-projects.v1";
@@ -556,6 +556,18 @@ export default function App() {
       setActivePlanningTaskId(null); setPlanningJobId(null); setPlanningStatus("Source preparation failed");
     }
   };
+  const beginSuggestedScene = async (request: StartSuggestedSceneRequest) => {
+    if (!project) throw new Error("Open a project first.");
+    const result = await startSuggestedScene(request);
+    setSceneTasks(tasks=>[result.task,...tasks.filter(task=>task.taskId!==result.task.taskId)]);
+    setActiveTaskId(result.task.taskId); setProjectPlanOpen(false); setSequenceOpen(false);
+    setSceneSessionId(studio.scenes.some(scene=>scene.id===result.task.targetSceneId)?result.task.targetSceneId:null);
+    studio.setActiveTab("chat");
+    if (result.job) {
+      setActivePlanningTaskId(result.task.taskId);setPlanningJobId(result.job.jobId);
+      setPlanningStatus("Building suggested scene production plan");
+    }
+  };
   const answerInterview = async (taskId: string, text: string, questionId?: string) => {
     const result = await answerSceneTaskInterview(taskId, text, questionId);
     setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
@@ -627,6 +639,14 @@ export default function App() {
     if (!result.job) throw new Error("Repair generation did not start.");
     setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
     setActivePlanningTaskId(taskId); setPlanningJobId(result.job.jobId); setPlanningStatus("Generating reviewed repair proposal");
+  };
+  const retryCodeGeneration = async (taskId: string) => {
+    const result = await retrySceneCodeGeneration(taskId);
+    if (!result.job) throw new Error("Code generation did not restart.");
+    setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
+    setActiveTaskId(taskId); setActivePlanningTaskId(taskId);
+    setPlanningJobId(result.job.jobId); setPlanningStatus("Retrying Manim proposal");
+    setPlanningTrace(["Retrying Manim code generation"]);
   };
   const fixRejectedCode = async (payload: FixWithAiPayload, note?: string) => {
     const result = await fixRejectedSceneCode(payload.taskId, payload.jobId, payload.attempt, note);
@@ -984,6 +1004,10 @@ export default function App() {
               setNotice("Project style updated. New scenes inherit it; existing scenes keep their accepted style.","success");
             }}
             hasProjectPlan={Boolean(project?.project.activeEducationPackage)}
+            activeEducationPackage={project?.project.activeEducationPackage}
+            sceneTasks={sceneTasks}
+            onBuildSuggestedScene={beginSuggestedScene}
+            onOpenSuggestedScene={openTaskHistory}
             onOpenProjectPlan={openProjectPlan}
             projectOpen={Boolean(project)}
             defaultModel={activeRoleModels?.planning}
@@ -1018,6 +1042,7 @@ export default function App() {
             rejectedCode={rejectedCode}
             onFixRejected={fixRejectedCode}
             onRetryRender={retryTaskRender}
+            onRetryCodeGeneration={retryCodeGeneration}
             projectRootPath={project?.rootPath ?? null}
             onRegenerate={regenerateStage}
             onCancelPlanning={cancelPlanning}

@@ -133,7 +133,10 @@ pub fn verify_asset(root: &Path, content: &Value) -> Result<(), String> {
     }
     let path = root.join(relative);
     ensure_within(root, &path)?;
-    if sha256(&fs::read(path).map_err(io_error)?) != preset["backgroundHash"] {
+    let bytes = fs::read(&path).map_err(|_| {
+        "The project preset background is missing from this project folder.".to_owned()
+    })?;
+    if sha256(&bytes) != preset["backgroundHash"] {
         return Err("The project preset background is missing or changed.".into());
     }
     Ok(())

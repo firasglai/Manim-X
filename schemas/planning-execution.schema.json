@@ -20,6 +20,10 @@
     "startedAt": { "type": "string", "format": "date-time" },
     "completedAt": { "type": "string", "format": "date-time" },
     "inputHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "outputTransport": {
+      "description": "Host-frozen Codex production wire contract. Omitted on historical/legacy jobs.",
+      "enum": ["production-native-storyboard-v1"]
+    },
     "resumeMode": { "enum": ["new-session", "same-session", "fresh-context"] },
     "retrievalEvidenceRefs": {
       "type": "array",
