@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "ecoline-licence",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-20",
+  "observability": { "enabled": true },
+  // Signed licence tokens, one key per licenseId. No private key is stored here
+  // and the Worker makes no trust decisions — see ../README.md.
+  "kv_namespaces": [
+    {
+      "binding": "LICENSES",
+      "id": "f38076d7d76449feb457fafa0e6edbc3"
+    }
+  ]
+}

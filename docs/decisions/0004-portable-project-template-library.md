@@ -1,7 +1,9 @@
 # Decision 0004: Project-local copy-on-creation template libraries
 
 Date: 2026-08-03  
-Status: Accepted
+Status: Superseded
+
+> **Superseded by [Decision 0039](0039-retire-the-template-systems.md) on 2026-10-20.** Ladder step C1 removed the project-local template library; nothing below is in force. The record is kept because it explains why the system existed and what its boundary was.
 
 ## Context
 

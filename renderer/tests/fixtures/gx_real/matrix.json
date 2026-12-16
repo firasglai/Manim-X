@@ -1,0 +1,1107 @@
+{
+ "bad_keyword": {
+  "class": "BadKeyword",
+  "ty": {
+   "argv": [
+    "<env>\\Scripts\\ty.exe",
+    "check",
+    "--python",
+    "<env>",
+    "--output-format",
+    "concise",
+    "--color",
+    "never",
+    "scene.py"
+   ],
+   "exit": 1,
+   "wall": 0.95,
+   "stdout": "scene.py:6:39: error[unknown-argument] Argument `fill_colour` does not match any known parameter of `Circle.__init__`\nscene.py:7:35: error[unknown-argument] Argument `fontsize` does not match any known parameter\nFound 2 diagnostics\n",
+   "stderr": ""
+  },
+  "gate": {
+   "status": "passed_with_warnings",
+   "findings": [
+    {
+     "ruleId": "CODE_UNKNOWN_KEYWORD",
+     "severity": "warning",
+     "line": 6,
+     "symbol": "fill_colour",
+     "keyword": "fill_colour",
+     "checkerRule": "unknown-argument"
+    },
+    {
+     "ruleId": "CODE_UNKNOWN_KEYWORD",
+     "severity": "warning",
+     "line": 7,
+     "symbol": "fontsize",
+     "keyword": "fontsize",
+     "checkerRule": "unknown-argument"
+    }
+   ],
+   "typeCheckMs": {
+    "state": "completed",
+    "durationMs": 927
+   },
+   "coverage": {
+    "constructorCallsTotal": 3,
+    "constructorCallsChecked": 3
+   },
+   "error": null
+  },
+  "render": {
+   "argv": [
+    "manimgx",
+    "render",
+    "scene.py",
+    "BadKeyword",
+    "-r",
+    "854x480",
+    "--fps",
+    "15",
+    "-o",
+    "scene.mp4",
+    "--preset",
+    "medium",
+    "--crf",
+    "23"
+   ],
+   "exit": 0,
+   "wall": 3.93,
+   "stdout": "scene.mp4  1.50 s, 854x480 at 15 fps, 0.0 MB (rendered in 1.6 s)\r\nstoryboard: scene.storyboard.png\r\nlayout: no problems in 2 samples\r\n",
+   "stderr": "",
+   "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+     {
+      "codec_name": "h264",
+      "width": 854,
+      "height": 480,
+      "r_frame_rate": "15/1"
+     }
+    ],
+    "format": {
+     "duration": "1.600000"
+    }
+   },
+   "mp4": true
+  }
+ },
+ "good_control": {
+  "class": "GoodControl",
+  "ty": {
+   "argv": [
+    "<env>\\Scripts\\ty.exe",
+    "check",
+    "--python",
+    "<env>",
+    "--output-format",
+    "concise",
+    "--color",
+    "never",
+    "scene.py"
+   ],
+   "exit": 0,
+   "wall": 1.06,
+   "stdout": "All checks passed!\n",
+   "stderr": ""
+  },
+  "gate": {
+   "status": "passed",
+   "findings": [],
+   "typeCheckMs": {
+    "state": "completed",
+    "durationMs": 1001
+   },
+   "coverage": {
+    "constructorCallsTotal": 4,
+    "constructorCallsChecked": 4
+   },
+   "error": null
+  },
+  "render": {
+   "argv": [
+    "manimgx",
+    "render",
+    "scene.py",
+    "GoodControl",
+    "-r",
+    "854x480",
+    "--fps",
+    "15",
+    "-o",
+    "scene.mp4",
+    "--preset",
+    "medium",
+    "--crf",
+    "23"
+   ],
+   "exit": 0,
+   "wall": 4.35,
+   "stdout": "scene.mp4  4.50 s, 854x480 at 15 fps, 0.0 MB (rendered in 2.0 s)\r\nstoryboard: scene.storyboard.png\r\nlayout: no problems in 4 samples\r\n",
+   "stderr": "",
+   "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+     {
+      "codec_name": "h264",
+      "width": 854,
+      "height": 480,
+      "r_frame_rate": "15/1"
+     }
+    ],
+    "format": {
+     "duration": "4.600000"
+    }
+   },
+   "mp4": true
+  }
+ },
+ "ignored_play_keyword": {
+  "class": "IgnoredPlayKeyword",
+  "ty": {
+   "argv": [
+    "<env>\\Scripts\\ty.exe",
+    "check",
+    "--python",
+    "<env>",
+    "--output-format",
+    "concise",
+    "--color",
+    "never",
+    "scene.py"
+   ],
+   "exit": 1,
+   "wall": 0.74,
+   "stdout": "scene.py:8:37: error[unknown-argument] Argument `duration` does not match any known parameter of bound method `Scene.play`\nFound 1 diagnostic\n",
+   "stderr": ""
+  },
+  "gate": {
+   "status": "passed_with_warnings",
+   "findings": [
+    {
+     "ruleId": "CODE_UNKNOWN_KEYWORD",
+     "severity": "warning",
+     "line": 8,
+     "symbol": "duration",
+     "keyword": "duration",
+     "checkerRule": "unknown-argument"
+    }
+   ],
+   "typeCheckMs": {
+    "state": "completed",
+    "durationMs": 876
+   },
+   "coverage": {
+    "constructorCallsTotal": 2,
+    "constructorCallsChecked": 2
+   },
+   "error": null
+  },
+  "render": {
+   "argv": [
+    "manimgx",
+    "render",
+    "scene.py",
+    "IgnoredPlayKeyword",
+    "-r",
+    "854x480",
+    "--fps",
+    "15",
+    "-o",
+    "scene.mp4",
+    "--preset",
+    "medium",
+    "--crf",
+    "23"
+   ],
+   "exit": 0,
+   "wall": 3.97,
+   "stdout": "scene.mp4  1.50 s, 854x480 at 15 fps, 0.0 MB (rendered in 1.4 s)\r\nstoryboard: scene.storyboard.png\r\nlayout: no problems in 2 samples\r\n",
+   "stderr": "",
+   "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+     {
+      "codec_name": "h264",
+      "width": 854,
+      "height": 480,
+      "r_frame_rate": "15/1"
+     }
+    ],
+    "format": {
+     "duration": "1.600000"
+    }
+   },
+   "mp4": true
+  }
+ },
+ "import_policy": {
+  "class": "ImportPolicy",
+  "ty": {
+   "argv": [
+    "<env>\\Scripts\\ty.exe",
+    "check",
+    "--python",
+    "<env>",
+    "--output-format",
+    "concise",
+    "--color",
+    "never",
+    "scene.py"
+   ],
+   "exit": 1,
+   "wall": 0.76,
+   "stdout": "scene.py:2:8: error[unresolved-import] Cannot resolve imported module `manim_physics`\nFound 1 diagnostic\n",
+   "stderr": ""
+  },
+  "gate": {
+   "status": "blocked",
+   "findings": [
+    {
+     "ruleId": "CODE_IMPORT_POLICY",
+     "severity": "blocking",
+     "line": 2,
+     "symbol": "manim_physics",
+     "keyword": null,
+     "checkerRule": "unresolved-import"
+    }
+   ],
+   "typeCheckMs": {
+    "state": "completed",
+    "durationMs": 887
+   },
+   "coverage": {
+    "constructorCallsTotal": 2,
+    "constructorCallsChecked": 2
+   },
+   "error": null
+  },
+  "render": {
+   "argv": [
+    "manimgx",
+    "render",
+    "scene.py",
+    "ImportPolicy",
+    "-r",
+    "854x480",
+    "--fps",
+    "15",
+    "-o",
+    "scene.mp4",
+    "--preset",
+    "medium",
+    "--crf",
+    "23"
+   ],
+   "exit": 1,
+   "wall": 3.47,
+   "stdout": "",
+   "stderr": "scene.py:2: in <module>\r\n    import manim_physics\r\nModuleNotFoundError: No module named 'manim_physics'\r\n",
+   "mp4": false
+  }
+ },
+ "layout_clean": {
+  "class": "LayoutClean",
+  "ty": {
+   "argv": [
+    "<env>\\Scripts\\ty.exe",
+    "check",
+    "--python",
+    "<env>",
+    "--output-format",
+    "concise",
+    "--color",
+    "never",
+    "scene.py"
+   ],
+   "exit": 0,
+   "wall": 0.75,
+   "stdout": "All checks passed!\n",
+   "stderr": ""
+  },
+  "gate": {
+   "status": "passed",
+   "findings": [],
+   "typeCheckMs": {
+    "state": "completed",
+    "durationMs": 824
+   },
+   "coverage": {
+    "constructorCallsTotal": 4,
+    "constructorCallsChecked": 4
+   },
+   "error": null
+  },
+  "render": {
+   "argv": [
+    "manimgx",
+    "render",
+    "scene.py",
+    "LayoutClean",
+    "-r",
+    "854x480",
+    "--fps",
+    "15",
+    "-o",
+    "scene.mp4",
+    "--preset",
+    "medium",
+    "--crf",
+    "23"
+   ],
+   "exit": 0,
+   "wall": 3.84,
+   "stdout": "scene.mp4  3.00 s, 854x480 at 15 fps, 0.0 MB (rendered in 1.5 s)\r\nstoryboard: scene.storyboard.png\r\nlayout: no problems in 3 samples\r\n",
+   "stderr": "",
+   "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+     {
+      "codec_name": "h264",
+      "width": 854,
+      "height": 480,
+      "r_frame_rate": "15/1"
+     }
+    ],
+    "format": {
+     "duration": "3.066667"
+    }
+   },
+   "mp4": true
+  }
+ },
+ "layout_problem": {
+  "class": "LayoutProblem",
+  "ty": {
+   "argv": [
+    "<env>\\Scripts\\ty.exe",
+    "check",
+    "--python",
+    "<env>",
+    "--output-format",
+    "concise",
+    "--color",
+    "never",
+    "scene.py"
+   ],
+   "exit": 0,
+   "wall": 0.73,
+   "stdout": "All checks passed!\n",
+   "stderr": ""
+  },
+  "gate": {
+   "status": "passed",
+   "findings": [],
+   "typeCheckMs": {
+    "state": "completed",
+    "durationMs": 861
+   },
+   "coverage": {
+    "constructorCallsTotal": 3,
+    "constructorCallsChecked": 3
+   },
+   "error": null
+  },
+  "render": {
+   "argv": [
+    "manimgx",
+    "render",
+    "scene.py",
+    "LayoutProblem",
+    "-r",
+    "854x480",
+    "--fps",
+    "15",
+    "-o",
+    "scene.mp4",
+    "--preset",
+    "medium",
+    "--crf",
+    "23"
+   ],
+   "exit": 0,
+   "wall": 3.58,
+   "stdout": "scene.mp4  1.00 s, 854x480 at 15 fps, 0.0 MB (rendered in 1.2 s)\r\nstoryboard: scene.storyboard.png\r\nlayout: 2 problems\r\n  [1] t=1s (scene.py:10)  c (Circle): 1.38 past the right edge\r\n  [2] t=1s (scene.py:10)  a (Text 'Overlapping title text') and b (Text 'Second line collides'): texts overlap\r\n",
+   "stderr": "",
+   "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+     {
+      "codec_name": "h264",
+      "width": 854,
+      "height": 480,
+      "r_frame_rate": "15/16"
+     }
+    ],
+    "format": {
+     "duration": "1.066667"
+    }
+   },
+   "mp4": true
+  }
+ },
+ "missing_argument": {
+  "class": "MissingArgument",
+  "ty": {
+   "argv": [
+    "<env>\\Scripts\\ty.exe",
+    "check",
+    "--python",
+    "<env>",
+    "--output-format",
+    "concise",
+    "--color",
+    "never",
+    "scene.py"
+   ],
+   "exit": 1,
+   "wall": 0.77,
+   "stdout": "scene.py:7:17: error[missing-argument] No argument provided for required parameter `function` of bound method `Axes.plot`\nFound 1 diagnostic\n",
+   "stderr": ""
+  },
+  "gate": {
+   "status": "blocked",
+   "findings": [
+    {
+     "ruleId": "CODE_MISSING_ARGUMENT",
+     "severity": "blocking",
+     "line": 7,
+     "symbol": "function",
+     "keyword": null,
+     "checkerRule": "missing-argument"
+    }
+   ],
+   "typeCheckMs": {
+    "state": "completed",
+    "durationMs": 827
+   },
+   "coverage": {
+    "constructorCallsTotal": 2,
+    "constructorCallsChecked": 2
+   },
+   "error": null
+  },
+  "render": {
+   "argv": [
+    "manimgx",
+    "render",
+    "scene.py",
+    "MissingArgument",
+    "-r",
+    "854x480",
+    "--fps",
+    "15",
+    "-o",
+    "scene.mp4",
+    "--preset",
+    "medium",
+    "--crf",
+    "23"
+   ],
+   "exit": 1,
+   "wall": 3.64,
+   "stdout": "",
+   "stderr": "scene.py:7: in construct\r\n    curve = axes.plot()\r\nTypeError: Axes.plot() missing 1 required positional argument: 'function'\r\n",
+   "mp4": false
+  }
+ },
+ "never_added": {
+  "class": "NeverAdded",
+  "ty": {
+   "argv": [
+    "<env>\\Scripts\\ty.exe",
+    "check",
+    "--python",
+    "<env>",
+    "--output-format",
+    "concise",
+    "--color",
+    "never",
+    "scene.py"
+   ],
+   "exit": 0,
+   "wall": 0.84,
+   "stdout": "All checks passed!\n",
+   "stderr": ""
+  },
+  "gate": {
+   "status": "passed_with_warnings",
+   "findings": [
+    {
+     "ruleId": "SCENE_MOBJECT_NEVER_ADDED",
+     "severity": "warning",
+     "line": 7,
+     "symbol": "circle",
+     "keyword": null,
+     "checkerRule": null
+    }
+   ],
+   "typeCheckMs": {
+    "state": "completed",
+    "durationMs": 1043
+   },
+   "coverage": {
+    "constructorCallsTotal": 1,
+    "constructorCallsChecked": 1
+   },
+   "error": null
+  },
+  "render": {
+   "argv": [
+    "manimgx",
+    "render",
+    "scene.py",
+    "NeverAdded",
+    "-r",
+    "854x480",
+    "--fps",
+    "15",
+    "-o",
+    "scene.mp4",
+    "--preset",
+    "medium",
+    "--crf",
+    "23"
+   ],
+   "exit": 0,
+   "wall": 4.06,
+   "stdout": "scene.mp4  1.50 s, 854x480 at 15 fps, 0.0 MB (rendered in 1.4 s)\r\nstoryboard: scene.storyboard.png\r\nlayout: no problems in 2 samples\r\n",
+   "stderr": "",
+   "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+     {
+      "codec_name": "h264",
+      "width": 854,
+      "height": 480,
+      "r_frame_rate": "15/1"
+     }
+    ],
+    "format": {
+     "duration": "1.600000"
+    }
+   },
+   "mp4": true
+  }
+ },
+ "no_construct": {
+  "class": "NoConstruct",
+  "ty": {
+   "argv": [
+    "<env>\\Scripts\\ty.exe",
+    "check",
+    "--python",
+    "<env>",
+    "--output-format",
+    "concise",
+    "--color",
+    "never",
+    "scene.py"
+   ],
+   "exit": 0,
+   "wall": 0.65,
+   "stdout": "All checks passed!\n",
+   "stderr": ""
+  },
+  "gate": {
+   "status": "passed_with_warnings",
+   "findings": [
+    {
+     "ruleId": "SCENE_CONSTRUCT_MISSING",
+     "severity": "warning",
+     "line": 4,
+     "symbol": "NoConstruct",
+     "keyword": null,
+     "checkerRule": null
+    }
+   ],
+   "typeCheckMs": {
+    "state": "completed",
+    "durationMs": 787
+   },
+   "coverage": {
+    "constructorCallsTotal": 1,
+    "constructorCallsChecked": 1
+   },
+   "error": null
+  },
+  "render": {
+   "argv": [
+    "manimgx",
+    "render",
+    "scene.py",
+    "NoConstruct",
+    "-r",
+    "854x480",
+    "--fps",
+    "15",
+    "-o",
+    "scene.mp4",
+    "--preset",
+    "medium",
+    "--crf",
+    "23"
+   ],
+   "exit": 0,
+   "wall": 3.69,
+   "stdout": "scene.mp4  0.00 s, 854x480 at 15 fps, 0.0 MB (rendered in 1.1 s)\r\nstoryboard: \r\nlayout: not checked (no samples)\r\n",
+   "stderr": "",
+   "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+     {
+      "codec_name": "h264",
+      "width": 854,
+      "height": 480,
+      "r_frame_rate": "15/1"
+     }
+    ],
+    "format": {
+     "duration": "0.066667"
+    }
+   },
+   "mp4": true
+  }
+ },
+ "nonascii_text": {
+  "class": "Reels",
+  "ty": {
+   "argv": [
+    "<env>\\Scripts\\ty.exe",
+    "check",
+    "--python",
+    "<env>",
+    "--output-format",
+    "concise",
+    "--color",
+    "never",
+    "scene.py"
+   ],
+   "exit": 0,
+   "wall": 0.89,
+   "stdout": "All checks passed!\n",
+   "stderr": ""
+  },
+  "gate": {
+   "status": "passed",
+   "findings": [],
+   "typeCheckMs": {
+    "state": "completed",
+    "durationMs": 919
+   },
+   "coverage": {
+    "constructorCallsTotal": 2,
+    "constructorCallsChecked": 2
+   },
+   "error": null
+  },
+  "render": {
+   "argv": [
+    "manimgx",
+    "render",
+    "scene.py",
+    "Reels",
+    "-r",
+    "854x480",
+    "--fps",
+    "15",
+    "-o",
+    "scene.mp4",
+    "--preset",
+    "medium",
+    "--crf",
+    "23"
+   ],
+   "exit": 0,
+   "wall": 3.62,
+   "stdout": "scene.mp4  2.00 s, 854x480 at 15 fps, 0.0 MB (rendered in 1.3 s)\r\nstoryboard: scene.storyboard.png\r\nlayout: no problems in 2 samples\r\n",
+   "stderr": "",
+   "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+     {
+      "codec_name": "h264",
+      "width": 854,
+      "height": 480,
+      "r_frame_rate": "15/1"
+     }
+    ],
+    "format": {
+     "duration": "2.066667"
+    }
+   },
+   "mp4": true
+  }
+ },
+ "play_bare_mobject": {
+  "class": "PlayBareMobject",
+  "ty": {
+   "argv": [
+    "<env>\\Scripts\\ty.exe",
+    "check",
+    "--python",
+    "<env>",
+    "--output-format",
+    "concise",
+    "--color",
+    "never",
+    "scene.py"
+   ],
+   "exit": 1,
+   "wall": 0.61,
+   "stdout": "scene.py:7:19: error[invalid-argument-type] Argument to bound method `Scene.play` is incorrect: Expected `Animation[Mobject]`, found `Circle`\nFound 1 diagnostic\n",
+   "stderr": ""
+  },
+  "gate": {
+   "status": "blocked",
+   "findings": [
+    {
+     "ruleId": "CODE_PLAY_ARGUMENT_NOT_ANIMATION",
+     "severity": "blocking",
+     "line": 7,
+     "symbol": "Scene.play",
+     "keyword": null,
+     "checkerRule": "invalid-argument-type"
+    },
+    {
+     "ruleId": "CODE_PLAY_ARGUMENT_NOT_ANIMATION",
+     "severity": "blocking",
+     "line": 7,
+     "symbol": "circle",
+     "keyword": null,
+     "checkerRule": null
+    }
+   ],
+   "typeCheckMs": {
+    "state": "completed",
+    "durationMs": 718
+   },
+   "coverage": {
+    "constructorCallsTotal": 1,
+    "constructorCallsChecked": 1
+   },
+   "error": null
+  },
+  "render": {
+   "argv": [
+    "manimgx",
+    "render",
+    "scene.py",
+    "PlayBareMobject",
+    "-r",
+    "854x480",
+    "--fps",
+    "15",
+    "-o",
+    "scene.mp4",
+    "--preset",
+    "medium",
+    "--crf",
+    "23"
+   ],
+   "exit": 1,
+   "wall": 3.33,
+   "stdout": "",
+   "stderr": "scene.py:7: in construct\r\n    self.play(circle)\r\n  (raised in manimgx/animation\\timeline.py:683, in prepare)\r\nTypeError: Object Circle cannot be converted to an animation\r\n",
+   "mp4": false
+  }
+ },
+ "tex_escape_consumed": {
+  "class": "TexEscapeConsumed",
+  "ty": {
+   "argv": [
+    "<env>\\Scripts\\ty.exe",
+    "check",
+    "--python",
+    "<env>",
+    "--output-format",
+    "concise",
+    "--color",
+    "never",
+    "scene.py"
+   ],
+   "exit": 0,
+   "wall": 0.75,
+   "stdout": "All checks passed!\n",
+   "stderr": ""
+  },
+  "gate": {
+   "status": "blocked",
+   "findings": [
+    {
+     "ruleId": "CODE_TEX_ESCAPE_CORRUPT",
+     "severity": "blocking",
+     "line": 6,
+     "symbol": null,
+     "keyword": null,
+     "checkerRule": null
+    }
+   ],
+   "typeCheckMs": {
+    "state": "completed",
+    "durationMs": 848
+   },
+   "coverage": {
+    "constructorCallsTotal": 2,
+    "constructorCallsChecked": 2
+   },
+   "error": null
+  },
+  "render": {
+   "argv": [
+    "manimgx",
+    "render",
+    "scene.py",
+    "TexEscapeConsumed",
+    "-r",
+    "854x480",
+    "--fps",
+    "15",
+    "-o",
+    "scene.mp4",
+    "--preset",
+    "medium",
+    "--crf",
+    "23"
+   ],
+   "exit": 0,
+   "wall": 4.04,
+   "stdout": "scene.mp4  1.50 s, 854x480 at 15 fps, 0.0 MB (rendered in 1.6 s)\r\nstoryboard: scene.storyboard.png\r\nlayout: no problems in 2 samples\r\n",
+   "stderr": "",
+   "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+     {
+      "codec_name": "h264",
+      "width": 854,
+      "height": 480,
+      "r_frame_rate": "15/1"
+     }
+    ],
+    "format": {
+     "duration": "1.600000"
+    }
+   },
+   "mp4": true
+  }
+ },
+ "time_never_advances": {
+  "class": "TimeNeverAdvances",
+  "ty": {
+   "argv": [
+    "<env>\\Scripts\\ty.exe",
+    "check",
+    "--python",
+    "<env>",
+    "--output-format",
+    "concise",
+    "--color",
+    "never",
+    "scene.py"
+   ],
+   "exit": 0,
+   "wall": 0.72,
+   "stdout": "All checks passed!\n",
+   "stderr": ""
+  },
+  "gate": {
+   "status": "passed_with_warnings",
+   "findings": [
+    {
+     "ruleId": "SCENE_TIME_NEVER_ADVANCES",
+     "severity": "warning",
+     "line": 5,
+     "symbol": "TimeNeverAdvances",
+     "keyword": null,
+     "checkerRule": null
+    }
+   ],
+   "typeCheckMs": {
+    "state": "completed",
+    "durationMs": 788
+   },
+   "coverage": {
+    "constructorCallsTotal": 1,
+    "constructorCallsChecked": 1
+   },
+   "error": null
+  },
+  "render": {
+   "argv": [
+    "manimgx",
+    "render",
+    "scene.py",
+    "TimeNeverAdvances",
+    "-r",
+    "854x480",
+    "--fps",
+    "15",
+    "-o",
+    "scene.mp4",
+    "--preset",
+    "medium",
+    "--crf",
+    "23"
+   ],
+   "exit": 0,
+   "wall": 3.87,
+   "stdout": "scene.mp4  0.00 s, 854x480 at 15 fps, 0.0 MB (rendered in 1.3 s)\r\nstoryboard: \r\nlayout: not checked (no samples)\r\n",
+   "stderr": "",
+   "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+     {
+      "codec_name": "h264",
+      "width": 854,
+      "height": 480,
+      "r_frame_rate": "15/1"
+     }
+    ],
+    "format": {
+     "duration": "0.066667"
+    }
+   },
+   "mp4": true
+  }
+ },
+ "unknown_attribute": {
+  "class": "UnknownAttribute",
+  "ty": {
+   "argv": [
+    "<env>\\Scripts\\ty.exe",
+    "check",
+    "--python",
+    "<env>",
+    "--output-format",
+    "concise",
+    "--color",
+    "never",
+    "scene.py"
+   ],
+   "exit": 1,
+   "wall": 0.72,
+   "stdout": "scene.py:8:9: error[unresolved-attribute] Object of type `Circle` has no attribute `shiftt`\nFound 1 diagnostic\n",
+   "stderr": ""
+  },
+  "gate": {
+   "status": "blocked",
+   "findings": [
+    {
+     "ruleId": "CODE_UNKNOWN_ATTRIBUTE",
+     "severity": "blocking",
+     "line": 8,
+     "symbol": "shiftt",
+     "keyword": null,
+     "checkerRule": "unresolved-attribute"
+    }
+   ],
+   "typeCheckMs": {
+    "state": "completed",
+    "durationMs": 856
+   },
+   "coverage": {
+    "constructorCallsTotal": 1,
+    "constructorCallsChecked": 1
+   },
+   "error": null
+  },
+  "render": {
+   "argv": [
+    "manimgx",
+    "render",
+    "scene.py",
+    "UnknownAttribute",
+    "-r",
+    "854x480",
+    "--fps",
+    "15",
+    "-o",
+    "scene.mp4",
+    "--preset",
+    "medium",
+    "--crf",
+    "23"
+   ],
+   "exit": 1,
+   "wall": 3.73,
+   "stdout": "",
+   "stderr": "scene.py:8: in construct\r\n    circle.shiftt(m.RIGHT)\r\nAttributeError: 'Circle' object has no attribute 'shiftt'\r\nhint: did you mean shift?\r\n",
+   "mp4": false
+  }
+ },
+ "unknown_class": {
+  "class": "UnknownClass",
+  "ty": {
+   "argv": [
+    "<env>\\Scripts\\ty.exe",
+    "check",
+    "--python",
+    "<env>",
+    "--output-format",
+    "concise",
+    "--color",
+    "never",
+    "scene.py"
+   ],
+   "exit": 1,
+   "wall": 0.41,
+   "stdout": "scene.py:6:17: error[unresolved-attribute] Module `manimgx` has no member `Circel`\nFound 1 diagnostic\n",
+   "stderr": ""
+  },
+  "gate": {
+   "status": "blocked",
+   "findings": [
+    {
+     "ruleId": "CODE_UNKNOWN_NAME",
+     "severity": "blocking",
+     "line": 6,
+     "symbol": "Circel",
+     "keyword": null,
+     "checkerRule": "unresolved-attribute"
+    }
+   ],
+   "typeCheckMs": {
+    "state": "completed",
+    "durationMs": 508
+   },
+   "coverage": {
+    "constructorCallsTotal": 1,
+    "constructorCallsChecked": 1
+   },
+   "error": null
+  },
+  "render": {
+   "argv": [
+    "manimgx",
+    "render",
+    "scene.py",
+    "UnknownClass",
+    "-r",
+    "854x480",
+    "--fps",
+    "15",
+    "-o",
+    "scene.mp4",
+    "--preset",
+    "medium",
+    "--crf",
+    "23"
+   ],
+   "exit": 1,
+   "wall": 3.88,
+   "stdout": "",
+   "stderr": "scene.py:6: in construct\r\n    shape = m.Circel(radius=1.0)\r\nAttributeError: module 'manimgx' has no attribute 'Circel'\r\nhint: ManimGX has no Circel; did you mean Circle?\r\n",
+   "mp4": false
+  }
+ }
+}

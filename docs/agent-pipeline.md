@@ -76,7 +76,7 @@ Current frozen prompt versions:
 
 | Surface | Constant | Value | Source |
 | --- | --- | --- | --- |
-| Plan-mode interview + both checkpoints | `PLANNING_PROMPT_VERSION` | `phase5-v11-plan-mode` | `renderer/renderer_agent/planning/sol.py` |
+| Plan-mode interview + both checkpoints | `PLANNING_PROMPT_VERSION` | `phase5-v12-project-plan` | `renderer/renderer_agent/planning/sol.py` |
 | Manim composer | `PROMPT_VERSION` | `phase7-v12-no-visual-critic` | `renderer/renderer_agent/planning/composer.py` |
 | Live eval suite (historical) | `generatorPromptVersion` | `phase5-v3-single-scene` | `evals/phase5-prompt-suite.yaml` |
 
@@ -298,6 +298,8 @@ The composer always receives the **entire approved eight-artifact chain**, accep
 2. **Code-only follow-up.** Planning is immutable. Implement only `changeRequest` against `acceptedSource`. Smallest complete replacement. Optional `visualFocus`: at most two scene-local Preview timestamps. **No frames, no video, no extra Python sent to Sol/Terra** (Decision 0019).
 3. **Render repair.** Frozen spec + structured render failure. Smallest correction. At most two proposals per root. Failure fingerprints and previous proposal hashes must not be repeated.
 
+4. **Pre-proposal self-correction (Decision 0050).** Not a fourth prompt mode: when the offline validation (syntax, scene class, safety/import check, static gate) rejects the model's source, the same child is called again, at most twice, with `preProposalCorrection` (rejected source, issues, earlier hashes) and `staticFindings`. No render, no extra approval, and the render repair's quota is untouched (`repairAttempt` is not used). A repeated source fails as `DUPLICATE_CORRECTION_PROPOSAL`. Rejected sources of a failed task are kept in `rejected-proposal.json` (`schemas/rejected-scene-code.schema.json`); progress stage `auto-repair`. The user can then start a bounded manual retry of the same code checkpoint (`fix_rejected_scene_code`, IDs only, at most three per task): the host rebuilds `preProposalCorrection` (`origin: "manual"`, optional `userNote`) from its own copy of that file, the agent validates it, shows it to the first model call, applies the duplicate guard to the first reply and gives the job its own two automatic corrections. The result is an ordinary proposal awaiting review.
+
 Learner-visible `Text` strings follow `outputLanguage`. `MathTex` for approved mathematics. No third-party plugin import, in any category.
 
 ### Enhance here when
@@ -367,6 +369,31 @@ Enhancement here is retrieval quality (chunking, query, 12-hit cap, 24k context)
 
 ---
 
+## Engine API evidence (feeds Phase 7, GX branch only)
+
+Separate from the LaTeX evidence above and governed by Decision [0045](decisions/0045-engine-api-evidence-is-application-prepared-technical-provenance.md): the application, not the model, prepares bounded excerpts of the bundled ManimGX 0.1.1 documentation, and the composer cites them. Charters 1-6 never see it and the eight artifact types are unchanged.
+
+| Step | Owner | Contract |
+| --- | --- | --- |
+| Resolve verified snapshot | Rust `engine_api.rs` | `resources/engine-api/manimgx/0.1.1`, `schemas/engine-api-snapshot.schema.json` |
+| Freeze query inputs, prepare | Rust `api_evidence.rs` + agent `prepareApiRetrieval` | `api-retrieval-request/result.schema.json`; 60 s, one in flight |
+| Rank | `planning/api_retrieval.py` | BM25S Lucene, positive scores, at most 12 blocks and 24,000 characters |
+| Commit and freeze | Rust | v2 `retrieval-evidence.schema.json` under the task; `apiEvidenceRefs` |
+| Revalidate, launch one child | `sol.py` | bundle bound into the execution record and invocation hash |
+| Compose and cite | `composer.py` (`phase7-v15-gx-api-grounded`) | `apiCitations` (bundle, chunk, `API_MANIMGX_` ID) from the supplied context only |
+| Verify | agent and Rust | v2 proposal schema branch; unknown, foreign, omitted or duplicate citations rejected |
+
+Behavior worth knowing when tuning:
+
+- The fixed-order query uses approved objectives, object types, motion resources, statically extracted engine identifiers from accepted source, and the operation text (repair failure text for repairs). There is no model query expansion.
+- Retry or resume of one attempt reuses its frozen bundle; a repair or follow-up is a new attempt with its own query and bundle, and earlier bundles stay resolvable.
+- The GX prompt replaces only the CE-only engine-fact sentences. The pedagogical prose and the hashed charter 07 text are unchanged, and **charter 07 still teaches ManimCE**: rewriting it is J1, the production gate. A direct A3 harness may exercise this plumbing with approved fixtures, never by disabling charter checks.
+- Missing snapshot, engine mismatch, corrupt evidence, timeout or zero positive hits stop the attempt with a structured category (see [`architecture.md`](architecture.md)) and launch no composer; there is no fallback to a CE prompt.
+- A positive score is not evidence that the API is covered, and a resolved citation is not evidence that the code is right. Retrieval quality is measured offline in `renderer/tests/test_api_acceptance_corpus.py`; correctness remains A2's static gate and the isolated render.
+- Redistribution of the snapshot is pending owner confirmation (`manifest.json` `ownerConfirmation: pending`).
+
+---
+
 ## Evaluation vs prompt quality
 
 | Suite | What it proves | What it does not prove |
@@ -378,7 +405,7 @@ Enhancement here is retrieval quality (chunking, query, 12-hit cap, 24k context)
 
 Release bars (PRD 22.3): binary checks = 1; subjective average ≥ 0.80; no category < 0.60; no unapproved frozen-case regression > 0.10.
 
-**Highest-priority process enhancement:** refresh the live suite and baselines from `phase5-v3-single-scene` to `phase5-v11-plan-mode` (and composer to `phase7-v10-pinned-follow-up`) before treating new charter wording as release evidence.
+**Highest-priority process enhancement:** refresh the live suite and baselines from `phase5-v3-single-scene` to `phase5-v12-project-plan` (and composer to `phase7-v10-pinned-follow-up`) before treating new charter wording as release evidence.
 
 ---
 
@@ -413,6 +440,7 @@ When editing:
 | `charters/README.md` | Offline rehearsal vs live quality |
 | `renderer/renderer_agent/planning/sol.py` | Interview + checkpoint prompts, Codex launch |
 | `renderer/renderer_agent/planning/composer.py` | Phase 7 prompt + proposal materialization |
+| `renderer/renderer_agent/planning/api_retrieval.py` | Local ManimGX API snapshot parsing, BM25S index, v2 evidence |
 | `renderer/renderer_agent/planning/charters.py` | Zero-model stage-request assembler |
 | `schemas/*.schema.json` | Artifact, interview, proposal, critique contracts |
 | `evals/phase5-prompt-suite.yaml` | Live cases (currently historical v3) |

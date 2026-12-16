@@ -50,7 +50,6 @@ Manim X turns that loop into an application:
 - **Fast local previews.** One FIFO render queue drives an isolated Manim subprocess at 480p with live progress, cancellation, preserved logs and exact-identity caching — a failed render never overwrites your last good preview.
 - **Sequence timeline.** Drag scenes to reorder, scrub a shared time axis, pin slot starts, choose cuts or crossfades, and attach one project soundtrack.
 - **Final export.** Ordered multi-scene H.264 export at 720p or 1080p, 24/30/60 FPS, with the soundtrack muxed in, plus progress, cancellation and retained export history.
-- **Template packs.** A bundled starter pack is copied into each project on creation, so templates you edit stay yours.
 
 ### AI-assisted authoring
 
@@ -93,7 +92,7 @@ Full detail lives in [`docs/architecture.md`](docs/architecture.md), with LikeC4
 
 > **Packaged installers are not published yet.** The desktop bundle currently resolves the Python renderer through a build-machine path, so an installed binary cannot start its agent. Closing that gap is the next milestone — see [Project status](#project-status) and [`RELEASING.md`](RELEASING.md). Until then, [build from source](#build-from-source).
 
-When installers ship, they will be attached to [GitHub Releases](https://github.com/firasglai/Manim-X/releases) as a Windows `.exe` (NSIS) and `.msi`. The app will still expect Python, Manim, FFmpeg and a LaTeX distribution on the host machine; bundling those is tracked as a separate distribution milestone (PRD §17.4).
+When installers ship, they will be attached to [GitHub Releases](https://github.com/firasglai/Manim-X/releases) as a Windows `.exe` (NSIS) and `.msi`. The app provisions its own Python, render engine and FFmpeg on first run — see [First-run runtime setup](#first-run-runtime-setup) — and expects a LaTeX distribution from the host only on the Manim CE fallback path.
 
 ---
 
@@ -106,13 +105,13 @@ When installers ship, they will be attached to [GitHub Releases](https://github.
 | Node.js 20+ and pnpm 10 | `corepack enable` is the easiest way to get pnpm |
 | Rust (stable) | via [rustup](https://rustup.rs) |
 | Python 3.13+ | |
-| FFmpeg | must be on `PATH` |
-| LaTeX distribution | only for scenes that render LaTeX (MiKTeX, TeX Live, MacTeX) |
+| FFmpeg | must be on `PATH`. Needed for **export** on both engine paths: ManimGX encodes its own renders, but export shells out to an `ffmpeg` executable |
+| LaTeX distribution | **not needed on the default ManimGX path** — its pinned font packages supply the typesetting. Only the Manim CE fallback uses LaTeX, and only for scenes that render equations (MiKTeX, TeX Live, MacTeX) |
 | **Windows** | Microsoft C++ Build Tools and WebView2 |
 | **macOS** | Xcode Command Line Tools |
 | AI CLI | required for the AI features only — see [`docs/phase5-codex-setup.md`](docs/phase5-codex-setup.md) |
 
-Manim Community Edition **0.22.0** is pinned inside the project virtual environment. The app never silently installs system dependencies; it detects them and tells you what is missing.
+**ManimGX 0.1.1** is the engine the app provisions and renders with; **Manim Community Edition 0.22.0** is the fallback for machines whose graphics device ManimGX cannot use. The app never silently installs system dependencies; it detects them and tells you what is missing.
 
 ### Setup
 
@@ -138,12 +137,41 @@ pnpm desktop
 
 `pnpm desktop` launches the Tauri development build. `pnpm dev` runs the frontend alone in a browser.
 
-The Rust host prefers the repository's `.venv` automatically. To point it somewhere else:
+On first launch the app holds the studio back and runs [first-run runtime setup](#first-run-runtime-setup), because it starts the render agent only with an interpreter it has verified for the selected engine. A development `.venv` is still a candidate, and so is an explicit override:
 
 ```powershell
 $env:EVS_PYTHON_BIN = "C:\path\to\python.exe"
 pnpm desktop
 ```
+
+Both are checked exactly as the provisioned runtime is. An interpreter without the selected engine at its pinned version, without that engine's pinned packages, or without the device evidence the engine requires is refused rather than used — so an override is not a way around setup.
+
+### First-run runtime setup
+
+The app provisions its own Python runtime, per engine, into a short folder it owns. It never touches your system Python and never writes inside a project.
+
+```text
+%USERPROFILE%\.mx\runtime\
+  envs\
+    manimgx\            <- provisioned on first run; the default engine
+    manim-ce\           <- provisioned only if the ManimGX device probe fails
+  active-engine.json    <- which engine was verified and activated, and why
+  cache\ python\ tools\ logs\
+```
+
+What a run does, in order:
+
+1. **Installs Python 3.13** and creates the engine environment with the bundled, checksum-pinned `uv`. Nothing is written outside the runtime root: uv is told not to add a `python3.13.exe` to your `~/.local/bin` and not to write Windows registry entries.
+2. **Installs the engine package set.** For ManimGX that is the eighteen exact pins measured for 0.1.1 — `manimgx-fonts` and `manimgx-fonts-cjk` among them, since they are where the no-LaTeX typesetting comes from — plus `ty 0.0.89`, which ManimGX neither depends on nor ships a binary for, plus the agent support packages and FFmpeg. Downloads use a 180-second HTTP timeout, because one required distribution was measured to exceed the 30-second default.
+3. **Verifies what it installed**, every pin included, and runs `ty --version` rather than trusting a metadata record.
+4. **Renders one frame** in the new environment, from a fixed probe scene the app owns, in an isolated child with a 60-second deadline. ManimGX needs a usable Direct3D 12 device on Windows and there is no CPU renderer to fall back on, so this is settled *during installation* rather than discovered at your first render. A clean exit alone is not enough: the frame has to exist and be a valid PNG.
+5. **Activates the engine** — and only then. If the probe fails, setup says so, provisions and verifies Manim CE 0.22.0 instead, and keeps the ManimGX reason visible in the dependency view and across restarts. Cancelling setup is not a device failure and never starts the fallback.
+
+The runtime root is kept short deliberately. Windows limits a path to 260 characters, and a longer root makes the install fail on a deep package file — which `uv` reports as a *missing path*. Setup checks the budget before downloading anything and explains that failure as path length, with somewhere-shorter guidance, rather than sending you looking for a folder to create.
+
+A runtime provisioned by an earlier single-environment build stays where it is under `%APPDATA%`. It is read as a possible Manim CE candidate and is never relabelled, migrated or deleted, and repair only ever removes directories inside the app's own runtime folder — never saved scenes, previews, exports or approvals.
+
+Two limits worth knowing. **Distribution is gated:** the ManimGX wheels bundle x264 and are GPL-3.0-or-later as a whole, so no build that provisions ManimGX is released until [Decision 0036](docs/decisions/0036-manimgx-wheel-licensing-position.md) is answered — [Decision 0040](docs/decisions/0040-a1-implementation-gates.md) records the decision to implement it meanwhile. **Windows ARM64 is unsupported:** ManimGX 0.1.1 publishes a `win_amd64` wheel only, and setup says so rather than attempting a wheel that does not exist.
 
 ### Optional: AI credentials
 
@@ -154,7 +182,7 @@ Planning and code generation run through a locally installed AI CLI using **your
 ## Using the app
 
 1. **Create a project** and optionally attach a soundtrack.
-2. **Add a scene** — from a template, from the reference library, or by describing it to the AI.
+2. **Add a scene** — give it a title, then write its Manim code yourself or describe the scene to the AI.
 3. **Review the plan.** In AI mode you answer a short interview, then approve the educational and production artifact sets at two gates.
 4. **Review the code.** The composer proposes Manim source; you see the diff before anything runs.
 5. **Render a preview** at 480p and watch it in the synchronized player.
@@ -196,15 +224,15 @@ Manim X is **pre-1.0 and in active development for a single pilot client.**
 
 **Working and covered by automated tests:**
 
-- The full manual production path: projects, scenes, code editing, rendering, playback, templates, sequence timeline, soundtrack, export.
-- The AI path: charters, conversational planning, two approval gates, code composition, diff review, bounded repair, follow-ups, LaTeX retrieval, reference library.
+- The full manual production path: projects, scenes, code editing, rendering, playback, sequence timeline, soundtrack, export.
+- The AI path: charters, conversational planning, two approval gates, code composition, diff review, bounded repair, follow-ups, LaTeX retrieval.
 
 **Known gaps before a 1.0 release:**
 
 | Gap | Impact |
 | --- | --- |
 | The bundled app resolves the Python renderer via a compile-time build path (`agent_manager.rs`) | An installed binary cannot start its render agent on any machine other than the one that built it. **This blocks shipping an installer.** |
-| Runtime dependencies are not bundled | Python, Manim, FFmpeg and LaTeX must be installed by the user (PRD §17.4) |
+| Runtime dependencies are only partly bundled | First-run setup provisions Python, the engine, its pinned packages, the static checker and FFmpeg into a folder the app owns. The Manim CE fallback path still wants a LaTeX distribution from the user for equation scenes; the default ManimGX path needs none (PRD §17.4) |
 | Native acceptance matrix not run on the current build | Interactive scenarios verified historically, not against current HEAD |
 | Live evaluation baselines are stale | Recorded against an older prompt revision |
 | Hosted Windows/macOS release CI is new and unobserved | See [`RELEASING.md`](RELEASING.md) |
@@ -223,7 +251,6 @@ apps/desktop/       React + TypeScript frontend; Tauri Rust host in src-tauri/
 renderer/           Python agent, isolated Manim engine, planning and export
 schemas/            Draft 2020-12 JSON Schemas — the cross-process contracts
 charters/           Six specialist charters + the scene-composer manifest
-templates/          Default project pack and bundled global reference scenes
 examples/           Smoke scene, typed-planning fixtures, frozen charter reports
 evals/              Prompt suite and retained evaluation results
 docs/               PRD, architecture, LikeC4, decisions, implementation ledger

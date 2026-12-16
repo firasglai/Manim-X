@@ -1,0 +1,4 @@
+bad_tex.py:6: in construct
+    self.add(m.MathTex(r"\notarealmacro{x}"))
+  (raised in manimgx/mobjects\text.py:1226, in _math)
+TypstError: error: unknown command: \notarealmacro

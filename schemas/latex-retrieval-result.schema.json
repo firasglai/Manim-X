@@ -9,7 +9,7 @@
     "taskId": { "type": "string", "pattern": "^task_[A-Za-z0-9_]+$" },
     "cacheKey": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
     "cacheHit": { "type": "boolean" },
-    "evidence": { "$ref": "retrieval-evidence.schema.json" },
+    "evidence": { "$ref": "retrieval-evidence.schema.json#/$defs/historicalLatex" },
     "modelContext": { "type": "string", "maxLength": 24000 }
   },
   "additionalProperties": false

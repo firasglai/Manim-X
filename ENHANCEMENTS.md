@@ -195,8 +195,8 @@ Record:
 
 **The trap to plan for.** Their `CONTRIBUTING.md` states plainly: *"ManimGX takes its API from
 Manim Community Edition: the same names and parameters. It does not take CE's behavior."* So a
-scene can render without error and still look different. Our reference templates, composer
-charter and eval baselines all encode CE *behavior*. They will not accept patches to make
+scene can render without error and still look different. Our composer charter and eval
+baselines encode CE *behavior*. They will not accept patches to make
 ManimGX match CE.
 
 Prerequisites from Step 0: Python floor at 3.13, and the physics question separated out so it
@@ -215,7 +215,7 @@ app, with free scrubbing and no encode step. Combined with the render speed (the
 90.6× against ManimCE on five scenes at 1080p60), Decision 0021's duration-aware timeout
 largely stops mattering.
 
-Keep ManimCE for final export until templates and the physics question are settled. Previews
+Keep ManimCE for final export until the physics question is settled. Previews
 are cheap to be wrong about; client deliverables are not.
 
 ### Engine routing by category

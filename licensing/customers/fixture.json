@@ -1,0 +1,9 @@
+{
+  "licenseId": "ECO-FIXTURE",
+  "customer": "Test fixture",
+  "product": "ecoline-studio",
+  "seats": 1,
+  "renewDays": 14,
+  "offlineGraceDays": 7,
+  "notes": "Never published. Embedded in the Rust tests to prove signer and verifier agree."
+}

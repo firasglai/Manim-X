@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "checkRunId": "check_abc123",
+  "codeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "className": "Demo",
+  "engine": {
+    "engineId": "manim-ce",
+    "engineVersion": "0.22.0",
+    "pythonVersion": "3.13.15"
+  },
+  "status": "passed_with_warnings",
+  "stages": {
+    "ast": {
+      "state": "completed"
+    },
+    "typeCheck": {
+      "state": "completed"
+    },
+    "keywordCheck": {
+      "state": "degraded",
+      "reason": "Manim CE types its constructors with **kwargs, so an unknown keyword cannot be detected statically"
+    }
+  },
+  "coverage": {
+    "constructorCallsTotal": 3,
+    "constructorCallsChecked": 3
+  },
+  "findings": [
+    {
+      "ruleId": "CODE_UNKNOWN_KEYWORD",
+      "severity": "warning",
+      "message": "CODE_UNKNOWN_KEYWORD occurred.",
+      "line": 7,
+      "checkerRule": "unknown-argument"
+    }
+  ],
+  "createdAt": "2026-10-22T10:00:00Z"
+}

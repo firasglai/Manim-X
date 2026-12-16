@@ -1,13 +1,22 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { AgentStatus, AppSettings, ApprovedLatexSourceRef, CodexDoctor, EngineDoctor, DependencyReport, PythonRuntimeStatus, RuntimeSetupEvent, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, SequencePreviewEvent, StartSceneTaskRequest } from "../types/agent";
-import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, ProjectStyleContent, ProjectStyleState, RenderRecordRequest, RenderSettings, SceneUpdate, StyleExportAcknowledgement, TemplateContent, TemplateLibrarySnapshot, ReferenceTemplateContent, ReferenceTemplateDescriptor, ReferenceTemplatePreview } from "../types/project";
+import type { AgentStatus, AppSettings, ApprovedLatexSourceRef, CodexDoctor, EngineDoctor, DependencyReport, PythonRuntimeStatus, RuntimeSetupEvent, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RejectedSceneCode, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, SequencePreviewEvent, StartSceneTaskRequest } from "../types/agent";
+import type { LicenseStatus } from "../types/license";
+import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, ProjectStyleContent, ProjectStyleState, RenderRecordRequest, RenderSettings, SceneUpdate, StyleExportAcknowledgement } from "../types/project";
 
 export function isDesktopRuntime(): boolean { return "__TAURI_INTERNALS__" in window; }
+
+// Licensing. The host owns the key, the endpoint and the store; these three
+// commands are the whole surface the frontend gets.
+export async function getLicenseStatus():Promise<LicenseStatus> { return invoke("get_license_status"); }
+export async function activateLicense(token:string):Promise<LicenseStatus> { return invoke("activate_license", { token }); }
+export async function refreshLicense():Promise<LicenseStatus> { return invoke("refresh_license"); }
 export async function startRenderAgent(): Promise<AgentStatus> { return invoke("start_render_agent"); }
 export async function getPythonRuntimeStatus(): Promise<PythonRuntimeStatus> { return invoke("get_python_runtime_status"); }
 export async function installPythonRuntime(): Promise<void> { await invoke("install_python_runtime"); }
 export async function repairPythonRuntime(): Promise<void> { await invoke("repair_python_runtime"); }
+/** Accepts Manim CE after ManimGX failed the device probe. A deliberate choice, never automatic. */
+export async function installFallbackEngine(): Promise<void> { await invoke("install_fallback_engine"); }
 export async function cancelPythonRuntimeInstall(): Promise<void> { await invoke("cancel_python_runtime_install"); }
 export async function revealRuntimeLog(): Promise<void> { await invoke("reveal_runtime_log"); }
 export async function listenToRuntimeSetupEvents(handler: (event: RuntimeSetupEvent) => void): Promise<UnlistenFn> { return listen<RuntimeSetupEvent>("runtime://setup-event", ({ payload }) => handler(payload)); }
@@ -59,11 +68,25 @@ export async function regenerateSceneTask(taskId: string, fromArtifactType: stri
 export async function acceptSceneCodeProposal(taskId: string): Promise<{snapshot: ProjectSnapshot; task: SceneTask; renderJob: {jobId: string; sceneId: string}}> { return invoke("accept_scene_code_proposal", {taskId}); }
 export async function rejectSceneCodeProposal(taskId: string): Promise<SceneTask> { return invoke("reject_scene_code_proposal", {taskId}); }
 export async function repairSceneCode(taskId: string): Promise<SceneTaskJobResult> { return invoke("repair_scene_code", {taskId}); }
+/**
+ * Manual "Fix with AI" for scene code rejected before any render (FR-074, FR-127, Decision 0050). It names the
+ * task, the failed job and the rejected attempt by ID, plus an optional free-text note; the host re-reads its own
+ * copy of the source, so no code or path ever leaves the UI. Not the post-render {@link repairSceneCode}.
+ */
+export async function fixRejectedSceneCode(taskId: string, jobId: string, attempt: number, note?: string): Promise<SceneTaskJobResult> {
+  const trimmed = note?.trim();
+  return invoke("fix_rejected_scene_code", { taskId, jobId, attempt, ...(trimmed ? { note: trimmed } : {}) });
+}
 export async function retrySceneTaskRender(taskId: string): Promise<{task: SceneTask; renderJob: {jobId: string; sceneId?: string}}> { return invoke("retry_scene_task_render", {taskId}); }
 export async function revealExport(exportId:string):Promise<void> { await invoke("reveal_export", {exportId}); }
 export async function downloadScenePreview(sceneId:string,destinationPath:string):Promise<void> { await invoke("download_scene_preview", {sceneId,destinationPath}); }
 export async function exportScenePreviewToProject(sceneId:string):Promise<string> { return invoke("export_scene_preview_to_project", {sceneId}); }
 export async function revealProjectPath(path:string):Promise<void> { await invoke("reveal_project_path", {path}); }
+/** Joins a project-relative path with the separator the root already uses: `\\` would be part of the file name on macOS. */
+export function projectMediaPath(root: string, relative: string | null | undefined): string | null {
+  if (!relative) return null;
+  return /^([A-Za-z]:|\\\\)/.test(root) ? `${root}\\${relative.replaceAll("/", "\\")}` : `${root}/${relative}`;
+}
 export function normalizeLocalMediaPath(path: string): string {
   if (path.startsWith("\\\\?\\UNC\\")) return `\\\\${path.slice(8)}`;
   if (path.startsWith("\\\\?\\")) return path.slice(4);
@@ -78,27 +101,23 @@ export function localMediaUrl(path: string, version: string | null = null): stri
 }
 
 export async function getProjectStyle():Promise<ProjectStyleState> { return invoke("get_project_style"); }
+export async function selectProjectPlanPreset(taskId:string,presetId:string):Promise<SceneTask> { return invoke("select_project_plan_preset",{taskId,presetId}); }
+export async function applyProjectPlanPreset(taskId:string):Promise<SceneTaskJobResult> { return invoke("apply_project_plan_preset",{taskId}); }
 export async function activateProjectStyle(content:ProjectStyleContent,baseRevision:number|null):Promise<ProjectSnapshot> { return invoke("activate_project_style",{content,baseRevision}); }
-export async function createProject(parentPath: string, title: string): Promise<ProjectSnapshot> { return invoke("create_project", { parentPath, title }); }
+export async function createProject(parentPath: string, title: string, inPlace: boolean): Promise<ProjectSnapshot> { return invoke("create_project", { parentPath, title, inPlace }); }
+/** "empty" folders become the project themselves; "occupied" ones get a new folder inside. */
+export async function inspectProjectFolder(folderPath: string): Promise<"project" | "empty" | "occupied"> { return invoke("inspect_project_folder", { folderPath }); }
 export async function openProject(projectPath: string): Promise<ProjectSnapshot> { return invoke("open_project", { projectPath }); }
 export async function saveProject(): Promise<ProjectSnapshot> { return invoke("save_project"); }
 export async function updateRenderSettings(settings: RenderSettings): Promise<ProjectSnapshot> { return invoke("update_render_settings", { settings }); }
 export async function createScene(title: string): Promise<ProjectSnapshot> { return invoke("create_scene", { title }); }
-export async function listReferenceTemplates(): Promise<ReferenceTemplateDescriptor[]> { return invoke("list_reference_templates"); }
-export async function readReferenceTemplate(templateId:string): Promise<ReferenceTemplateContent> { return invoke("read_reference_template", {templateId}); }
-export async function getReferenceTemplatePreview(templateId:string): Promise<ReferenceTemplatePreview> { return invoke("get_reference_template_preview", {templateId}); }
-export async function previewReferenceTemplate(templateId:string): Promise<ReferenceTemplatePreview> { return invoke("preview_reference_template", {templateId}); }
-export function isReferencePreviewSceneId(sceneId: string | null | undefined): boolean { return Boolean(sceneId?.startsWith("refpreview_")); }
-export function referencePreviewTemplateId(sceneId: string): string { return sceneId.slice("refpreview_".length); }
-export async function initializeProjectTemplates(): Promise<ProjectSnapshot> { return invoke("initialize_project_templates"); }
-export async function listProjectTemplates(): Promise<TemplateLibrarySnapshot> { return invoke("list_project_templates"); }
-export async function readProjectTemplate(templateId: string): Promise<TemplateContent> { return invoke("read_project_template", { templateId }); }
-export async function createSceneFromTemplate(templateId: string, title: string): Promise<ProjectSnapshot> { return invoke("create_scene_from_template", { templateId, title }); }
 export async function updateScene(sceneId: string, update: SceneUpdate): Promise<ProjectSnapshot> { return invoke("update_scene", { sceneId, update }); }
 export async function duplicateScene(sceneId: string): Promise<ProjectSnapshot> { return invoke("duplicate_scene", { sceneId }); }
 export async function deleteScene(sceneId: string): Promise<ProjectSnapshot> { return invoke("delete_scene", { sceneId }); }
 export async function reorderScenes(sceneOrder: string[]): Promise<ProjectSnapshot> { return invoke("reorder_scenes", { sceneOrder }); }
 export async function readSceneCode(sceneId: string): Promise<string> { return invoke("read_scene_code", { sceneId }); }
+/** Rejected (never applied) model code kept as evidence for a failed or cancelled scene task. Takes the task ID only; the host resolves the job and file. */
+export async function readRejectedSceneCode(taskId: string): Promise<RejectedSceneCode | null> { return invoke("read_rejected_scene_code", { taskId }); }
 export async function writeSceneCode(sceneId: string, code: string): Promise<ProjectSnapshot> { return invoke("write_scene_code", { sceneId, code }); }
 export async function detectSceneClasses(code: string): Promise<{ classes: string[]; syntaxError: { message: string; line: number | null; column: number | null } | null }> { return invoke("detect_scene_classes", { code }); }
 export async function validatePlanningArtifact(artifact: Record<string, unknown>): Promise<{ valid: boolean; errors: Array<{path:string;message:string}> }> { return invoke("validate_planning_artifact", { artifact }); }

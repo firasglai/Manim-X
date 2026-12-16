@@ -1,0 +1,3 @@
+runtime_error.py:6: in construct
+    raise ValueError("deliberate failure inside construct")
+ValueError: deliberate failure inside construct

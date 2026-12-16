@@ -1,0 +1,2 @@
+uninstalled_import.py:2:8: error[unresolved-import] Cannot resolve imported module `manim_physics`
+Found 1 diagnostic

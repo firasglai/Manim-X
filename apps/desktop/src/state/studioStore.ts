@@ -1,8 +1,7 @@
 import { create } from "zustand";
-import { sampleSceneCode, secondarySceneCode, summarySceneCode } from "../data/sampleScene";
 import type { SceneRecord } from "../types/project";
 
-export type WorkspaceTab = "chat" | "code" | "settings" | "templates";
+export type WorkspaceTab = "chat" | "code" | "settings";
 export type AspectRatio = "16:9" | "9:16" | "1:1";
 export interface SceneSummary { id: string; title: string; className: string; codePath: string; status: "empty" | "modified" | "queued" | "rendering" | "ready" | "failed" | "cancelled"; durationLabel: string; durationSeconds: number; code: string; createdAt?: string; updatedAt?: string; previewPath?: string | null; thumbnailPath?: string | null; lastRenderHash?: string | null; }
 interface StudioSettings { aiRules: string; aspectRatio: AspectRatio; maxDurationSeconds: number; generatorModel: string; }
@@ -13,13 +12,8 @@ interface StudioState {
   saveActiveScene: () => void;
   setAiRules: (value: string) => void; setAspectRatio: (value: AspectRatio) => void; setMaxDurationSeconds: (value: number) => void; setGeneratorModel: (value: string) => void;
 }
-const samples: SceneSummary[] = [
-  { id: "sample-energy", title: "Energy equation", className: "GenScene", codePath: "scenes/sample-energy.py", status: "ready", durationLabel: "4 sec", durationSeconds: 4, code: sampleSceneCode },
-  { id: "sample-vector", title: "Vector explanation", className: "GenScene", codePath: "scenes/sample-vector.py", status: "modified", durationLabel: "3 sec", durationSeconds: 3, code: secondarySceneCode },
-  { id: "sample-summary", title: "Lesson summary", className: "GenScene", codePath: "scenes/sample-summary.py", status: "ready", durationLabel: "3 sec", durationSeconds: 3, code: summarySceneCode },
-];
 export const useStudioStore = create<StudioState>((set) => ({
-  scenes: samples, activeSceneId: samples[0].id, activeTab: "chat", codeDetailOpen: false, dirtySceneIds: [],
+  scenes: [], activeSceneId: "", activeTab: "chat", codeDetailOpen: false, dirtySceneIds: [],
   settings: { aiRules: "Keep explanations concise, use accessible colors, and preserve accepted work.", aspectRatio: "16:9", maxDurationSeconds: 60, generatorModel: "manual" },
   replaceScenes: (records, codes, preferredSceneId) => set({
     scenes: [...records].sort((a,b) => a.order-b.order).map((s) => ({ ...s, code: codes[s.id] ?? "", durationSeconds: s.durationSeconds ?? 0, durationLabel: `${s.durationSeconds ?? 0} sec` })),

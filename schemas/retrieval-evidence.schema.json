@@ -1,69 +1,79 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://educational-video-studio.local/schemas/retrieval-evidence.schema.json",
-  "title": "Immutable local retrieval evidence",
-  "type": "object",
-  "required": ["schemaVersion", "bundleId", "contentHash", "sourcePackRef", "query", "queryHash", "toolVersions", "settings", "orderedChunks"],
-  "properties": {
-    "schemaVersion": { "const": 1 },
-    "bundleId": { "type": "string", "pattern": "^evidence_[a-f0-9]{24}$" },
-    "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-    "sourcePackRef": { "$ref": "planning-artifact.schema.json#/$defs/artifactDependency" },
-    "query": { "type": "string", "minLength": 1 },
-    "queryHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-    "toolVersions": {
+  "title": "Immutable local retrieval evidence (v1 educational LaTeX, or v2 engine API)",
+  "description": "Discriminated by schemaVersion/sourceKind. Branch 1 is the historical v1 LaTeX bundle, byte-for-byte the previous contract (also addressable as #/$defs/historicalLatex so educational consumers stay on v1 only). Branch 2 is the closed v2 engine-api bundle defined in retrieval-evidence-api.schema.json, which documents the exact hash inputs, settings, positive-score rule and the API_MANIMGX_ citation namespace. A bundle cannot be both: v1 requires sourcePackRef, v2 forbids it.",
+  "oneOf": [
+    { "$ref": "#/$defs/historicalLatex" },
+    { "$ref": "retrieval-evidence-api.schema.json" }
+  ],
+  "$defs": {
+    "historicalLatex": {
+      "title": "Historical v1 LaTeX retrieval evidence",
       "type": "object",
-      "required": ["extractor", "chunker", "index", "bm25s"],
+      "required": ["schemaVersion", "bundleId", "contentHash", "sourcePackRef", "query", "queryHash", "toolVersions", "settings", "orderedChunks"],
       "properties": {
-        "extractor": { "type": "string", "minLength": 1 },
-        "chunker": { "type": "string", "minLength": 1 },
-        "index": { "type": "string", "minLength": 1 },
-        "bm25s": { "type": "string", "minLength": 1 }
-      },
-      "additionalProperties": false
-    },
-    "settings": {
-      "type": "object",
-      "required": ["method", "stemmer", "maxChunkCharacters", "overlapCharacters", "topK", "modelContextCharacterLimit"],
-      "properties": {
-        "method": { "const": "lucene" },
-        "stemmer": { "type": "null" },
-        "maxChunkCharacters": { "const": 1600 },
-        "overlapCharacters": { "const": 160 },
-        "topK": { "const": 12 },
-        "modelContextCharacterLimit": { "const": 24000 }
-      },
-      "additionalProperties": false
-    },
-    "orderedChunks": {
-      "type": "array",
-      "maxItems": 12,
-      "items": {
-        "type": "object",
-        "required": ["rank", "chunkId", "sourceId", "citationId", "sourceTitle", "score", "locator", "excerpt", "contentHash"],
-        "properties": {
-          "rank": { "type": "integer", "minimum": 1, "maximum": 12 },
-          "chunkId": { "type": "string", "pattern": "^chunk_[A-Za-z0-9_-]+$" },
-          "sourceId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
-          "citationId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
-          "sourceTitle": { "type": "string", "minLength": 1 },
-          "score": { "type": "number" },
-          "locator": {
+        "schemaVersion": { "const": 1 },
+        "bundleId": { "type": "string", "pattern": "^evidence_[a-f0-9]{24}$" },
+        "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "sourcePackRef": { "$ref": "planning-artifact.schema.json#/$defs/artifactDependency" },
+        "query": { "type": "string", "minLength": 1 },
+        "queryHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "toolVersions": {
+          "type": "object",
+          "required": ["extractor", "chunker", "index", "bm25s"],
+          "properties": {
+            "extractor": { "type": "string", "minLength": 1 },
+            "chunker": { "type": "string", "minLength": 1 },
+            "index": { "type": "string", "minLength": 1 },
+            "bm25s": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        },
+        "settings": {
+          "type": "object",
+          "required": ["method", "stemmer", "maxChunkCharacters", "overlapCharacters", "topK", "modelContextCharacterLimit"],
+          "properties": {
+            "method": { "const": "lucene" },
+            "stemmer": { "type": "null" },
+            "maxChunkCharacters": { "const": 1600 },
+            "overlapCharacters": { "const": 160 },
+            "topK": { "const": 12 },
+            "modelContextCharacterLimit": { "const": 24000 }
+          },
+          "additionalProperties": false
+        },
+        "orderedChunks": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
             "type": "object",
-            "required": ["sectionPath", "startLine", "endLine"],
+            "required": ["rank", "chunkId", "sourceId", "citationId", "sourceTitle", "score", "locator", "excerpt", "contentHash"],
             "properties": {
-              "sectionPath": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-              "startLine": { "type": "integer", "minimum": 1 },
-              "endLine": { "type": "integer", "minimum": 1 }
+              "rank": { "type": "integer", "minimum": 1, "maximum": 12 },
+              "chunkId": { "type": "string", "pattern": "^chunk_[A-Za-z0-9_-]+$" },
+              "sourceId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+              "citationId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+              "sourceTitle": { "type": "string", "minLength": 1 },
+              "score": { "type": "number" },
+              "locator": {
+                "type": "object",
+                "required": ["sectionPath", "startLine", "endLine"],
+                "properties": {
+                  "sectionPath": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+                  "startLine": { "type": "integer", "minimum": 1 },
+                  "endLine": { "type": "integer", "minimum": 1 }
+                },
+                "additionalProperties": false
+              },
+              "excerpt": { "type": "string", "minLength": 1 },
+              "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
             },
             "additionalProperties": false
-          },
-          "excerpt": { "type": "string", "minLength": 1 },
-          "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
-        },
-        "additionalProperties": false
-      }
+          }
+        }
+      },
+      "additionalProperties": false
     }
-  },
-  "additionalProperties": false
+  }
 }

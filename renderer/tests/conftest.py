@@ -28,3 +28,26 @@ def _manim_media_dir(tmp_path_factory):
         yield
     finally:
         manim.config.media_dir = previous
+
+
+@pytest.fixture(autouse=True)
+def _host_engine_selection(request, monkeypatch):
+    """Give every test the bootstrap selection the host always supplies.
+
+    The agent is never started without `EVS_RENDER_ENGINE_ID` and
+    `EVS_RENDER_ENGINE_VERSION`: the Rust host passes its verified selection through them,
+    and the renderer refuses to guess an engine without them. A test run that left them
+    unset would be testing a state the product does not have.
+
+    The repository's own `.venv` is a Manim CE 0.22.0 environment, so that is the honest
+    default here. Tests about the selection itself — `test_dependency_check`,
+    `test_runtime_contracts`, `test_agent` — set or clear these themselves, so they opt out
+    rather than fight an autouse fixture.
+    """
+    opted_out = {"test_dependency_check", "test_runtime_contracts", "test_agent"}
+    if request.node.module.__name__.rsplit(".", 1)[-1] in opted_out:
+        yield
+        return
+    monkeypatch.setenv("EVS_RENDER_ENGINE_ID", "manim-ce")
+    monkeypatch.setenv("EVS_RENDER_ENGINE_VERSION", "0.22.0")
+    yield

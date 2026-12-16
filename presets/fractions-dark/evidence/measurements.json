@@ -1,0 +1,100 @@
+{
+  "coordinateSystem": "1920x1080 decoded RGB; top-left origin",
+  "titleInkBounds": [
+    209,
+    476,
+    1708,
+    610
+  ],
+  "titleInkHeightPercent": 12.407407407407407,
+  "colorMethod": "Most common exact decoded RGB among 4-neighbor eroded foreground pixels. Video compression/color conversion can differ from source swatches.",
+  "measuredColors": {
+    "text": {
+      "hex": "#FFFFFF",
+      "rgb": [
+        255,
+        255,
+        255
+      ],
+      "modalCount": 39778,
+      "interiorPixels": 39933,
+      "frame": "frame-004.png",
+      "crop": [
+        209,
+        476,
+        1708,
+        610
+      ]
+    },
+    "comparison": {
+      "hex": "#FFE800",
+      "rgb": [
+        255,
+        232,
+        0
+      ],
+      "modalCount": 1899,
+      "interiorPixels": 2538,
+      "frame": "frame-012.png",
+      "crop": [
+        850,
+        450,
+        1050,
+        670
+      ]
+    },
+    "red": {
+      "hex": "#FE0000",
+      "rgb": [
+        254,
+        0,
+        0
+      ],
+      "modalCount": 9220,
+      "interiorPixels": 19294,
+      "frame": "frame-036.png",
+      "crop": [
+        150,
+        500,
+        1600,
+        1000
+      ]
+    },
+    "operation": {
+      "hex": "#2E7FEC",
+      "rgb": [
+        46,
+        127,
+        236
+      ],
+      "modalCount": 2579,
+      "interiorPixels": 3199,
+      "frame": "frame-084.png",
+      "crop": [
+        100,
+        100,
+        1100,
+        1000
+      ]
+    },
+    "common": {
+      "hex": "#37FD13",
+      "rgb": [
+        55,
+        253,
+        19
+      ],
+      "modalCount": 23333,
+      "interiorPixels": 25951,
+      "frame": "frame-132.png",
+      "crop": [
+        100,
+        400,
+        1800,
+        1000
+      ]
+    }
+  },
+  "otherColors": "Other sidecar tokens are visually inferred targets; see ANALYSIS.md.",
+  "background": "background.png preserves the opening texture; animated grid motion is not captured by a still plate."
+}

@@ -1,0 +1,216 @@
+{
+  "typography": {
+    "fontFamily": "Times New Roman",
+    "headlineSize": 56,
+    "bodySize": 38,
+    "mathSize": 100,
+    "mathRenderer": "latex",
+    "roles": [
+      {
+        "id": "display",
+        "fontFamily": "Times New Roman",
+        "fontSize": 64,
+        "weight": "bold",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 88
+      },
+      {
+        "id": "headline",
+        "fontFamily": "Times New Roman",
+        "fontSize": 56,
+        "weight": "bold",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 88
+      },
+      {
+        "id": "body",
+        "fontFamily": "Times New Roman",
+        "fontSize": 38,
+        "weight": "normal",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 88
+      },
+      {
+        "id": "caption",
+        "fontFamily": "Times New Roman",
+        "fontSize": 30,
+        "weight": "normal",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 72
+      },
+      {
+        "id": "annotation",
+        "fontFamily": "Times New Roman",
+        "fontSize": 30,
+        "weight": "normal",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 72
+      },
+      {
+        "id": "objectLabel",
+        "fontFamily": "Times New Roman",
+        "fontSize": 42,
+        "weight": "normal",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 72
+      },
+      {
+        "id": "mathPrimary",
+        "fontFamily": "Times New Roman",
+        "fontSize": 100,
+        "weight": "normal",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 72
+      },
+      {
+        "id": "mathSecondary",
+        "fontFamily": "Times New Roman",
+        "fontSize": 70,
+        "weight": "normal",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 72
+      }
+    ]
+  },
+  "palette": {
+    "background": "#080808",
+    "text": "#FFFFFF",
+    "accents": [
+      "#FFE800",
+      "#FE0000",
+      "#2E7FEC",
+      "#37FD13"
+    ],
+    "tokens": [
+      {
+        "id": "text",
+        "label": "Text",
+        "color": "#FFFFFF"
+      },
+      {
+        "id": "comparison",
+        "label": "Comparison",
+        "color": "#FFE800"
+      },
+      {
+        "id": "red",
+        "label": "Red",
+        "color": "#FE0000"
+      },
+      {
+        "id": "operation",
+        "label": "Operation",
+        "color": "#2E7FEC"
+      },
+      {
+        "id": "common",
+        "label": "Common",
+        "color": "#37FD13"
+      },
+      {
+        "id": "guide",
+        "label": "Guide",
+        "color": "#232323"
+      }
+    ]
+  },
+  "layout": {
+    "safeMarginPercent": 5,
+    "rules": [
+      "Use the exact package background asset; do not replace it with a flat fill or freshly designed grid.",
+      "Keep a fixed frontal 16:9 stage. Resolve the preset manifest before scene planning.",
+      "Use semantic colors consistently within each teaching comparison.",
+      "Keep approved educational content authoritative; reference topic examples are not a curriculum.",
+      "Use Times New Roman Regular upright digits; italicize algebraic letters only. Avoid Computer Modern as an unnoticed substitute.",
+      "Compose large fractions with independent numerator, denominator and a thin white rule so each can change color separately.",
+      "Use blue for multiplication steps, green for an established common denominator, red for the demonstrated relation or highlighted term, and yellow for introductory attention. Preserve meaning within a scene.",
+      "Keep the stage sparse: two large compared operands, one relation, and optionally a smaller derivation beneath."
+    ]
+  },
+  "shapeLanguage": {
+    "primaryStrokeWidth": 3,
+    "secondaryStrokeWidth": 2,
+    "guideStrokeWidth": 1,
+    "focalFillOpacity": 1,
+    "supportingFillOpacity": 1,
+    "dotRadius": 0.06,
+    "arrowStrokeWidth": 3,
+    "maxArrowTipRatio": 0.18,
+    "cornerRadius": 0,
+    "rules": [
+      "Widths are initial engine units; calibrate to pixel recipes before claiming fidelity.",
+      "White fraction bars are about 5-6 pixels at 1080p; backdrop lines belong to the background asset."
+    ]
+  },
+  "composition": {
+    "density": "sparse",
+    "maxSimultaneousTextBlocks": 4,
+    "maxDominantObjects": 2,
+    "layerOrder": [
+      "background",
+      "guide",
+      "supporting",
+      "focal",
+      "annotation"
+    ],
+    "cleanupPolicy": "transform",
+    "layouts": [
+      "central-demonstration",
+      "split-comparison",
+      "diagram-panel"
+    ],
+    "rules": [
+      "Use the exact package background asset; do not replace it with a flat fill or freshly designed grid.",
+      "Keep a fixed frontal 16:9 stage. Resolve the preset manifest before scene planning.",
+      "Use semantic colors consistently within each teaching comparison.",
+      "Keep approved educational content authoritative; reference topic examples are not a curriculum.",
+      "Use Times New Roman Regular upright digits; italicize algebraic letters only. Avoid Computer Modern as an unnoticed substitute.",
+      "Compose large fractions with independent numerator, denominator and a thin white rule so each can change color separately.",
+      "Use blue for multiplication steps, green for an established common denominator, red for the demonstrated relation or highlighted term, and yellow for introductory attention. Preserve meaning within a scene.",
+      "Keep the stage sparse: two large compared operands, one relation, and optionally a smaller derivation beneath."
+    ]
+  },
+  "motionGrammar": {
+    "recipes": [
+      "guided-reveal",
+      "parameter-morph",
+      "progressive-accumulation",
+      "object-transfer",
+      "reading-hold"
+    ],
+    "revealSeconds": 0.65,
+    "transitionSeconds": 0.5,
+    "holdSeconds": 2,
+    "rateFunction": "smooth",
+    "continuityPolicy": "preserve-transform",
+    "rules": [
+      "Opening text reveals progressively left to right in approximately 0.5-0.75 seconds; preserve an intact readable endpoint.",
+      "Reveal one teaching step at a time; keep symbols or examples visible across the explanatory hold.",
+      "Fade out or relocate the previous group before the next comparison. Do not add decorative camera motion.",
+      "Timing values are inferred starting defaults from quarter-second strips, not recovered keyframes. Longer narration holds may exceed six seconds; the style field is only a minimum reading hold."
+    ]
+  },
+  "camera": [
+    "Fixed frontal full-stage composition. Do not introduce perspective, 3D camera travel or zooms on the teaching objects."
+  ],
+  "pacing": [
+    "Reveal, explain, hold, then transform. Derivation may accumulate over several beats.",
+    "Do not infer narration duration from a single reference hold; use the approved scene plan."
+  ],
+  "captions": [
+    "French learner-facing text follows the project language setting.",
+    "No permanent subtitle strip, logo or progress bar is part of either reference style."
+  ],
+  "accessibility": [
+    "Preserve the reference palette but also convey comparisons with symbols, position and wording.",
+    "Do not shrink text to resolve overlap; simplify the current beat."
+  ]
+}

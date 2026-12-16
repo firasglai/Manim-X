@@ -1,0 +1,12 @@
+{
+  "stage": "provisioningFallback",
+  "percentage": 60,
+  "engineId": "manim-ce",
+  "message": "ManimGX cannot use this machine's graphics device. Installing ManimCE 0.22.0 instead\u2026",
+  "error": null,
+  "components": [
+    "engine",
+    "support",
+    "ffmpeg"
+  ]
+}

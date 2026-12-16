@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "platform": "windows",
+  "architecture": "AMD64",
+  "checkedAt": "2026-10-20T19:06:00Z",
+  "engineId": "manimgx",
+  "engineVersion": "0.1.1",
+  "detectedEngineVersion": "0.1.1",
+  "hostAgreement": "agreed",
+  "readyForRendering": true,
+  "dependencies": [
+    {
+      "name": "python",
+      "displayName": "Python",
+      "available": true,
+      "applicable": true,
+      "version": "3.13.15",
+      "expectedVersion": ">=3.13",
+      "requiredForRendering": true,
+      "guidance": "The managed runtime installs Python 3.13."
+    },
+    {
+      "name": "engine",
+      "displayName": "ManimGX",
+      "available": true,
+      "applicable": true,
+      "version": "0.1.1",
+      "expectedVersion": "0.1.1",
+      "requiredForRendering": true,
+      "guidance": "Install the supported ManimGX runtime through first-run setup."
+    },
+    {
+      "name": "support",
+      "displayName": "Renderer packages",
+      "available": true,
+      "applicable": true,
+      "version": null,
+      "expectedVersion": "bm25s, jsonschema, PyYAML",
+      "requiredForRendering": true,
+      "guidance": "Reinstall the managed runtime to restore the agent support packages."
+    },
+    {
+      "name": "checker",
+      "displayName": "ty",
+      "available": true,
+      "applicable": true,
+      "version": "0.0.89",
+      "expectedVersion": "0.0.89",
+      "requiredForRendering": true,
+      "guidance": "The managed runtime installs ty separately from ManimGX."
+    },
+    {
+      "name": "ffmpeg",
+      "displayName": "FFmpeg",
+      "available": true,
+      "applicable": true,
+      "version": "7.1",
+      "expectedVersion": ">=7",
+      "requiredForRendering": true,
+      "guidance": "Export needs an ffmpeg executable even though ManimGX encodes its own renders."
+    },
+    {
+      "name": "ffprobe",
+      "displayName": "FFprobe",
+      "available": true,
+      "applicable": true,
+      "version": "7.1",
+      "expectedVersion": "Any",
+      "requiredForRendering": false,
+      "guidance": "Install FFmpeg with Homebrew: `brew install ffmpeg`. It provides ffprobe, which exporting uses to measure and validate the video."
+    },
+    {
+      "name": "latex",
+      "displayName": "LaTeX",
+      "available": false,
+      "applicable": false,
+      "version": null,
+      "expectedVersion": "Not applicable",
+      "requiredForRendering": false,
+      "guidance": "ManimGX typesets with its bundled fonts, so no LaTeX distribution is needed."
+    }
+  ]
+}

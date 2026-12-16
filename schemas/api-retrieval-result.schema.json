@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/api-retrieval-result.schema.json",
+  "title": "Bounded local engine-API retrieval result (internal agent to host)",
+  "description": "modelContext is exactly the concatenation of the formatted blocks of evidence.orderedChunks, joined by a blank line, and never exceeds 24000 Unicode characters; the host re-derives it from the evidence before launching a composer. cacheHit reports derived-index reuse only and has no bearing on identity.",
+  "type": "object",
+  "required": ["schemaVersion", "taskId", "cacheKey", "cacheHit", "evidence", "modelContext"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "taskId": { "type": "string", "pattern": "^task_[A-Za-z0-9_]+$" },
+    "cacheKey": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "cacheHit": { "type": "boolean" },
+    "evidence": { "$ref": "retrieval-evidence-api.schema.json" },
+    "modelContext": { "type": "string", "minLength": 1, "maxLength": 24000 }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,48 @@
+{
+ "inspect_clean": {
+  "argv": [
+   "manimgx",
+   "inspect",
+   "scene.py",
+   "LayoutClean"
+  ],
+  "exit": 0,
+  "wallSeconds": 4.21,
+  "stdout": "scene.py: LayoutClean, 3.00 s, 3 plays\r\nstoryboard: LayoutClean.storyboard.png\r\n  #0   0.00– 1.00s  scene.py:8  Create(Circle)\r\n  #1   1.00– 2.00s  scene.py:9  Write(Text 'A first scene')\r\n  #2   2.00– 3.00s  scene.py:10  wait\r\nlayout: no problems in 3 samples\r\n",
+  "stderr": ""
+ },
+ "inspect_problem": {
+  "argv": [
+   "manimgx",
+   "inspect",
+   "scene.py",
+   "LayoutProblem"
+  ],
+  "exit": 1,
+  "wallSeconds": 3.68,
+  "stdout": "scene.py: LayoutProblem, 1.00 s, 1 plays\r\nstoryboard: LayoutProblem.storyboard.png\r\n  #0   0.00– 1.00s  scene.py:10  wait\r\nlayout: 2 problems\r\n  [1] t=1s (scene.py:10)  c (Circle): 1.39 past the right edge\r\n  [2] t=1s (scene.py:10)  a (Text 'Overlapping title text') and b (Text 'Second line collides'): texts overlap\r\n",
+  "stderr": ""
+ },
+ "agent_render_problem": {
+  "event": "completed",
+  "wallSeconds": 5.78,
+  "stdout_log": "scene.mp4  1.00 s, 1280x720 at 30 fps, 0.0 MB (rendered in 1.2 s)\nstoryboard: scene.storyboard.png\nlayout: 2 problems\n  [1] t=1s (scene.py:10)  c (Circle): 1.39 past the right edge\n  [2] t=1s (scene.py:10)  a (Text 'Overlapping title text') and b (Text 'Second line collides'): texts overlap\n",
+  "stderr_log": "",
+  "ffprobe": {
+   "programs": [],
+   "stream_groups": [],
+   "streams": [
+    {
+     "codec_name": "h264",
+     "width": 1280,
+     "height": 720,
+     "r_frame_rate": "30/31"
+    }
+   ],
+   "format": {
+    "duration": "1.033333"
+   }
+  },
+  "agentStdoutPureJsonl": true
+ }
+}

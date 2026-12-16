@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/runtime-status.schema.json",
+  "title": "Bounded runtime status",
+  "description": "What getPythonRuntimeStatus returns to the frontend. Deliberately path-free: the host owns runtime, interpreter, FFmpeg and log locations, so this payload carries bounded identifiers, versions, component states, a hasLog flag and sanitized guidance instead. pythonPath, ffmpegPath, managedRoot, logPath and a per-component path are rejected rather than renamed.",
+  "type": "object",
+  "required": [
+    "ready",
+    "installing",
+    "source",
+    "activeEngineId",
+    "activeEngineVersion",
+    "attemptedEngineId",
+    "deviceProbe",
+    "fallbackReason",
+    "version",
+    "missingModules",
+    "message",
+    "components",
+    "checkedAt",
+    "hasLog"
+  ],
+  "properties": {
+    "ready": {
+      "description": "True only when a verified selection resolves to a runtime that passed every required check. Rendering stays disabled while this is false.",
+      "type": "boolean"
+    },
+    "installing": { "type": "boolean" },
+    "source": {
+      "description": "Where the resolved interpreter came from. 'none' means nothing usable was found.",
+      "enum": ["override", "managed", "workspace", "system", "none"]
+    },
+    "activeEngineId": {
+      "description": "The verified, activated engine. Null when no verified selection exists, which is not the same as a passed probe awaiting activation.",
+      "oneOf": [{ "$ref": "#/$defs/engineId" }, { "type": "null" }]
+    },
+    "activeEngineVersion": {
+      "oneOf": [{ "$ref": "#/$defs/engineVersion" }, { "type": "null" }]
+    },
+    "attemptedEngineId": {
+      "description": "The engine setup was last working towards, so a failed ManimGX attempt stays visible beside an active ManimCE fallback.",
+      "oneOf": [{ "$ref": "#/$defs/engineId" }, { "type": "null" }]
+    },
+    "deviceProbe": {
+      "description": "The install-time device result for the attempted engine. 'notRun' is the honest state before a probe has happened and never reads as success.",
+      "type": "object",
+      "required": ["outcome", "reason"],
+      "properties": {
+        "outcome": { "enum": ["passed", "failed", "notRun", "notApplicable"] },
+        "reason": { "type": ["string", "null"], "maxLength": 2000 }
+      },
+      "additionalProperties": false
+    },
+    "fallbackReason": {
+      "description": "Retained across restarts and across dismissal of the setup gate, so the ordinary dependency view can still explain why ManimCE is active.",
+      "type": ["string", "null"],
+      "maxLength": 2000
+    },
+    "version": {
+      "description": "The resolved interpreter's version, reported even when unsupported so the UI can name what it found against what it needs.",
+      "type": ["string", "null"]
+    },
+    "missingModules": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "message": { "type": "string", "minLength": 1 },
+    "components": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/component" }
+    },
+    "checkedAt": { "type": "string", "format": "date-time" },
+    "hasLog": {
+      "description": "Whether a provisioning log exists for the bounded, parameterless Open log action. The path itself stays in the host.",
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": { "properties": { "ready": { "const": true } }, "required": ["ready"] },
+      "then": {
+        "description": "A ready runtime has an activated engine. Downloaded packages without verification are never ready.",
+        "properties": {
+          "activeEngineId": { "$ref": "#/$defs/engineId" },
+          "activeEngineVersion": { "$ref": "#/$defs/engineVersion" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "activeEngineId": { "const": "manimgx" }, "ready": { "const": true } },
+        "required": ["activeEngineId", "ready"]
+      },
+      "then": {
+        "description": "An active, ready ManimGX selection implies its device probe passed.",
+        "properties": { "deviceProbe": { "properties": { "outcome": { "const": "passed" } } } }
+      }
+    }
+  ],
+  "$defs": {
+    "engineId": { "enum": ["manimgx", "manim-ce"] },
+    "engineVersion": { "enum": ["0.1.1", "0.22.0"] },
+    "componentId": {
+      "enum": ["python", "engine", "support", "checker", "ffmpeg", "latex", "agentCli"]
+    },
+    "component": {
+      "description": "One row of the setup stepper and of the ordinary dependency view. Identified by a bounded ID; it carries no filesystem path.",
+      "type": "object",
+      "required": ["id", "label", "detail", "required", "state", "foundVersion", "requiredVersion"],
+      "properties": {
+        "id": { "$ref": "#/$defs/componentId" },
+        "label": { "type": "string", "minLength": 1 },
+        "detail": { "type": "string", "minLength": 1 },
+        "required": { "type": "boolean" },
+        "state": { "enum": ["satisfied", "missing", "unsupported", "installing", "notApplicable"] },
+        "foundVersion": { "type": ["string", "null"] },
+        "requiredVersion": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    }
+  }
+}

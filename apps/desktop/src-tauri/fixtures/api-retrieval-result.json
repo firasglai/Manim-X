@@ -1,0 +1,284 @@
+{
+  "queryInputs": {
+    "objectives": [
+      "Intro: Show a circle and morph it into a square"
+    ],
+    "objectTypes": [
+      "Scene",
+      "Circle",
+      "Square"
+    ],
+    "motionResources": [
+      "guided-reveal",
+      "Create the circle"
+    ],
+    "engineIdentifiers": [
+      "Circle",
+      "Create",
+      "Transform"
+    ],
+    "operation": {
+      "kind": "generate",
+      "text": "Draw a circle and transform it into a square — é"
+    }
+  },
+  "result": {
+    "schemaVersion": 1,
+    "taskId": "task_fixture",
+    "cacheKey": "de0c1214fdd1497d3b9e2d5a3162829235bdfbb3180b6d51aa490f05aee76b88",
+    "cacheHit": false,
+    "evidence": {
+      "schemaVersion": 2,
+      "sourceKind": "engine-api",
+      "engineIdentity": {
+        "engineId": "manimgx",
+        "engineVersion": "0.1.1"
+      },
+      "snapshotRef": {
+        "manifestHash": "23d8930baa5dba0ae26b52a85002d29faf3c2cec958209e8abb10806b48a50bd",
+        "sourceHash": "f9e9482b77f62aca120193874fb99b9058c637a7050c05a294a63922686b1852",
+        "versionAssociation": {
+          "status": "verified",
+          "method": "published-release-source-comparison",
+          "sdistSha256": "cc8044905c0e7c3b9755cc6487dd9b7e0ff4b01e07945847f9824fc7d812b698"
+        }
+      },
+      "query": "Intro: Show a circle and morph it into a square Scene Circle Square guided-reveal Create the circle Circle Create Transform Draw a circle and transform it into a square — é",
+      "queryHash": "477a8c614d7bf853ba233352f3ea947a3c80084ea14b08198cd4d9a1320a3ed1",
+      "queryAssemblyVersion": "api-query-fixed-order-v1",
+      "inputHashes": {
+        "objectives": "61091930009b2b9a4400bc4fd5e3f8e1c41fae4ade20c536793a2eb5898a11fa",
+        "objectTypes": "394bceec228888b081aacae2ef61583579921be02b975cbaac0a8df963b58398",
+        "motionResources": "8d9f6b42815dfe10eb210a6d116e59cf7915ce9fc2e001eb5e06a07c50468cf2",
+        "engineIdentifiers": "79cf53cbaa62513fa7219e346214b3b74d9f1e59d1a55c65fd7b740987d2938b",
+        "operationKind": "1988e17316b7354894a1d09fb880aafce473d6807fcebd6f2fa0d89494edbbb3",
+        "operationText": "34f7b449a806c8d05d32ba56ef449ee513ab6725b1d8bcc0f8ebfac43494b3f7"
+      },
+      "toolVersions": {
+        "extractor": "engine-api-markdown-v1",
+        "chunker": "api-structural-1600-160-v1",
+        "index": "bm25s-lucene-api-v1",
+        "tokenizer": "api-symbol-aware-v1",
+        "bm25s": "0.3.10"
+      },
+      "settings": {
+        "method": "lucene",
+        "stemmer": null,
+        "stopWords": null,
+        "maxChunkCharacters": 1600,
+        "overlapCharacters": 160,
+        "topK": 12,
+        "modelContextCharacterLimit": 24000,
+        "positiveScoresOnly": true
+      },
+      "orderedChunks": [
+        {
+          "rank": 1,
+          "chunkId": "chunk_05ee98f55ac00a48",
+          "citationId": "API_MANIMGX_05ee98f55ac0",
+          "sourceTitle": "ManimGX API documentation",
+          "score": 26.97178841,
+          "locator": {
+            "sectionPath": [
+              "Animations",
+              "Turn one mobject into another"
+            ],
+            "startLine": 305,
+            "endLine": 320
+          },
+          "excerpt": "`m.ReplacementTransform` turns one mobject into another:\n\n```python\nimport manimgx as m\n\n\nclass SquareIntoCircle(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(color=m.BLUE, fill_opacity=0.5)\n        circle = m.Circle(color=m.PINK, fill_opacity=0.5)\n        self.play(m.Create(square))\n        self.play(m.ReplacementTransform(square, circle))\n        self.play(circle.animate.shift(2 * m.UP))\n```\n\nAfter it, `circle` is in the video, and `square` is not. `m.Transform(square, circle)` looks the same, but it changes `square` into the shape of the circle and keeps it in the video: after it, you move `square`, not `circle`.",
+          "contentHash": "05ee98f55ac00a487b453afad128f7c58c51bf644b4f0a1d5589a043a078db6f"
+        },
+        {
+          "rank": 2,
+          "chunkId": "chunk_78264ea2b24e7b6a",
+          "citationId": "API_MANIMGX_78264ea2b24e",
+          "sourceTitle": "ManimGX API documentation",
+          "score": 22.29244232,
+          "locator": {
+            "sectionPath": [
+              "Transforms"
+            ],
+            "startLine": 8399,
+            "endLine": 8419
+          },
+          "excerpt": "**The film's code**\n\n```python\nimport manimgx as m\n\n\nclass TransformsHero(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(color=m.BLUE, fill_opacity=0.5).shift(3 * m.LEFT)\n        circle = m.Circle(color=m.PINK, fill_opacity=0.5).shift(3 * m.LEFT)\n        star = m.Star(color=m.YELLOW, fill_opacity=0.5).shift(3 * m.RIGHT)\n        self.play(m.Create(square))\n        self.play(m.ReplacementTransform(square, circle))\n        self.play(m.TransformFromCopy(circle, star, path_arc=m.PI / 2))\n        self.play(m.Swap(circle, star))\n        self.wait()\n```\n\nA transform turns one mobject into another: its points travel to the other's, and its style blends into the other's. ReplacementTransform then puts the other mobject in its place, so that you go on with the new one; Transform keeps the first mobject, now in the other's shape. To turn a formula into another, part by part, match their parts: TransformMatchingTex.\n\nEach point travels on a straight line unless you give an arc: `path_arc=m.PI` sends each point around half a circle. A path function chooses any other way.",
+          "contentHash": "78264ea2b24e7b6a0062c1682c42f9e5e344f257203be06d1bc98086588c0038"
+        },
+        {
+          "rank": 3,
+          "chunkId": "chunk_3925fec5d140fc2a",
+          "citationId": "API_MANIMGX_3925fec5d140",
+          "sourceTitle": "ManimGX API documentation",
+          "score": 20.95526695,
+          "locator": {
+            "sectionPath": [
+              "Quickstart",
+              "By hand",
+              "3\\. Write a scene"
+            ],
+            "startLine": 242,
+            "endLine": 257
+          },
+          "excerpt": "In your folder, make a file named `scene.py`, and write this code in it:\n\nscene.py\n\n```python\nimport manimgx as m\n\n\nclass SquareToCircle(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(side_length=3, color=m.BLUE, fill_opacity=0.5)\n        circle = m.Circle(radius=1.6, color=m.PINK, fill_opacity=0.5)\n        self.play(m.Create(square))\n        self.play(m.Transform(square, circle))\n        self.wait()\n```",
+          "contentHash": "3925fec5d140fc2a7d7b4b34d7cea564a55f2add210f3eb532f5b04b93e3892e"
+        },
+        {
+          "rank": 4,
+          "chunkId": "chunk_49d522818cbacacf",
+          "citationId": "API_MANIMGX_49d522818cba",
+          "sourceTitle": "ManimGX API documentation",
+          "score": 20.38560867,
+          "locator": {
+            "sectionPath": [
+              "ManimGX",
+              "2. Write a scene"
+            ],
+            "startLine": 34,
+            "endLine": 51
+          },
+          "excerpt": "Save as `scene.py`:\n\n```python\nimport manimgx as m\n\n\nclass SquareToCircle(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(side_length=3, color=m.BLUE, fill_opacity=0.5)\n        circle = m.Circle(radius=1.6, color=m.PINK, fill_opacity=0.5)\n        self.play(m.Create(square))\n        self.play(m.Transform(square, circle))\n        self.wait()\n```\n\n- The API is Manim CE's, and every name is on the package: `m.Circle`, `m.MathTex`, `m.Create`, `m.UP`, `m.BLUE`.\n- Time passes only in `self.play(...)` (1 s unless `run_time=`) and `self.wait(seconds)`; `self.add(...)` shows a mobject without animating it.\n- The frame is 14.2 × 8 units centred on the origin: keep everything within x ∈ [-7, 7], y ∈ [-4, 4].",
+          "contentHash": "49d522818cbacacf10414b524965dcca7ff259ff4fe81640a4817b777e97711d"
+        },
+        {
+          "rank": 5,
+          "chunkId": "chunk_fe10508c9020a801",
+          "citationId": "API_MANIMGX_fe10508c9020",
+          "sourceTitle": "ManimGX API documentation",
+          "score": 19.90734291,
+          "locator": {
+            "sectionPath": [
+              "Transforms",
+              "TransformFromCopy"
+            ],
+            "startLine": 8691,
+            "endLine": 8743
+          },
+          "excerpt": "**Code**\n\n```python\nimport manimgx as m\n\n\nclass TransformFromCopyExample(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(side_length=2.5, color=m.BLUE, fill_opacity=0.5)\n        circle = m.Circle(radius=1.25, color=m.YELLOW, fill_opacity=0.5)\n        square.shift(3 * m.LEFT)\n        circle.shift(3 * m.RIGHT)\n        self.add(square)\n        self.play(m.TransformFromCopy(square, circle, run_time=2))\n```\n\nTransform a copy of a mobject into another, leaving the mobject where it is.\n\n`target_mobject` joins the scene, starting as a copy of the mobject as it is when the animation begins, and turns into itself as any transform turns one mobject into another: eased, staggered and along `path_arc` from the copy to it. It ends exactly as it was; the mobject stays as it is.\n\n```python\nm.TransformFromCopy(mobject, target_mobject, **kwargs)\n```\n\n**`mobject`**\n\nThe mobject the copy is made from.\n\n**`target_mobject`**\n\nThe mobject the copy turns into; it joins the scene.\n\n**`run_time`**\n\nHow long the animation plays, in seconds (default 1).\n\n**`lag_ratio`**\n\nHow the parts of the mobject are staggered: each begins this fraction of its run after the one before it begins (default 0: all together; 1: one after another).\n\n**`rate_func`**\n\nHow the animation's progress runs with time: a function from \\[0, 1\\] to \\[0, 1\\] (default `smooth`; see rate functions).\n\n**`reverse_rate_function`**\n\nWhether to run the animation backward (default False).\n\n**`name`**\n\nA name for the animation.\n\n**`remover`**",
+          "contentHash": "fe10508c9020a80173c005356c18fc9b0a9a4eea40d74858f180a17a4f201cb7"
+        },
+        {
+          "rank": 6,
+          "chunkId": "chunk_2fbeb747933919ef",
+          "citationId": "API_MANIMGX_2fbeb7479339",
+          "sourceTitle": "ManimGX API documentation",
+          "score": 19.05314636,
+          "locator": {
+            "sectionPath": [
+              "Transforms",
+              "CounterclockwiseTransform"
+            ],
+            "startLine": 8863,
+            "endLine": 8919
+          },
+          "excerpt": "**Code**\n\n```python\nimport manimgx as m\n\n\nclass CounterclockwiseTransformExample(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(side_length=1.5, color=m.BLUE, fill_opacity=0.5)\n        circle = m.Circle(radius=0.75, color=m.YELLOW, fill_opacity=0.5)\n        square.shift(2.5 * m.RIGHT)\n        circle.shift(2.5 * m.LEFT)\n        self.add(square)\n        self.play(m.CounterclockwiseTransform(square, circle, run_time=2))\n```\n\nTransform a mobject into another along counterclockwise half circles.\n\nEach point travels from its start to its end counterclockwise along a half circle: a `Transform` whose `path_arc` is π, unless given another.\n\n```python\nm.CounterclockwiseTransform(mobject, target_mobject, **kwargs)\n```\n\n**`mobject`**\n\nThe mobject to transform.\n\n**`target_mobject`**\n\nThe mobject whose shape and style it takes.\n\n**`run_time`**\n\nHow long the animation plays, in seconds (default 1).\n\n**`lag_ratio`**\n\nHow the parts of the mobject are staggered: each begins this fraction of its run after the one before it begins (default 0: all together; 1: one after another).\n\n**`rate_func`**\n\nHow the animation's progress runs with time: a function from \\[0, 1\\] to \\[0, 1\\] (default `smooth`; see rate functions).\n\n**`reverse_rate_function`**\n\nWhether to run the animation backward (default False).\n\n**`name`**\n\nA name for the animation.\n\n**`remover`**\n\nWhether the mobject leaves the scene when the animation finishes (default False).\n\n**`suspend_mobject_updating`**",
+          "contentHash": "2fbeb747933919ef877ec60201bd7326d2d19b55508e706b9b15aacf67faa6c9"
+        },
+        {
+          "rank": 7,
+          "chunkId": "chunk_38120a4c9efee8fa",
+          "citationId": "API_MANIMGX_38120a4c9efe",
+          "sourceTitle": "ManimGX API documentation",
+          "score": 18.69320488,
+          "locator": {
+            "sectionPath": [
+              "Transforms",
+              "Transform"
+            ],
+            "startLine": 8423,
+            "endLine": 8451
+          },
+          "excerpt": "**Code**\n\n```python\nimport manimgx as m\n\n\nclass TransformExample(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(side_length=3, color=m.BLUE, fill_opacity=0.5)\n        circle = m.Circle(radius=1.5, color=m.YELLOW, fill_opacity=0.5)\n        square.shift(3 * m.LEFT)\n        circle.shift(3 * m.RIGHT)\n        self.add(square)\n        self.play(m.Transform(square, circle, path_arc=m.PI / 2, run_time=2))\n```\n\nTransform a mobject into the shape and style of another.\n\nThe mobject stays in the scene and ends as `target_mobject` is, which is not added (with `ReplacementTransform`, the target takes the mobject's place): it becomes the target. On the way, their parts are matched up one to one (the side with fewer parts gains some, and so do the points of each pair), and each point travels from its start to its end in a straight line, or along an arc with `path_arc`; what the matching gained goes when it ends.\n\nTransforms that begin together on one mobject compose: `square.animate.shift(RIGHT)` and `Rotate(square)` played together move the square and turn it, and it ends as their last frame shows it. One that begins later takes the mobject over from where the others have brought it. A target that has updaters and is not in the scene moves while the animation plays (the animation runs its updaters), and the mobject follows it.\n\n```python\nm.Transform(mobject, target_mobject=None, path_func=None, path_arc=0, path_arc_axis=OUT, path_arc_centers=None, replace_mobject_with_target_in_scene=False, *, keys=None, **kwargs)\n```\n\n**`mobject`**\n\nThe mobject to transform.",
+          "contentHash": "38120a4c9efee8fa38f6c4090df0d7fe42692abe2e3e9cfca071be5b5bb2f8cf"
+        },
+        {
+          "rank": 8,
+          "chunkId": "chunk_a57c9bb69012fbfa",
+          "citationId": "API_MANIMGX_a57c9bb69012",
+          "sourceTitle": "ManimGX API documentation",
+          "score": 18.33820343,
+          "locator": {
+            "sectionPath": [
+              "Move and deform",
+              "Through a function",
+              "ApplyFunction"
+            ],
+            "startLine": 5513,
+            "endLine": 5571
+          },
+          "excerpt": "**Code**\n\n```python\nimport manimgx as m\n\n\nclass ApplyFunctionExample(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(side_length=3, color=m.BLUE, fill_opacity=0.5)\n        self.add(square)\n\n        def to_red_circle(mob: m.Mobject) -> m.Mobject:\n            circle = m.Circle(radius=2, color=m.RED, fill_opacity=0.5)\n            return circle.move_to(mob)\n\n        self.play(m.ApplyFunction(to_red_circle, square))\n```\n\nTransform a mobject into what a function makes of it.\n\nThe function gets a copy of the mobject when the animation begins, and returns the state to transform into: the copy, changed, or a new mobject (anything else raises a TypeError).\n\n```python\nm.ApplyFunction(function, mobject, **kwargs)\n```\n\n**`function`**\n\nA function from a copy of the mobject to its end state.\n\n**`mobject`**\n\nThe mobject to transform.\n\n**`run_time`**\n\nHow long the animation plays, in seconds (default 1).\n\n**`lag_ratio`**\n\nHow the parts of the mobject are staggered: each begins this fraction of its run after the one before it begins (default 0: all together; 1: one after another).\n\n**`rate_func`**\n\nHow the animation's progress runs with time: a function from \\[0, 1\\] to \\[0, 1\\] (default `smooth`; see rate functions).\n\n**`reverse_rate_function`**\n\nWhether to run the animation backward (default False).\n\n**`name`**\n\nA name for the animation.\n\n**`remover`**\n\nWhether the mobject leaves the scene when the animation finishes (default False).\n\n**`suspend_mobject_updating`**",
+          "contentHash": "a57c9bb69012fbfa51b98595388115e4146bc3f4fe5ae66261ed490b32ea3f01"
+        },
+        {
+          "rank": 9,
+          "chunkId": "chunk_86b0402046d86e2a",
+          "citationId": "API_MANIMGX_86b0402046d8",
+          "sourceTitle": "ManimGX API documentation",
+          "score": 17.53070831,
+          "locator": {
+            "sectionPath": [
+              "Animations"
+            ],
+            "startLine": 4850,
+            "endLine": 4882
+          },
+          "excerpt": "**The film's code**\n\n```python\nimport manimgx as m\n\n\nclass AnimationsHero(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(color=m.BLUE, fill_opacity=0.5)\n        circle = m.Circle(color=m.PINK, fill_opacity=0.5)\n        self.play(m.Create(square))\n        self.play(square.animate.shift(2 * m.LEFT).rotate(m.PI / 4))\n        self.play(m.Transform(square, circle))\n        self.play(m.Indicate(square))\n        self.play(square.animate.set_color(m.YELLOW).shift(2 * m.RIGHT))\n        self.wait()\n```\n\nAn animation changes mobjects over time. play plays it: the scene's time runs for the animation's `run_time` (1 second unless you give another), and every frame shows the change at that moment. Its `rate_func` paces it: slowly, then fast, then slowly, unless you give another.\n\nAny change a method makes animates: put `.animate` before the method, `self.play(square.animate.shift(m.RIGHT))`. The animations below make the changes a method can't: draw a shape in, write a text, turn one mobject into another, flash a point. Several play together in one `play`, or one after another in a group.\n\n- [**Animate a change**](<https://manimgx.academa.ai/reference/animations/animate/index.md>)\n\n  ---\n\n  `.animate`: any method call, animated. Move to a target, or back to a saved state.\n- [**Rate functions**](<https://manimgx.academa.ai/reference/animations/rate-functions/index.md>)\n\n  ---\n\n  How an animation paces itself: smoothly, steadily, with a bounce or a wiggle.\n- [**Appear and disappear**](<https://manimgx.academa.ai/reference/animations/appear-and-disappear/index.md>)",
+          "contentHash": "86b0402046d86e2a41dcf5c2cdd3f8b2639ce0006f6da08bd824b826114424fe"
+        },
+        {
+          "rank": 10,
+          "chunkId": "chunk_d58464d1e52eaff8",
+          "citationId": "API_MANIMGX_d58464d1e52e",
+          "sourceTitle": "ManimGX API documentation",
+          "score": 17.01358414,
+          "locator": {
+            "sectionPath": [
+              "Animations",
+              "Play animations in turn"
+            ],
+            "startLine": 357,
+            "endLine": 379
+          },
+          "excerpt": "`m.LaggedStart` starts each animation a short time after the one before it. Its `lag_ratio` sets when: 0.5 starts each one when the one before it is half done.\n\n```python\nimport manimgx as m\n\n\nclass InTurn(m.Scene):\n    def construct(self) -> None:\n        circle = m.Circle()\n        square = m.Square()\n        triangle = m.Triangle()\n        shapes = m.VGroup(circle, square, triangle)\n        shapes.arrange(m.RIGHT, buff=1)\n        self.play(\n            m.LaggedStart(\n                m.Create(circle), m.Create(square), m.Create(triangle), lag_ratio=0.5\n            )\n        )\n```\n\n`m.Succession` plays its animations one after the other, in one play. Use it when the steps are a part of a larger play: for example, to move a shape in three steps while a title is written.\n\nThe [reference](<https://manimgx.academa.ai/reference/animations/index.md>) shows every animation.",
+          "contentHash": "d58464d1e52eaff8397b9ebcc9f29bfe17c0ffee5272ee5846a7f1a7c21861d3"
+        },
+        {
+          "rank": 11,
+          "chunkId": "chunk_8ba20867b438e729",
+          "citationId": "API_MANIMGX_8ba20867b438",
+          "sourceTitle": "ManimGX API documentation",
+          "score": 16.58156013,
+          "locator": {
+            "sectionPath": [
+              "The basics",
+              "The program, line by line"
+            ],
+            "startLine": 1289,
+            "endLine": 1311
+          },
+          "excerpt": "**`import manimgx as m`**\n\ngives you all of ManimGX under a short name, `m`: `m.Scene`, `m.Circle`, `m.Create`.\n\n**`class Hello(m.Scene):`**\n\nmakes a **scene**. A scene is one video. Its name is the name of the video: the scene `Hello` makes `Hello.mp4`.\n\n**`def construct(self) -> None:`**\n\ntells what happens in the video. ManimGX runs `construct` from top to bottom, and each line adds to the video in that order.\n\n**`circle = m.Circle()`**\n\nmakes a circle. A circle is a **mobject**: anything that you can show in a video is a mobject. Shapes, lines, text, formulas and graphs are mobjects. But making a mobject doesn't show it: at this line, the video is still empty.\n\n**`self.play(m.Create(circle))`**\n\nplays an **animation**: `m.Create(circle)` draws the circle, in one second. After that, the circle is in the video, and it stays there.\n\n**`self.wait()`**\n\nkeeps the picture still for one second. So the video is two seconds long.",
+          "contentHash": "8ba20867b438e72963349c41e49d60c69c8d495f96ef726da8c11f856e4c84c1"
+        },
+        {
+          "rank": 12,
+          "chunkId": "chunk_679af08c62827add",
+          "citationId": "API_MANIMGX_679af08c6282",
+          "sourceTitle": "ManimGX API documentation",
+          "score": 16.45680809,
+          "locator": {
+            "sectionPath": [
+              "Appear and disappear"
+            ],
+            "startLine": 1812,
+            "endLine": 1839
+          },
+          "excerpt": "**The film's code**\n\n```python\nimport manimgx as m\n\n\nclass AppearHero(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(color=m.BLUE, fill_opacity=0.5)\n        word = m.Text(\"Write\", font_size=56)\n        star = m.Star(color=m.YELLOW, fill_opacity=0.5)\n        circle = m.Circle(color=m.GREEN, fill_opacity=0.5)\n        shapes = m.VGroup(square, word, star, circle).arrange(buff=0.8)\n        self.play(\n            m.Create(square),\n            m.Write(word),\n            m.GrowFromCenter(star),\n            m.FadeIn(circle, shift=m.UP),\n        )\n        self.play(\n            m.Uncreate(square),\n            m.Unwrite(word),\n            m.ShrinkToCenter(star),\n            m.FadeOut(circle, shift=m.DOWN),\n        )\n```\n\nAn animation that brings a mobject in adds it to the scene as it begins: you don't add it first. One that takes a mobject out removes it from the scene as it ends. Between them, a mobject is drawn along its paths, written as by hand, faded, or grown from a point.",
+          "contentHash": "679af08c62827add5f446fd53e24689a56e93b4b2fe240345ab0f205b3fc2bb3"
+        }
+      ],
+      "bundleId": "evidence_6a1049f14daaa937e50684e8",
+      "contentHash": "6a1049f14daaa937e50684e83aa68fa86c389e2f2dec27819c826f3f04c5ce01"
+    },
+    "modelContext": "[API_MANIMGX_05ee98f55ac0:chunk_05ee98f55ac00a48] Animations / Turn one mobject into another; lines 305-320; BM25 26.97178841; hash 05ee98f55ac00a487b453afad128f7c58c51bf644b4f0a1d5589a043a078db6f\n`m.ReplacementTransform` turns one mobject into another:\n\n```python\nimport manimgx as m\n\n\nclass SquareIntoCircle(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(color=m.BLUE, fill_opacity=0.5)\n        circle = m.Circle(color=m.PINK, fill_opacity=0.5)\n        self.play(m.Create(square))\n        self.play(m.ReplacementTransform(square, circle))\n        self.play(circle.animate.shift(2 * m.UP))\n```\n\nAfter it, `circle` is in the video, and `square` is not. `m.Transform(square, circle)` looks the same, but it changes `square` into the shape of the circle and keeps it in the video: after it, you move `square`, not `circle`.\n\n[API_MANIMGX_78264ea2b24e:chunk_78264ea2b24e7b6a] Transforms; lines 8399-8419; BM25 22.29244232; hash 78264ea2b24e7b6a0062c1682c42f9e5e344f257203be06d1bc98086588c0038\n**The film's code**\n\n```python\nimport manimgx as m\n\n\nclass TransformsHero(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(color=m.BLUE, fill_opacity=0.5).shift(3 * m.LEFT)\n        circle = m.Circle(color=m.PINK, fill_opacity=0.5).shift(3 * m.LEFT)\n        star = m.Star(color=m.YELLOW, fill_opacity=0.5).shift(3 * m.RIGHT)\n        self.play(m.Create(square))\n        self.play(m.ReplacementTransform(square, circle))\n        self.play(m.TransformFromCopy(circle, star, path_arc=m.PI / 2))\n        self.play(m.Swap(circle, star))\n        self.wait()\n```\n\nA transform turns one mobject into another: its points travel to the other's, and its style blends into the other's. ReplacementTransform then puts the other mobject in its place, so that you go on with the new one; Transform keeps the first mobject, now in the other's shape. To turn a formula into another, part by part, match their parts: TransformMatchingTex.\n\nEach point travels on a straight line unless you give an arc: `path_arc=m.PI` sends each point around half a circle. A path function chooses any other way.\n\n[API_MANIMGX_3925fec5d140:chunk_3925fec5d140fc2a] Quickstart / By hand / 3\\. Write a scene; lines 242-257; BM25 20.95526695; hash 3925fec5d140fc2a7d7b4b34d7cea564a55f2add210f3eb532f5b04b93e3892e\nIn your folder, make a file named `scene.py`, and write this code in it:\n\nscene.py\n\n```python\nimport manimgx as m\n\n\nclass SquareToCircle(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(side_length=3, color=m.BLUE, fill_opacity=0.5)\n        circle = m.Circle(radius=1.6, color=m.PINK, fill_opacity=0.5)\n        self.play(m.Create(square))\n        self.play(m.Transform(square, circle))\n        self.wait()\n```\n\n[API_MANIMGX_49d522818cba:chunk_49d522818cbacacf] ManimGX / 2. Write a scene; lines 34-51; BM25 20.38560867; hash 49d522818cbacacf10414b524965dcca7ff259ff4fe81640a4817b777e97711d\nSave as `scene.py`:\n\n```python\nimport manimgx as m\n\n\nclass SquareToCircle(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(side_length=3, color=m.BLUE, fill_opacity=0.5)\n        circle = m.Circle(radius=1.6, color=m.PINK, fill_opacity=0.5)\n        self.play(m.Create(square))\n        self.play(m.Transform(square, circle))\n        self.wait()\n```\n\n- The API is Manim CE's, and every name is on the package: `m.Circle`, `m.MathTex`, `m.Create`, `m.UP`, `m.BLUE`.\n- Time passes only in `self.play(...)` (1 s unless `run_time=`) and `self.wait(seconds)`; `self.add(...)` shows a mobject without animating it.\n- The frame is 14.2 × 8 units centred on the origin: keep everything within x ∈ [-7, 7], y ∈ [-4, 4].\n\n[API_MANIMGX_fe10508c9020:chunk_fe10508c9020a801] Transforms / TransformFromCopy; lines 8691-8743; BM25 19.90734291; hash fe10508c9020a80173c005356c18fc9b0a9a4eea40d74858f180a17a4f201cb7\n**Code**\n\n```python\nimport manimgx as m\n\n\nclass TransformFromCopyExample(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(side_length=2.5, color=m.BLUE, fill_opacity=0.5)\n        circle = m.Circle(radius=1.25, color=m.YELLOW, fill_opacity=0.5)\n        square.shift(3 * m.LEFT)\n        circle.shift(3 * m.RIGHT)\n        self.add(square)\n        self.play(m.TransformFromCopy(square, circle, run_time=2))\n```\n\nTransform a copy of a mobject into another, leaving the mobject where it is.\n\n`target_mobject` joins the scene, starting as a copy of the mobject as it is when the animation begins, and turns into itself as any transform turns one mobject into another: eased, staggered and along `path_arc` from the copy to it. It ends exactly as it was; the mobject stays as it is.\n\n```python\nm.TransformFromCopy(mobject, target_mobject, **kwargs)\n```\n\n**`mobject`**\n\nThe mobject the copy is made from.\n\n**`target_mobject`**\n\nThe mobject the copy turns into; it joins the scene.\n\n**`run_time`**\n\nHow long the animation plays, in seconds (default 1).\n\n**`lag_ratio`**\n\nHow the parts of the mobject are staggered: each begins this fraction of its run after the one before it begins (default 0: all together; 1: one after another).\n\n**`rate_func`**\n\nHow the animation's progress runs with time: a function from \\[0, 1\\] to \\[0, 1\\] (default `smooth`; see rate functions).\n\n**`reverse_rate_function`**\n\nWhether to run the animation backward (default False).\n\n**`name`**\n\nA name for the animation.\n\n**`remover`**\n\n[API_MANIMGX_2fbeb7479339:chunk_2fbeb747933919ef] Transforms / CounterclockwiseTransform; lines 8863-8919; BM25 19.05314636; hash 2fbeb747933919ef877ec60201bd7326d2d19b55508e706b9b15aacf67faa6c9\n**Code**\n\n```python\nimport manimgx as m\n\n\nclass CounterclockwiseTransformExample(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(side_length=1.5, color=m.BLUE, fill_opacity=0.5)\n        circle = m.Circle(radius=0.75, color=m.YELLOW, fill_opacity=0.5)\n        square.shift(2.5 * m.RIGHT)\n        circle.shift(2.5 * m.LEFT)\n        self.add(square)\n        self.play(m.CounterclockwiseTransform(square, circle, run_time=2))\n```\n\nTransform a mobject into another along counterclockwise half circles.\n\nEach point travels from its start to its end counterclockwise along a half circle: a `Transform` whose `path_arc` is π, unless given another.\n\n```python\nm.CounterclockwiseTransform(mobject, target_mobject, **kwargs)\n```\n\n**`mobject`**\n\nThe mobject to transform.\n\n**`target_mobject`**\n\nThe mobject whose shape and style it takes.\n\n**`run_time`**\n\nHow long the animation plays, in seconds (default 1).\n\n**`lag_ratio`**\n\nHow the parts of the mobject are staggered: each begins this fraction of its run after the one before it begins (default 0: all together; 1: one after another).\n\n**`rate_func`**\n\nHow the animation's progress runs with time: a function from \\[0, 1\\] to \\[0, 1\\] (default `smooth`; see rate functions).\n\n**`reverse_rate_function`**\n\nWhether to run the animation backward (default False).\n\n**`name`**\n\nA name for the animation.\n\n**`remover`**\n\nWhether the mobject leaves the scene when the animation finishes (default False).\n\n**`suspend_mobject_updating`**\n\n[API_MANIMGX_38120a4c9efe:chunk_38120a4c9efee8fa] Transforms / Transform; lines 8423-8451; BM25 18.69320488; hash 38120a4c9efee8fa38f6c4090df0d7fe42692abe2e3e9cfca071be5b5bb2f8cf\n**Code**\n\n```python\nimport manimgx as m\n\n\nclass TransformExample(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(side_length=3, color=m.BLUE, fill_opacity=0.5)\n        circle = m.Circle(radius=1.5, color=m.YELLOW, fill_opacity=0.5)\n        square.shift(3 * m.LEFT)\n        circle.shift(3 * m.RIGHT)\n        self.add(square)\n        self.play(m.Transform(square, circle, path_arc=m.PI / 2, run_time=2))\n```\n\nTransform a mobject into the shape and style of another.\n\nThe mobject stays in the scene and ends as `target_mobject` is, which is not added (with `ReplacementTransform`, the target takes the mobject's place): it becomes the target. On the way, their parts are matched up one to one (the side with fewer parts gains some, and so do the points of each pair), and each point travels from its start to its end in a straight line, or along an arc with `path_arc`; what the matching gained goes when it ends.\n\nTransforms that begin together on one mobject compose: `square.animate.shift(RIGHT)` and `Rotate(square)` played together move the square and turn it, and it ends as their last frame shows it. One that begins later takes the mobject over from where the others have brought it. A target that has updaters and is not in the scene moves while the animation plays (the animation runs its updaters), and the mobject follows it.\n\n```python\nm.Transform(mobject, target_mobject=None, path_func=None, path_arc=0, path_arc_axis=OUT, path_arc_centers=None, replace_mobject_with_target_in_scene=False, *, keys=None, **kwargs)\n```\n\n**`mobject`**\n\nThe mobject to transform.\n\n[API_MANIMGX_a57c9bb69012:chunk_a57c9bb69012fbfa] Move and deform / Through a function / ApplyFunction; lines 5513-5571; BM25 18.33820343; hash a57c9bb69012fbfa51b98595388115e4146bc3f4fe5ae66261ed490b32ea3f01\n**Code**\n\n```python\nimport manimgx as m\n\n\nclass ApplyFunctionExample(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(side_length=3, color=m.BLUE, fill_opacity=0.5)\n        self.add(square)\n\n        def to_red_circle(mob: m.Mobject) -> m.Mobject:\n            circle = m.Circle(radius=2, color=m.RED, fill_opacity=0.5)\n            return circle.move_to(mob)\n\n        self.play(m.ApplyFunction(to_red_circle, square))\n```\n\nTransform a mobject into what a function makes of it.\n\nThe function gets a copy of the mobject when the animation begins, and returns the state to transform into: the copy, changed, or a new mobject (anything else raises a TypeError).\n\n```python\nm.ApplyFunction(function, mobject, **kwargs)\n```\n\n**`function`**\n\nA function from a copy of the mobject to its end state.\n\n**`mobject`**\n\nThe mobject to transform.\n\n**`run_time`**\n\nHow long the animation plays, in seconds (default 1).\n\n**`lag_ratio`**\n\nHow the parts of the mobject are staggered: each begins this fraction of its run after the one before it begins (default 0: all together; 1: one after another).\n\n**`rate_func`**\n\nHow the animation's progress runs with time: a function from \\[0, 1\\] to \\[0, 1\\] (default `smooth`; see rate functions).\n\n**`reverse_rate_function`**\n\nWhether to run the animation backward (default False).\n\n**`name`**\n\nA name for the animation.\n\n**`remover`**\n\nWhether the mobject leaves the scene when the animation finishes (default False).\n\n**`suspend_mobject_updating`**\n\n[API_MANIMGX_86b0402046d8:chunk_86b0402046d86e2a] Animations; lines 4850-4882; BM25 17.53070831; hash 86b0402046d86e2a41dcf5c2cdd3f8b2639ce0006f6da08bd824b826114424fe\n**The film's code**\n\n```python\nimport manimgx as m\n\n\nclass AnimationsHero(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(color=m.BLUE, fill_opacity=0.5)\n        circle = m.Circle(color=m.PINK, fill_opacity=0.5)\n        self.play(m.Create(square))\n        self.play(square.animate.shift(2 * m.LEFT).rotate(m.PI / 4))\n        self.play(m.Transform(square, circle))\n        self.play(m.Indicate(square))\n        self.play(square.animate.set_color(m.YELLOW).shift(2 * m.RIGHT))\n        self.wait()\n```\n\nAn animation changes mobjects over time. play plays it: the scene's time runs for the animation's `run_time` (1 second unless you give another), and every frame shows the change at that moment. Its `rate_func` paces it: slowly, then fast, then slowly, unless you give another.\n\nAny change a method makes animates: put `.animate` before the method, `self.play(square.animate.shift(m.RIGHT))`. The animations below make the changes a method can't: draw a shape in, write a text, turn one mobject into another, flash a point. Several play together in one `play`, or one after another in a group.\n\n- [**Animate a change**](<https://manimgx.academa.ai/reference/animations/animate/index.md>)\n\n  ---\n\n  `.animate`: any method call, animated. Move to a target, or back to a saved state.\n- [**Rate functions**](<https://manimgx.academa.ai/reference/animations/rate-functions/index.md>)\n\n  ---\n\n  How an animation paces itself: smoothly, steadily, with a bounce or a wiggle.\n- [**Appear and disappear**](<https://manimgx.academa.ai/reference/animations/appear-and-disappear/index.md>)\n\n[API_MANIMGX_d58464d1e52e:chunk_d58464d1e52eaff8] Animations / Play animations in turn; lines 357-379; BM25 17.01358414; hash d58464d1e52eaff8397b9ebcc9f29bfe17c0ffee5272ee5846a7f1a7c21861d3\n`m.LaggedStart` starts each animation a short time after the one before it. Its `lag_ratio` sets when: 0.5 starts each one when the one before it is half done.\n\n```python\nimport manimgx as m\n\n\nclass InTurn(m.Scene):\n    def construct(self) -> None:\n        circle = m.Circle()\n        square = m.Square()\n        triangle = m.Triangle()\n        shapes = m.VGroup(circle, square, triangle)\n        shapes.arrange(m.RIGHT, buff=1)\n        self.play(\n            m.LaggedStart(\n                m.Create(circle), m.Create(square), m.Create(triangle), lag_ratio=0.5\n            )\n        )\n```\n\n`m.Succession` plays its animations one after the other, in one play. Use it when the steps are a part of a larger play: for example, to move a shape in three steps while a title is written.\n\nThe [reference](<https://manimgx.academa.ai/reference/animations/index.md>) shows every animation.\n\n[API_MANIMGX_8ba20867b438:chunk_8ba20867b438e729] The basics / The program, line by line; lines 1289-1311; BM25 16.58156013; hash 8ba20867b438e72963349c41e49d60c69c8d495f96ef726da8c11f856e4c84c1\n**`import manimgx as m`**\n\ngives you all of ManimGX under a short name, `m`: `m.Scene`, `m.Circle`, `m.Create`.\n\n**`class Hello(m.Scene):`**\n\nmakes a **scene**. A scene is one video. Its name is the name of the video: the scene `Hello` makes `Hello.mp4`.\n\n**`def construct(self) -> None:`**\n\ntells what happens in the video. ManimGX runs `construct` from top to bottom, and each line adds to the video in that order.\n\n**`circle = m.Circle()`**\n\nmakes a circle. A circle is a **mobject**: anything that you can show in a video is a mobject. Shapes, lines, text, formulas and graphs are mobjects. But making a mobject doesn't show it: at this line, the video is still empty.\n\n**`self.play(m.Create(circle))`**\n\nplays an **animation**: `m.Create(circle)` draws the circle, in one second. After that, the circle is in the video, and it stays there.\n\n**`self.wait()`**\n\nkeeps the picture still for one second. So the video is two seconds long.\n\n[API_MANIMGX_679af08c6282:chunk_679af08c62827add] Appear and disappear; lines 1812-1839; BM25 16.45680809; hash 679af08c62827add5f446fd53e24689a56e93b4b2fe240345ab0f205b3fc2bb3\n**The film's code**\n\n```python\nimport manimgx as m\n\n\nclass AppearHero(m.Scene):\n    def construct(self) -> None:\n        square = m.Square(color=m.BLUE, fill_opacity=0.5)\n        word = m.Text(\"Write\", font_size=56)\n        star = m.Star(color=m.YELLOW, fill_opacity=0.5)\n        circle = m.Circle(color=m.GREEN, fill_opacity=0.5)\n        shapes = m.VGroup(square, word, star, circle).arrange(buff=0.8)\n        self.play(\n            m.Create(square),\n            m.Write(word),\n            m.GrowFromCenter(star),\n            m.FadeIn(circle, shift=m.UP),\n        )\n        self.play(\n            m.Uncreate(square),\n            m.Unwrite(word),\n            m.ShrinkToCenter(star),\n            m.FadeOut(circle, shift=m.DOWN),\n        )\n```\n\nAn animation that brings a mobject in adds it to the scene as it begins: you don't add it first. One that takes a mobject out removes it from the scene as it ends. Between them, a mobject is drawn along its paths, written as by hand, faded, or grown from a point."
+  }
+}

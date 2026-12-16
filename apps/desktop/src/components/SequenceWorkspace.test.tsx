@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SequenceWorkspace } from "./SequenceWorkspace";
+import { ProjectSidebar } from "./ProjectSidebar";
+import { useState } from "react";
 import type { ExportResult, ProjectSoundtrack, SceneRecord } from "../types/project";
 
 // jsdom has no PointerEvent constructor, so @testing-library/dom's fireEvent.pointer*
@@ -17,6 +19,16 @@ function pointerEventAt(type: string, clientX: number): Event {
 vi.mock("@mux/mux-player-react", () => ({
   default: () => <video aria-label="Complete project export" />,
 }));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(), convertFileSrc: (path: string) => `asset://localhost/${encodeURIComponent(path)}`,
+}));
+vi.mock("../settings/settings.css", () => ({}));
+
+function ready(video: HTMLVideoElement) {
+  fireEvent.loadedMetadata(video);
+  fireEvent.loadedData(video);
+}
 
 const scene = (id: string, title: string, order: number, extras: Partial<SceneRecord> = {}): SceneRecord => ({
   id,
@@ -64,7 +76,7 @@ const idle = {
   rootPath: null,
   rendererReady: true,
   rendererBusy: false,
-  sequencePreviewUrl: null,
+  sequencePreviewUrl: "asset://cached.mp4",
   sequencePreviewBusy: false,
   onAttachSoundtrack: vi.fn(),
   onClearSoundtrack: vi.fn(),
@@ -78,6 +90,125 @@ const idle = {
 };
 
 describe("SequenceWorkspace", () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  });
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+  it("prepares the preview on entry without a Play press and keeps the loader until metadata arrives", async () => {
+    const onRenderPreview = vi.fn();
+    const props = { ...idle, sequencePreviewUrl: null, scenes: [scene("a", "Intro", 0)], soundtrack: null, onRenderPreview };
+    const { container, rerender } = render(<SequenceWorkspace {...props}/>);
+    expect(screen.getByRole("status", { name: "Updating sequence preview" })).toBeInTheDocument();
+    expect(onRenderPreview).toHaveBeenCalledTimes(1);
+    rerender(<SequenceWorkspace {...props} sequencePreviewBusy/>);
+    rerender(<SequenceWorkspace {...props} sequencePreviewUrl="asset://new.mp4"/>);
+    const video = container.querySelector("video")!;
+    expect(video.controls).toBe(false);
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    ready(video);
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+  });
+
+  it("uses transport commands without seeking on time updates or replaying after pause", async () => {
+    let resolvePlay!: () => void;
+    vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(() => new Promise<void>((resolve) => { resolvePlay = resolve; }));
+    const { container } = render(<SequenceWorkspace {...idle} scenes={[scene("a", "Intro", 0)]} soundtrack={soundtrack}/>);
+    const video = container.querySelector("video")!;
+    ready(video);
+    fireEvent.click(screen.getByRole("button", { name: "Play sequence" }));
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+    video.currentTime = 3.25;
+    fireEvent.timeUpdate(video);
+    expect((screen.getByLabelText("Scrub") as HTMLInputElement).value).toBe("3.25");
+    fireEvent.click(screen.getByRole("button", { name: "Pause sequence" }));
+    video.currentTime = 3.5;
+    fireEvent.timeUpdate(video); // a queued frame must not move the paused playhead
+    expect((screen.getByLabelText("Scrub") as HTMLInputElement).value).toBe("3.25");
+    await act(async () => { resolvePlay(); }); // a late play settlement cannot undo Pause
+    fireEvent.play(video);
+    expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Play sequence" })).toBeInTheDocument();
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText("Scrub"), { target: { value: "6" } });
+    expect(video.currentTime).toBe(6);
+    fireEvent.change(screen.getByLabelText("Volume"), { target: { value: "0.4" } });
+    expect(video.volume).toBe(0.4);
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("audio")).toBeNull();
+    expect(container.querySelector("video")).toBe(video);
+    expect(video.controls).toBe(false);
+  });
+
+  it("stops detached media even if its play promise finishes after the player closes", async () => {
+    let resolvePlay!: () => void;
+    vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(() => new Promise<void>((resolve) => { resolvePlay = resolve; }));
+    const { container, unmount } = render(<SequenceWorkspace {...idle} scenes={[scene("a", "Intro", 0)]} soundtrack={null}/>);
+    const video = container.querySelector("video")!;
+    ready(video);
+    fireEvent.click(screen.getByRole("button", { name: "Play sequence" }));
+    unmount();
+    vi.mocked(HTMLMediaElement.prototype.pause).mockClear();
+    await act(async () => { resolvePlay(); });
+    expect(HTMLMediaElement.prototype.pause).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(HTMLMediaElement.prototype.pause).mock.instances[0]).toBe(video);
+  });
+
+  it("replaces a failed video load with a retry action rather than an endless loader", () => {
+    const { container } = render(<SequenceWorkspace {...idle} scenes={[scene("a", "Intro", 0)]} soundtrack={null}/>);
+    fireEvent.error(container.querySelector("video")!);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("button", { name: "Retry preview" })).toBeInTheDocument();
+  });
+
+  it("ignores an aborted old play request after pause and resume", async () => {
+    let rejectPlay!: (error: unknown) => void;
+    vi.mocked(HTMLMediaElement.prototype.play).mockImplementationOnce(() => new Promise<void>((_, reject) => { rejectPlay = reject; }));
+    const onPlaybackError = vi.fn();
+    const { container } = render(<SequenceWorkspace {...idle} onPlaybackError={onPlaybackError} scenes={[scene("a", "Intro", 0)]} soundtrack={null}/>);
+    ready(container.querySelector("video")!);
+    fireEvent.click(screen.getByRole("button", { name: "Play sequence" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause sequence" }));
+    fireEvent.click(screen.getByRole("button", { name: "Play sequence" }));
+    await act(async () => { rejectPlay(new DOMException("Interrupted", "AbortError")); });
+    expect(screen.getByRole("button", { name: "Pause sequence" })).toBeInTheDocument();
+    expect(onPlaybackError).not.toHaveBeenCalled();
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry a failed automatic preparation indefinitely", async () => {
+    const onRenderPreview = vi.fn().mockRejectedValue(new Error("Failed"));
+    const onPlaybackError = vi.fn();
+    render(<SequenceWorkspace {...idle} sequencePreviewUrl={null} onRenderPreview={onRenderPreview} onPlaybackError={onPlaybackError} scenes={[scene("a", "Intro", 0)]} soundtrack={null}/>);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Retry preview" })).toBeInTheDocument());
+    expect(onRenderPreview).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("starts playback from the actual sidebar project Play entry after preparation", async () => {
+    const onRenderPreview = vi.fn();
+    const scenes = [scene("a", "Intro", 0)];
+    function Entry({ url }: { url: string | null }) {
+      const [request, setRequest] = useState(0);
+      return <><ProjectSidebar activeProject="Lesson" activePath="C:\\Lesson" activeSceneId="a" activeTaskId={null} rendererReady projectOpen recentPaths={["C:\\Lesson"]} scenes={scenes.map((item) => ({...item, durationSeconds: item.durationSeconds ?? 0, durationLabel: "8s", code: ""}))} tasks={[]} activeWorkTaskIds={[]}
+        onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenSequence={() => setRequest((value) => value + 1)} onRemoveProject={vi.fn()} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()}/>
+        {request > 0 && <SequenceWorkspace {...idle} playRequest={request} sequencePreviewUrl={url} onRenderPreview={onRenderPreview} scenes={scenes} soundtrack={null}/>}</>;
+    }
+    const { container, rerender } = render(<Entry url={null}/>);
+    fireEvent.click(screen.getByRole("button", { name: "Open sequence layout" }));
+    expect(screen.getByRole("status", {name: "Updating sequence preview"})).toBeInTheDocument();
+    expect(onRenderPreview).toHaveBeenCalledTimes(1);
+    rerender(<Entry url="asset://ready.mp4"/>);
+    ready(container.querySelector("video")!);
+    await waitFor(() => expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Pause sequence" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open sequence layout" }));
+    await waitFor(() => expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2));
+  });
+
   it("renders a dedicated sequence page with waveform and scene blocks", () => {
     render(<SequenceWorkspace {...idle} scenes={[scene("scene_1", "Intro", 0), scene("scene_2", "Proof", 1)]} soundtrack={soundtrack}/>);
     expect(screen.getByLabelText("Sequence page")).toBeInTheDocument();
@@ -91,13 +222,71 @@ describe("SequenceWorkspace", () => {
     expect(screen.getByRole("button", { name: "Export final video" })).toBeEnabled();
   });
 
-  it("lets a gutter choose Cut, Fade or Crossfade", () => {
+  it("lets a gutter choose Cut, Fade or Crossfade", async () => {
     const onTransitionChange = vi.fn();
-    render(<SequenceWorkspace {...idle} onTransitionChange={onTransitionChange} scenes={[scene("scene_1", "Intro", 0), scene("scene_2", "Proof", 1)]} soundtrack={soundtrack}/>);
+    const onRenderPreview = vi.fn();
+    render(<SequenceWorkspace {...idle} onRenderPreview={onRenderPreview} onTransitionChange={onTransitionChange} scenes={[scene("scene_1", "Intro", 0), scene("scene_2", "Proof", 1)]} soundtrack={soundtrack}/>);
     fireEvent.click(screen.getByRole("button", { name: "Join after Intro: cut" }));
     expect(screen.getByRole("group", { name: "Transition type" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Crossfade/ }));
     expect(onTransitionChange).toHaveBeenCalledWith("scene_1", "crossfade");
+    await waitFor(() => expect(onRenderPreview).toHaveBeenCalledTimes(1));
+  });
+
+  it("shows the stage loader immediately and waits for transition persistence before rendering", async () => {
+    let save!: () => void;
+    const onTransitionChange = vi.fn(() => new Promise<void>((resolve) => { save = resolve; }));
+    const onRenderPreview = vi.fn();
+    const props = { ...idle, onTransitionChange, onRenderPreview, scenes: [scene("a", "Intro", 0), scene("b", "Proof", 1)], soundtrack: null };
+    const { container, rerender } = render(<SequenceWorkspace {...props} sequencePreviewUrl="asset://old.mp4"/>);
+    fireEvent.click(screen.getByRole("button", { name: "Join after Intro: cut" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fade" }));
+    expect(screen.getByRole("status", { name: "Updating sequence preview" })).toBeInTheDocument();
+    expect(container.querySelector("video")).toBeNull();
+    expect(onRenderPreview).not.toHaveBeenCalled();
+    save();
+    await waitFor(() => expect(onRenderPreview).toHaveBeenCalledTimes(1));
+    rerender(<SequenceWorkspace {...props} sequencePreviewBusy sequencePreviewProgress={{stage: "concatenating", percentage: 65, sceneIndex: 2, totalScenes: 2}}/>);
+    expect(screen.getByText("Joining sequence preview")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("value", "65");
+    rerender(<SequenceWorkspace {...props} sequencePreviewUrl="asset://updated.mp4"/>);
+    ready(container.querySelector("video")!);
+    expect(screen.queryByRole("status", { name: "Updating sequence preview" })).not.toBeInTheDocument();
+    expect(container.querySelector("video")).toHaveAttribute("src", "asset://updated.mp4");
+  });
+
+  it("clears the loader after a failed save and does not render the unsaved transition", async () => {
+    const onRenderPreview = vi.fn();
+    const onPlaybackError = vi.fn();
+    const { container } = render(<SequenceWorkspace {...idle} onTransitionChange={vi.fn().mockRejectedValue(new Error("Save failed"))}
+      onRenderPreview={onRenderPreview} onPlaybackError={onPlaybackError} scenes={[scene("a", "Intro", 0), scene("b", "Proof", 1)]} soundtrack={null}/>);
+    ready(container.querySelector("video")!);
+    fireEvent.click(screen.getByRole("button", { name: "Join after Intro: cut" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fade" }));
+    await waitFor(() => expect(onPlaybackError).toHaveBeenCalledWith(expect.stringContaining("Save failed")));
+    expect(onRenderPreview).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status", { name: "Updating sequence preview" })).toBeNull();
+  });
+
+  it("shows shadcn progress without Cancel and hides the missing-preview notice while rendering", () => {
+    render(<SequenceWorkspace {...idle} sequencePreviewBusy
+      scenes={[scene("a", "Intro", 0, { previewPath: null })]} soundtrack={null}/>);
+    expect(screen.getByRole("status", { name: "Updating sequence preview" })).toBeInTheDocument();
+    expect(screen.queryByText(/Missing scene previews play as gaps/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Play sequence" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.getByRole("status").querySelector("[class*=rounded-xl]")).toBeInTheDocument();
+  });
+
+  it("does not render again when the already-selected transition is clicked", () => {
+    const onRenderPreview = vi.fn();
+    const onTransitionChange = vi.fn();
+    render(<SequenceWorkspace {...idle} onTransitionChange={onTransitionChange} onRenderPreview={onRenderPreview}
+      scenes={[scene("a", "Intro", 0, {transitionOut: "fade"}), scene("b", "Proof", 1)]} soundtrack={null}/>);
+    fireEvent.click(screen.getByRole("button", { name: "Join after Intro: fade" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fade" }));
+    expect(onTransitionChange).not.toHaveBeenCalled();
+    expect(onRenderPreview).not.toHaveBeenCalled();
   });
 
   it("offers an empty soundtrack track that attaches audio only from the explicit button", () => {

@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/runtime-selection.schema.json",
+  "title": "Active engine selection record",
+  "description": "The host-owned record of which engine runtime was verified and activated, written atomically to runtime/active-engine.json. It is native state, never a frontend payload: it names supported engine identifiers rather than executable paths, and the host keeps actual paths out of it. A record is only written after the selected environment passed package verification and, on the ManimGX path, an install-time device probe.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "engineId",
+    "engineVersion",
+    "selectionSource",
+    "verifiedAt",
+    "fingerprint",
+    "deviceProbe"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "engineId": { "$ref": "#/$defs/engineId" },
+    "engineVersion": { "$ref": "#/$defs/engineVersion" },
+    "selectionSource": {
+      "description": "Why this engine is active. `deviceProbe` is a ManimGX activation whose probe passed; `deviceProbeFallback` is a ManimCE activation after a ManimGX probe failure; `legacy` is a previously verified managed ManimCE environment retained without migration.",
+      "enum": ["deviceProbe", "deviceProbeFallback", "legacy"]
+    },
+    "verifiedAt": { "type": "string", "format": "date-time" },
+    "fingerprint": {
+      "description": "Binds this verification to the environment it was taken against, so stale evidence cannot bless a replacement. A fingerprint change requires setup or probe renewal rather than a probe on every status call.",
+      "type": "object",
+      "required": ["interpreterVersion", "platform", "architecture", "packageIdentity"],
+      "properties": {
+        "interpreterVersion": { "type": "string", "minLength": 1 },
+        "platform": { "type": "string", "minLength": 1 },
+        "architecture": { "type": "string", "minLength": 1 },
+        "packageIdentity": {
+          "description": "A digest over the verified distribution name/version pairs, including the separately installed checker.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "deviceProbe": {
+      "description": "The install-time one-frame render result for this engine. `notApplicable` is the ManimCE path, which has no device requirement; it is not a passed ManimGX probe.",
+      "type": "object",
+      "required": ["outcome", "checkedAt"],
+      "properties": {
+        "outcome": { "enum": ["passed", "failed", "notApplicable"] },
+        "checkedAt": { "type": "string", "format": "date-time" },
+        "reason": { "type": ["string", "null"], "maxLength": 2000 }
+      },
+      "additionalProperties": false
+    },
+    "fallbackReason": {
+      "description": "Why ManimGX is not active, retained across restarts so the user is never shown a green runtime without the explanation. Present only on a fallback selection.",
+      "type": ["string", "null"],
+      "maxLength": 2000
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": { "properties": { "engineId": { "const": "manimgx" } }, "required": ["engineId"] },
+      "then": {
+        "description": "ManimGX is activated only at its supported version, by a probe that actually passed.",
+        "properties": {
+          "engineVersion": { "const": "0.1.1" },
+          "selectionSource": { "const": "deviceProbe" },
+          "deviceProbe": { "properties": { "outcome": { "const": "passed" } } },
+          "fallbackReason": { "type": "null" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "engineId": { "const": "manim-ce" } }, "required": ["engineId"] },
+      "then": {
+        "properties": {
+          "engineVersion": { "const": "0.22.0" },
+          "selectionSource": { "enum": ["deviceProbeFallback", "legacy"] },
+          "deviceProbe": { "properties": { "outcome": { "enum": ["failed", "notApplicable"] } } }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "selectionSource": { "const": "deviceProbeFallback" } },
+        "required": ["selectionSource"]
+      },
+      "then": {
+        "description": "A fallback activation always carries the reason ManimGX was rejected.",
+        "required": ["fallbackReason"],
+        "properties": { "fallbackReason": { "type": "string", "minLength": 1 } }
+      }
+    }
+  ],
+  "$defs": {
+    "engineId": { "enum": ["manimgx", "manim-ce"] },
+    "engineVersion": { "enum": ["0.1.1", "0.22.0"] }
+  }
+}

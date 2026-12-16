@@ -37,8 +37,11 @@ Thumbs.db
 !.vscode/extensions.json
 !.vscode/settings.json
 
-# Bundled uv binary, fetched by scripts/fetch-uv.ps1 (pinned in python_runtime.rs)
+# Bundled uv binaries, fetched by scripts/fetch-uv.ps1 (Windows) and
+# scripts/fetch-uv.sh (Intel macOS), both pinned in python_runtime.rs
 apps/desktop/src-tauri/uv/uv.exe
+apps/desktop/src-tauri/uv/uv
+apps/desktop/src-tauri/uv/uv.tmp
 
 # Locally built installers
 dist-local/

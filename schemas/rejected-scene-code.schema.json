@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/rejected-scene-code.schema.json",
+  "title": "Rejected pre-proposal scene code evidence",
+  "description": "Written as `rejected-proposal.json` in a failed code-checkpoint job directory when the offline validation of a model-produced proposal rejected one or more sources before any render (FR-074, FR-127, RE-12, Decision 0050). It holds every rejected source in order, each with its normalized issues, so the desktop can show what the model produced and why it was refused. The sources are untrusted model output: they are displayed, never executed. This is not a proposal, a render failure or an approval, and nothing here is ever installed.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "projectId",
+    "runId",
+    "jobId",
+    "checkpoint",
+    "attempts",
+    "finalAttempt",
+    "autoRepairAttempts",
+    "maxAutoRepairAttempts",
+    "terminalCode",
+    "createdAt"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "projectId": { "$ref": "#/$defs/identifier" },
+    "runId": { "$ref": "#/$defs/identifier" },
+    "jobId": { "$ref": "#/$defs/identifier" },
+    "taskId": { "$ref": "#/$defs/identifier" },
+    "sceneId": { "$ref": "#/$defs/identifier" },
+    "checkpoint": { "const": "code" },
+    "attempts": {
+      "description": "Every rejected model reply, in order. Attempt 0 is the model's original reply; attempts 1 and 2 are the automatic corrections. At most three, because at most two corrections are ever requested.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": { "$ref": "#/$defs/attempt" }
+    },
+    "finalAttempt": {
+      "description": "The `attempt` number of the last entry in `attempts`; the one whose failure ended the task.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "autoRepairAttempts": {
+      "description": "How many automatic corrections were requested from the model (0, 1 or 2). It can exceed the number of recorded corrections when the task was cancelled or failed before the model replied.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "maxAutoRepairAttempts": { "const": 2 },
+    "terminalCode": {
+      "description": "The structured failure code the task finished with (the same code as the failed event and the execution record).",
+      "type": "string",
+      "minLength": 1
+    },
+    "terminalMessage": { "type": "string", "maxLength": 4000 },
+    "createdAt": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "identifier": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "attempt": {
+      "type": "object",
+      "required": ["attempt", "sourceCode", "sourceHash", "failureCode", "issues", "timestamp"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "sourceCode": {
+          "description": "The rejected source exactly as the model returned it. Untrusted; displayed only.",
+          "type": "string",
+          "minLength": 1
+        },
+        "className": {
+          "description": "The single detected scene class, when the source parses and defines exactly one.",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "sourceHash": { "$ref": "#/$defs/sha256" },
+        "failureCode": {
+          "description": "CODE_SYNTAX_INVALID, SCENE_CLASS_INVALID, CODE_SAFETY_INVALID, CODE_STATIC_VALIDATION_BLOCKED, or DUPLICATE_CORRECTION_PROPOSAL when the model returned a source it had already been refused for.",
+          "type": "string",
+          "minLength": 1
+        },
+        "duplicateOfAttempt": {
+          "description": "Present only with DUPLICATE_CORRECTION_PROPOSAL: the earlier attempt whose source this one repeats.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "issues": {
+          "description": "The defects behind failureCode, normalized from the safety check, the syntax check, the scene-class check and the static gate into one shape. Capped at 50 per attempt.",
+          "type": "array",
+          "maxItems": 50,
+          "items": { "$ref": "#/$defs/issue" }
+        },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": false
+    },
+    "issue": {
+      "type": "object",
+      "required": ["category", "message", "severity"],
+      "properties": {
+        "category": {
+          "description": "A safety/syntax category (for example FORBIDDEN_TEMPLATE_IMPORT, SYNTAX_ERROR, SCENE_CLASS_INVALID) or, for a static-gate finding, its ruleId (for example CODE_UNKNOWN_NAME).",
+          "type": "string",
+          "minLength": 1
+        },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "severity": { "enum": ["blocking", "warning"] },
+        "source": { "enum": ["syntax", "scene-class", "safety-check", "static-gate"] },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 0 },
+        "rule": {
+          "description": "Static-gate findings only: the gate's ruleId.",
+          "type": "string",
+          "minLength": 1
+        },
+        "symbol": { "type": "string", "minLength": 1 },
+        "suggestion": { "type": "string", "minLength": 1 },
+        "repeatedAt": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["line"],
+            "properties": {
+              "line": { "type": "integer", "minimum": 1 },
+              "column": { "type": "integer", "minimum": 0 }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

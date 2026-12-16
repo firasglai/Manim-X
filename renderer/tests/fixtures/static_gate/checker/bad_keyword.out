@@ -1,0 +1,3 @@
+bad_keyword.py:6:39: error[unknown-argument] Argument `not_a_real_keyword` does not match any known parameter of `Circle.__init__`
+bad_keyword.py:7:37: error[unknown-argument] Argument `definitely_not_a_kwarg` does not match any known parameter of bound method `Scene.play`
+Found 2 diagnostics

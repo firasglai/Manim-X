@@ -1,0 +1,74 @@
+{
+  "ready": true,
+  "installing": false,
+  "source": "managed",
+  "activeEngineId": "manimgx",
+  "activeEngineVersion": "0.1.1",
+  "attemptedEngineId": "manimgx",
+  "deviceProbe": {
+    "outcome": "notRun",
+    "reason": null
+  },
+  "fallbackReason": null,
+  "version": "3.13.15",
+  "missingModules": [],
+  "message": "Ready.",
+  "components": [
+    {
+      "id": "python",
+      "label": "Python 3.13",
+      "detail": "A private interpreter, installed beside the app.",
+      "required": true,
+      "state": "satisfied",
+      "foundVersion": "3.13.15",
+      "requiredVersion": "3.13"
+    },
+    {
+      "id": "engine",
+      "label": "ManimGX",
+      "detail": "The renderer this app is built and tested against.",
+      "required": true,
+      "state": "satisfied",
+      "foundVersion": "0.1.1",
+      "requiredVersion": "0.1.1"
+    },
+    {
+      "id": "support",
+      "label": "Renderer packages",
+      "detail": "bm25s, jsonschema and PyYAML.",
+      "required": true,
+      "state": "satisfied",
+      "foundVersion": null,
+      "requiredVersion": null
+    },
+    {
+      "id": "checker",
+      "label": "Static checker",
+      "detail": "ty, for the pre-render validation gate.",
+      "required": true,
+      "state": "satisfied",
+      "foundVersion": "0.0.89",
+      "requiredVersion": "0.0.89"
+    },
+    {
+      "id": "ffmpeg",
+      "label": "FFmpeg",
+      "detail": "Used by export, not by a ManimGX render.",
+      "required": true,
+      "state": "satisfied",
+      "foundVersion": null,
+      "requiredVersion": null
+    },
+    {
+      "id": "agentCli",
+      "label": "AI assistant CLI",
+      "detail": "Codex CLI or Claude Code.",
+      "required": false,
+      "state": "missing",
+      "foundVersion": null,
+      "requiredVersion": null
+    }
+  ],
+  "checkedAt": "2026-10-20T19:05:00Z",
+  "hasLog": true
+}

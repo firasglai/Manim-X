@@ -1,8 +1,53 @@
 # Open-source references
 
-This register records reviewed upstream commits, license boundaries, extracted concepts and explicit exclusions. Upstream repositories are research sources, not runtime dependencies.
+This register records reviewed upstream commits, license boundaries, extracted concepts and explicit exclusions. Research entries are not runtime dependencies. An entry that names a runtime role is an application-owned pin of that package; EVS still does not vendor its source.
 
-Last reviewed: 2026-08-13. The reviewed main revisions still matched the pinned commits below, so the immutable pins remain unchanged.
+Last reviewed: 2026-10-22. ManimGX is added as the specified default render engine at the A0-measured pin. The BM25S, Generative Manim and Math-To-Manim pins are unchanged from the 2026-08-13 review.
+
+## ManimGX
+
+- Repository: <https://github.com/academa-labs/manimgx>
+- Package: <https://pypi.org/project/manimgx/>
+- Documentation: <https://manimgx.academa.ai>
+- Reviewed release: `0.1.1` (2026-10-07)
+- Reviewed tag commit: `0507708dc5d731478786de2f46ca8a1660d514d6`
+- Runtime role: specified default render engine (ENG-02); invoked as an isolated `manimgx render` child. ManimCE 0.22.0 remains the provisioned fallback when the install-time device probe fails
+- Declared compatibility: Python `>=3.13`; native wheels for macOS (arm64/x86_64), manylinux (aarch64/x86_64) and `win_amd64`; no `win_arm64` wheel
+- EVS compatibility probe: A0 spike on native Windows 11, Python 3.13.15, `manimgx` 0.1.1 plus the eighteen-distribution set in `OPENSPEC_MANIMGX.md` §2.9; gate 5 on the client's virtualized Windows guest remains unmeasured
+- License: MIT for ManimGX's own source; native wheels bundle x264 and are GPL-3.0-or-later as a whole; FFmpeg in those wheels is LGPL-2.1-or-later
+- Decisions: [`0036-manimgx-wheel-licensing-position.md`](decisions/0036-manimgx-wheel-licensing-position.md) (open), [`0037-manimgx-unknown-keyword-severity.md`](decisions/0037-manimgx-unknown-keyword-severity.md), [`0038-gate-5-client-device-assumption.md`](decisions/0038-gate-5-client-device-assumption.md), [`0040-a1-implementation-gates.md`](decisions/0040-a1-implementation-gates.md)
+
+Adopted boundary:
+
+- exact `manimgx==0.1.1` pin plus the measured eighteen-distribution set, including `manimgx-fonts` and `manimgx-fonts-cjk`;
+- CLI subprocess `manimgx render` with an explicit resolution, frame rate and `.mp4` name — never linking the engine into the host or the persistent agent;
+- shipped static types consumed by pinned `ty==0.0.89` for the pre-render gate;
+- Typst typesetting through the font packages, so the ManimGX path requires no LaTeX distribution;
+- layout findings printed by the same render invocation, retained as advisory evidence (RE-13);
+- install-time one-frame GPU probe, with ManimCE 0.22.0 provisioned only after a failed probe is verified;
+- `PYTHONUTF8=1` on every render child;
+- engine identity in the preview cache key, so a ManimCE output is never served as a current ManimGX render.
+
+License and distribution limits:
+
+- ManimGX source is MIT; the provisioned native wheel is GPL-3.0-or-later because it bundles x264. Whether first-run setup may place that wheel on every user's machine is [Decision 0036](decisions/0036-manimgx-wheel-licensing-position.md), still open. Implementation of A1 may proceed under [Decision 0040](decisions/0040-a1-implementation-gates.md); no build that provisions ManimGX is distributed until 0036 is answered;
+- EVS does not vendor ManimGX source, wheels or fonts.
+
+Compatibility and platform limits:
+
+- Windows has no CPU renderer; success requires a usable Direct3D 12 device. Linux wheels bundle Mesa lavapipe; that fallback is not claimed on Windows;
+- `win_amd64` only. Setup must not claim ARM64 support, install from source or assume that emulation works;
+- constructor keywords ManimGX does not accept are silently ignored at render time, so they are a warning rather than a blocker ([Decision 0037](decisions/0037-manimgx-unknown-keyword-severity.md));
+- A0 gate 5 is assumed, not measured ([Decision 0038](decisions/0038-gate-5-client-device-assumption.md)). The install probe and the ManimCE fallback carry that risk.
+
+Excluded from the local pipeline:
+
+- the Pyodide / WebGPU / `npm` embed path and any in-browser render;
+- `self.say()` speech-sync as a product surface;
+- unpinned `main` or a later `0.1.x`;
+- the prompt-install `llms.txt` agent path as a substitute for first-run setup;
+- substituting ManimGX for EVS isolation, the FIFO queue, RE-07 AST checks or the two approval gates;
+- executing scene code inside the persistent agent.
 
 ## Manim Physics — retired
 
@@ -106,4 +151,4 @@ Excluded from the local pipeline:
 
 The source pack, project-level style charter, two approval gates, immutable revision rules, stale propagation, portable artifact folder and complete default Manim template pack are product-owned additions. The Phase 4.2 template Python, metadata and thumbnails are original EVS work, not extracted from either upstream repository.
 
-The schemas, fixtures, six charters, Codex adapter, checkpoint contracts, YAML evaluation suite and evaluator are original project code informed by documented upstream behavior. The implementation adapts isolation/run-ledger and layered-evaluation patterns without importing the upstream runtime, prompts, judge or baselines. No upstream source file, prompt implementation or template is vendored or imported. If source is copied later, preserve the applicable copyright, license, attribution and modification notices.
+The schemas, fixtures, six charters, Codex adapter, checkpoint contracts, YAML evaluation suite and evaluator are original project code informed by documented upstream behavior. The implementation adapts isolation/run-ledger and layered-evaluation patterns without importing the upstream runtime, prompts, judge or baselines. No upstream source file, prompt implementation or template is vendored or imported. ManimGX is a provisioned engine pin, not extracted source: its repository, wheels and font packages stay upstream. If source is copied later, preserve the applicable copyright, license, attribution and modification notices.

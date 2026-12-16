@@ -104,30 +104,7 @@
                                                             "object",
                                                             "null"
                                                         ],
-                                               "additionalProperties":  false,
-                                               "required":  [
-                                                                "manifestPath",
-                                                                "packId",
-                                                                "packVersion",
-                                                                "manifestHash"
-                                                            ],
-                                               "properties":  {
-                                                                  "manifestPath":  {
-                                                                                       "const":  "templates/manifest.json"
-                                                                                   },
-                                                                  "packId":  {
-                                                                                 "type":  "string",
-                                                                                 "pattern":  "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-                                                                             },
-                                                                  "packVersion":  {
-                                                                                      "type":  "string",
-                                                                                      "pattern":  "^[0-9]+\\.[0-9]+\\.[0-9]+$"
-                                                                                  },
-                                                                  "manifestHash":  {
-                                                                                       "type":  "string",
-                                                                                       "pattern":  "^[a-f0-9]{64}$"
-                                                                                   }
-                                                              }
+                                               "description":  "Deprecated tombstone. Ladder step C1 removed the template systems. Every project a shipped build created carries this key, so it stays accepted on read with no inner constraints; the application never writes it again, so the first ordinary save drops it."
                                            },
                        "activeStyleCharter":  {
                                                   "oneOf":  [
@@ -159,6 +136,7 @@
                                                                 }
                                                             ]
                                               },
+                       "activeEducationPackage":  {"oneOf":[{"type":"null"},{"type":"object","required":["taskId","artifacts"],"properties":{"taskId":{"type":"string","pattern":"^[A-Za-z0-9_-]+$"},"artifacts":{"type":"array","minItems":5,"maxItems":5,"items":{"type":"object","required":["artifactId","revision","contentHash"],"properties":{"artifactId":{"type":"string","pattern":"^[A-Za-z0-9_-]+$"},"revision":{"type":"integer","minimum":1},"contentHash":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"additionalProperties":false}}},"additionalProperties":false}],"description":"Decision 0035: the approved project-wide educational plan (the five project-scoped artifacts, frozen by revision and hash). Absent until a project plan is approved."},
                        "soundtrack":  {
                                           "oneOf":  [
                                                         {

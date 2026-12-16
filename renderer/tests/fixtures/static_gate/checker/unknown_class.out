@@ -1,0 +1,2 @@
+unknown_class.py:6:17: error[unresolved-attribute] Module `manimgx` has no member `NoSuchMobjectClass`
+Found 1 diagnostic

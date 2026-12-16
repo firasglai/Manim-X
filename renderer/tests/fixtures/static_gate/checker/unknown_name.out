@@ -1,0 +1,2 @@
+unknown_name.py:8:27: error[unresolved-reference] Name `undefined_label_variable` used when not defined
+Found 1 diagnostic

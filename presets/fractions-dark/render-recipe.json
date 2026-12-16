@@ -1,0 +1,133 @@
+{
+  "referenceCanvas": {
+    "width": 1920,
+    "height": 1080,
+    "aspectRatio": "16:9",
+    "sourceFps": 30,
+    "fpsPolicy": "Source cadence is evidence only. Runtime must keep its supported 24/30/60 export rates; do not introduce 25fps implicitly."
+  },
+  "background": {
+    "asset": "background.png",
+    "fit": "stretch-to-reference-canvas",
+    "zIndex": -100,
+    "opacity": 1,
+    "referenceTimeSeconds": 0,
+    "treatment": "coarse faint grid with black vignette",
+    "animatedInSource": true,
+    "motionStatus": "Not reproduced. Opening plate is frozen; inspect motion sheets before implementing an animated background.",
+    "edits": []
+  },
+  "fonts": {
+    "primaryFamily": "Times New Roman",
+    "confidence": "Strong visual/raster candidate; original authoring font metadata unavailable.",
+    "files": [
+      {
+        "family": [
+          "Times New Roman",
+          "Regular"
+        ],
+        "fileName": "times.ttf",
+        "sha256": "0bf1b21b27b370039b60eca23d532c3fe3fb308750d8f13816db70a6cb666804",
+        "bundled": false
+      },
+      {
+        "family": [
+          "Times New Roman",
+          "Bold"
+        ],
+        "fileName": "timesbd.ttf",
+        "sha256": "cb8f85dedb0ab01792baad20da28d26773485ac9c21e112bb5c511a8b2001eee",
+        "bundled": false
+      },
+      {
+        "family": [
+          "Times New Roman",
+          "Italic"
+        ],
+        "fileName": "timesi.ttf",
+        "sha256": "11e6aae7436a5f2442eada66493d1767c78dde02acedc0afa6e7d0afeb0f3a14",
+        "bundled": false
+      }
+    ],
+    "missingFontPolicy": "Report missing family; do not silently substitute another font and claim a clone."
+  },
+  "title": {
+    "fontFamily": "Times New Roman",
+    "weight": "bold",
+    "sourceTimeSeconds": 4,
+    "inkBoundsPx": [
+      209,
+      476,
+      1708,
+      610
+    ],
+    "widthPercent": 78.07291666666667,
+    "heightPercent": 12.407407407407407,
+    "color": "#FFFFFF",
+    "effect": {
+      "kind": "black-edge-shadow",
+      "radiusPx": 2,
+      "opacity": 1,
+      "status": "visually inferred, not recovered effect settings"
+    }
+  },
+  "math": {
+    "numerals": "Times New Roman Regular (measured on dark reference)",
+    "variables": "Times-style italic (visual inference)",
+    "simpleFractions": "Separate font glyphs and horizontal rule; independently addressable numerator/denominator.",
+    "advancedMath": "Existing mathRenderer=latex is retained in the charter for compatibility. Exact Times-like equation metrics need engine-specific calibration; do not assume MathTex defaults match.",
+    "heroDigitInkHeightPx": 215,
+    "fractionPair": {
+      "centersXPercent": [
+        28.5,
+        72
+      ],
+      "barWidthPercent": 21.5,
+      "barThicknessPx": 5,
+      "status": "approximate layout from dark 36s frame; adapt per content"
+    }
+  },
+  "layouts": [
+    {
+      "name": "centered-title",
+      "centerPercent": [
+        50,
+        49
+      ],
+      "maxWidthPercent": 88
+    },
+    {
+      "name": "comparison",
+      "leftCenterPercent": [
+        28,
+        50
+      ],
+      "relationCenterPercent": [
+        50,
+        50
+      ],
+      "rightCenterPercent": [
+        72,
+        50
+      ]
+    },
+    {
+      "name": "title-and-example",
+      "titleCenterPercent": [
+        50,
+        18
+      ],
+      "exampleCenterPercent": [
+        50,
+        57
+      ],
+      "maxExampleWidthPercent": 58
+    }
+  ],
+  "limits": [
+    "Original font provenance and animation keyframes cannot be recovered from encoded MP4 metadata.",
+    "Background is a source-derived still; source grid motion and effects are not pixel-identical over time.",
+    "Illustrations, photos, video inserts and the closing infographic are lesson content; not extracted as reusable style dependencies.",
+    "No ManimGX or ManimCE render equivalence has been verified."
+  ]
+}

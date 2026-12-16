@@ -51,8 +51,8 @@ views {
   view rust of evs.desktop.rust {
     title "Tauri backend"
     description """
-      Rust owns the project root, template ID resolution, LaTeX import and the
-      persistent agent lifecycle. The frontend cannot choose an output root.
+      Rust owns the project root, LaTeX import and the persistent agent
+      lifecycle. The frontend cannot choose an output root.
     """
     include *
     include -> evs.desktop.rust ->
@@ -71,7 +71,7 @@ views {
     include -> evs.python ->
     autoLayout TopBottom
     style evs.python.protocol { color primary }
-    style evs.python.ast-check { color amber }
+    style evs.python.ast-check, evs.python.static-gate { color amber }
   }
 
   view contracts of evs.contracts {

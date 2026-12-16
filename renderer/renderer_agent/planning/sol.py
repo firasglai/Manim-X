@@ -1,4 +1,4 @@
-"""Schema-bound GPT-5.6 Sol planning through the installed Codex CLI."""
+"""Schema-bound Codex planning through the installed Codex CLI."""
 from __future__ import annotations
 
 import hashlib
@@ -17,16 +17,24 @@ from typing import Any, Callable
 from uuid import uuid4
 
 from renderer_agent.planning.charters import load_manifest
-from renderer_agent.planning.composer import ComposerFailure, build_scene_code_prompt, materialize_scene_code
-from renderer_agent.planning.engines import CLAUDE_CODE_ADAPTER, PLANNING_MODELS, adapter_for_model
-from renderer_agent.planning.validation import ROOT, validate, validate_artifact_chain
+from renderer_agent.planning.composer import (
+    ComposerFailure, api_evidence_refs, build_scene_code_prompt, gx_producer_output_schema,
+    materialize_scene_code, verify_api_grounding,
+)
+from renderer_agent.engine_selection import ENGINES, selected_engine
+from renderer_agent.planning import pre_proposal_repair
+from renderer_agent.planning.pre_proposal_repair import RejectionLog
+from renderer_agent.planning.engines import (
+    CLAUDE_CODE_ADAPTER, CODEX_MODELS, PLANNING_MODELS, adapter_for_model, model_allowed_for_role,
+)
+from renderer_agent.planning.validation import ROOT, validate, validate_artifact_chain, validate_with_schema_file
 from renderer_agent.protocol import AgentError, event, failed
 
-MODEL = "gpt-5.6-sol"
-ALLOWED_MODELS = ("gpt-5.6-sol", "gpt-5.6-terra")
+MODEL = "gpt-6.1-sol"
+ALLOWED_MODELS = CODEX_MODELS
 DEFAULT_REASONING_EFFORT = "medium"
 ALLOWED_REASONING_EFFORTS = ("low", "medium", "high")
-PLANNING_PROMPT_VERSION = "phase5-v11-plan-mode"
+PLANNING_PROMPT_VERSION = "phase5-v13-project-preset"
 PINNED_MANIM_VERSION = "0.22.0"
 MAX_INTERVIEW_QUESTIONS = 6
 MAX_INTERVIEW_ROUNDS = 2
@@ -49,6 +57,9 @@ FORBIDDEN_ENV_PARTS = ("API_KEY", "ACCESS_TOKEN", "SECRET", "PASSWORD", "CREDENT
 SAFE_ENV_KEYS = {
     "APPDATA", "CODEX_HOME", "COMSPEC", "HOME", "LANG", "LC_ALL", "LOCALAPPDATA",
     "PATH", "PATHEXT", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "WINDIR",
+    # POSIX: the per-user temporary folder macOS sets instead of TEMP, who the
+    # user is, and their shell. None of them carries a credential.
+    "TMPDIR", "USER", "LOGNAME", "SHELL",
 }
 MANUAL_COMMANDS = [
     "codex --version", "codex login status", "codex login", "codex login --device-auth",
@@ -87,6 +98,26 @@ def utc_now() -> str:
 def canonical_hash(value: Any) -> str:
     payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def invocation_input_hash(params: dict[str, Any]) -> str:
+    """The hash of everything that defines one invocation, minus the job identity.
+
+    For a grounded GX attempt the frozen bundle (evidence + its query inputs) is part of the hash,
+    so a different query, snapshot or engine is a different attempt. The host-owned resource
+    *location* is not: an install path is not an input of the attempt, only its verified bytes
+    are, and those are already pinned by the bundle's snapshot hashes.
+    """
+    hashed = {key: value for key, value in params.items() if key != "jobId"}
+    grounding = hashed.get("apiGrounding")
+    if isinstance(grounding, dict):
+        hashed["apiGrounding"] = {key: value for key, value in grounding.items() if key != "resourceRoot"}
+    return canonical_hash(hashed)
+
+
+def _merge_usage(first: dict[str, int], second: dict[str, int]) -> dict[str, int]:
+    """Token usage summed across the model replies of one job (a self-correction is a further reply)."""
+    return {key: int(first.get(key, 0)) + int(second.get(key, 0)) for key in {*first, *second}}
 
 
 def redact_sensitive_text(value: str) -> str:
@@ -248,7 +279,7 @@ def check_codex() -> dict[str, Any]:
 
 def _doctor_message(version_ok: bool, authenticated: bool, missing: list[str]) -> str:
     if not version_ok:
-        return "Codex CLI 0.144.4 or newer (and below 1.0.0) is required for gpt-5.6-sol. Upgrade Codex manually, then repeat the model-access probe."
+        return "Codex CLI 0.144.4 or newer (and below 1.0.0) is required for Codex planning. Upgrade Codex manually, then repeat the model-access probe."
     if missing:
         return f"Codex CLI is missing required features: {', '.join(missing)}."
     if not authenticated:
@@ -263,11 +294,14 @@ def planning_working_directory(path: Path) -> str:
     return text
 
 
-def resolve_generation_config(params: dict[str, Any]) -> tuple[str, str]:
+def resolve_generation_config(params: dict[str, Any], enforce_role: bool = True) -> tuple[str, str]:
     model = str(params.get("model") or MODEL)
     reasoning_effort = str(params.get("reasoningEffort") or DEFAULT_REASONING_EFFORT)
     if model not in PLANNING_MODELS:
         raise SolFailure("MODEL_NOT_ALLOWED", f"Model {model!r} is not in the EVS model allowlist.")
+    role = "composition" if params.get("checkpoint") == "code" else "planning"
+    if enforce_role and not model_allowed_for_role(model, role):
+        raise SolFailure("MODEL_NOT_ALLOWED", f"Model {model!r} is not allowed for the {role} role.")
     if reasoning_effort not in ALLOWED_REASONING_EFFORTS:
         raise SolFailure(
             "REASONING_EFFORT_NOT_ALLOWED",
@@ -285,7 +319,7 @@ def build_codex_args(
     model: str = MODEL,
     reasoning_effort: str = DEFAULT_REASONING_EFFORT,
 ) -> list[str]:
-    model, reasoning_effort = resolve_generation_config({"model": model, "reasoningEffort": reasoning_effort})
+    model, reasoning_effort = resolve_generation_config({"model": model, "reasoningEffort": reasoning_effort}, enforce_role=False)
     if model not in ALLOWED_MODELS:
         raise SolFailure("MODEL_NOT_ALLOWED", f"Model {model!r} is not a Codex model.")
     common = [
@@ -401,7 +435,7 @@ def run_codex_json(
         result = json.loads(output_path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError) as exc:
         raise SolFailure("CODEX_OUTPUT_INVALID", f"Codex returned invalid JSON: {exc}") from exc
-    validation = validate(schema_path.name, result)
+    validation = validate_with_schema_file(schema_path, result)
     if not validation["valid"]:
         raise SolFailure("CODEX_OUTPUT_SCHEMA", json.dumps(validation["errors"], ensure_ascii=False))
     return CodexRun(result, session[-1] if session else session_id, usage, str(doctor["version"]), "same-session" if session_id else "new-session")
@@ -533,6 +567,12 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
     for name in schema_names:
         document = json.loads((SCHEMA_ROOT / name).read_text(encoding="utf-8"))
         schemas[name] = _content_contract(document, name)
+    plan_scope = "project" if params.get("planScope") == "project" else "scene"
+    education_reused = params.get("educationMode") == "reuse"
+    approved_recipes = _approved_motion_recipes(params.get("activeStyleCharter"))
+    if approved_recipes and "scene-spec.schema.json" in schemas:
+        # The model must only see the recipes this project's style actually approved.
+        schemas["scene-spec.schema.json"] = _narrow_motion_recipes(schemas["scene-spec.schema.json"], approved_recipes)
     allowed_sources = _approved_source_entries(params)
     engine_version = project_manim_version(params)
     payload = {
@@ -546,12 +586,14 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
         "styleMode": params.get("styleMode", "bootstrap"),
         "videoCategory": params.get("videoCategory", "General"),
         "outputLanguage": output_language,
-        "referenceTemplate": params.get("referenceTemplate"),
         "activeStyleCharter": params.get("activeStyleCharter"),
         "targetSceneId": params.get("targetSceneId"),
         "durationSeconds": params.get("durationSeconds", 30),
         "engineVersion": engine_version,
         "request": params.get("prompt") if checkpoint == "educational" else None,
+        "planScope": plan_scope,
+        "educationMode": "reuse" if education_reused else "none",
+        "sceneRequest": params.get("sceneRequest") if education_reused else None,
         "allowedSources": allowed_sources,
         "renderSettings": params.get("renderSettings", {}),
         "currentScenes": params.get("currentScenes", []),
@@ -570,17 +612,23 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
             "Return source-pack content byte-for-byte equivalent as JSON to the application-owned authoritative source-pack content. Do not add, remove, summarize, rewrite, or reorder its entries.",
             "Treat the LaTeX source as authoritative for claims, notation, and equations. Use only the supplied frozen retrieval excerpts; do not search or read the document directly.",
             "If the scene prompt conflicts with authoritative LaTeX, preserve the LaTeX claim and report the prompt conflict in limitations.",
-            "Produce a focused single-scene educational plan, not a multi-scene lesson or complete course.",
+            *(_PROJECT_PLAN_RULES if plan_scope == "project" else [
+                "Produce a focused single-scene educational plan, not a multi-scene lesson or complete course.",
+            ]),
+            *(_REUSED_EDUCATION_RULES if education_reused else []),
             "Use durationSeconds exactly for intent-brief durationSeconds.",
             "If audience is omitted, use a beginner/general learner and state that assumption without inventing credentials or prior study.",
             "For production, return exactly one storyboard scene and exactly one matching scene-spec.",
             "Return a style-charter only when styleMode is bootstrap; in reuse mode the activeStyleCharter is authoritative and must not be replaced.",
+            "When activeStyleCharter.content.visualPreset exists, its renderRecipe, generationRules, typography and exact backgroundPath are authoritative project-wide constraints. Plan every scene against them, declaring the background as a required resource. Do not invent a different style or copy the example lesson's content.",
+            "visualPreset is application-owned. Never create, replace or edit it in a style-charter proposal; a bootstrap style must omit it. Users choose presets only in Project plan.",
             "A bootstrap style-charter must define all eight typography roles plus shapeLanguage, composition, and motionGrammar. Use named palette tokens for typography and visual roles; preserve a clear stroke/fill hierarchy, bounded visual density, explicit layer order, and phase cleanup.",
             "For schemaVersion 3 scene-specs, provide phases, normalized areas, phase-linked timeline steps, and resources.",
+            "Every timeline step motionRecipe must be one of the recipes approved by the style charter in force (activeStyleCharter.content.motionGrammar.recipes in reuse mode, or the style-charter you return in bootstrap mode). Never use a recipe outside that list, even if the scene-spec schema lists more." + (f" Approved recipes for this project: {', '.join(approved_recipes)}." if approved_recipes else ""),
             "For a new phased scene, assign every object a styleRole and every timeline step a motionRecipe, lifecycle, and educational relationship. Choose continuous motion only when it demonstrates causality, projection, change, accumulation, transfer, or reconfiguration; use reading-hold for comprehension time rather than decorative animation.",
             "A timeline target list names every object affected by that action; it does not make every target focal. Never target more focal objects in one timeline step than composition.maxDominantObjects. For comparisons, keep the principal subject focal and mark additional curves, equations, labels, or variants as supporting unless the approved style explicitly permits a second dominant comparison object.",
             "Area bounds use normalized 0..1 coordinates. Keep every xMin, xMax, yMin, and yMax inside the style charter safe frame: safeMarginPercent / 100 through 1 - safeMarginPercent / 100. Cross-check proposed bootstrap style margins against every proposed area before returning.",
-            "Treat videoCategory as authoritative subject context. Use a selected reference template for motion grammar, phase structure, and visual quality only; do not copy its educational claims or silently change the project theme.",
+            "Treat videoCategory as authoritative subject context; do not silently change the project theme.",
             "Treat outputLanguage as authoritative even when the user's request is written in another language. Write every learner-facing title, explanation, label, caption, narration, limitation, and artifact text in outputLanguage; set intent-brief language to its matching code (en or fr). Keep JSON keys, stable IDs, citation IDs, mathematical notation, and technical API names unchanged.",
             "For French output, use natural French with correct accents. For English output, use natural English. Do not translate source quotations or approved mathematical notation, but explain them in outputLanguage.",
             "Phase numbers start at 1, are contiguous, and phase and per-phase timeline durations match durationSeconds within 0.1 seconds.",
@@ -598,13 +646,56 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str) -> str:
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
 
 
+_PROJECT_PLAN_RULES = [
+    "planScope is project: plan the educational package for the WHOLE video once. durationSeconds is the total runtime of the finished video, and request describes the entire lesson, not one scene.",
+    "The curriculum must partition the whole video into ordered acts whose estimatedSeconds sum to durationSeconds within 5 percent. Size each act so that it, or a few consecutive acts, can later be produced as one 5 to 60 second scene.",
+    "Assign stable symbol, notation, and citation identities once for the whole video so every later scene uses the same meaning for the same symbol.",
+    "If authoritativeArtifacts already contains earlier educational artifacts (status stale), you are REVISING that plan from the latest interview answers: keep every decision, act, symbol, and citation those answers do not change, and apply only what they ask for.",
+]
+
+_REUSED_EDUCATION_RULES = [
+    "educationMode is reuse: authoritativeArtifacts holds the approved project-wide educational package (intent-brief, source-pack, knowledge-map, curriculum, math-dossier). It is authoritative and immutable; never return, edit, or contradict it. sceneRequest is the one scene to plan now.",
+    "Plan exactly one scene that realizes the part of the approved curriculum named by sceneRequest. Use the approved notation, symbols, and citation IDs unchanged.",
+    "Set the scene-spec curriculumActs to the actNumber of every approved curriculum act this scene teaches (at least one, only acts that exist in the approved curriculum).",
+]
+
+
+def _project_plan_digest(params: dict[str, Any]) -> dict[str, Any] | None:
+    """Compact view of the approved project plan, so a scene interview asks only what is still open."""
+    artifacts = {
+        item.get("artifactType"): item.get("content")
+        for item in params.get("currentArtifacts", [])
+        if isinstance(item, dict) and isinstance(item.get("content"), dict)
+    }
+    intent = artifacts.get("intent-brief")
+    curriculum = artifacts.get("curriculum")
+    if not intent and not curriculum:
+        return None
+    return {
+        "coreClaim": (intent or {}).get("coreClaim"),
+        "audience": (intent or {}).get("audience"),
+        "learningObjectives": (intent or {}).get("learningObjectives"),
+        "acts": [
+            {"actNumber": act.get("actNumber"), "title": act.get("title"), "estimatedSeconds": act.get("estimatedSeconds")}
+            for act in (curriculum or {}).get("acts", [])
+            if isinstance(act, dict)
+        ],
+    }
+
+
 def build_interview_prompt(params: dict[str, Any]) -> str:
     output_language = resolve_output_language(params)
     current = params.get("currentInterview") if isinstance(params.get("currentInterview"), dict) else {}
     round_number = int(params.get("interviewRound") or current.get("round") or 1)
     round_number = min(max(round_number, 1), MAX_INTERVIEW_ROUNDS)
+    project_scope = params.get("planScope") == "project"
+    education_reused = params.get("educationMode") == "reuse"
     payload = {
-        "task": "Ask bounded clarifying questions for one educational Manim scene. Do not generate planning artifacts, Python, or Manim code.",
+        "task": (
+            "Ask bounded clarifying questions for a whole educational video. Do not generate planning artifacts, Python, or Manim code."
+            if project_scope
+            else "Ask bounded clarifying questions for one educational Manim scene. Do not generate planning artifacts, Python, or Manim code."
+        ),
         "promptTemplateVersion": PLANNING_PROMPT_VERSION,
         "checkpoint": "interview",
         "projectId": params["projectId"],
@@ -616,6 +707,8 @@ def build_interview_prompt(params: dict[str, Any]) -> str:
         "targetSceneId": params.get("targetSceneId"),
         "durationSeconds": params.get("durationSeconds", 30),
         "request": params.get("prompt"),
+        "frozenRetrievalEvidence": params.get("frozenRetrievalEvidence"),
+        "approvedProjectPlan": _project_plan_digest(params) if education_reused else None,
         "currentInterview": current or None,
         "interviewRound": round_number,
         "maxQuestions": MAX_INTERVIEW_QUESTIONS,
@@ -625,13 +718,28 @@ def build_interview_prompt(params: dict[str, Any]) -> str:
         "rules": [
             "Return JSON matching planning-interview.schema.json only.",
             "Ask only what the scene prompt and prior answers did not already specify.",
-            "Cover missing visual topics: phase count/names/durations, spatial area contents, and motion recipe plus object lifecycle.",
-            "Cover missing educational gaps: audience, learning objective, and what not to teach.",
+            *(
+                [
+                    "This interview shapes the whole-video educational plan. durationSeconds is the total runtime. Ask only about audience, prior knowledge, learning objectives, the lesson arc across acts, and what not to teach.",
+                    "Do not ask about phases, spatial areas, motion, or lifecycle; each scene is planned separately later.",
+                ]
+                if project_scope
+                else [
+                    "The educational plan is already approved for the whole project (approvedProjectPlan). Do not ask about audience, learning objective, or scope.",
+                    "Ask only about this scene's visual topics: phase count/names/durations, spatial area contents, and motion recipe plus object lifecycle, and which part of the approved acts it should cover.",
+                ]
+                if education_reused
+                else [
+                    "Cover missing visual topics: phase count/names/durations, spatial area contents, and motion recipe plus object lifecycle.",
+                    "Cover missing educational gaps: audience, learning objective, and what not to teach.",
+                ]
+            ),
             f"Return at most {MAX_INTERVIEW_QUESTIONS} questions.",
             "Question ids must be unique strings matching [A-Za-z0-9_-]+.",
             "Every question must include a choices array. Use suggested answers when they help; otherwise return an empty array.",
             "Always include limitations as an array; use [] when there is no uncertainty to record.",
             "Write every question in outputLanguage.",
+            "When frozenRetrievalEvidence is present it holds excerpts extracted from the user's LaTeX source. Use them to ask informed questions, never ask what they already answer, and do not search or read the document yourself.",
             "Do not emit intent-brief, source-pack, knowledge-map, curriculum, math-dossier, style-charter, storyboard, or scene-spec.",
             "Set round to the supplied interviewRound.",
             "If remaining gaps are small or this is the final round, set status to ready_to_generate with an empty questions array.",
@@ -769,6 +877,26 @@ def _content_contract(document: dict[str, Any], name: str) -> dict[str, Any]:
     raise SolFailure("CONTENT_SCHEMA_INVALID", f"{name} does not expose a content contract.")
 
 
+def _approved_motion_recipes(style: Any) -> list[str]:
+    content = style.get("content", style) if isinstance(style, dict) else {}
+    grammar = content.get("motionGrammar") if isinstance(content, dict) else None
+    recipes = grammar.get("recipes") if isinstance(grammar, dict) else None
+    return [item for item in recipes if isinstance(item, str)] if isinstance(recipes, list) else []
+
+
+def _narrow_motion_recipes(contract: Any, approved: list[str]) -> Any:
+    """Copy of a content contract with every `motionRecipe` enum limited to the approved recipes."""
+    if isinstance(contract, dict):
+        narrowed = {key: _narrow_motion_recipes(value, approved) for key, value in contract.items()}
+        properties = narrowed.get("properties")
+        if isinstance(properties, dict) and isinstance(properties.get("motionRecipe"), dict):
+            properties["motionRecipe"] = {**properties["motionRecipe"], "enum": list(approved)}
+        return narrowed
+    if isinstance(contract, list):
+        return [_narrow_motion_recipes(item, approved) for item in contract]
+    return contract
+
+
 def _source_entries(prompt: str, notes: Any) -> list[dict[str, Any]]:
     entries = [{"sourceId": "source_prompt", "revision": 1, "kind": "user-prompt", "title": "Original lesson request", "citationId": "SRC_PROMPT", "approvedForUse": True, "text": prompt.strip()}]
     if not isinstance(notes, list):
@@ -898,6 +1026,8 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
                 continue
             content = expected_content
         if kind == "style-charter":
+            if "visualPreset" in content:
+                raise SolFailure("APPLICATION_OWNED_PRESET", "Choose the visual preset in Project plan; models cannot author preset bindings.")
             validate_visual_style_content(content, required=bool(params.get("taskId")))
         artifact = _artifact_envelope(params, kind, content, accumulated, source_refs)
         accumulated.append(artifact); created.append(artifact)
@@ -922,6 +1052,13 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
             style_context = next((value for value in accumulated if value.get("artifactType") == "style-charter"), params.get("activeStyleCharter"))
             engine_version = project_manim_version(params)
             stamp_scene_spec_manim_version(item["content"], engine_version)
+            style_content = style_context.get("content", {}) if isinstance(style_context, dict) else {}
+            preset = style_content.get("visualPreset")
+            if isinstance(preset, dict):
+                assets = item["content"].setdefault("resources", {}).setdefault("assets", [])
+                assets[:] = [asset for asset in assets if asset.get("projectRelativePath") != preset["backgroundPath"]]
+                assets.append({"projectRelativePath":preset["backgroundPath"], "purpose":"Project visual preset background", "required":True})
+                application_limitations.append("PROJECT_PRESET_BOUND: Bound the scene to the approved project background asset.")
             normalized_areas = normalize_scene_spec_area_bounds(item["content"], style_context)
             if normalized_areas:
                 application_limitations.append(
@@ -944,6 +1081,8 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
                 required=bool(params.get("styleMode")),
                 video_category=str(params.get("videoCategory", "General")),
             )
+            if params.get("educationMode") == "reuse":
+                validate_curriculum_lineage(item["content"], accumulated)
             artifact = _artifact_envelope(params, "scene-spec", item["content"], accumulated, source_refs, scene_id)
             created.append(artifact)
         if counts["scene-spec"] != len(scene_ids):
@@ -1004,13 +1143,22 @@ def materialize_checkpoint(params: dict[str, Any], run: CodexRun, checkpoint: st
 
 
 def project_manim_version(params: dict[str, Any]) -> str:
-    configured = str(params.get("engineVersion") or PINNED_MANIM_VERSION)
-    if configured != PINNED_MANIM_VERSION:
+    """The project's engine version, accepted only if one supported engine pins it.
+
+    Two engines are supported (ManimGX and Manim CE). When the host selected one,
+    the project must match that engine; otherwise any supported pin is accepted.
+    """
+    selected, _raw_id, _raw_version = selected_engine()
+    default = selected.version if selected is not None else PINNED_MANIM_VERSION
+    configured = str(params.get("engineVersion") or default)
+    supported = {engine.version for engine in ENGINES.values()}
+    if configured not in supported or (selected is not None and configured != selected.version):
+        expected = selected.version if selected is not None else " or ".join(sorted(supported))
         raise SolFailure(
             "PROJECT_MANIM_VERSION_UNSUPPORTED",
-            f"This EVS build requires Manim {PINNED_MANIM_VERSION}; the project declares {configured}.",
+            f"This EVS build requires engine version {expected}; the project declares {configured}.",
         )
-    return PINNED_MANIM_VERSION
+    return configured
 
 
 def stamp_scene_spec_manim_version(content: dict[str, Any], engine_version: str) -> None:
@@ -1134,6 +1282,24 @@ def validate_visual_style_content(content: dict[str, Any], *, required: bool = F
         raise SolFailure("MOTION_GRAMMAR_INVALID", "The project style must approve at least three application-owned motion recipes.")
 
 
+def validate_curriculum_lineage(content: dict[str, Any], accumulated: list[dict[str, Any]]) -> None:
+    """Decision 0035: a scene planned against the project plan records which curriculum acts it teaches."""
+    curriculum = next((item for item in accumulated if item.get("artifactType") == "curriculum"), None)
+    acts = curriculum.get("content", {}).get("acts", []) if isinstance(curriculum, dict) else []
+    known = {act.get("actNumber") for act in acts if isinstance(act, dict)}
+    declared = content.get("curriculumActs")
+    if not isinstance(declared, list) or not declared or len(set(declared)) != len(declared):
+        raise SolFailure(
+            "CURRICULUM_LINEAGE_REQUIRED",
+            "A scene planned against the project plan must list the curriculum acts it teaches in curriculumActs.",
+        )
+    if unknown := sorted(set(declared) - known):
+        raise SolFailure(
+            "CURRICULUM_LINEAGE_INVALID",
+            f"curriculumActs {unknown} are not acts of the approved project curriculum {sorted(known)}.",
+        )
+
+
 def validate_phased_scene_spec(
     content: dict[str, Any],
     duration: float,
@@ -1175,7 +1341,11 @@ def validate_phased_scene_spec(
         if modern_style:
             recipe = step.get("motionRecipe")
             if recipe not in approved_recipes:
-                raise SolFailure("MOTION_RECIPE_INVALID", f"Timeline step {step.get('step')} does not use an approved motion recipe.")
+                raise SolFailure(
+                    "MOTION_RECIPE_INVALID",
+                    f"Timeline step {step.get('step')} uses motion recipe {recipe!r}, which the project style does not approve. "
+                    f"Approved: {', '.join(sorted(approved_recipes))}.",
+                )
             if not step.get("lifecycle") or not step.get("relationship"):
                 raise SolFailure("MOTION_PLAN_REQUIRED", "Every modern timeline step needs lifecycle and educational relationship details.")
             focal_targets = sum(object_roles.get(target) == "focal" for target in step.get("targetIds", []))
@@ -1238,7 +1408,9 @@ def _decode_proposed_artifacts(value: Any) -> list[dict[str, Any]]:
             content = content["content"]
         decoded.append({
             "artifactType": item.get("artifactType"),
-            "sceneId": item.get("sceneId"),
+            # Only scene-specs are keyed by scene. A model that tags the storyboard with a scene ID
+            # (the schema requires the field) must not make it unfindable by its (type, None) key.
+            "sceneId": item.get("sceneId") if item.get("artifactType") == "scene-spec" else None,
             "content": content,
         })
     return decoded
@@ -1361,11 +1533,13 @@ class PlanningJobManager:
         execution_path = job_dir / "execution.json"
         staged_path = job_dir / "checkpoint.json"
         started = utc_now()
+        # Decision 0050: every source the offline validation rejected before a proposal existed.
+        rejections = RejectionLog()
         try:
             if not project.is_dir() or not (project / "project.json").is_file():
                 raise SolFailure("PROJECT_NOT_FOUND", "Planning requires an open portable project.")
             job_dir.mkdir(parents=True, exist_ok=False)
-            input_hash = canonical_hash({key: value for key, value in params.items() if key != "jobId"})
+            input_hash = invocation_input_hash(params)
             doctor = check_engine(model)
             execution = {
                 "schemaVersion": 1, "executionId": f"execution_{uuid4().hex}", "jobId": job.job_id,
@@ -1376,6 +1550,9 @@ class PlanningJobManager:
                 "inputHash": input_hash, "resumeMode": "same-session" if params.get("sessionId") else "new-session",
                 "retrievalEvidenceRefs": params.get("retrievalEvidenceRefs", []),
             }
+            if checkpoint == "code" and "apiGrounding" in params:
+                # Recorded before verification so a rejected attempt still names the bundle it carried.
+                execution["apiEvidenceRefs"] = api_evidence_refs(params)
             write_execution(execution_path, execution)
             self._emit(event(job.request_id, "started", {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint}))
             self._emit(event(job.request_id, "stage", {
@@ -1383,7 +1560,21 @@ class PlanningJobManager:
                 "checkpoint": checkpoint, "stage": "context",
             }))
             if checkpoint == "code":
-                prompt = build_scene_code_prompt(params)
+                gx_selected = (selected_engine()[0] is not None and selected_engine()[0].identifier == "manimgx")
+                if "apiGrounding" in params or gx_selected:
+                    # A3: revalidate the frozen evidence against the verified snapshot, engine and
+                    # query inputs *before* any model child exists. No fallback to a CE prompt.
+                    if "apiGrounding" not in params:
+                        raise ComposerFailure("API_GROUNDING_REQUIRED", "ManimGX composition requires frozen API grounding; it never falls back to a Manim CE prompt.")
+                    verify_api_grounding(params)
+                # A manual "Fix with AI" job (Decision 0050) arrives with the host's `preProposalCorrection`: validate
+                # it, seed the duplicate guard with the hashes already refused, and show the first call the findings.
+                manual = pre_proposal_repair.manual_correction(params)
+                if manual is not None:
+                    rejections.seed(manual)
+                    prompt = build_scene_code_prompt(pre_proposal_repair.manual_prompt_params(params, manual))
+                else:
+                    prompt = build_scene_code_prompt(params)
             elif checkpoint == "interview":
                 prompt = build_interview_prompt(params)
             else:
@@ -1396,14 +1587,19 @@ class PlanningJobManager:
             def hook(process: subprocess.Popen[str] | None) -> None:
                 job.process = process
 
+            grounded_code = checkpoint == "code" and "apiGrounding" in params
+            if grounded_code:
+                # The GX producer contract (required nonempty apiCitations), derived from the base schema.
+                (job_dir / "scene-code-output.gx.schema.json").write_text(json.dumps(gx_producer_output_schema(), indent=2), encoding="utf-8")
             output_schema = (
-                "scene-code-output.schema.json" if checkpoint == "code"
+                "scene-code-output.gx.schema.json" if grounded_code
+                else "scene-code-output.schema.json" if checkpoint == "code"
                 else "planning-interview.schema.json" if checkpoint == "interview"
                 else "planning-checkpoint-proposal.schema.json"
             )
             try:
                 codex_run = run_engine_json(
-                    prompt, job_dir, SCHEMA_ROOT / output_schema, job.cancelled,
+                    prompt, job_dir, (job_dir if grounded_code else SCHEMA_ROOT) / output_schema, job.cancelled,
                     params.get("sessionId"), model=model, reasoning_effort=reasoning_effort,
                     process_hook=hook,
                 )
@@ -1421,7 +1617,15 @@ class PlanningJobManager:
                 "checkpoint": checkpoint, "stage": f"{checkpoint}-validating",
             }))
             if checkpoint == "code":
-                proposal, findings = materialize_scene_code(params, codex_run.result)
+                def relaunch(correction_prompt: str) -> CodexRun:
+                    # The same isolated child launch (and environment filter) as the first call.
+                    return run_engine_json(
+                        correction_prompt, job_dir, (job_dir if grounded_code else SCHEMA_ROOT) / output_schema, job.cancelled,
+                        params.get("sessionId"), model=model, reasoning_effort=reasoning_effort,
+                        process_hook=hook,
+                    )
+
+                proposal, findings, codex_run = self._materialize_with_self_correction(job, params, codex_run, rejections, relaunch)
                 (job_dir / "proposal.json").write_text(json.dumps(proposal, indent=2, ensure_ascii=False), encoding="utf-8")
                 # RE-12: the gate's result travels with the proposal, so the
                 # warnings reach the composer as advisory evidence even when
@@ -1446,6 +1650,8 @@ class PlanningJobManager:
                         "checkpoint": checkpoint, "stage": "safe-frame-adjusted",
                     }))
             execution.update({"sessionId": codex_run.session_id, "cliVersion": codex_run.cli_version, "usage": codex_run.usage, "resumeMode": codex_run.resume_mode, "status": "waitingApproval", "completedAt": utc_now()})
+            if (repair_summary := rejections.summary()) is not None:
+                execution["preProposalRepair"] = repair_summary
             write_execution(execution_path, execution)
             write_execution(run_root / "latest-execution.json", execution)
             result = {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint, "sessionId": codex_run.session_id, "resumeMode": codex_run.resume_mode, "usage": codex_run.usage}
@@ -1457,12 +1663,28 @@ class PlanningJobManager:
                 (job_dir / "scene-code-findings.json").write_text(
                     json.dumps(gate_findings, indent=2, ensure_ascii=False), encoding="utf-8"
                 )
-            self._record_failure(execution_path, params, job, checkpoint, started, exc)
             result = {"jobId": job.job_id, "kind": "planning", "runId": params["runId"], "checkpoint": checkpoint}
+            # Decision 0050: persist what the offline validation rejected, so the desktop can show it.
+            wrote_rejected = rejections.write(job_dir, params, job.job_id, exc.code, str(exc))
+            repair_summary = rejections.summary()
+            if repair_summary is not None:
+                if wrote_rejected:
+                    repair_summary["rejectedProposalFile"] = pre_proposal_repair.REJECTED_FILE
+                result["autoRepairAttempts"] = repair_summary["autoRepairAttempts"]
+                result["rejectedProposalAvailable"] = wrote_rejected
+            self._record_failure(execution_path, params, job, checkpoint, started, exc, repair_summary)
             if exc.code == "CANCELLED":
                 message = event(job.request_id, "cancelled", result)
             else:
-                message = failed(job.request_id, AgentError(exc.code, str(exc)))
+                evidence = None
+                if wrote_rejected:
+                    last = rejections.attempts[-1]
+                    evidence = {
+                        "schemaVersion": 1, "phase": "pre-proposal-validation", "jobId": job.job_id,
+                        "autoRepairAttempts": rejections.corrections_requested, "rejectedAttempts": len(rejections.attempts),
+                        "issues": last["issues"][:20],
+                    }
+                message = failed(job.request_id, AgentError(exc.code, str(exc), evidence=evidence))
                 message["result"] = result
             self._emit(message)
         except Exception as exc:  # pragma: no cover - defensive agent boundary
@@ -1486,8 +1708,80 @@ class PlanningJobManager:
                 if self._active is job:
                     self._active = None
 
+    def _stage(self, job: PlanningJob, stage: str, **extra: Any) -> None:
+        self._emit(event(job.request_id, "stage", {
+            "jobId": job.job_id, "kind": "planning", "runId": job.params["runId"],
+            "checkpoint": job.params["checkpoint"], "stage": stage, **extra,
+        }))
+
+    def _materialize_with_self_correction(
+        self,
+        job: PlanningJob,
+        params: dict[str, Any],
+        codex_run: CodexRun,
+        rejections: RejectionLog,
+        relaunch: Callable[[str], CodexRun],
+    ) -> tuple[dict[str, Any], dict[str, Any], CodexRun]:
+        """Validate a code proposal; on a deterministic source defect, let the model fix it, at most twice (Decision 0050).
+
+        Every reply, original or corrected, goes through the full `materialize_scene_code` against the job's
+        *original* parameters, so the safety gate is neither bypassed nor loosened and the post-render
+        repair accounting (`repairAttempt`, `repairHistory`) is never touched. No render is queued and no
+        scene code is executed: a rejected source is hashed, parsed and quoted back to the model, nothing
+        more. A defect that is not a defect of the source (output contract, grounding, citations, repair
+        evidence, cancellation, infrastructure) is not retried, and the last failure is the one surfaced.
+        """
+        while True:
+            output = codex_run.result
+            source = output.get("sourceCode") if isinstance(output, dict) else None
+            if (rejections.attempts or rejections.prior_hashes) and isinstance(source, str) and source.strip():
+                digest = pre_proposal_repair.source_hash(source)
+                earlier = next((item for item in rejections.attempts if item["sourceHash"] == digest), None)
+                if earlier is None and digest in rejections.prior_hashes:
+                    # A manual fix that returns source an earlier job already had refused (Decision 0050).
+                    rejections.record(source, pre_proposal_repair.DUPLICATE_CODE, list(rejections.prior_issues))
+                    raise ComposerFailure(
+                        pre_proposal_repair.DUPLICATE_CODE,
+                        "The fix repeats source that was already rejected before this request; nothing was changed.",
+                    )
+                if earlier is not None:
+                    rejections.record(source, pre_proposal_repair.DUPLICATE_CODE, list(earlier["issues"]), duplicate_of=earlier["attempt"])
+                    raise ComposerFailure(
+                        pre_proposal_repair.DUPLICATE_CODE,
+                        "The corrected proposal repeats source that was already rejected "
+                        f"(attempt {earlier['attempt']}, {earlier['failureCode']}); nothing was changed.",
+                    )
+            try:
+                proposal, findings = materialize_scene_code(params, output)
+                return proposal, findings, codex_run
+            except ComposerFailure as failure:
+                repairable = failure.code in pre_proposal_repair.REPAIRABLE_CODES and isinstance(source, str) and bool(source.strip())
+                if not repairable:
+                    raise
+                issues = pre_proposal_repair.normalize_issues(failure)
+                rejections.record(source, failure.code, issues)
+                if rejections.corrections_requested >= pre_proposal_repair.MAX_AUTO_REPAIRS:
+                    raise
+                if job.cancelled.is_set():
+                    raise SolFailure("CANCELLED", "Planning was cancelled.") from failure
+                rejections.corrections_requested += 1
+                attempt = rejections.corrections_requested
+                self._stage(
+                    job, "auto-repair", attempt=attempt, maxAttempts=pre_proposal_repair.MAX_AUTO_REPAIRS,
+                    failureCode=failure.code, categories=sorted({item["category"] for item in issues}),
+                    lines=sorted({item["line"] for item in issues if "line" in item}),
+                )
+                prompt = build_scene_code_prompt(pre_proposal_repair.correction_params(params, rejections, attempt, failure, issues))
+                corrected = relaunch(prompt)
+                corrected.usage = _merge_usage(codex_run.usage, corrected.usage)
+                codex_run = corrected
+                self._stage(job, "code-validating")
+
     @staticmethod
-    def _record_failure(path: Path, params: dict[str, Any], job: PlanningJob, checkpoint: str, started: str, exc: SolFailure | ComposerFailure) -> None:
+    def _record_failure(
+        path: Path, params: dict[str, Any], job: PlanningJob, checkpoint: str, started: str, exc: SolFailure | ComposerFailure,
+        repair_summary: dict[str, Any] | None = None,
+    ) -> None:
         if not path.parent.exists():
             return
         status = "cancelled" if exc.code == "CANCELLED" else "failed"
@@ -1498,10 +1792,14 @@ class PlanningJobManager:
             "adapter": adapter_for_model(model), "model": model, "reasoningEffort": reasoning_effort,
             "cliVersion": str(check_engine(model).get("version") or "unknown"),
             "sessionId": params.get("sessionId"), "status": status, "startedAt": started, "completedAt": utc_now(),
-            "inputHash": canonical_hash({key: value for key, value in params.items() if key != "jobId"}),
+            "inputHash": invocation_input_hash(params),
             "resumeMode": "same-session" if params.get("sessionId") else "new-session",
             "retrievalEvidenceRefs": params.get("retrievalEvidenceRefs", []),
             "error": {"code": exc.code, "message": str(exc)},
         }
+        if checkpoint == "code" and "apiGrounding" in params:
+            payload["apiEvidenceRefs"] = api_evidence_refs(params)
+        if repair_summary is not None:
+            payload["preProposalRepair"] = repair_summary
         write_execution(path, payload)
         write_execution(path.parent.parent.parent / "latest-execution.json", payload)

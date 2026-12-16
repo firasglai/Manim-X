@@ -132,7 +132,8 @@
             },
             "constraints": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
             "acceptanceChecks": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
-            "citationIds": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" } }
+            "citationIds": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" } },
+            "curriculumActs": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "integer", "minimum": 1 }, "description": "Decision 0035 lineage: actNumber of every approved project-curriculum act this scene teaches. Required by the planner whenever the project plan is reused." }
           },
           "allOf": [
             { "if": { "required": ["phases"] }, "then": { "required": ["areas", "resources"] } }

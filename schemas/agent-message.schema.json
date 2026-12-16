@@ -12,12 +12,13 @@
       "required": ["id", "method", "params"],
       "properties": {
         "id": { "type": "string", "minLength": 1 },
-        "method": { "enum": ["checkDependencies", "detectSceneClasses", "renderScene", "cancelJob", "validatePlanningArtifact", "validatePlanningChain", "validatePlanningRun", "shutdown"] },
+        "method": { "enum": ["checkDependencies", "detectSceneClasses", "renderScene", "cancelJob", "validatePlanningArtifact", "validatePlanningChain", "validatePlanningRun", "prepareApiRetrieval", "shutdown"] },
         "params": { "type": "object" }
       },
       "allOf": [
         { "if": { "properties": { "method": { "const": "renderScene" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/renderParams" } } } },
         { "if": { "properties": { "method": { "const": "cancelJob" } } }, "then": { "properties": { "params": { "type": "object", "required": ["jobId"], "properties": { "jobId": { "type": "string", "minLength": 1 } }, "additionalProperties": false } } } },
+        { "if": { "properties": { "method": { "const": "prepareApiRetrieval" } } }, "then": { "properties": { "params": { "$ref": "api-retrieval-request.schema.json" } } } },
         { "if": { "properties": { "method": { "enum": ["checkDependencies", "shutdown"] } } }, "then": { "properties": { "params": { "type": "object", "maxProperties": 0 } } } }
       ],
       "additionalProperties": false

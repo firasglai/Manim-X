@@ -50,6 +50,18 @@ try {
         & (Join-Path $PSScriptRoot "fetch-uv.ps1")
     }
 
+    # Say out loud whose licence is about to be compiled in. Bundling the
+    # developer licence into a client's installer, or a client's into a build
+    # kept locally, is a quiet mistake that only shows up on their machine.
+    $bundledLicence = Join-Path $repoRoot "licensing/bundle/licence.json"
+    if (Test-Path $bundledLicence) {
+        $payload = (Get-Content $bundledLicence -Raw | ConvertFrom-Json).payload
+        Write-Host "==> Bundled licence: $($payload.licenseId) - $($payload.customer) - valid to $($payload.validUntil)" -ForegroundColor Yellow
+    }
+    else {
+        Write-Host "==> No bundled licence. The installed app will ask for one on first run." -ForegroundColor Yellow
+    }
+
     # The signing key is CI-only. Clearing it here makes the intent explicit
     # rather than relying on it being unset in the shell.
     $env:TAURI_SIGNING_PRIVATE_KEY = ""
@@ -90,17 +102,26 @@ try {
     }
 
     New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
-    $destination = Join-Path $outputDir "Ecoline-Studio-local-setup.exe"
+    $destination = Join-Path $outputDir "Educational-Video-Studio-local-setup.exe"
     Copy-Item -Path $installer.FullName -Destination $destination -Force
 
     $sizeMb = [math]::Round($installer.Length / 1MB, 1)
     Write-Host ""
     Write-Host "Installer ready: $destination ($sizeMb MB)" -ForegroundColor Green
     Write-Host ""
+    # Read the identifier from the config rather than repeating it. It is what
+    # names the app data directory, and a hard-coded copy printed the wrong
+    # path for every build after the identifier changed.
+    $identifier = (Get-Content (Join-Path $repoRoot "apps/desktop/src-tauri/tauri.conf.json") -Raw | ConvertFrom-Json).identifier
+    Write-Host ""
     Write-Host "To test a genuine first run, clear the provisioned runtime first: it" -ForegroundColor Yellow
     Write-Host "survives an app reinstall and would otherwise mask a broken setup:" -ForegroundColor Yellow
-    Write-Host "  Remove-Item -Recurse -Force `"$env:APPDATA\com.ecolinestudio.desktop\runtime`"" -ForegroundColor DarkGray
+    Write-Host "  Remove-Item -Recurse -Force `"$env:APPDATA\$identifier\runtime`"" -ForegroundColor DarkGray
     Write-Host "Or use the wizard's own Repair action, which clears it in place." -ForegroundColor DarkGray
+    Write-Host ""
+    Write-Host "To test the licence gate from scratch, also clear the stored licence." -ForegroundColor Yellow
+    Write-Host "The installed build re-seeds it from the bundled one on next launch:" -ForegroundColor Yellow
+    Write-Host "  Remove-Item -Force `"$env:APPDATA\$identifier\licence.json`"" -ForegroundColor DarkGray
 }
 finally {
     Pop-Location

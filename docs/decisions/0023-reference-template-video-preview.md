@@ -2,7 +2,9 @@
 
 Date: 2026-08-17
 
-Status: Accepted for local implementation
+Status: Superseded
+
+> **Superseded by [Decision 0039](0039-retire-the-template-systems.md) on 2026-10-20.** Ladder step C1 removed the global reference catalog and its video preview; nothing below is in force. The record is kept because it explains why the system existed and what its boundary was.
 
 Affected requirements: FR-089, FR-092, GRT-01, GRT-02, GRT-06, RE-01, NFR-01, NFR-02, NFR-04.
 

@@ -1,0 +1,43 @@
+{
+  "ready": false,
+  "installing": false,
+  "source": "none",
+  "activeEngineId": null,
+  "activeEngineVersion": null,
+  "attemptedEngineId": null,
+  "deviceProbe": {
+    "outcome": "notRun",
+    "reason": null
+  },
+  "fallbackReason": null,
+  "version": null,
+  "missingModules": [
+    "bm25s",
+    "jsonschema",
+    "yaml",
+    "manimgx"
+  ],
+  "message": "No Python 3.13+ environment was found. Install the bundled runtime to continue.",
+  "components": [
+    {
+      "id": "python",
+      "label": "Python 3.13",
+      "detail": "A private interpreter, installed beside the app.",
+      "required": true,
+      "state": "missing",
+      "foundVersion": null,
+      "requiredVersion": "3.13"
+    },
+    {
+      "id": "engine",
+      "label": "ManimGX",
+      "detail": "The renderer this app is built and tested against.",
+      "required": true,
+      "state": "missing",
+      "foundVersion": null,
+      "requiredVersion": "0.1.1"
+    }
+  ],
+  "checkedAt": "2026-10-20T18:00:00Z",
+  "hasLog": false
+}

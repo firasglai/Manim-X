@@ -1,0 +1,18 @@
+- main [ref=e3]:
+  - complementary "Main sidebar" [ref=e4]:
+    - button "Hide main sidebar" [ref=e6] [cursor=pointer]
+    - generic [ref=e10]:
+      - strong [ref=e11]: Projects
+      - generic [ref=e12]:
+        - button "Open project folder" [ref=e13] [cursor=pointer]
+        - button "Create local project" [ref=e18] [cursor=pointer]
+    - paragraph [ref=e21]: No projects yet. Use + to create one.
+    - button "Open Parameters" [ref=e23] [cursor=pointer]:
+      - generic [ref=e27]: Parameters
+  - region "No project open" [ref=e29]:
+    - heading "Start a project" [level=1] [ref=e33]
+    - paragraph [ref=e34]: Create a video project or pick up where you left off. Choose a local folder to get started.
+    - generic [ref=e35]:
+      - button "New project" [ref=e36] [cursor=pointer]
+      - button "Open project" [ref=e38] [cursor=pointer]
+  - region "Notifications alt+T" [ref=e43]

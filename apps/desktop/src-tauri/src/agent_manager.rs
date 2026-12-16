@@ -1,9 +1,10 @@
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     env,
-    io::{BufRead, BufReader, Write},
+    fs::{File, OpenOptions},
+    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::{mpsc, Arc, Mutex},
@@ -12,6 +13,7 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::license;
 use crate::project_manager::ProjectManager;
 use crate::python_runtime;
 
@@ -30,6 +32,16 @@ pub struct AgentStatus {
 
 type PendingRequests = Arc<Mutex<HashMap<String, mpsc::Sender<Value>>>>;
 type ActiveRenderJobs = Arc<Mutex<HashSet<String>>>;
+/// The agent's most recent stderr lines, oldest first.
+type StderrTail = Arc<Mutex<VecDeque<String>>>;
+
+/// How much of the agent's stderr is kept in memory, and how much of it is
+/// quoted into a failure. A Python traceback is tens of lines; the quota is the
+/// deepest frames plus the exception, which is the part that names the cause.
+const STDERR_LINES_KEPT: usize = 200;
+const STDERR_LINES_QUOTED: usize = 24;
+const STDERR_LINE_LIMIT: usize = 2_000;
+const STDERR_QUOTE_LIMIT: usize = 4_000;
 
 #[derive(Default)]
 pub struct AgentManager {
@@ -37,15 +49,49 @@ pub struct AgentManager {
     stdin: Option<ChildStdin>,
     pending: PendingRequests,
     active_render_jobs: ActiveRenderJobs,
+    stderr_tail: StderrTail,
+    /// The engine identity this process was started for. The agent validates
+    /// its bootstrap once, at startup, so a selection that changes underneath a
+    /// running agent leaves it answering for the previous engine.
+    engine: Option<(String, String)>,
     next_request_id: u64,
 }
 
 impl AgentManager {
     pub fn start(&mut self, app: AppHandle) -> Result<AgentStatus, String> {
+        // The licence gate. Scene code only ever executes in the Manim
+        // subprocess that this agent spawns, and every command that reaches the
+        // agent starts it first, so refusing here makes the whole application
+        // inert without having to annotate ninety commands. The check lives in
+        // the compiled host, never in React, which can only draw the screen.
+        license::require_licensed(&app)?;
         if self.is_running() {
-            return Ok(self.status("Renderer agent is already running."));
+            // A setup run that activated a different engine — a ManimGX probe
+            // failure falling back to Manim CE, most likely — leaves this
+            // process bootstrapped for the engine that is no longer selected.
+            // It cannot be told; it reads its selection once, at startup. So it
+            // is replaced rather than left to answer for the wrong engine.
+            match python_runtime::resolve(&app) {
+                Some(resolved) => {
+                    let selected = (
+                        resolved.engine_id.to_owned(),
+                        resolved.engine_version.to_owned(),
+                    );
+                    if self.engine.as_ref() == Some(&selected) {
+                        return Ok(self.status("Renderer agent is already running."));
+                    }
+                    let _ = self.stop();
+                }
+                // Nothing verified resolves any more. Keep the running agent
+                // rather than killing a working process over a transient read;
+                // the dependency check is what closes readiness.
+                None => return Ok(self.status("Renderer agent is already running.")),
+            }
         }
         self.clear_handles();
+        if let Ok(mut tail) = self.stderr_tail.lock() {
+            tail.clear();
+        }
         let renderer_dir = renderer_directory(&app)?;
         let mut failures = Vec::new();
         for candidate in python_candidates(&app, &renderer_dir) {
@@ -57,12 +103,32 @@ impl AgentManager {
                 .env("PYTHONPATH", &renderer_dir)
                 .env("PYTHONIOENCODING", "utf-8:strict")
                 .env("PYTHONUTF8", "1")
+                // The host's verified engine selection, and the only two
+                // bootstrap values that carry it. They are host-validated
+                // bounded identifiers, never frontend parameters and never a
+                // path: the agent validates them on startup and reports an
+                // unready dependency result if they are missing or unknown
+                // rather than guessing an engine.
+                .env("EVS_RENDER_ENGINE_ID", candidate.engine_id)
+                .env("EVS_RENDER_ENGINE_VERSION", candidate.engine_version)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
-                .stderr(Stdio::null());
-            // Manim shells out to FFmpeg by name. When the runtime was
-            // provisioned by this app, FFmpeg came from the `imageio-ffmpeg`
-            // wheel and is not on the machine's PATH, so hand it down.
+                // Piped and drained, never discarded: stdout carries the JSONL
+                // protocol, so anything the agent cannot report through it —
+                // a traceback from a worker thread, a dying interpreter —
+                // leaves by stderr or not at all. A piped stream nobody reads
+                // fills its buffer and blocks the agent, so the drain thread
+                // below is what makes piping it safe.
+                .stderr(Stdio::piped());
+            // Export shells out to FFmpeg. When the runtime was provisioned by
+            // this app, FFmpeg came from the `imageio-ffmpeg` wheel and is not on
+            // the machine's PATH, so hand it down: as the executable the agent
+            // invokes by argv (`EVS_FFMPEG`), and as the folder that makes it
+            // resolvable as `ffmpeg` for anything that looks it up by name. Both
+            // name a host-resolved file, never a frontend value.
+            if let Some(ffmpeg) = &candidate.ffmpeg {
+                command.env("EVS_FFMPEG", ffmpeg);
+            }
             if let Some(ffmpeg_dir) = &candidate.ffmpeg_dir {
                 command.env("PATH", prepend_path(ffmpeg_dir));
             }
@@ -76,6 +142,14 @@ impl AgentManager {
                         .stdout
                         .take()
                         .ok_or("Python agent stdout was not available.")?;
+                    // Taken and drained unconditionally. A piped stream with
+                    // no reader fills and blocks the agent, so a missing handle
+                    // is a failure to start, not something to carry on without.
+                    let stderr = child
+                        .stderr
+                        .take()
+                        .ok_or("Python agent stderr was not available.")?;
+                    spawn_stderr_drain(stderr, self.stderr_tail.clone(), agent_log_file(&app));
                     spawn_reader(
                         stdout,
                         self.pending.clone(),
@@ -84,20 +158,59 @@ impl AgentManager {
                     );
                     self.stdin = Some(stdin);
                     self.child = Some(child);
+                    self.engine = Some((
+                        candidate.engine_id.to_owned(),
+                        candidate.engine_version.to_owned(),
+                    ));
                     return Ok(self.status("Renderer agent started."));
                 }
                 Err(error) => failures.push(format!("{}: {error}", candidate.program)),
             }
         }
+        // No verified interpreter means setup is owed, not that another
+        // interpreter should be tried. Saying so is the recovery path; starting
+        // something unverified is not.
+        if failures.is_empty() {
+            return Err(
+                "No verified rendering runtime is available. Complete first-run setup, or repair                  the runtime, before starting the renderer."
+                    .to_owned(),
+            );
+        }
         Err(format!(
-            "Could not start Python 3.11+. Set EVS_PYTHON_BIN to a valid executable. Attempts: {}",
+            "The verified rendering runtime could not be started. Repair the runtime from setup.              Attempts: {}",
             failures.join("; ")
         ))
     }
 
-    pub fn check_dependencies(&mut self) -> Result<Value, String> {
+    /// The agent's engine-aware dependency report.
+    ///
+    /// The request carries no parameters: the agent checks the engine the host
+    /// selected, which it was told through its bootstrap, and the frontend has
+    /// no way to ask for a different one. A report whose engine identity does
+    /// not match the host's selection closes readiness here rather than being
+    /// passed on as a ready result — the two processes disagreeing about what is
+    /// installed is itself the failure.
+    pub fn check_dependencies(&mut self, expected: Option<(&str, &str)>) -> Result<Value, String> {
         let response = self.request("checkDependencies", json!({}), Duration::from_secs(30))?;
-        completed_result(response)
+        let report = completed_result(response)?;
+        if let Some((engine_id, engine_version)) = expected {
+            let reported_id = report.get("engineId").and_then(Value::as_str);
+            let reported_version = report.get("engineVersion").and_then(Value::as_str);
+            if reported_id != Some(engine_id) || reported_version != Some(engine_version) {
+                return Err(format!(
+                    "The renderer reported engine {} {} but the host selected {engine_id}                      {engine_version}. Rendering stays disabled until they agree; repair the                      runtime from setup.",
+                    reported_id.unwrap_or("none"),
+                    reported_version.unwrap_or("none")
+                ));
+            }
+            if report.get("hostAgreement").and_then(Value::as_str) != Some("agreed") {
+                return Err(
+                    "The renderer could not confirm the selected engine. Rendering stays disabled                      until the runtime is repaired from setup."
+                        .to_owned(),
+                );
+            }
+        }
+        Ok(report)
     }
 
     pub fn active_render_job_ids(&self) -> Vec<String> {
@@ -168,6 +281,12 @@ impl AgentManager {
 
     pub fn prepare_latex_retrieval(&mut self, params: Value) -> Result<Value, String> {
         self.request("prepareLatexRetrieval", params, Duration::from_secs(60))
+    }
+
+    /// Local, bounded engine-API preparation (A3). The request is built only by the host from
+    /// owned state; the agent starts no model child and touches no network to answer it.
+    pub fn prepare_api_retrieval(&mut self, params: Value) -> Result<Value, String> {
+        self.request("prepareApiRetrieval", params, Duration::from_secs(60))
     }
 
     pub fn start_planning(&mut self, method: &str, params: Value) -> Result<Value, String> {
@@ -297,7 +416,7 @@ impl AgentManager {
 
     fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
         if !self.is_running() {
-            return Err("Renderer agent is not running.".into());
+            return Err(self.with_stderr_tail("Renderer agent is not running."));
         }
         self.next_request_id += 1;
         let request_id = format!("request_{}", self.next_request_id);
@@ -322,10 +441,28 @@ impl AgentManager {
             let _ = self.pending.lock().map(|mut map| map.remove(&request_id));
             return Err(error);
         }
-        receiver.recv_timeout(timeout).map_err(|_| {
+        let answer = receiver.recv_timeout(timeout);
+        if answer.is_err() {
             let _ = self.pending.lock().map(|mut map| map.remove(&request_id));
-            format!("Renderer agent timed out waiting for {method}.")
-        })
+            return Err(
+                self.with_stderr_tail(&format!("Renderer agent timed out waiting for {method}."))
+            );
+        }
+        answer.map_err(|_| unreachable!("the error was handled above"))
+    }
+
+    /// A failure the agent could not report through the protocol, with whatever
+    /// it managed to say on stderr. An agent that died mid-request, or whose
+    /// worker thread raised where no request was waiting, explains itself here
+    /// or nowhere.
+    fn with_stderr_tail(&self, message: &str) -> String {
+        match quote_stderr_tail(&self.stderr_tail) {
+            Some(tail) => format!(
+                "{message} Its last output was:
+{tail}"
+            ),
+            None => message.to_owned(),
+        }
     }
 
     fn status(&self, message: &str) -> AgentStatus {
@@ -339,6 +476,7 @@ impl AgentManager {
     fn clear_handles(&mut self) {
         self.stdin = None;
         self.child = None;
+        self.engine = None;
         if let Ok(mut pending) = self.pending.lock() {
             pending.clear();
         }
@@ -349,6 +487,107 @@ impl Drop for AgentManager {
     fn drop(&mut self) {
         let _ = self.stop();
     }
+}
+
+/// At most `limit` bytes from the start, cut on a character boundary.
+fn head_bytes(value: &str, limit: usize) -> String {
+    if value.len() <= limit {
+        return value.to_owned();
+    }
+    let end = value
+        .char_indices()
+        .map(|(index, _)| index)
+        .take_while(|index| *index <= limit)
+        .last()
+        .unwrap_or(0);
+    value[..end].to_owned()
+}
+
+/// At most `limit` bytes from the end, cut on a character boundary.
+fn tail_bytes(value: &str, limit: usize) -> String {
+    if value.len() <= limit {
+        return value.to_owned();
+    }
+    let start = value
+        .char_indices()
+        .map(|(index, _)| index)
+        .find(|index| value.len() - *index <= limit)
+        .unwrap_or(0);
+    value[start..].to_owned()
+}
+
+/// Drain the agent's stderr: keep the tail in memory and append it to a log.
+///
+/// Reading continuously is what keeps the pipe from filling, so this thread is
+/// not optional once stderr is piped. Both sinks are best-effort: a log that
+/// cannot be written must not stop the agent, and neither must a poisoned lock.
+fn spawn_stderr_drain(stderr: impl Read + Send + 'static, tail: StderrTail, log: Option<File>) {
+    thread::spawn(move || drain_stderr(stderr, &tail, log));
+}
+
+fn drain_stderr(stderr: impl Read, tail: &StderrTail, mut log: Option<File>) {
+    let mut reader = BufReader::new(stderr);
+    let mut raw = Vec::new();
+    loop {
+        raw.clear();
+        // Bytes rather than `lines()`, decoded lossily: a `lines()` iterator
+        // stops on invalid UTF-8, and a drain that stops is a pipe that fills.
+        // A C library writing in the machine's code page must not be able to
+        // wedge the agent.
+        match reader.read_until(b'\n', &mut raw) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        let line = String::from_utf8_lossy(&raw);
+        let line = line.trim_end_matches(['\n', '\r']);
+        if let Some(file) = log.as_mut() {
+            let _ = writeln!(file, "{line}");
+        }
+        if let Ok(mut tail) = tail.lock() {
+            if tail.len() == STDERR_LINES_KEPT {
+                tail.pop_front();
+            }
+            tail.push_back(head_bytes(line, STDERR_LINE_LIMIT));
+        }
+    }
+}
+
+/// `<app data>/runtime/logs/renderer-agent.log`, truncated for each agent run.
+///
+/// Beside the provisioning logs, so the folder `reveal_runtime_log` opens is
+/// the one place to look. One run per file keeps it from growing without bound;
+/// the in-memory tail is what survives into a failure message.
+fn agent_log_file(app: &AppHandle) -> Option<File> {
+    let dir = python_runtime::log_dir(app).ok()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(dir.join("renderer-agent.log"))
+        .ok()
+}
+
+/// The agent's last words, quoted into a failure, or `None` when it said nothing.
+fn quote_stderr_tail(tail: &StderrTail) -> Option<String> {
+    let lines: Vec<String> = tail
+        .lock()
+        .ok()?
+        .iter()
+        .rev()
+        .take(STDERR_LINES_QUOTED)
+        .rev()
+        .cloned()
+        .collect();
+    let quoted = lines.iter().map(String::as_str).collect::<Vec<_>>().join(
+        "
+",
+    );
+    let quoted = quoted.trim();
+    if quoted.is_empty() {
+        return None;
+    }
+    Some(tail_bytes(quoted, STDERR_QUOTE_LIMIT))
 }
 
 fn spawn_reader(
@@ -457,8 +696,9 @@ fn spawn_reader(
                         .filter(|id| id.starts_with("task_"))
                     {
                         if let Ok(mut project) = app.state::<Mutex<ProjectManager>>().lock() {
-                            let _ = project.record_scene_task_job_outcome(
+                            let _ = project.record_scene_task_job_outcome_for_job(
                                 task_id,
+                                message.pointer("/result/jobId").and_then(Value::as_str),
                                 event_name,
                                 message.get("error"),
                             );
@@ -574,7 +814,12 @@ fn completed_result(response: Value) -> Result<Value, String> {
 struct PythonCandidate {
     program: String,
     leading_args: Vec<String>,
+    ffmpeg: Option<PathBuf>,
     ffmpeg_dir: Option<PathBuf>,
+    /// The engine this interpreter was verified for. Passed to the agent so
+    /// host and agent cannot disagree about what is running.
+    engine_id: &'static str,
+    engine_version: &'static str,
 }
 
 /// Prepend `directory` to this process's `PATH` for a child command.
@@ -590,68 +835,31 @@ fn prepend_path(directory: &Path) -> std::ffi::OsString {
     value
 }
 
+/// The one interpreter the agent may start.
+///
+/// There is exactly one candidate, and it comes from the host's verified
+/// runtime selection. The unprobed retries that used to follow it are gone on
+/// purpose: each of them could start a different interpreter — a different
+/// *engine*, after this migration — behind a status screen that had already
+/// reported ready. An explicit `EVS_PYTHON_BIN` override is still honoured, but
+/// only by passing the same engine verification as every other candidate, which
+/// `python_runtime::resolve` applies before returning it.
+///
+/// A missing or invalid selection yields nothing, and the caller reports that
+/// setup is needed rather than guessing an interpreter.
 fn python_candidates(app: &AppHandle, renderer_dir: &Path) -> Vec<PythonCandidate> {
-    let mut candidates = Vec::new();
-    // An interpreter that passed the runtime probe is the only one *known* to
-    // satisfy the agent's imports, and it is the one that carries FFmpeg.
-    if let Some(resolved) = python_runtime::resolve(app) {
-        candidates.push(PythonCandidate {
+    let _ = renderer_dir;
+    python_runtime::resolve(app)
+        .map(|resolved| PythonCandidate {
             program: resolved.program,
             leading_args: resolved.leading_args,
+            ffmpeg: resolved.ffmpeg,
             ffmpeg_dir: resolved.ffmpeg_dir,
-        });
-    }
-    if let Ok(program) = env::var("EVS_PYTHON_BIN") {
-        if !program.trim().is_empty() {
-            return vec![PythonCandidate {
-                program,
-                leading_args: Vec::new(),
-                ffmpeg_dir: None,
-            }];
-        }
-    }
-    // Unprobed fallbacks: the probe can fail for reasons that do not stop the
-    // agent (a slow import, an antivirus hiccup), so still try the obvious
-    // interpreters before giving up.
-    let project_root = renderer_dir.parent().unwrap_or(renderer_dir);
-    #[cfg(target_os = "windows")]
-    let local_python = project_root.join(".venv/Scripts/python.exe");
-    #[cfg(not(target_os = "windows"))]
-    let local_python = project_root.join(".venv/bin/python");
-    if local_python.is_file() {
-        candidates.push(PythonCandidate {
-            program: local_python.to_string_lossy().into_owned(),
-            leading_args: Vec::new(),
-            ffmpeg_dir: None,
-        });
-    }
-    #[cfg(target_os = "windows")]
-    candidates.extend([
-        PythonCandidate {
-            program: "python".into(),
-            leading_args: Vec::new(),
-            ffmpeg_dir: None,
-        },
-        PythonCandidate {
-            program: "py".into(),
-            leading_args: vec!["-3".into()],
-            ffmpeg_dir: None,
-        },
-    ]);
-    #[cfg(not(target_os = "windows"))]
-    candidates.extend([
-        PythonCandidate {
-            program: "python3".into(),
-            leading_args: Vec::new(),
-            ffmpeg_dir: None,
-        },
-        PythonCandidate {
-            program: "python".into(),
-            leading_args: Vec::new(),
-            ffmpeg_dir: None,
-        },
-    ]);
-    candidates
+            engine_id: resolved.engine_id,
+            engine_version: resolved.engine_version,
+        })
+        .into_iter()
+        .collect()
 }
 
 fn renderer_directory(app: &AppHandle) -> Result<PathBuf, String> {
@@ -774,5 +982,167 @@ mod tests {
             resolve_renderer_directory(Some(PathBuf::from("missing-resources")), None, true)
                 .unwrap_err();
         assert!(error.contains("missing-resources"), "{error}");
+    }
+
+    #[test]
+    fn drains_stderr_into_a_bounded_tail() {
+        // More lines than the tail keeps, so the oldest have to fall off.
+        let written: String = (0..STDERR_LINES_KEPT + 50)
+            .map(|index| {
+                format!(
+                    "line {index}
+"
+                )
+            })
+            .collect();
+        let tail: StderrTail = Arc::new(Mutex::new(VecDeque::new()));
+        drain_stderr(std::io::Cursor::new(written.into_bytes()), &tail, None);
+        let kept = tail.lock().unwrap();
+        assert_eq!(kept.len(), STDERR_LINES_KEPT);
+        assert_eq!(kept.front().unwrap(), "line 50");
+        assert_eq!(
+            kept.back().unwrap(),
+            &format!("line {}", STDERR_LINES_KEPT + 49)
+        );
+    }
+
+    #[test]
+    fn drains_stderr_to_the_log_file_as_well() {
+        let directory = std::env::temp_dir().join(format!("evs-agent-log-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("renderer-agent.log");
+        let file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&path)
+            .unwrap();
+        let tail: StderrTail = Arc::new(Mutex::new(VecDeque::new()));
+        drain_stderr(
+            std::io::Cursor::new(
+                b"Traceback (most recent call last):
+  File \"x\"
+"
+                .to_vec(),
+            ),
+            &tail,
+            Some(file),
+        );
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            written.contains("Traceback (most recent call last):"),
+            "{written}"
+        );
+        assert!(written.contains("File"), "{written}");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_long_stderr_line_is_bounded_without_splitting_a_character() {
+        let line = format!(
+            "{}
+",
+            "é".repeat(STDERR_LINE_LIMIT)
+        );
+        let tail: StderrTail = Arc::new(Mutex::new(VecDeque::new()));
+        drain_stderr(std::io::Cursor::new(line.into_bytes()), &tail, None);
+        let kept = tail.lock().unwrap();
+        let only = kept.front().unwrap();
+        assert!(only.len() <= STDERR_LINE_LIMIT, "{}", only.len());
+        // Truncating mid-character would have produced invalid UTF-8, which a
+        // `String` cannot hold: the assertion is that every character survived
+        // whole.
+        assert!(only.chars().all(|character| character == 'é'));
+    }
+
+    #[test]
+    fn keeps_draining_past_bytes_that_are_not_utf8() {
+        // A C library writing in the machine's code page must not be able to
+        // stop the drain, because a drain that stops is a pipe that fills.
+        let mut written = b"first\n".to_vec();
+        written.extend_from_slice(&[0xff, 0xfe, b'\n']);
+        written.extend_from_slice(b"last\n");
+        let tail: StderrTail = Arc::new(Mutex::new(VecDeque::new()));
+        drain_stderr(std::io::Cursor::new(written), &tail, None);
+        let kept = tail.lock().unwrap();
+        assert_eq!(kept.len(), 3, "{kept:?}");
+        assert_eq!(kept.front().unwrap(), "first");
+        assert_eq!(kept.back().unwrap(), "last");
+    }
+
+    #[test]
+    fn drains_more_than_a_pipe_buffer_without_growing() {
+        // Far more than the 64 KiB a pipe holds: an undrained stream of this
+        // size is what wedges the agent, which is the regression this drain
+        // exists to prevent.
+        let written: String = (0..20_000)
+            .map(|index| {
+                format!(
+                    "noise {index}
+"
+                )
+            })
+            .collect();
+        assert!(written.len() > 64 * 1024, "{}", written.len());
+        let tail: StderrTail = Arc::new(Mutex::new(VecDeque::new()));
+        drain_stderr(std::io::Cursor::new(written.into_bytes()), &tail, None);
+        assert_eq!(tail.lock().unwrap().len(), STDERR_LINES_KEPT);
+    }
+
+    #[test]
+    fn quotes_the_last_lines_in_order_and_nothing_when_silent() {
+        let tail: StderrTail = Arc::new(Mutex::new(VecDeque::new()));
+        assert!(quote_stderr_tail(&tail).is_none());
+        if let Ok(mut lines) = tail.lock() {
+            lines.push_back("   ".to_owned());
+        }
+        assert!(
+            quote_stderr_tail(&tail).is_none(),
+            "whitespace is not an explanation"
+        );
+        if let Ok(mut lines) = tail.lock() {
+            lines.clear();
+            for index in 0..STDERR_LINES_QUOTED + 10 {
+                lines.push_back(format!("line {index}"));
+            }
+        }
+        let quoted = quote_stderr_tail(&tail).unwrap();
+        let quoted_lines: Vec<&str> = quoted.lines().collect();
+        assert_eq!(quoted_lines.len(), STDERR_LINES_QUOTED);
+        assert_eq!(quoted_lines[0], "line 10");
+        assert_eq!(
+            *quoted_lines.last().unwrap(),
+            format!("line {}", STDERR_LINES_QUOTED + 9)
+        );
+    }
+
+    #[test]
+    fn a_failure_the_protocol_could_not_carry_quotes_the_agent() {
+        let manager = AgentManager::default();
+        assert_eq!(
+            manager.with_stderr_tail("Renderer agent is not running."),
+            "Renderer agent is not running.",
+            "a silent agent adds nothing"
+        );
+        if let Ok(mut lines) = manager.stderr_tail.lock() {
+            lines.push_back("Traceback (most recent call last):".to_owned());
+            lines.push_back("MemoryError".to_owned());
+        }
+        let message = manager.with_stderr_tail("Renderer agent is not running.");
+        assert!(
+            message.starts_with("Renderer agent is not running."),
+            "{message}"
+        );
+        assert!(message.contains("Its last output was:"), "{message}");
+        assert!(message.contains("MemoryError"), "{message}");
+    }
+
+    #[test]
+    fn bounds_text_on_character_boundaries() {
+        assert_eq!(head_bytes("abc", 10), "abc");
+        assert_eq!(tail_bytes("abc", 10), "abc");
+        // "é" is two bytes, so a four-byte window must keep two characters.
+        assert_eq!(head_bytes("ééé", 4), "éé");
+        assert_eq!(tail_bytes("ééé", 4), "éé");
     }
 }

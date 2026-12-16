@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { checkDependencies, getPythonRuntimeStatus, isDesktopRuntime, startRenderAgent } from "../services/tauriCommands";
-import type { DependencyCheckState, DependencyReport } from "../types/agent";
+import type { DependencyCheckState, DependencyReport, PythonRuntimeStatus } from "../types/agent";
 
 interface DependencyCheckResult {
   state: DependencyCheckState;
   report: DependencyReport | null;
+  /**
+   * The host's runtime status, kept beside the report so the dependency view can name the
+   * active engine and any fallback reason once the setup gate has closed. The frontend
+   * reads this; it never chooses an engine.
+   */
+  runtime: PythonRuntimeStatus | null;
   error: string | null;
   recheck: () => Promise<void>;
 }
@@ -12,6 +18,7 @@ interface DependencyCheckResult {
 export function useDependencyCheck(): DependencyCheckResult {
   const [state, setState] = useState<DependencyCheckState>("idle");
   const [report, setReport] = useState<DependencyReport | null>(null);
+  const [runtime, setRuntime] = useState<PythonRuntimeStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const recheck = useCallback(async () => {
@@ -26,8 +33,11 @@ export function useDependencyCheck(): DependencyCheckResult {
       // Starting the agent needs a working interpreter. Without one the error
       // is "could not start Python", which tells the user nothing about the
       // setup they still owe — the runtime gate handles that case instead.
-      const runtime = await getPythonRuntimeStatus();
-      if (!runtime.ready) {
+      const status = await getPythonRuntimeStatus();
+      setRuntime(status);
+      if (!status.ready) {
+        // An unready runtime keeps rendering disabled. The fallback reason is
+        // already in `status`, so the view can still explain itself.
         setReport(null);
         setState("idle");
         return;
@@ -42,5 +52,5 @@ export function useDependencyCheck(): DependencyCheckResult {
   }, []);
 
   useEffect(() => { void recheck(); }, [recheck]);
-  return { state, report, error, recheck };
+  return { state, report, runtime, error, recheck };
 }

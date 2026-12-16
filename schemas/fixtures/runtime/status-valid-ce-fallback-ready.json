@@ -1,0 +1,65 @@
+{
+  "ready": true,
+  "installing": false,
+  "source": "managed",
+  "activeEngineId": "manim-ce",
+  "activeEngineVersion": "0.22.0",
+  "attemptedEngineId": "manimgx",
+  "deviceProbe": {
+    "outcome": "failed",
+    "reason": "The ManimGX device probe found no usable Direct3D 12 device."
+  },
+  "fallbackReason": "ManimGX could not initialise a graphics device on this machine, so ManimCE 0.22.0 was provisioned and verified instead.",
+  "version": "3.13.15",
+  "missingModules": [],
+  "message": "ManimGX is unavailable on this machine. ManimCE 0.22.0 is active.",
+  "components": [
+    {
+      "id": "python",
+      "label": "Python 3.13",
+      "detail": "A private interpreter, installed beside the app.",
+      "required": true,
+      "state": "satisfied",
+      "foundVersion": "3.13.15",
+      "requiredVersion": "3.13"
+    },
+    {
+      "id": "engine",
+      "label": "Manim CE",
+      "detail": "The fallback renderer for machines without a usable device.",
+      "required": true,
+      "state": "satisfied",
+      "foundVersion": "0.22.0",
+      "requiredVersion": "0.22.0"
+    },
+    {
+      "id": "support",
+      "label": "Renderer packages",
+      "detail": "bm25s, jsonschema and PyYAML.",
+      "required": true,
+      "state": "satisfied",
+      "foundVersion": null,
+      "requiredVersion": null
+    },
+    {
+      "id": "ffmpeg",
+      "label": "FFmpeg",
+      "detail": "Needed by rendering and export on the ManimCE path.",
+      "required": true,
+      "state": "satisfied",
+      "foundVersion": null,
+      "requiredVersion": null
+    },
+    {
+      "id": "latex",
+      "label": "LaTeX",
+      "detail": "Optional, and only for ManimCE scenes that render equations.",
+      "required": false,
+      "state": "missing",
+      "foundVersion": null,
+      "requiredVersion": null
+    }
+  ],
+  "checkedAt": "2026-10-20T19:25:00Z",
+  "hasLog": true
+}

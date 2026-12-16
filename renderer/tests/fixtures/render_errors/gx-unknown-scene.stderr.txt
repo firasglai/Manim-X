@@ -1,0 +1,1 @@
+error: ok.py has no scene 'NoSuchClass'. Its scenes: Ok
