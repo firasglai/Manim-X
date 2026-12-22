@@ -8,7 +8,7 @@
 **Platform:** Desktop application
 **Desktop framework:** Tauri v2
 **Frontend:** React and TypeScript
-**Render engine:** Python, ManimGX as the specified default engine with Manim Community Edition as the provisioned fallback, and FFmpeg
+**Render engine:** Python, ManimGX as the specified default engine with Manim Community Edition as the provisioned fallback, and FFmpeg. Programme H (specified; not implemented) adds an HTML scene engine rendered in isolated headless Chromium — see section 1.1
 **Initial customer:** One known educational content creator
 **Deployment model:** Local-first, single-user desktop application
 
@@ -34,6 +34,20 @@ The initial version will prioritize the core production workflow:
 10. Combine all scene videos into one exported MP4, muxing the soundtrack when present.
 
 The initial application will be built for one known client and will run entirely on the client’s computer. It will not include cloud rendering, collaboration, accounts, billing or public project sharing.
+
+### 1.1 Programme H scope change — specified; not implemented
+
+The product is widening from Manim-only videos to three base abilities in one project, specified in [`OPENSPEC_HTML.md`](../OPENSPEC_HTML.md):
+
+1. **Videos with Manim**, as today.
+2. **Videos with HTML.** Each new scene chooses `manim` or `html` once; its engine cannot later be switched. A lesson can mix independently chosen scene engines. HTML scenes render to MP4 in isolated, network-disabled Chromium; the proposed pinned Papermorph runtime remains provisional until H0. Their MP4s join the existing export ([Decision 0061](decisions/0061-html-scene-engine.md)).
+3. **Interactive HTML exercises.** Exercises are interactive HTML only, never MP4, previewed in a sandboxed frame and exported as a static folder. Lesson videos never contain questions ([Decision 0062](decisions/0062-interactive-html-exercises.md)).
+
+One project style charter governs every engine and every exercise ([Decision 0063](decisions/0063-one-project-style-for-every-engine.md)). After these abilities work, the project is organised as chapters (one imported `.tex` each), lessons (one `\section` each, exported as one video) and exercises placed freely within a chapter (programme step H6).
+
+The 2026-12-22 specification review adds click-to-select HTML elements for AI edits, advisory layout findings that leave Export available, reviewed chapter re-import preserving existing work, proportional authored retiming for animation and pauses, and locally extracted spoken script/timings supplied through explicit AI generation. Exercises are an offline beta with no learner-progress storage, intended for later mobile-WebView consumption; mobile-client implementation and Manim-generated components embedded within HTML are deferred. Decisions [0064](decisions/0064-html-layout-evidence-and-selected-element-chat.md), [0065](decisions/0065-chapters-lessons-and-reviewed-source-updates.md), [0066](decisions/0066-reviewed-proportional-scene-retiming.md) and [0067](decisions/0067-local-script-timing-and-ai-generation.md) record the pending deltas. No Programme H implementation is claimed.
+
+Requirement text elsewhere in this document still describes the Manim-only product until each programme change is archived and absorbed here.
 
 ---
 
@@ -155,6 +169,12 @@ The initial version must allow the user to:
 * Confirm that Python, Manim and FFmpeg are available.
 * Keep rendering failures isolated from the desktop interface.
 
+Programme H goals (section 1.1; specified, not implemented):
+
+* Choose `manim` or `html` per scene and render either to the same preview and export pipeline.
+* Generate, review, preview and export interactive HTML exercises.
+* Apply one project style to Manim scenes, HTML scenes and exercises.
+
 ---
 
 ## 7. MVP non-goals
@@ -183,6 +203,10 @@ Phase 8 carves out a bounded soundtrack and sequence layout: one copied project 
 * A secure sandbox for unknown public users.
 * Automatic installation of every system dependency.
 * Support for arbitrary third-party Python packages.
+* Questions or pauses for learner input inside lesson videos; interactivity exists only in exercises (Decision 0062).
+* Learner accounts, progress servers, analytics, result upload or hosted delivery of exercises.
+* SCORM or other learning-platform packages.
+* Arbitrary third-party JavaScript packages or network access in HTML scenes and exercises.
 
 ---
 
@@ -1771,6 +1795,7 @@ Project-planning source context may additionally contain a structural section ou
 * PDF/OCR, URL fetching, embeddings, vector retrieval or unrestricted source browsing.
 * Silent artifact approval or code replacement.
 * Provider-specific artifact formats.
+* Executing AI-written JavaScript anywhere other than the isolated Chromium render process or a sandboxed preview frame (Decisions 0061, 0062).
 
 ---
 
@@ -1945,6 +1970,12 @@ Success criterion: the user drags a generated scene into a new position on the t
 The archived OpenSpec changes `add-manimgx-runtime-environment` (A1) and `add-manimgx-render-backend` (A2) are absorbed into this document as the specified behaviour of the product: section 8.1, section 13.1, section 14.2, RE-01 to RE-13, section 16, sections 17.1 to 17.4, FR-050 to FR-052, ENG-01 to ENG-11, FR-086, FR-127 and FR-128.
 
 **A2's renderer and static gate are implemented** (Decision 0044): rendering dispatches on the host-selected engine, the cache identity carries engine id and version, the gate runs `ty` against the engine's shipped types and no longer loads a runtime-generated keyword surface or runs mypy, and the findings contract has a v2 branch. Not delivered or not verified: RE-13 layout diagnostics, end-to-end GX preview/export evidence through the host queue, client device acceptance, and the original A2 keyword-blocking done-when (withdrawn by Decision 0037). The ManimCE fallback cannot detect unknown constructor keywords statically and reports that stage as degraded. A1's runtime provisioning status is as recorded in the ledger, which supersedes the checklist counts stated when both changes were archived as specification-only deliveries (A1 0 of 25, A2 0 of 29). Status, verification evidence, the licensing block on A1 and the open sequencing question that C1 leaves behind are recorded in [`implementation-ledger.md`](implementation-ledger.md). Decision 0036 carries the unresolved licensing question, Decision 0037 the static-gate severity resolution and Decision 0038 the unmeasured client device assumption.
+
+### Programme H: HTML scenes, interactive exercises and chapters — specified; not implemented
+
+Working plan: [`OPENSPEC_HTML.md`](../OPENSPEC_HTML.md). Decisions 0061–0067. Ladder: H0 Papermorph engine spike (no OpenSpec change), H1 engine-neutral project style, H2 HTML scene render engine, H3 HTML scene composition, H4 advisory layout measurement and selected-element AI edits, H5 interactive HTML exercises, H6 reviewed chapters/lessons/exercises from `.tex`, H7 proportionally fit authored scene timing to its Sequence slot, H8 generate scenes from locally extracted approved script/timings (Decision 0067 extends FR-118/NFR-07 only for H8). H1 integrates before H2; H0 remains an unmeasured implementation gate. Voice-overs retain the video-first path; generated voices remain a later study.
+
+Success criterion: in one project, a teacher generates a lesson whose scenes mix Manim and HTML, exports it as one MP4 with a consistent look, and generates, previews and exports an interactive exercise that grades answers offline, without any generated JavaScript running outside the isolated render process or sandboxed preview.
 
 ---
 

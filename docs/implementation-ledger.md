@@ -2438,3 +2438,54 @@ Scope: PRD sections 17.3/17.4; release-status documentation for FR-001, FR-002, 
 
 - Resolved the append-only conflict in this ledger by retaining both the Engine-Fix implementation history and the base branch's v1.1.6 publication entry verbatim. The imported entry is historical release evidence, not a new release verification performed during this merge.
 - Verified: exact preservation of both branches' ledger contents, no unresolved conflict markers, no application-file changes relative to the pre-merge head, and `git diff --check`. Application tests were not rerun for this documentation-only merge.
+
+## 2026-12-21 - Programme H foundation: HTML scene engine, interactive exercises, shared style
+
+Status: **Specified; not implemented.** Scope: PRD sections 1, 6, 7, 22.6 and 23 (scope note only); direction for principle 5.2, section 10, section 13.2, RE-01 to RE-13, section 16, section 17, FR-030 to FR-039 and FR-083 to FR-088, which are amended only when each programme change is archived. [Decision 0061](decisions/0061-html-scene-engine.md), [Decision 0062](decisions/0062-interactive-html-exercises.md), [Decision 0063](decisions/0063-one-project-style-for-every-engine.md).
+
+- Added the working plan [`OPENSPEC_HTML.md`](../OPENSPEC_HTML.md): hybrid Manim + HTML direction, provisional choice of a vendored Papermorph runtime (HyperFrames as fallback, Remotion rejected), target structure (project → chapters from `.tex` → lessons from `\section` and exercises), security non-negotiables, Papermorph integration map, ladder H0–H6 with `openspec new change` commands, risks and open questions.
+- `openspec/config.yaml` now names both programmes, allows H1–H6 as change IDs, and adds the hard rule that generated HTML/JavaScript runs only in the isolated Chromium render subprocess or a sandboxed preview iframe.
+- PRD: new section 1.1 scope note, programme goals in section 6, clarified non-goals in section 7 (no questions inside videos, no learner accounts or hosted delivery, no SCORM, no third-party JavaScript or network), one AI non-goal in section 22.6, and a programme entry in section 23. No existing FR/RE/EX/NFR text was changed.
+- Facts read from Papermorph (`main`, 2026-12-21) and not yet measured here are listed in `OPENSPEC_HTML.md` §2.1; the eight H0 gates in §2.2 are open.
+- No code, schema, charter or test changed. Verification: `git diff --check` on the changed files. Next: run the H0 spike, then open H1 and H2.
+
+## 2026-12-22 - Programme H specification review and complete planning artifacts
+
+Status: **Planning complete; not implemented.** H1-H8 have proposals, 20 capability delta
+files, eight designs and 102 unchecked implementation tasks. H0 has not run; the proposed
+runtime/browser containment is not verified. Planning-complete status does not waive H0
+or authorize apply. The Cursor engine change remains on hold.
+
+Scope: FR-001..025/030..039/060..088/097/099/107..125/127/128; RE-01..13; LTX-01..15;
+RAG-07; NFR-07..10; PRD sections 1.1/8/9.2/10/13/16/17/18/22/23. EX-01..08's video
+format, soundtrack and transition contract is preserved within each lesson. New exercise
+FR/EX identifiers are assigned at its archive. Decisions 0061-0063 are reconciled and new
+[0064](decisions/0064-html-layout-evidence-and-selected-element-chat.md),
+[0065](decisions/0065-chapters-lessons-and-reviewed-source-updates.md),
+[0066](decisions/0066-reviewed-proportional-scene-retiming.md) and
+[0067](decisions/0067-local-script-timing-and-ai-generation.md) record pending PRD deltas.
+
+- Owner decisions: immutable engine chosen once per scene; mixed engines across a lesson;
+  click an HTML element/group and submit an AI edit prompt; defer direct dragging/resizing
+  and Manim-generated components inside HTML. Visual findings leave Export available and
+  teacher prompts remain possible after a run's two automatic attempts.
+- Exercise beta: ephemeral answers/scores/feedback, explicit removal of upstream persistence,
+  portable offline HTML for later separate mobile-WebView consumption; no mobile client.
+- Chapter updates: review differences before mutation, permanent IDs independent of source
+  checksums, shared-context staleness and preservation of old lessons/media/citations.
+- Timing: uniformly rescale authored animations, starts, pauses and holds into reviewed
+  revisions, without encoded playback-rate changes. Local speech extraction keeps audio
+  local; explicit per-scene generation sends approved script/timing text to the selected AI.
+  Mapping identity includes offset, slot/order/scope, script and transcription provenance.
+- Reconciled the programme ladder (integrate H1 before H2), PRD scope notes and OpenSpec
+  context. Main capability specs and existing canonical FR/RE/EX/NFR clauses are not synced
+  or archived by this delivery. [Review map](../OPENSPEC_HTML.md#11-specification-review-map).
+- Verification: `openspec validate --all --strict --no-interactive`: **18 passed, 0 failed**
+  (all eight H changes plus the existing changes/specs). Read-only cross-ladder audit:
+  **20 delta files, 46 requirement blocks, 126 scenarios, 102 unchecked tasks**; proposal
+  capability sets match files and an in-memory ordered merge retains inherited scenarios
+  and known modified requirement names. `git diff --check` passed.
+- No application source, actual runtime schema, charter or test file was changed by this
+  planning delivery. Pre-existing source/test edits were left untouched. No application tests,
+  live generation, browser runtime experiment or native acceptance was performed; those remain
+  explicit future checklist items, not outcomes inferred from OpenSpec validation.
