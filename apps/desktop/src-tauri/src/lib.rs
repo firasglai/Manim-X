@@ -32,6 +32,17 @@ type AgentState = Mutex<AgentManager>;
 type RuntimeInstallerState = python_runtime::RuntimeInstaller;
 type ProjectState = Mutex<ProjectManager>;
 
+// Child-process and JSONL waits belong on blocking workers, never on the window thread.
+async fn run_native_operation<T, F>(operation: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(operation)
+        .await
+        .map_err(|error| format!("The native operation could not finish: {error}"))?
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RenderSceneRequest {
@@ -125,7 +136,14 @@ fn reveal_runtime_log(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn start_render_agent(app: AppHandle, state: State<'_, AgentState>) -> Result<AgentStatus, String> {
+async fn start_render_agent(app: AppHandle) -> Result<AgentStatus, String> {
+    run_native_operation(move || start_render_agent_blocking(app.clone(), app.state())).await
+}
+
+fn start_render_agent_blocking(
+    app: AppHandle,
+    state: State<'_, AgentState>,
+) -> Result<AgentStatus, String> {
     state
         .lock()
         .map_err(|_| "Renderer agent state is unavailable.".to_owned())?
@@ -133,7 +151,14 @@ fn start_render_agent(app: AppHandle, state: State<'_, AgentState>) -> Result<Ag
 }
 
 #[tauri::command]
-fn check_dependencies(app: AppHandle, state: State<'_, AgentState>) -> Result<Value, String> {
+async fn check_dependencies(app: AppHandle) -> Result<Value, String> {
+    run_native_operation(move || check_dependencies_blocking(app.clone(), app.state())).await
+}
+
+fn check_dependencies_blocking(
+    app: AppHandle,
+    state: State<'_, AgentState>,
+) -> Result<Value, String> {
     // The host's own verified selection, read before the agent is asked
     // anything. The report is checked against it: a disagreement about the
     // engine is reported rather than resolved in either side's favour.
@@ -149,7 +174,12 @@ fn check_dependencies(app: AppHandle, state: State<'_, AgentState>) -> Result<Va
 }
 
 #[tauri::command]
-fn detect_scene_classes(
+async fn detect_scene_classes(app: AppHandle, code: String) -> Result<Value, String> {
+    run_native_operation(move || detect_scene_classes_blocking(app.clone(), app.state(), code))
+        .await
+}
+
+fn detect_scene_classes_blocking(
     app: AppHandle,
     state: State<'_, AgentState>,
     code: String,
@@ -163,7 +193,14 @@ fn detect_scene_classes(
     agent.detect_scene_classes(code)
 }
 #[tauri::command]
-fn validate_planning_artifact(
+async fn validate_planning_artifact(app: AppHandle, artifact: Value) -> Result<Value, String> {
+    run_native_operation(move || {
+        validate_planning_artifact_blocking(app.clone(), app.state(), artifact)
+    })
+    .await
+}
+
+fn validate_planning_artifact_blocking(
     app: AppHandle,
     state: State<'_, AgentState>,
     artifact: Value,
@@ -178,7 +215,12 @@ fn validate_planning_artifact(
 }
 
 #[tauri::command]
-fn validate_planning_run(
+async fn validate_planning_run(app: AppHandle, run: Value) -> Result<Value, String> {
+    run_native_operation(move || validate_planning_run_blocking(app.clone(), app.state(), run))
+        .await
+}
+
+fn validate_planning_run_blocking(
     app: AppHandle,
     state: State<'_, AgentState>,
     run: Value,
@@ -317,12 +359,20 @@ fn start_scene_task_job(
 }
 
 #[tauri::command]
-fn check_codex(app: AppHandle, state: State<'_, AgentState>) -> Result<Value, String> {
+async fn check_codex(app: AppHandle) -> Result<Value, String> {
+    run_native_operation(move || check_codex_blocking(app.clone(), app.state())).await
+}
+
+fn check_codex_blocking(app: AppHandle, state: State<'_, AgentState>) -> Result<Value, String> {
     ensure_agent(app, &state)?.check_codex()
 }
 
 #[tauri::command]
-fn probe_model_health(
+async fn probe_model_health(app: AppHandle, model: String) -> Result<Value, String> {
+    run_native_operation(move || probe_model_health_blocking(app.clone(), app.state(), model)).await
+}
+
+fn probe_model_health_blocking(
     app: AppHandle,
     state: State<'_, AgentState>,
     model: String,
@@ -334,7 +384,14 @@ fn probe_model_health(
 }
 
 #[tauri::command]
-fn check_claude_code(app: AppHandle, state: State<'_, AgentState>) -> Result<Value, String> {
+async fn check_claude_code(app: AppHandle) -> Result<Value, String> {
+    run_native_operation(move || check_claude_code_blocking(app.clone(), app.state())).await
+}
+
+fn check_claude_code_blocking(
+    app: AppHandle,
+    state: State<'_, AgentState>,
+) -> Result<Value, String> {
     ensure_agent(app, &state)?.check_claude_code()
 }
 
@@ -359,7 +416,14 @@ fn app_settings_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-fn start_scene_task(
+async fn start_scene_task(app: AppHandle, request: StartSceneTaskRequest) -> Result<Value, String> {
+    run_native_operation(move || {
+        start_scene_task_blocking(app.clone(), app.state(), app.state(), request)
+    })
+    .await
+}
+
+fn start_scene_task_blocking(
     app: AppHandle,
     agent: State<'_, AgentState>,
     project: State<'_, ProjectState>,
@@ -373,7 +437,17 @@ fn start_scene_task(
 }
 
 #[tauri::command]
-fn start_suggested_scene(
+async fn start_suggested_scene(
+    app: AppHandle,
+    request: StartSuggestedSceneRequest,
+) -> Result<Value, String> {
+    run_native_operation(move || {
+        start_suggested_scene_blocking(app.clone(), app.state(), app.state(), request)
+    })
+    .await
+}
+
+fn start_suggested_scene_blocking(
     app: AppHandle,
     agent: State<'_, AgentState>,
     project: State<'_, ProjectState>,
@@ -1154,7 +1228,14 @@ fn create_project(
 }
 
 #[tauri::command]
-fn open_project(
+async fn open_project(app: AppHandle, project_path: String) -> Result<ProjectSnapshot, String> {
+    run_native_operation(move || {
+        open_project_blocking(app.clone(), app.state(), app.state(), project_path)
+    })
+    .await
+}
+
+fn open_project_blocking(
     app: AppHandle,
     agent: State<'_, AgentState>,
     state: State<'_, ProjectState>,
@@ -1797,6 +1878,20 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::RemoveProjectFromRecentsRequest;
+
+    #[test]
+    fn native_operations_run_off_the_calling_thread_and_preserve_failures() {
+        tauri::async_runtime::block_on(async {
+            let caller = std::thread::current().id();
+            let worker = super::run_native_operation(|| Ok(std::thread::current().id()))
+                .await
+                .unwrap();
+            assert_ne!(caller, worker);
+            let result: Result<(), String> =
+                super::run_native_operation(|| Err("source preparation failed".into())).await;
+            assert_eq!(result.unwrap_err(), "source preparation failed");
+        });
+    }
 
     #[test]
     fn remove_project_request_accepts_a_json_boolean() {

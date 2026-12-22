@@ -2489,3 +2489,18 @@ FR/EX identifiers are assigned at its archive. Decisions 0061-0063 are reconcile
   planning delivery. Pre-existing source/test edits were left untouched. No application tests,
   live generation, browser runtime experiment or native acceptance was performed; those remain
   explicit future checklist items, not outcomes inferred from OpenSpec validation.
+
+## 2026-12-22 - Native commands off the window thread; agent exit releases waiting callers
+
+Status: **Implemented.** Scope: NFR-01 (responsive UI), RE-06 boundary unchanged. Tauri
+commands that wait on the persistent renderer agent (start/dependency checks, class detection,
+planning validation, Codex/Claude checks, model probe, scene/suggested-scene tasks, open
+project) now run on blocking workers. When the agent exits, every pending JSONL request fails
+immediately with a dependency hint instead of waiting for its timeout, and a previous
+process's late exit cannot fail a restarted agent's requests.
+
+- Verification: `cargo clippy --all-targets --all-features -- -D warnings` clean;
+  `cargo test` **195 passed** (new: off-thread execution, pending-request release, restart
+  isolation); vitest **215 passed** (new: whole-project plan submits the approved TeX
+  attachment). `cargo fmt --check` reports only pre-existing formatting in
+  `project_manager.rs`, which this change does not touch.

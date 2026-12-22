@@ -515,6 +515,22 @@ describe("project AI chat", () => {
 describe("project-wide educational plan (Decision 0035)", () => {
   const preset = {id:"fractions-dark" as const,name:"Dark grid",version:"1.0.0",manifestHash:"a".repeat(64),backgroundPath:"assets/images/presets/fractions-dark/background.png",backgroundHash:"b".repeat(64),renderRecipe:{},generationRules:"Keep this style"};
 
+  it("submits the approved TeX attachment with the whole-project planning request", async () => {
+    const source = {schemaVersion:1 as const,sourceId:"source_latex_fixture",citationId:"SRC_LATEX_FIXTURE",title:"main chimi.tex",checksum:"a".repeat(64),byteSize:1000,lineCount:216,storedRelativePath:`planning/approved-sources/${"a".repeat(64)}.tex`};
+    vi.mocked(open).mockResolvedValueOnce("C:\\sources\\main chimi.tex");
+    vi.mocked(inspectLatexAttachment).mockResolvedValueOnce({valid:true,title:source.title,checksum:source.checksum,byteSize:source.byteSize,lineCount:source.lineCount,preview:"Chimie",diagnostics:[]});
+    vi.mocked(approveLatexAttachment).mockResolvedValueOnce(source);
+    const onStart = vi.fn(async()=>{});
+    render(<EditWorkspace {...baseProps} projectPlanMode onStart={onStart}/>);
+    fireEvent.click(screen.getByRole("button",{name:"Attach LaTeX source"}));
+    await screen.findByRole("button",{name:"Confirm immutable LaTeX attachment"});
+    fireEvent.click(screen.getByRole("button",{name:"Confirm immutable LaTeX attachment"}));
+    await screen.findByText(/main chimi.tex.*216 lines/);
+    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Analyse ce fichier et crée le plan global avec les scènes suggérées."}});
+    fireEvent.click(screen.getByRole("button",{name:"Start project plan"}));
+    await waitFor(()=>expect(onStart).toHaveBeenCalledWith(expect.objectContaining({operation:"create",projectPlan:true,latexSourceRef:source})));
+  });
+
   it("keeps retry diagnostics as history after current artifacts were refreshed", () => {
     const refreshed:SceneTask={...task,workflowMode:"project-education",diagnostics:[{code:"STALE_DEPENDENCY_CHAIN",message:"Historical retry",createdAt:"2026-12-15T00:00:00Z"}]};
     render(<EditWorkspace {...baseProps} activeTask={refreshed}/>);
