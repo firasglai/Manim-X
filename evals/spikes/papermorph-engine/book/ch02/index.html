@@ -1,0 +1,59 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transforming shapes</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render">
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script>
+'use strict';
+// H0 gate 2 port of renderer/tests/fixtures/static_gate/corpus/circle_transformation.py (Manim CircleTransformation).
+// 1 Manim unit = 112.5 stage px (8 units over 900 px). Transform is a matched-point polygon morph through prog().
+const CHAPTER = { number: 2, title: 'Transforming shapes', minutes: 1, language: 'en' };
+const tag = (e, id) => { e.setAttribute('data-evs-id', id); return e; };
+const N = 96, CX = 800, CY = 450, RADIUS = 152, HALF = 152;
+const circlePt = k => { const a = -Math.PI / 2 + 2 * Math.PI * k / N; return [CX + RADIUS * Math.cos(a), CY + RADIUS * Math.sin(a)]; };
+const squarePt = k => {   // the same N points walked around the square's perimeter, starting at its top centre
+  const u = ((k / N) * 8 + 1) % 8, side = Math.floor(u), f = u - side;
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  const [ax, ay] = corners[Math.floor(side / 2) % 4], [bx, by] = corners[(Math.floor(side / 2) + 1) % 4];
+  const g = (side % 2 + f) / 2;
+  return [CX + HALF * (ax + (bx - ax) * g), CY + HALF * (ay + (by - ay) * g)];
+};
+const shapeD = q => 'M' + Array.from({ length: N }, (_, k) => {
+  const [x0, y0] = circlePt(k), [x1, y1] = squarePt(k);
+  return `${(x0 + (x1 - x0) * q).toFixed(2)} ${(y0 + (y1 - y0) * q).toFixed(2)}`;
+}).join('L') + 'Z';
+
+const BEATS = [
+  ['transform', 'Transform', () => {
+    const p = tag(panel(0), 'scene-root');
+    const title = tag(T(p, 'Transforming shapes', { x: 800, y: 130, size: 48, anchor: 'middle', weight: 600, o: 0 }), 'title');
+    show(title, .1, 1);
+    const fill = tag(path(p, shapeD(0), { stroke: 'none', fill: '#7ee0c3' }, { o: 0 }), 'shape.fill');
+    const shape = tag(path(p, shapeD(0), { stroke: '#7ee0c3', 'stroke-width': 6 }, { d: 0 }), 'shape');
+    draw(shape, .1, 1); tw(fill, { o: .18 }, .1, 1);
+    const label = tag(G(p, { o: 0, y: 22 }), 'label');
+    const circleText = T(label, 'Circle', { x: 800, y: 680, size: 40, anchor: 'middle' });
+    tw(label, { o: 1, y: 0 }, .1, 1, out);
+    // wait 0.5, then Transform(circle, square) and the label swap, over 1 s
+    prog(q => { const d = shapeD(q); shape.setAttribute('d', d); fill.setAttribute('d', d); }, 1.6, 1);
+    tw(shape, { c_stroke: '#9cc6f2' }, 1.6, 1); tw(fill, { c_fill: '#9cc6f2', o: .22 }, 1.6, 1);
+    const squareText = tag(T(p, 'Square', { x: 800, y: 680, size: 40, anchor: 'middle', o: 0 }), 'label.square');
+    hide(circleText, 1.6, .5); show(squareText, 2.1, .5);
+    // Indicate: scale up and turn yellow, then back
+    const both = tag(G(p, { x: CX, y: CY }), 'shape.group');   // scaled about the shape's centre
+    mk('g', { transform: `translate(${-CX},${-CY})` }, both).append(fill, shape);
+    tw(shape, { c_stroke: '#f3d35c' }, 2.7, .4); tw(shape, { c_stroke: '#9cc6f2' }, 3.1, .4);
+    pulse(both, 2.7, 1.2);
+  }, { dur: 4.6 }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+</script>
+</body>
+</html>

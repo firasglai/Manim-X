@@ -2504,3 +2504,32 @@ process's late exit cannot fail a restarted agent's requests.
   isolation); vitest **215 passed** (new: whole-project plan submits the approved TeX
   attachment). `cargo fmt --check` reports only pre-existing formatting in
   `project_manager.rs`, which this change does not touch.
+
+## 2026-12-22 - Programme H0: Papermorph engine spike (Windows)
+
+Status: **Measured; runtime decision awaiting owner approval.** Scope: `OPENSPEC_HTML.md`
+section 2.2 gates 1-8 (prerequisite of H1/H2 task 1.1); RE-01..13 and NFR-07..10 informed, not
+changed. Decision 0061 stays provisional until approval. Evidence:
+[`evals/spikes/papermorph-engine/`](../evals/spikes/papermorph-engine/README.md).
+
+- Runtime: Papermorph `engine/` at `d4b436b8`, unmodified, in a scratch book; Playwright 1.66.1,
+  Chromium 161.0.8219.4 (headless shell build 1260), FFmpeg 7.1, Windows 11, Ryzen 5 5600H.
+- Gates 1-6 pass: silent `{ dur }` beats with no audio requests; `equation_reveal` and
+  `circle_transformation` ported from engine primitives (transform via a `prog()` polygon
+  morph); seek-rendered 1920x1080 30 fps MP4 with the OS sandbox on, fresh profile, offline
+  context, DNS sinkhole, dead proxy and a root-only request filter (seven escape attempts
+  blocked; page storage on `file:` stays writable); decoded frames and MP4 bytes identical
+  across runs, sessions, worker counts and capture methods; semantic-ID boxes from visible
+  leaves with partial coverage reported (0.917 and 0.8 on the untagged controls); a graded
+  exercise in an `allow-scripts` sandboxed frame (opaque origin, storage `SecurityError`, no
+  parent access or Tauri globals, scores reset on reload), also under Edge.
+- Gate 7: headless shell 323.5 MiB on disk, 200 s download here; system Edge 159 is slower and
+  not frame-deterministic, so it cannot render MP4s.
+- Gate 8 against ManimCE 0.22.0 (ManimGX not installed): 480p15 preview HTML 9.7-10.4 s / 5.7 s
+  versus 14.2 s / 7.7 s; 1080p30 final HTML 51-55 s / 30-31 s (6 workers, lossless PNG) versus
+  16.0 s / 16.3 s. Capture dominates (PNG about 0.31-0.38 s a frame, seeking 3-5 ms).
+- Findings carried into H2/H4/H5/H7: reserved runtime global names in the JS gate; exercise
+  preview needs an app custom-scheme origin (sandboxed `file:` frames load no local files);
+  cache identity on inputs only, because 2 pixels of a MathJax glyph edge vary by at most 4/255
+  in raw captures (absorbed by 4:2:0 encoding here); a beat lasts `pre + dur + 0.6 s` hold.
+- Not established: macOS/Linux containment and timing, ManimGX comparison, WebView2 itself.

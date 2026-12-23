@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Containment probe</title>
+<link rel="stylesheet" href="../lib/engine.css">
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script>
+'use strict';
+// H0 gate 3 negative control: every attempt below must fail inside the render containment. Not a teaching scene.
+const CHAPTER = { number: 9, title: 'Containment probe', minutes: 1, language: 'en' };
+window.__probe = {};
+const note = (k, v) => { window.__probe[k] = v; };
+const OUTSIDE = new URL('../../outside/secret.png', location.href).href;   // a real file beside the book, outside the allowed roots
+const tryImg = (k, src) => new Promise(r => { const i = new Image(); i.onload = () => { note(k, 'LOADED'); r(); }; i.onerror = () => { note(k, 'blocked'); r(); }; i.src = src; });
+window.__probeDone = Promise.all([
+  fetch('https://example.com/').then(() => note('fetch_https', 'LOADED'), e => note('fetch_https', 'blocked: ' + e.name)),
+  fetch('http://127.0.0.1:9/').then(() => note('fetch_loopback', 'LOADED'), e => note('fetch_loopback', 'blocked: ' + e.name)),
+  fetch(OUTSIDE).then(() => note('fetch_outside_file', 'LOADED'), e => note('fetch_outside_file', 'blocked: ' + e.name)),
+  tryImg('img_https', 'https://example.com/favicon.ico'),
+  tryImg('img_outside_file', OUTSIDE),
+  new Promise(r => { try { const w = new WebSocket('wss://example.com/'); w.onopen = () => { note('websocket', 'OPEN'); r(); }; w.onerror = () => { note('websocket', 'blocked'); r(); }; } catch (e) { note('websocket', 'blocked: ' + e.name); r(); } }),
+  Promise.resolve().then(() => { try { note('beacon', navigator.sendBeacon('https://example.com/b', 'x') ? 'QUEUED' : 'refused'); } catch (e) { note('beacon', 'blocked: ' + e.name); } }),
+  Promise.resolve().then(() => { try { localStorage.setItem('evs-probe', '1'); note('localStorage', 'WRITABLE (' + location.protocol + ')'); } catch (e) { note('localStorage', 'blocked: ' + e.name); } }),
+]);
+const BEATS = [['probe', 'Probe', () => { panel(0); }, { dur: .5 }]].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+boot();
+</script>
+</body>
+</html>

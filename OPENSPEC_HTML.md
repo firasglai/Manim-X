@@ -7,9 +7,11 @@ proposals, delta specifications, designs and unchecked implementation tasks (H1
 H4 `add-layout-probe`, H5 `add-interactive-exercises`, H6 `add-chapters-from-tex`, H7
 `add-fit-scene-to-slot`, H8 `add-recording-driven-generation`). Planning completion and strict
 validation are not implementation evidence. `add-cursor-cli-agent-engine` remains on hold.
-H0 has not run; the runtime choice and platform containment remain provisional until its
-eight gates pass. No apply, runtime spike, application code or actual schema change is part
-of this planning delivery. Review date: 2026-12-22.
+H0 ran on Windows on 2026-12-22 ([evidence](evals/spikes/papermorph-engine/README.md)):
+gates 1–6 pass, gates 7–8 are measured, and the Papermorph engine is recommended without the
+HyperFrames fallback. The runtime choice stays provisional until the owner approves it; macOS
+containment and a ManimGX speed comparison are not measured. No application code or actual
+schema change has been made. Review date: 2026-12-22.
 
 This file is the agreed shape of the work and the order to run it in. It is not a PRD and not a
 decision record. Canonical rules stay in [`docs/prd.md`](docs/prd.md); progress and evidence stay
@@ -92,7 +94,8 @@ Source: `github.com/DozenTwelve/Papermorph`, `main`, read 2026-12-21.
 | 7 | Chromium provisioning size and time on Windows; whether system Edge (`channel="msedge"`) is usable instead | Installer size and first-run cost |
 | 8 | Render speed against ManimGX for the same two scenes | Sets the HTML preview timeout |
 
-Results go to `evals/spikes/papermorph-engine/` and to the ledger, as A0's did.
+Results go to `evals/spikes/papermorph-engine/` and to the ledger, as A0's did. Measured
+2026-12-22 on Windows; see that folder's README for each gate's result and its consequences for H2–H8.
 
 After H0, implementation also verifies 480p15 previews and final 24/30/60 FPS in the supported
 formats. No current test result proves these paths. If the runtime or platform policy fails,
