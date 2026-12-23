@@ -4,8 +4,8 @@ Throwaway measurement of the vendored-runtime candidate for programme H (`OPENSP
 2026-12-22 on one Windows machine. This is evidence, not product code: nothing here is imported by the app.
 
 **Outcome: gates 1–6 pass on Windows and gates 7–8 are measured, so the Papermorph engine is kept as the HTML runtime and
-the HyperFrames fallback is not needed.** Owner approval of that runtime decision is still required before H1/H2 apply
-(their task 1.1 / implementation gate). macOS containment and a ManimGX speed comparison are not measured.
+the HyperFrames fallback is not needed.** The owner approved that runtime on 2026-12-22 (Decision 0061). macOS
+containment and a ManimGX speed comparison are not measured; they are H2 task 1.2.
 
 ## What ran
 

@@ -9,8 +9,8 @@ H4 `add-layout-probe`, H5 `add-interactive-exercises`, H6 `add-chapters-from-tex
 validation are not implementation evidence. `add-cursor-cli-agent-engine` remains on hold.
 H0 ran on Windows on 2026-12-22 ([evidence](evals/spikes/papermorph-engine/README.md)):
 gates 1–6 pass, gates 7–8 are measured, and the Papermorph engine is recommended without the
-HyperFrames fallback. The runtime choice stays provisional until the owner approves it; macOS
-containment and a ManimGX speed comparison are not measured. No application code or actual
+HyperFrames fallback. The owner approved that runtime on 2026-12-22; macOS containment and a
+ManimGX speed comparison are not measured and are H2 task 1.2. No application code or actual
 schema change has been made. Review date: 2026-12-22.
 
 This file is the agreed shape of the work and the order to run it in. It is not a PRD and not a

@@ -2,7 +2,7 @@
 
 Date: 2026-12-21
 
-Status: Accepted as direction; specified in [`OPENSPEC_HTML.md`](../../OPENSPEC_HTML.md) (H2, H3); not implemented. The runtime choice is provisional until the H0 spike passes.
+Status: Accepted as direction; specified in [`OPENSPEC_HTML.md`](../../OPENSPEC_HTML.md) (H2, H3); not implemented. Runtime approved by the owner on 2026-12-22 after the Windows H0 spike ([evidence](../../evals/spikes/papermorph-engine/README.md)): Papermorph `engine/` at `d4b436b8`, rendered with a pinned Chromium headless shell (system Edge rejected for MP4). macOS containment and a ManimGX speed comparison move into H2.
 
 Affected requirements: section 1 and section 2 (product is no longer Manim-only), principle 5.2 (scene code may be HTML and JavaScript), section 6 goals, section 10 architecture (a second isolated render process), section 13.2 (scene gains an engine), RE-01 to RE-13 (apply to the HTML engine), RE-07 and RE-12 (a JavaScript static gate), RE-11 (runtime hash in cache identity), section 17 (Chromium readiness), FR-030 to FR-039. Leaves EX-01 to EX-08 unchanged. Does not amend [Decision 0053](0053-manimgx-is-required-not-preferred.md), which still governs which Manim engine renders a Manim scene.
 

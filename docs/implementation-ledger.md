@@ -2507,9 +2507,9 @@ process's late exit cannot fail a restarted agent's requests.
 
 ## 2026-12-22 - Programme H0: Papermorph engine spike (Windows)
 
-Status: **Measured; runtime decision awaiting owner approval.** Scope: `OPENSPEC_HTML.md`
+Status: **Measured; runtime approved by the owner.** Scope: `OPENSPEC_HTML.md`
 section 2.2 gates 1-8 (prerequisite of H1/H2 task 1.1); RE-01..13 and NFR-07..10 informed, not
-changed. Decision 0061 stays provisional until approval. Evidence:
+changed. Decision 0061 records the approval. Evidence:
 [`evals/spikes/papermorph-engine/`](../evals/spikes/papermorph-engine/README.md).
 
 - Runtime: Papermorph `engine/` at `d4b436b8`, unmodified, in a scratch book; Playwright 1.66.1,
@@ -2533,3 +2533,5 @@ changed. Decision 0061 stays provisional until approval. Evidence:
   cache identity on inputs only, because 2 pixels of a MathJax glyph edge vary by at most 4/255
   in raw captures (absorbed by 4:2:0 encoding here); a beat lasts `pre + dur + 0.6 s` hold.
 - Not established: macOS/Linux containment and timing, ManimGX comparison, WebView2 itself.
+- Owner approved the Papermorph runtime on 2026-12-22 (Decision 0061 updated); the macOS and
+  ManimGX measurements became H2 task 1.2. H1 may now start under its own gate.

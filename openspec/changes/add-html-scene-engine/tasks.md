@@ -6,6 +6,7 @@ proposal.md and OPENSPEC_HTML.md. Planning completion is not implementation evid
 ## 1. Prerequisite evidence
 
 - [ ] 1.1 Verify H0's eight gates, exact runtime/browser revisions, platform containment evidence and approved runtime decision are recorded in `evals/spikes/papermorph-engine/` and the ledger; stop implementation if missing and verify H1 is integrated.
+- [ ] 1.2 Complete the measurements H0 left open (owner approval 2026-12-22): run the H0 harness's containment, determinism and exercise checks on macOS, and time both corpus scenes against ManimGX at preview and final; record results beside the Windows evidence and revise the design if containment fails.
 
 ## 2. Schemas
 
