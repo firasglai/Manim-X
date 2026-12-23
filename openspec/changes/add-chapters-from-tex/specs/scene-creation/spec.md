@@ -19,7 +19,8 @@ application command SHALL accept one.
 
 - **WHEN** the user reaches any scene-creation surface
 - **THEN** no template catalog, template picker or create-from-template action is presented, and
-  the only offered input is the scene title
+  the scene title is the only required input; an optional initial Manim/HTML choice is offered,
+  falling back to the visible project default when omitted
 
 #### Scenario: A caller supplies a template identifier
 

@@ -4,7 +4,7 @@
 
 AI models write HTML, SVG and JavaScript more reliably than Manim code, and a browser can report where every element is. The owner wants explanatory videos made with either Manim or HTML in the same project, chosen by the teacher. This change makes an HTML scene render to MP4 through the same queue, cache and export as a Manim scene.
 
-Programme step **H2** of `OPENSPEC_HTML.md`, implementing [Decision 0061](../../../docs/decisions/0061-html-scene-engine.md). Implementation is blocked by H0's eight measured gates and H1's integrated binding/cache contract. Its behavior can be specified now; the runtime remains provisional. Unblocks H3, H4, H5 and H7. Also absorbs the initial engine picker deferred as J2 in `OPENSPEC_MANIMGX.md`.
+Programme step **H2** of `OPENSPEC_HTML.md`, implementing [Decision 0061](../../../docs/decisions/0061-html-scene-engine.md). Windows H0 gates 1–6 pass and gates 7–8 are measured; the owner approved Papermorph `engine/` at `d4b436b8` on 2026-12-22. H1's integrated binding/cache contract remains a prerequisite; macOS containment and the ManimGX comparison remain task 1.2. Unblocks H3, H4, H5 and H7. Also absorbs the initial engine picker deferred as J2 in `OPENSPEC_MANIMGX.md`.
 
 ## What Changes
 
@@ -40,5 +40,5 @@ Programme step **H2** of `OPENSPEC_HTML.md`, implementing [Decision 0061](../../
 - Schemas: `project.schema.json`, scene schemas, `runtime-status.schema.json`, `dependency-report.schema.json`, `scene-code-findings.schema.json`.
 - Frontend: engine picker in project settings and scene settings, Chromium row in setup and Settings readiness.
 - Docs: `docs/architecture.md`, `docs/likec4/` (new render process), ledger.
-- Dependencies: Python Playwright and a Chromium build (or system Edge, per H0 gate 7).
+- Dependencies: Python Playwright and the pinned Chromium headless shell; system Edge is not a supported MP4 renderer per H0 gate 7.
 - Deferred: Manim-generated components embedded in HTML, direct element dragging/resizing and mobile-client implementation. No H0 experiment or application implementation is performed by this planning delivery.

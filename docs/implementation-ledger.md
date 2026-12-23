@@ -2535,3 +2535,35 @@ changed. Decision 0061 records the approval. Evidence:
 - Not established: macOS/Linux containment and timing, ManimGX comparison, WebView2 itself.
 - Owner approved the Papermorph runtime on 2026-12-22 (Decision 0061 updated); the macOS and
   ManimGX measurements became H2 task 1.2. H1 may now start under its own gate.
+
+## 2026-12-23 - PR 9 selected review corrections
+
+Status: **Selected feedback addressed; tooling automatically and natively verified.**
+Scope: PRD sections 1.1/23, FR-030..039/093/108..118/126, RE-01..13, SEQ-10,
+NFR-07..10; Decisions 0046/0060/0061/0067. No Programme H application implementation
+or new PRD divergence.
+
+- Reconciled current programme/PRD/design/decision-index status with the recorded Windows
+  H0 results and owner approval; macOS containment and the ManimGX comparison remain
+  H2 task 1.2. Earlier pre-spike ledger entries remain chronological history, not current gates.
+  The pinned Chromium headless shell is the sole supported HTML MP4 renderer, not system Edge.
+- Corrected Decision 0060's Codex-default reference to 0046, H8's decision references to
+  0024/0067 and offset tests to zero/positive under SEQ-10. Clarified optional initial
+  scene-engine choice with the visible project default and updated PRD freshness metadata.
+- Scoped Manim output-validation/failure scenarios explicitly to Manim and specified HTML
+  output validation as `UNKNOWN_ERROR` at stage `html-output-validation`, retaining prior media.
+- H0 process evidence now uses the launched browser's CDP-reported PID and Windows descendant
+  tree; failed/timed-out queries and missing command lines cannot count as clean evidence.
+  Pixel comparison streams paired frames with bounded live RGB arrays, honors a zero cap,
+  rejects out-of-range beats and closes contexts without replacing reports on failure.
+- Verification: `python -m pytest evals/spikes/papermorph-engine/test_h0_tools.py -q`:
+  **29 passed**; opt-in Windows browser run with `EVS_H0_LIVE_TESTS=1` and
+  `EVS_H0_BROWSER_CHANNEL=msedge`: **30 passed**, including a simultaneous unrelated
+  `--no-sandbox` browser, real 1080p paired captures, zero-frame capture and invalid-beat
+  cleanup. Used an isolated temporary Python 3.11 environment with Playwright 1.66.1;
+  Edge was used only for tooling diagnostics, not MP4 acceptance.
+- Strict OpenSpec validation passed for `add-html-scene-engine`,
+  `add-chapters-from-tex` and `add-recording-driven-generation`. `git diff --check` passed.
+  Historical H0 reports were not regenerated; macOS/ManimGX and full application
+  acceptance remain outside this review correction. Pre-existing unrelated edits were
+  preserved; no commits, push or host review-state changes.

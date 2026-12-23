@@ -6,7 +6,9 @@ See proposal.md and the delta specs. The current host selects one verified Manim
 `engine_selection.py` mirrors that selection, and `rendering/engine.py` expects MP4.
 Scene kind is a new axis, not another value of the existing machine selection.
 PRD: FR-030..039, FR-127/128, RE-01..13, EX-01..08, Decision 0061.
-Integrate H1 before H2. H0 has not measured the proposed runtime.
+Integrate H1 before H2. Windows H0 gates 1–6 pass and gates 7–8 are measured; the owner
+approved Papermorph `engine/` at `d4b436b8` on 2026-12-22. macOS containment and the
+ManimGX comparison remain in task 1.2.
 
 ## Goals / Non-Goals
 
@@ -21,10 +23,10 @@ manipulation, embedded Manim components, or a full sandbox for hostile public us
    IDs and canonical source paths; React supplies initial enum choices and bounded IDs.
    Reject any later engine mutation, including in model output and restore/follow-up paths.
    Keep ManimGX/CE selection separate. Alternative rejected: one three-engine global enum.
-2. Bundle a pinned Papermorph runtime, its license, bundled dependencies and local patches
-   after H0. Record exact commit, file hashes, parser/browser/Playwright pins and the adapter
-   identity. If H0 rejects it, finish a separate measured fallback decision and revise
-   runtime-dependent design/tasks before implementation; do not swap runtime silently.
+2. Bundle the H0-approved Papermorph runtime at `d4b436b8`, its license, bundled dependencies
+   and local patches. Record exact commit, file hashes, parser/browser/Playwright pins and
+   the adapter identity. If remaining platform measurements fail, record a measured decision
+   and revise the affected design/tasks; do not swap runtime silently.
 3. Launch one isolated Python render worker from the FIFO job; that worker owns Playwright,
    Chromium descendants and FFmpeg. Never launch or evaluate a generated page in the
    persistent agent. Use a fresh temporary browser profile, explicit Chromium sandboxing,
@@ -49,9 +51,9 @@ manipulation, embedded Manim components, or a full sandbox for hostile public us
    UNKNOWN_ERROR plus an HTML-specific stage and bounded diagnostic. H2's timing adapter and
    resource identity join the H1-complete cache key. Use the existing scaled deadlines unless
    measured H0 performance requires a separately documented PRD decision.
-7. Readiness verifies the exact bundled browser and adapter, not whichever Edge is installed.
-   H0 can justify a separately pinned supported Edge configuration, but the shipping default
-   is a managed Chromium build. Provision only through an explicit existing setup/repair
+7. Readiness verifies the pinned Chromium headless shell and adapter. System Edge is not a
+   supported MP4 renderer: H0 found it slow and non-deterministic.
+   Provision only through an explicit existing setup/repair
    action; scene rendering does not silently download packages or browsers.
 
 ## Risks / Trade-offs

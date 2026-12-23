@@ -4,7 +4,7 @@
 
 **Document status:** Living canonical MVP specification
 **Implementation tracking:** See [`implementation-ledger.md`](implementation-ledger.md) for verified status, remaining acceptance work and deferred scope.
-**Last reconciled with the repository:** 2026-10-20
+**Last reconciled with the repository:** 2026-12-23
 **Platform:** Desktop application
 **Desktop framework:** Tauri v2
 **Frontend:** React and TypeScript
@@ -40,7 +40,7 @@ The initial application will be built for one known client and will run entirely
 The product is widening from Manim-only videos to three base abilities in one project, specified in [`OPENSPEC_HTML.md`](../OPENSPEC_HTML.md):
 
 1. **Videos with Manim**, as today.
-2. **Videos with HTML.** Each new scene chooses `manim` or `html` once; its engine cannot later be switched. A lesson can mix independently chosen scene engines. HTML scenes render to MP4 in isolated, network-disabled Chromium; the proposed pinned Papermorph runtime remains provisional until H0. Their MP4s join the existing export ([Decision 0061](decisions/0061-html-scene-engine.md)).
+2. **Videos with HTML.** Each new scene chooses `manim` or `html` once; its engine cannot later be switched. A lesson can mix independently chosen scene engines. HTML scenes render to MP4 in isolated, network-disabled Chromium; the owner approved Papermorph `engine/` at `d4b436b8` with a pinned Chromium headless shell after Windows H0 on 2026-12-22 (gates 1–6 pass, 7–8 measured; system Edge rejected for MP4). macOS containment and a ManimGX comparison remain H2 task 1.2. Their MP4s join the existing export ([Decision 0061](decisions/0061-html-scene-engine.md)).
 3. **Interactive HTML exercises.** Exercises are interactive HTML only, never MP4, previewed in a sandboxed frame and exported as a static folder. Lesson videos never contain questions ([Decision 0062](decisions/0062-interactive-html-exercises.md)).
 
 One project style charter governs every engine and every exercise ([Decision 0063](decisions/0063-one-project-style-for-every-engine.md)). After these abilities work, the project is organised as chapters (one imported `.tex` each), lessons (one `\section` each, exported as one video) and exercises placed freely within a chapter (programme step H6).
@@ -1973,7 +1973,7 @@ The archived OpenSpec changes `add-manimgx-runtime-environment` (A1) and `add-ma
 
 ### Programme H: HTML scenes, interactive exercises and chapters — specified; not implemented
 
-Working plan: [`OPENSPEC_HTML.md`](../OPENSPEC_HTML.md). Decisions 0061–0067. Ladder: H0 Papermorph engine spike (no OpenSpec change), H1 engine-neutral project style, H2 HTML scene render engine, H3 HTML scene composition, H4 advisory layout measurement and selected-element AI edits, H5 interactive HTML exercises, H6 reviewed chapters/lessons/exercises from `.tex`, H7 proportionally fit authored scene timing to its Sequence slot, H8 generate scenes from locally extracted approved script/timings (Decision 0067 extends FR-118/NFR-07 only for H8). H1 integrates before H2; H0 remains an unmeasured implementation gate. Voice-overs retain the video-first path; generated voices remain a later study.
+Working plan: [`OPENSPEC_HTML.md`](../OPENSPEC_HTML.md). Decisions 0061–0067. Ladder: H0 Papermorph engine spike (no OpenSpec change), H1 engine-neutral project style, H2 HTML scene render engine, H3 HTML scene composition, H4 advisory layout measurement and selected-element AI edits, H5 interactive HTML exercises, H6 reviewed chapters/lessons/exercises from `.tex`, H7 proportionally fit authored scene timing to its Sequence slot, H8 generate scenes from locally extracted approved script/timings (Decision 0067 extends FR-118/NFR-07 only for H8). H1 integrates before H2. Windows H0 is recorded and the runtime is owner-approved; macOS containment and the ManimGX comparison remain H2 task 1.2. Voice-overs retain the video-first path; generated voices remain a later study.
 
 Success criterion: in one project, a teacher generates a lesson whose scenes mix Manim and HTML, exports it as one MP4 with a consistent look, and generates, previews and exports an interactive exercise that grades answers offline, without any generated JavaScript running outside the isolated render process or sandboxed preview.
 

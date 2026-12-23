@@ -29,7 +29,7 @@ None among existing OpenSpec capabilities; FR-118 is amended through a decision 
 
 ## Impact
 
-- PRD: FR-108 to FR-118 (FR-118 amended), FR-070 to FR-081, NFR-07, NFR-10; Decision 0024. New decision record required.
+- PRD: FR-108 to FR-118 (FR-118 amended), FR-070 to FR-081, NFR-07, NFR-10; Decisions 0024 and 0067.
 - Python: transcription subprocess runner, word-timings artifact, planning and composer inputs.
 - Rust: transcription job command (IDs only), artifact storage, readiness for the local speech model.
 - Schemas: `word-timings.schema.json`, script/source references in `source-pack.schema.json`, `scene-task.schema.json`, `scene-spec.schema.json` and planning/execution contracts; optional speech readiness on `runtime-status.schema.json`.

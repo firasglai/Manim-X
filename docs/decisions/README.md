@@ -59,7 +59,7 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 
 ## Specified, not yet implemented
 
-- [0061: HTML as a second scene engine, on a vendored Papermorph runtime](0061-html-scene-engine.md) — programme `OPENSPEC_HTML.md` (H2, H3); runtime choice provisional until the H0 spike.
+- [0061: HTML as a second scene engine, on a vendored Papermorph runtime](0061-html-scene-engine.md) — programme `OPENSPEC_HTML.md` (H2, H3); Papermorph `d4b436b8` and pinned Chromium headless shell approved after Windows H0 on 2026-12-22; macOS containment and ManimGX comparison remain H2 task 1.2.
 - [0062: Interactive HTML exercises as a second kind of output](0062-interactive-html-exercises.md) — programme `OPENSPEC_HTML.md` (H5, H6).
 - [0063: One project style for every engine and every exercise](0063-one-project-style-for-every-engine.md) — programme `OPENSPEC_HTML.md` (H1).
 

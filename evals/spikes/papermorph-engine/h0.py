@@ -66,14 +66,37 @@ class Contained:
         await self.browser.close()
 
 
-def chromium_processes():
-    """Command lines of running Chromium processes (Windows), to show the sandbox flags actually used."""
+async def chromium_processes(browser):
+    """Command lines for this browser's Windows process tree; failed queries are not evidence."""
     if os.name != 'nt':
         return []
-    ps = ("Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'chrome|msedge|headless' } | "
-          "Select-Object -ExpandProperty CommandLine")
-    out = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, text=True).stdout
-    return [line for line in out.splitlines() if line.strip()]
+    cdp = await browser.new_browser_cdp_session()
+    try:
+        info = await cdp.send('SystemInfo.getProcessInfo')
+    finally:
+        await cdp.detach()
+    roots = [p['id'] for p in info['processInfo'] if p['type'] == 'browser']
+    if len(roots) != 1:
+        raise RuntimeError('Cannot identify the launched browser process for sandbox evidence')
+    ps = ("$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process | "
+          "Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress")
+    result = subprocess.run(['powershell', '-NoProfile', '-Command', ps],
+                            capture_output=True, text=True, check=True, timeout=30)
+    records = json.loads(result.stdout)
+    if isinstance(records, dict):
+        records = [records]
+    if not isinstance(records, list) or not any(p['ProcessId'] == roots[0] for p in records):
+        raise RuntimeError('Launched browser is missing from the process query')
+    owned = set(roots)
+    while True:
+        children = {p['ProcessId'] for p in records if p['ParentProcessId'] in owned}
+        if children <= owned:
+            break
+        owned.update(children)
+    commands = [p['CommandLine'] for p in records if p['ProcessId'] in owned]
+    if not all(isinstance(c, str) and c.strip() for c in commands):
+        raise RuntimeError('Browser process command lines are unavailable for sandbox evidence')
+    return commands
 
 
 async def open_beat(page, url, i):
@@ -273,7 +296,7 @@ async def main(a):
     async with async_playwright() as p:
         async with Contained(p, [book], a.channel) as box:
             report['browser_version'] = box.browser.version
-            procs = chromium_processes()
+            procs = await chromium_processes(box.browser)
             report['sandbox'] = {'any_no_sandbox_flag': any('--no-sandbox' in c for c in procs), 'process_count': len(procs),
                                  'renderer_flags': sorted({f for c in procs if '--type=renderer' in c
                                                            for f in c.split() if f.startswith('--') and 'sandbox' in f})}

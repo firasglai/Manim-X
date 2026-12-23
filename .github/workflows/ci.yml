@@ -126,10 +126,13 @@ jobs:
         shell: bash
         run: |
           # Match release setup, including the exact hosted-image link conflict.
-          if [[ -L /usr/local/bin/idle3.15 && "$(readlink /usr/local/bin/idle3.15)" == /Library/Frameworks/Python.framework/Versions/3.15/bin/idle3.15 ]]; then
-            echo "Removing the conflicting hosted-runner IDLE symlink"
-            unlink /usr/local/bin/idle3.15
-          fi
+          # readlink may be relative, so match any link into the framework.
+          for link in /usr/local/bin/*; do
+            if [[ -L "$link" && "$(readlink "$link")" == *Library/Frameworks/Python.framework/* ]]; then
+              echo "Removing hosted-runner framework Python link: $link"
+              unlink "$link"
+            fi
+          done
           brew install --overwrite cairo pkg-config ffmpeg
           pkg-config --modversion cairo
           ffmpeg -version

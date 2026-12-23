@@ -23,7 +23,7 @@ Manim stays stronger for term-by-term equation morphing and 3D maths, and it is 
 - **Same isolation as Manim.** The Chromium subprocess has network disabled, reads only its job directory and the vendored runtime, gets the RE-06 filtered environment, and obeys RE-03 to RE-05 and RE-09. Generated JavaScript never runs in the persistent agent or in the app's main webview.
 - **A JavaScript static gate** parses scene code before render and rejects network, dynamic-code and storage APIs. It is the HTML counterpart of RE-07 and RE-12.
 - **Cache identity** includes code, mode/preset, immutable scene kind, verified runtime/browser identity, runtime bytes, capture/clock versions, frozen style binding and approved resource content. A later failure never overwrites the last successful preview.
-- **HyperFrames is a candidate fallback to measure**, used only after H0 rejects Papermorph and a separate measured runtime decision revises the dependent plan. Neither runtime is verified here.
+- **HyperFrames was the H0 fallback candidate.** Windows H0 passed with Papermorph and the owner approved it, so no fallback is needed. A later platform failure requires a measured decision and an explicit revision of the affected plan.
 - **Components remain separate from this iteration.** Embedding Manim-generated objects/animations within HTML is deferred. Complete scenes can still mix engines in a lesson.
 
 ## Alternatives rejected
@@ -35,7 +35,7 @@ Manim stays stronger for term-by-term equation morphing and 3D maths, and it is 
 
 ## Consequences
 
-- Chromium becomes a render-time dependency, with a readiness check beside Python, Manim and FFmpeg. Its size and whether system Edge can replace it are H0 gate 7.
+- The pinned Chromium headless shell becomes a render-time dependency, with a readiness check beside Python, Manim and FFmpeg. H0 gate 7 measured 323.5 MiB on disk and rejected system Edge for MP4 because it was slow and non-deterministic.
 - The scene data model, scene schemas, composer and static gate each gain an engine branch.
 - `docs/architecture.md` and the LikeC4 model gain a second render process when H2 lands.
 - Principle 5.2 ("every scene is represented by editable Manim Python code") is amended at archive to "editable Manim Python or HTML scene code".

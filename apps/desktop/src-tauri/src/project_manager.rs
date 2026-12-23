@@ -2433,7 +2433,9 @@ impl ProjectManager {
             .as_str()
             .ok_or("Scene task run ID is missing.")?;
         if checkpoint_task_id != task_id {
-            return Err("Staged scene-task checkpoint does not belong to the completed job.".into());
+            return Err(
+                "Staged scene-task checkpoint does not belong to the completed job.".into(),
+            );
         }
         let checkpoint_name = checkpoint["checkpoint"]
             .as_str()
@@ -3492,12 +3494,7 @@ impl ProjectManager {
         Ok(params)
     }
 
-    fn read_task_job_file(
-        &self,
-        task_id: &str,
-        job_id: &str,
-        name: &str,
-    ) -> Result<Value, String> {
+    fn read_task_job_file(&self, task_id: &str, job_id: &str, name: &str) -> Result<Value, String> {
         self.read_job_file_for_task(task_id, job_id, name)
     }
 
@@ -3525,13 +3522,9 @@ impl ProjectManager {
         name: &str,
     ) -> Result<Value, String> {
         let path = self.task_job_file_path(task_id, job_id, name)?;
-        let value: Value = serde_json::from_str(
-            &fs::read_to_string(&path).map_err(|error| {
-                format!(
-                    "Staged planning output `{name}` was not found for this scene chat ({error})."
-                )
-            })?,
-        )
+        let value: Value = serde_json::from_str(&fs::read_to_string(&path).map_err(|error| {
+            format!("Staged planning output `{name}` was not found for this scene chat ({error}).")
+        })?)
         .map_err(io_error)?;
         if value["taskId"].as_str().is_some_and(|id| id != task_id)
             || value["runId"].as_str().is_some_and(|id| id != task_id)
@@ -7404,7 +7397,9 @@ mod tests {
             }),
         )
         .unwrap();
-        let committed = manager.commit_scene_code_proposal(&task_id, job_id).unwrap();
+        let committed = manager
+            .commit_scene_code_proposal(&task_id, job_id)
+            .unwrap();
         assert_eq!(committed["repairAttempts"], 1);
         assert!(committed["pendingRepairAttempt"].is_null());
     }

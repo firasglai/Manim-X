@@ -26,8 +26,8 @@ change here is archived.
 |---|---|
 | Goal | Make explanatory videos with **Manim or HTML**, and make **interactive HTML exercises**, in the same project |
 | Manim | **Kept.** ManimGX stays the Manim engine (Decision 0053). Manim is chosen per scene where it is stronger: equation morphing, 3D maths |
-| HTML scene engine | A pinned, vendored copy of the **Papermorph engine** (`engine/`, MIT; MathJax Apache 2.0). Provisional until H0 |
-| Fallback HTML engine | HyperFrames (Apache 2.0), only if H0 shows the Papermorph engine cannot carry the content |
+| HTML scene engine | A pinned, vendored copy of the **Papermorph engine** (`engine/` at `d4b436b8`, MIT; MathJax Apache 2.0). Owner-approved after Windows H0 on 2026-12-22; pinned Chromium headless shell for MP4 |
+| Fallback HTML engine | HyperFrames (Apache 2.0) was the H0 fallback candidate; not needed after Windows H0 |
 | Not chosen | Remotion (source-available licence, paid above three people, React build step) |
 | Engine choice | **Choose Manim or HTML once when creating each scene.** The saved kind cannot switch or regenerate into the other engine. New scenes in the same lesson can choose differently; a project default affects later scenes only. The planner can inform an initial choice, never change a saved one. Manim means the verified ManimGX path; CE remains the explicit machine fallback under Decision 0053. Owner clarification 2026-12-22 supersedes the earlier switching proposal; absorbs deferred J2 |
 | HTML video output | MP4, rendered by **seeking** each frame in an isolated headless Chromium process, then the existing normalize-and-concatenate export |
@@ -61,7 +61,7 @@ HyperFrames would need a second runtime for exercises, and two runtimes drift ap
 
 ## 2. Facts
 
-### 2.1 Read from Papermorph, not yet measured here
+### 2.1 Source facts from Papermorph (H0 measurements in §2.2)
 
 Source: `github.com/DozenTwelve/Papermorph`, `main`, read 2026-12-21.
 
@@ -71,7 +71,8 @@ Source: `github.com/DozenTwelve/Papermorph`, `main`, read 2026-12-21.
 - The stage is SVG, `viewBox 0 0 1600 900` (900 × 1600 portrait). Animated elements carry a state
   object (`x y s r o d`, `a_<attr>`, `c_<attr>`) written to the DOM by `render()`.
 - Timing is **beats**: each beat pairs a narration clip with timed actions; `m('word', dt)` keys an
-  action to a word mark. Holds and lengths exist; behaviour without narration is **not confirmed**.
+  action to a word mark. H0 confirmed silent fixed-duration beats using `{ dur }`, including the
+  engine's 0.6 s end hold.
 - `scripts/export.py`: "the engine draws every frame as a pure function of the beat time, so frames
   are rendered by seeking, not by recording playback: the video is exact and the same on every
   run." Question beats are left out of the video, which then ends on a card pointing to the
@@ -81,7 +82,12 @@ Source: `github.com/DozenTwelve/Papermorph`, `main`, read 2026-12-21.
 - Licence: MIT for the code; bundled MathJax under Apache 2.0; site pictures keep their own
   licences (not vendored).
 
-### 2.2 Not yet measured — H0 must establish these
+### 2.2 H0 gates — Windows measured 2026-12-22
+
+Gates 1–6 pass on Windows and gates 7–8 are measured. The owner approved Papermorph
+`engine/` at `d4b436b8` with the pinned Chromium headless shell; Edge was rejected for MP4.
+The table records the spike's gate criteria, not pending Windows work. macOS containment
+and the ManimGX comparison remain H2 task 1.2.
 
 | # | Gate | Why it matters |
 |---|---|---|
@@ -221,10 +227,10 @@ model. Generated voices are a later, separate study.
 
 ### H0 — Papermorph engine spike (no OpenSpec change)
 
-Throwaway. Its job is to confirm or kill the engine choice cheaply, against the gates in §2.2.
-Evidence in `evals/spikes/papermorph-engine/`. If gates 1–4 fail and cannot be fixed with a small
-local patch, repeat the spike with HyperFrames and revise the runtime-dependent design before
-H2 is implemented. The current behavioral specs do not claim either engine has passed.
+Completed on Windows on 2026-12-22 against §2.2: gates 1–6 pass, gates 7–8 are measured,
+and the owner approved Papermorph without the HyperFrames fallback. Evidence is in
+`evals/spikes/papermorph-engine/`. macOS containment and the ManimGX comparison remain
+H2 task 1.2; application integration and its acceptance checks remain unimplemented.
 
 ### H1 — One project style for every engine
 
@@ -371,7 +377,7 @@ so all H1–H8 implementation tasks remain unchecked in this specification deliv
 |---|---|
 | The Papermorph engine is a small project with one maintainer | Vendored and pinned; never fetched at runtime; HyperFrames fallback measured in H0 if needed |
 | AI-written JavaScript is a wider attack surface than AST-checked Python | Network-disabled isolated Chromium, sandboxed iframe with strict CSP, JS static gate, no Tauri IPC from generated code |
-| Chromium adds installer or first-run size | H0 gate 7 measures it; system Edge evaluated as an alternative |
+| Chromium adds installer or first-run size | H0 gate 7 measured 323.5 MiB for the pinned headless shell; system Edge was rejected for MP4 |
 | Two engines drift in look | H1 makes one style charter the only source, with generated bindings |
 | Beats assume narration | H0 gate 1; if it fails, H2 adds fixed-duration beats to the vendored copy and records the patch |
 | Scope creep into narration, SCORM or learner tracking | Out of scope until a decision record adds them (§10) |
@@ -427,7 +433,8 @@ Answered by the owner, 2026-12-21:
 ## 11. Specification review map
 
 Each proposal lists its complete capability delta set; the links below open the main new
-behavior contract, design and future implementation checklist. H0 evidence remains pending.
+behavior contract, design and future implementation checklist. Windows H0 evidence is recorded;
+macOS containment and the ManimGX comparison remain H2 task 1.2.
 
 | Step | Main behavior contract | Design | Tasks |
 |---|---|---|---|

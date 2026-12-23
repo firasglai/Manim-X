@@ -51,10 +51,17 @@ Rendering SHALL remain local and SHALL NOT transmit project content.
 
 #### Scenario: Successful process exit produces no valid expected video
 
-- **WHEN** the child exits 0 but the expected MP4 is missing, empty, invalid or escapes the
+- **WHEN** the Manim child exits 0 but the expected MP4 is missing, empty, invalid or escapes the
   canonical job directory
 - **THEN** the job fails with `MANIM_RUNTIME_ERROR`, retains output-validation evidence and
   does not install another file or overwrite the previous successful output
+
+#### Scenario: Successful HTML process exit produces no valid expected video
+
+- **WHEN** the HTML worker exits 0 but the expected MP4 is missing, empty, invalid or escapes
+  the canonical job directory
+- **THEN** the job fails with `UNKNOWN_ERROR` at stage `html-output-validation`, retains
+  output-validation evidence and does not install another file or overwrite the previous successful output
 
 #### Scenario: Scene source contains a banned construct
 
@@ -112,12 +119,12 @@ possible and prevent partial outputs from becoming success.
 
 #### Scenario: An unrecognized engine failure occurs
 
-- **WHEN** a child fails with diagnostics that match no measured category-specific cause
+- **WHEN** a Manim child fails with diagnostics that match no measured category-specific cause
 - **THEN** the application reports `MANIM_RUNTIME_ERROR` for a known engine execution failure
   or `UNKNOWN_ERROR` when even the failure source is unknown, retains bounded evidence and
   remains available for the next request
 
-HTML capture/JavaScript failures SHALL retain the existing vocabulary: a known browser execution failure uses UNKNOWN_ERROR with an HTML/browser stage and original diagnostic, a missing runtime uses MISSING_DEPENDENCY, and a failed encode uses FFMPEG_ERROR. Manim failure mappings and duration-scaled deadlines SHALL remain unchanged.
+HTML capture/JavaScript failures SHALL retain the existing vocabulary: a known browser execution failure uses UNKNOWN_ERROR with an HTML/browser stage and original diagnostic, a missing runtime uses MISSING_DEPENDENCY, and a failed encode uses FFMPEG_ERROR. An invalid or missing expected MP4 after an HTML worker exits 0 SHALL use UNKNOWN_ERROR at stage `html-output-validation`, without inventing a Manim or encoder cause. Manim failure mappings and duration-scaled deadlines SHALL remain unchanged.
 
 #### Scenario: HTML code fails during frame capture
 - **WHEN** an isolated browser reports a JavaScript or capture failure

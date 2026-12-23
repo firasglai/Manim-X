@@ -11,7 +11,7 @@ proposal.md and OPENSPEC_HTML.md. Planning completion is not implementation evid
 ## 2. Python agent
 
 - [ ] 2.1 Provision a pinned optional local speech model/tool through explicit setup and run transcription in an isolated offline worker; verify missing model, no lazy downloads/audio upload, cancellation/deadlines and immutable output provenance.
-- [ ] 2.2 Map approved words to scene-local slots using soundtrack offset and permanent scope; verify positive/negative offsets, boundary words, silence/gaps, slot/order edits and unchanged-audio transcript reuse. Document the exact time conversion.
+- [ ] 2.2 Map approved words to scene-local slots using soundtrack offset and permanent scope; verify zero/positive offsets, boundary words, silence/gaps, slot/order edits and unchanged-audio transcript reuse. Document the exact time conversion.
 - [ ] 2.3 Add reviewed script context to per-scene planning/composition with the existing selected AI adapter and gates; verify only approved bounded text/times are transmitted, no raw audio/paths and stale mappings fail before generation/acceptance.
 - [ ] 2.4 Record action/word anchors from HTML runtime registration and isolated Manim timing instrumentation; verify one-frame agreement/duration, incomplete coverage, H7 invalidation and two automatic attempts without lifetime chat limits.
 
