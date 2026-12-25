@@ -11,7 +11,7 @@ proposal.md and OPENSPEC_HTML.md. Planning completion is not implementation evid
 ## 2. Python agent
 
 - [ ] 2.1 Extract approved exercise blocks without TeX execution and add the exercise composer/charter; verify Unicode/math/line provenance, unknown-block limitations and teacher content/answer approval before HTML generation.
-- [ ] 2.2 Implement bounded deterministic grading for declared numeric/rational/algebraic rules; verify correct/equivalent/incorrect answers, domain exclusions, tolerance/units, executable input rejection and compute limits.
+- [ ] 2.2 Implement bounded deterministic grading for choice IDs and declared numeric/rational/algebraic rules. Verify accepted and rejected choice IDs, correct/equivalent/incorrect math answers, domain exclusions, tolerance/units, executable input rejection and compute limits.
 - [ ] 2.3 Adapt the vendored runtime to ephemeral learner state and apply the mandatory JS policy; verify no progress storage reads/writes, feedback resets on reload and forbidden network/storage/native requests fail. Document the adaptation.
 
 ## 3. Rust host
@@ -21,7 +21,7 @@ proposal.md and OPENSPEC_HTML.md. Planning completion is not implementation evid
 
 ## 4. Frontend
 
-- [ ] 4.1 Add teacher exercise list/content/answer review and isolated interactive preview; verify question approval gates, correct/incorrect feedback, reload reset and no exercise appears on a lesson's video track.
+- [ ] 4.1 Add teacher exercise list/content/answer review and interactive preview in an iframe with `sandbox="allow-scripts"` and a strict application-owned CSP. Verify the frame has an opaque origin, the CSP blocks unapproved resources, and the frame cannot access the network or Tauri IPC. Verify question approval gates, correct/incorrect feedback, reload reset and exclusion from the lesson's video track.
 
 ## 5. Docs and integration evidence
 

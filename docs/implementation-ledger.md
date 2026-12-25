@@ -2567,3 +2567,21 @@ or new PRD divergence.
   Historical H0 reports were not regenerated; macOS/ManimGX and full application
   acceptance remain outside this review correction. Pre-existing unrelated edits were
   preserved; no commits, push or host review-state changes.
+
+## 2026-12-26 - PR 9 Programme H specification review
+
+Nine selected findings are addressed in the planning artifacts. Implementation tasks
+remain open. Scope covers PRD section 1.1, FR-001 through FR-025, FR-030 through FR-039,
+FR-060 through FR-081, FR-085/086/097/107, FR-108 through FR-125, FR-127/128, RE-01 through RE-13,
+LTX-01 through LTX-15, RAG-07, SEQ-10 and NFR-07 through NFR-10 under Decisions 0061/0062/0064/0065/0067.
+
+- H2 limits scene-engine selection to creation and displays the saved engine as read-only.
+- H4 requires approved semantic mappings for object-specific evidence and selection. HTML without
+  a registry reports incomplete coverage and remains renderable.
+- H5 prioritizes approved extracted exercise blocks, covers choice-ID grading and checks the
+  preview iframe sandbox, CSP, network and Tauri IPC isolation.
+- H6 traces reviewed source updates to RAG-07, NFR-08 through NFR-10 and Decision 0065.
+- H8 checks offset-adjusted anchors and duration at render and final export frame rates. Timing
+  maps use the owning scope before and after H6 and retain the zero/positive soundtrack offset checks.
+- Strict OpenSpec validation passed for all five affected changes. `git diff --check` passed.
+  These checks cover documentation. Runtime and native acceptance remain open.

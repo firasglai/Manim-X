@@ -30,7 +30,7 @@ Programme step **H6** of `OPENSPEC_HTML.md`. Blocked by H3 (engine-aware scene g
 
 ## Impact
 
-- PRD: sections 8, 9.2, 12, 13, 22.5; FR-001 to FR-025, FR-060 to FR-069, FR-108 to FR-125; LTX-01 to LTX-15; Decisions 0035, 0047, 0059. New decision record required.
+- PRD: sections 8, 9.2, 12, 13, 22.5; FR-001 to FR-025, FR-060 to FR-069, FR-108 to FR-125; LTX-01 to LTX-15; RAG-07; NFR-08 to NFR-10; Decisions 0035, 0047, 0059, 0065.
 - Schemas: `project.schema.json`, `chapter.schema.json`, `lesson.schema.json`, `chapter-plan.schema.json`, `chapter-import-diff.schema.json`, and chapter/lesson references in task/planning contracts.
 - Rust: `project_manager.rs`, `latex_source.rs` (one source per chapter), migration on open, sidebar tree commands (IDs only).
 - Python: section reader over the existing LaTeX extraction, chapter-scoped planning in `planning/sol.py`.

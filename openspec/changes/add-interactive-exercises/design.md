@@ -24,8 +24,9 @@ mobile-client implementation, video questions or executing Manim inside an exerc
 2. Define approved extraction of exercise/exercice/problem blocks as text-only, recording
    environment name, source checksum and line bounds. Unknown environments or ambiguous
    answer separation become teacher-review limitations, never guessed extraction coverage.
-   Generated questions use only approved scenes/plan. Build an exercise-specific charter
-   and approval flow rather than requiring the H3 scene composer.
+   Use approved extracted exercise blocks when available. Otherwise, generate questions only
+   from the approved plan/scenes. Build an exercise-specific charter and approval flow
+   independent of the H3 scene composer.
 3. First grading surface: choice IDs, numeric/rational answers with explicit units/tolerance,
    and bounded polynomial/rational algebraic expressions over declared variables/domains.
    Parse to a restricted representation and compare normalized mathematical values/forms,

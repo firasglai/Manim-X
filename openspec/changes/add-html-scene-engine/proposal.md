@@ -38,7 +38,7 @@ Programme step **H2** of `OPENSPEC_HTML.md`, implementing [Decision 0061](../../
 - Python: `rendering/engine.py`, `engine_selection.py`, `jobs.py`, `static_gate.py`, `dependency_check.py`, `render_cli.py`, new `rendering/chromium.py`, new `renderer/html_runtime/`.
 - Rust: `python_runtime.rs` (Chromium provisioning), `project_manager.rs` (scene engine field), `lib.rs` (engine picker commands, ID-only).
 - Schemas: `project.schema.json`, scene schemas, `runtime-status.schema.json`, `dependency-report.schema.json`, `scene-code-findings.schema.json`.
-- Frontend: engine picker in project settings and scene settings, Chromium row in setup and Settings readiness.
+- Frontend: project-default engine control in project settings, an engine picker only on new-scene creation, a read-only saved-engine display for existing scenes, and a Chromium row in setup and Settings readiness.
 - Docs: `docs/architecture.md`, `docs/likec4/` (new render process), ledger.
 - Dependencies: Python Playwright and the pinned Chromium headless shell; system Edge is not a supported MP4 renderer per H0 gate 7.
 - Deferred: Manim-generated components embedded in HTML, direct element dragging/resizing and mobile-client implementation. No H0 experiment or application implementation is performed by this planning delivery.

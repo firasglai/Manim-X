@@ -20,12 +20,18 @@ Planning and composition SHALL receive the scene's approved script excerpt, word
 
 ### Requirement: Word anchors and duration have measurable timing evidence
 
-Each keyed visual action SHALL identify an approved word ID and any explicit relative offset. Its declared/render-observed start SHALL agree with that approved time within one frame at the render's requested FPS; scene duration SHALL agree with the target slot within the same tolerance and be rechecked at final export FPS. This is agreement with reviewed word timestamps, not a guarantee of speech-recognition accuracy. Unmeasured action mapping SHALL be reported as incomplete, not verified synchrony. Eligible correction SHALL remain bounded to two automatic attempts per user request.
+Each keyed visual action SHALL identify an approved word ID and any explicit relative offset.
+Its declared and render-observed starts SHALL each be within one frame of the approved scene-local
+word time plus that offset (zero if omitted) at the render's requested FPS. The scene duration
+SHALL be within one frame of the target slot duration at that FPS. Final export SHALL recheck each
+keyed start and the scene duration using a one-frame tolerance at the final export FPS. Alignment
+is measured against the reviewed word timestamps. Unmeasured action mapping SHALL be reported as
+incomplete. Eligible correction SHALL remain bounded to two automatic attempts per user request.
 
 #### Scenario: A formula is anchored to a spoken word
-- **WHEN** its keyed reveal is rendered from a current approved mapping
-- **THEN** timing evidence identifies the action/word IDs and shows its start and scene duration within the specified frame tolerance
+- **WHEN** its keyed reveal is rendered from a current approved mapping with a nonzero relative offset and exported at a different FPS
+- **THEN** timing evidence identifies the action and word IDs and verifies the start against the offset-adjusted word time and the scene duration against the target slot duration at both frame rates
 
 #### Scenario: A timing target cannot be met
-- **WHEN** an anchor falls outside its slot, the rendered duration misses tolerance or the action timing cannot be measured
+- **WHEN** an anchor falls outside its slot, a keyed start or scene duration misses tolerance at either frame rate, or the action timing cannot be measured
 - **THEN** the result reports the specific failure or incomplete coverage, cannot claim verified alignment and preserves the previous accepted scene while allowing another teacher prompt

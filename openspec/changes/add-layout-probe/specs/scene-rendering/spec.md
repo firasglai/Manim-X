@@ -8,7 +8,13 @@ Layout findings available from ManimGX's render diagnostics SHALL be retained as
 post-render evidence with the job's logs, source locations and author object names when
 provided. A layout problem alone SHALL NOT turn a successful valid video into a failed
 render, block export or erase a retained preview. Normal rendering SHALL NOT require an
-additional inspection invocation. For Manim, no new layout-checker UI or repair loop is introduced. HTML scenes additionally expose versioned semantic layout measurements, overlays and selected-object follow-ups in a sandboxed live authoring preview. HTML visual findings remain advisory and do not disable Export. Teacher-requested correction runs retain the two-automatic-attempt bound and can be followed by later teacher prompts.
+additional inspection invocation. For Manim, no new layout-checker UI or repair loop is introduced.
+HTML scenes with an approved semantic-object registry SHALL expose versioned semantic layout
+measurements, overlays and selected-object follow-ups for mapped objects in a sandboxed live
+authoring preview. HTML scenes without that registry SHALL remain renderable and report incomplete
+layout coverage. HTML visual findings remain advisory and do not disable Export.
+Teacher-requested correction runs retain the two-automatic-attempt bound and can be followed by
+later teacher prompts.
 
 #### Scenario: A rendered scene contains a reported collision
 
@@ -31,4 +37,4 @@ additional inspection invocation. For Manim, no new layout-checker UI or repair 
 
 #### Scenario: HTML layout warnings remain after a correction
 - **WHEN** an accepted HTML scene has a valid video and unresolved visual findings
-- **THEN** the teacher can review those findings, submit another selected-object or ordinary follow-up, or export without treating the findings as a render failure
+- **THEN** the teacher can review those findings, submit another ordinary follow-up, or export without treating the findings as a render failure. Selected-object follow-ups are available for objects mapped in the approved registry.
