@@ -1,0 +1,429 @@
+{
+  "chapter": "ch01",
+  "extra_args": [],
+  "beat": 1,
+  "frames": 192,
+  "differing_frames": 35,
+  "diffs": [
+    {
+      "beat": 1,
+      "frame": 49,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 75,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 81,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 83,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 85,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 87,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 88,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 90,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 93,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 99,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 100,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 101,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 102,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 103,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 104,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 105,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 106,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 107,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 108,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 109,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 111,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 112,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 114,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 122,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 124,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 125,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 126,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 127,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 129,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 130,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 131,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 132,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 137,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 138,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 140,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    }
+  ]
+}

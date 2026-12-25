@@ -2,12 +2,18 @@ schema: spec-driven
 
 context: |
   Product: Educational Video Studio (EVS) - a local-first Tauri desktop app for
-  authoring Manim educational videos scene by scene. No cloud, auth, billing,
-  collaboration or multi-scene AI generation.
+  authoring educational videos scene by scene, with Manim, and (programme H,
+  not yet implemented) HTML scenes and interactive HTML exercises. No cloud,
+  auth, billing, collaboration or multi-scene AI generation.
 
-  Active programme: the ManimGX migration. Its working plan, change ladder and
-  measured facts live in OPENSPEC_MANIMGX.md at the repository root. Read the
-  relevant section of that file plus docs/prd.md before drafting any artifact.
+  Active programmes, each with its own working plan, change ladder and measured
+  facts at the repository root:
+    - OPENSPEC_MANIMGX.md - the ManimGX migration (C1, A0-A3, B0-B6, J1-J2).
+    - OPENSPEC_HTML.md - the HTML scene engine and interactive exercises
+      (H0-H8; Decisions 0061-0067). H1-H8 are specified, not implemented;
+      H0 evidence is still required before runtime-dependent implementation.
+  Read the relevant section of the programme's file plus docs/prd.md before
+  drafting any artifact.
 
   Architecture boundary (do not propose anything that violates it):
     React + TS + Zustand + Monaco
@@ -24,6 +30,10 @@ context: |
       template/source paths or Codex config to React.
     - Scene code is AST-checked in the persistent agent and executed ONLY in the
       isolated render subprocess. Never exec scene code in the persistent agent.
+    - Generated HTML/JavaScript (scenes and exercises) is statically checked in
+      the persistent agent and runs ONLY in the isolated, network-disabled
+      Chromium render subprocess or in a sandboxed preview iframe with a strict
+      CSP. Never in the persistent agent, never in the app's main webview origin.
     - Rust owns the active project root; native dialogs are the only user-mediated
       path selection.
     - The Codex child env is filtered - no API keys, tokens, secrets or
@@ -34,6 +44,14 @@ context: |
       revoke gates. Approvals freeze exact revisions.
       planning/tasks/<taskId>/task.json is the sole authoritative task manifest.
     - Exactly one isolated model child at a time: planning OR composition, never both.
+    - Each scene chooses Manim or HTML once at creation; no later engine switch.
+      A lesson can contain independently chosen scene engines. Embedded Manim
+      components in HTML and direct dragging/resizing are deferred.
+    - HTML layout findings are advisory and leave Export available. A teacher can
+      continue selected-element AI follow-ups after a run's bounded automatic repairs.
+    - Exercises keep learner answers and scores in session memory only; no progress
+      storage. H8 keeps raw audio local and sends only approved script/timing text
+      through the explicitly selected AI generation workflow.
 
   Repository layout:
     apps/desktop/            React + TS + Vite frontend
@@ -63,9 +81,11 @@ context: |
 rules:
   proposal:
     - Name the affected docs/prd.md identifiers (FR / RE / EX / NFR) explicitly.
-    - Name the OPENSPEC_MANIMGX.md change id (C1, A1, A2, A3, B0-B6, J1) this change implements.
+    - Name the programme change id this change implements - OPENSPEC_MANIMGX.md
+      (C1, A1, A2, A3, B0-B6, J1) or OPENSPEC_HTML.md (H1-H8) - or state that it
+      sits outside both ladders.
     - State which ladder changes block this one and which it unblocks.
-    - Call out any measured fact from OPENSPEC_MANIMGX.md section 2 the change depends on.
+    - Call out any measured fact from the programme file's section 2 the change depends on.
   specs:
     - Requirements are observable product behaviour, not implementation steps.
     - Every requirement carries at least one WHEN/THEN scenario.

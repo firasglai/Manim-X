@@ -30,7 +30,7 @@ pub struct AgentStatus {
     pub message: String,
 }
 
-type PendingRequests = Arc<Mutex<HashMap<String, mpsc::Sender<Value>>>>;
+type PendingRequests = Arc<Mutex<HashMap<String, mpsc::Sender<Result<Value, String>>>>>;
 type ActiveRenderJobs = Arc<Mutex<HashSet<String>>>;
 /// The agent's most recent stderr lines, oldest first.
 type StderrTail = Arc<Mutex<VecDeque<String>>>;
@@ -441,14 +441,17 @@ impl AgentManager {
             let _ = self.pending.lock().map(|mut map| map.remove(&request_id));
             return Err(error);
         }
-        let answer = receiver.recv_timeout(timeout);
-        if answer.is_err() {
-            let _ = self.pending.lock().map(|mut map| map.remove(&request_id));
-            return Err(
-                self.with_stderr_tail(&format!("Renderer agent timed out waiting for {method}."))
-            );
+        match receiver.recv_timeout(timeout) {
+            Ok(answer) => answer.map_err(|message| self.with_stderr_tail(&message)),
+            Err(error) => {
+                let _ = self.pending.lock().map(|mut map| map.remove(&request_id));
+                let message = match error {
+                    mpsc::RecvTimeoutError::Timeout => format!("Renderer agent timed out waiting for {method}."),
+                    mpsc::RecvTimeoutError::Disconnected => "Renderer agent exited before replying. Check the renderer Python dependencies.".into(),
+                };
+                Err(self.with_stderr_tail(&message))
+            }
         }
-        answer.map_err(|_| unreachable!("the error was handled above"))
     }
 
     /// A failure the agent could not report through the protocol, with whatever
@@ -477,15 +480,26 @@ impl AgentManager {
         self.stdin = None;
         self.child = None;
         self.engine = None;
-        if let Ok(mut pending) = self.pending.lock() {
-            pending.clear();
-        }
+        // Old stdout readers must never cancel a restarted process's requests.
+        let pending = std::mem::take(&mut self.pending);
+        fail_pending_requests(&pending);
     }
 }
 
 impl Drop for AgentManager {
     fn drop(&mut self) {
         let _ = self.stop();
+    }
+}
+
+fn fail_pending_requests(pending: &PendingRequests) {
+    if let Ok(mut pending) = pending.lock() {
+        for (_, sender) in pending.drain() {
+            let _ = sender.send(Err(
+                "Renderer agent exited before replying. Check the renderer Python dependencies."
+                    .into(),
+            ));
+        }
     }
 }
 
@@ -607,7 +621,7 @@ fn spawn_reader(
             };
             let sender = pending.lock().ok().and_then(|mut map| map.remove(&id));
             if let Some(sender) = sender {
-                let _ = sender.send(message.clone());
+                let _ = sender.send(Ok(message.clone()));
             }
             if is_job_event(&message) {
                 let channel = match message.pointer("/result/kind").and_then(Value::as_str) {
@@ -761,6 +775,8 @@ fn spawn_reader(
                 let _ = app.emit(channel, message);
             }
         }
+        // Release callers before reconciliation takes any project-state locks.
+        fail_pending_requests(&pending);
         if let Ok(mut jobs) = active_render_jobs.lock() {
             jobs.clear();
         }
@@ -929,6 +945,47 @@ fn canonicalize_renderer_dir(path: PathBuf) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_exit_fails_all_pending_requests_before_their_timeouts() {
+        let pending = PendingRequests::default();
+        let mut receivers = Vec::new();
+        for index in 0..2 {
+            let (sender, receiver) = mpsc::channel();
+            pending
+                .lock()
+                .unwrap()
+                .insert(format!("request_{index}"), sender);
+            receivers.push(receiver);
+        }
+        fail_pending_requests(&pending);
+        assert!(pending.lock().unwrap().is_empty());
+        for receiver in receivers {
+            let failure = receiver.try_recv().unwrap().unwrap_err();
+            assert!(failure.contains("exited before replying"));
+            assert!(failure.contains("Python dependencies"));
+        }
+    }
+
+    #[test]
+    fn late_exit_of_a_previous_agent_does_not_fail_restarted_requests() {
+        let mut manager = AgentManager::default();
+        let previous = manager.pending.clone();
+        manager.clear_handles();
+        let (sender, receiver) = mpsc::channel();
+        manager
+            .pending
+            .lock()
+            .unwrap()
+            .insert("new_request".into(), sender);
+        fail_pending_requests(&previous);
+        assert!(matches!(
+            receiver.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
+        manager.clear_handles();
+        assert!(receiver.try_recv().unwrap().is_err());
+    }
 
     #[test]
     fn extracts_completed_result() {

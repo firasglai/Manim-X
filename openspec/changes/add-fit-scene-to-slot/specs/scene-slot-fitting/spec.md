@@ -1,0 +1,43 @@
+# Spec Delta
+
+## Purpose
+
+Fit accepted scene content to a teacher-chosen Sequence slot through reviewed timing revisions while preserving source history and audio speed.
+
+## ADDED Requirements
+
+### Requirement: Fitting rescales scene animation and pauses together
+
+Fit to slot SHALL take the current accepted scene revision and the current slot duration, then proportionally rescale all scene-local action start times, animation durations, pauses, holds and lifecycle/key times by the same ratio. It SHALL change authored scene timing, not playback rate of an encoded clip or soundtrack. Content, mathematical meaning, immutable engine and frozen project style SHALL be preserved. The teacher SHALL review the new revision and preview before accepting it.
+
+#### Scenario: A scene is fitted to a shorter slot
+- **WHEN** a teacher requests fitting a 12-second scene to an 8-second slot
+- **THEN** the proposed animation, pause and key times are scaled by two thirds, the original accepted revision remains intact, and the teacher can compare the newly rendered result before accepting
+
+#### Scenario: The slot duration is invalid
+- **WHEN** the target is nonpositive, nonfinite or cannot be represented by a valid frame timeline
+- **THEN** fitting reports the bounds problem, creates no accepted replacement and leaves source, slot and retained media unchanged
+
+### Requirement: HTML and Manim fitting use their supported revision paths
+
+A supported HTML authored timeline SHALL be retimed deterministically without a model call, including every declared beat/action time rather than only beat lengths. A Manim scene SHALL use a bounded code-only AI follow-up with the same ratio/content constraints and normal proposal review. Unsupported timing constructs SHALL produce a specific limitation rather than a partial fit. Neither path SHALL silently switch engines or move Sequence markers.
+
+#### Scenario: An HTML scene has both beat and action times
+- **WHEN** deterministic fitting is requested
+- **THEN** both kinds of time and all related holds/lifecycle boundaries scale consistently and a repeated request from the same inputs produces the same proposed timing revision
+
+#### Scenario: Timing includes unsupported custom behavior
+- **WHEN** an HTML scene uses timing that cannot be transformed completely under its declared contract
+- **THEN** automatic fitting refuses with the unsupported construct, preserves the original scene and lets the teacher request an ordinary AI edit separately
+
+### Requirement: Fitting freezes inputs and verifies rendered duration
+
+The proposal SHALL bind scene source/hash, source duration, target slot identity/duration, timing-transform version and frozen style/engine. Its rendered duration SHALL agree with the target within one frame at the requested render FPS, and final export SHALL recheck at final FPS. Acceptance SHALL revalidate the source and slot inputs. Failed verification, cancellation or rejected review SHALL preserve the accepted source and last successful preview. If a later recording-aligned scene is retimed, its word-alignment evidence SHALL become stale until regenerated or explicitly revalidated.
+
+#### Scenario: A slot changes while fitting runs
+- **WHEN** the target marker or base source changes before acceptance
+- **THEN** the host rejects the stale fit and the teacher can request a new fit against current inputs
+
+#### Scenario: The generated Manim result misses its target
+- **WHEN** a fitted result renders beyond the one-frame tolerance or an eligible automatic repair cannot resolve it within two attempts
+- **THEN** the proposal reports the measured mismatch, is not accepted as a successful fit and allows a subsequent teacher follow-up without erasing previous media

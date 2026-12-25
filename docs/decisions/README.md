@@ -4,6 +4,11 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 
 ## Accepted records
 
+- [0064: HTML layout evidence and selected-element chat](0064-html-layout-evidence-and-selected-element-chat.md) — Programme H4 specification; not implemented.
+- [0065: Chapters, lessons and reviewed source updates](0065-chapters-lessons-and-reviewed-source-updates.md) — Programme H6 specification; not implemented.
+- [0066: Reviewed proportional scene retiming](0066-reviewed-proportional-scene-retiming.md) — Programme H7 specification; not implemented.
+- [0067: Local script timing and AI generation](0067-local-script-timing-and-ai-generation.md) — Programme H8 specification; not implemented.
+
 - [0059: Project scene suggestions and readable interview messages](0059-project-scene-suggestions-and-interview-layout.md)
 
 - [0058: Native storyboard content in Codex Checkpoint 2](0058-native-storyboard-production-transport.md)
@@ -53,6 +58,12 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 - [0023: User-initiated global reference video preview](0023-reference-template-video-preview.md) — superseded by [0039](0039-retire-the-template-systems.md)
 
 ## Specified, not yet implemented
+
+- [0061: HTML as a second scene engine, on a vendored Papermorph runtime](0061-html-scene-engine.md) — programme `OPENSPEC_HTML.md` (H2, H3); Papermorph `d4b436b8` and pinned Chromium headless shell approved after Windows H0 on 2026-12-22; macOS containment and ManimGX comparison remain H2 task 1.2.
+- [0062: Interactive HTML exercises as a second kind of output](0062-interactive-html-exercises.md) — programme `OPENSPEC_HTML.md` (H5, H6).
+- [0063: One project style for every engine and every exercise](0063-one-project-style-for-every-engine.md) — programme `OPENSPEC_HTML.md` (H1).
+
+- [0060: Cursor CLI as a third agent engine, and prompt records for every engine](0060-cursor-cli-agent-engine.md) — OpenSpec change `add-cursor-cli-agent-engine`; Windows CLI behavior measured, macOS login under the profile override pending; **on hold** since 2026-12-21 while programme H is specified (implementation partially in progress).
 
 - [0049: Project plan preset selection](0049-project-plan-preset-selection.md) — implemented locally; native/live acceptance pending.
 

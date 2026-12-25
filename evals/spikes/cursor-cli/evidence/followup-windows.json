@@ -1,0 +1,64 @@
+{
+  "cliVersion": "2026.12.15-99da7c2",
+  "os": "Windows 11 (10.0.26300)",
+  "capturedAt": "2026-12-20T13:26:14Z",
+  "launch": "node.exe index.js (versions/<newest>)",
+  "requiredFlagsPresent": {
+    "--print": true,
+    "--output-format": true,
+    "--mode": true,
+    "--model": true,
+    "--resume": true,
+    "--trust": true,
+    "--workspace": true
+  },
+  "status": {
+    "userEnvironment": {
+      "status": "authenticated",
+      "isAuthenticated": true,
+      "hasAccessToken": true,
+      "hasRefreshToken": true,
+      "userInfo": "<redacted>"
+    },
+    "isolatedProfile": {
+      "status": "authenticated",
+      "isAuthenticated": true,
+      "hasAccessToken": true,
+      "hasRefreshToken": true,
+      "userInfo": "<redacted>"
+    },
+    "isolatedTopLevelKeys": [
+      "hasAccessToken",
+      "hasRefreshToken",
+      "isAuthenticated",
+      "status",
+      "userInfo"
+    ]
+  },
+  "resumeUnknownSession": {
+    "exitCode": 0,
+    "returnedSessionEqualsRequested": true,
+    "isError": false,
+    "stdoutTail": "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":5447,\"duration_api_ms\":5447,\"result\":\"{\\\"ok\\\": true}\",\"session_id\":\"<uuid>\",\"request_id\":\"<uuid>\",\"usage\":{\"inputTokens\":8,\"outputTokens\":183,\"cacheReadTokens\":54295,\"cacheWriteTokens\":13906}}\n",
+    "stderrTail": ""
+  },
+  "stdinPrompt": {
+    "small": {
+      "exitCode": 0,
+      "stdoutTail": "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":2890,\"duration_api_ms\":2890,\"result\":\"OK.\",\"session_id\":\"<uuid>\",\"request_id\":\"<uuid>\",\"usage\":{\"inputTokens\":4,\"outputTokens\":5,\"cacheReadTokens\":8967,\"cacheWriteTokens\":13645}}\n",
+      "stderrTail": ""
+    },
+    "large": {
+      "payloadBytes": 178416,
+      "exitCode": 0,
+      "markerReturned": true,
+      "usage": {
+        "inputTokens": 4,
+        "outputTokens": 31,
+        "cacheReadTokens": 9977,
+        "cacheWriteTokens": 67358
+      },
+      "stderrTail": ""
+    }
+  }
+}

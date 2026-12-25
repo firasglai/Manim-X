@@ -1,0 +1,56 @@
+{
+  "chapter": "ch01",
+  "frames": 20,
+  "software": {
+    "cdp_png_default": {
+      "seek_ms": 4.6,
+      "capture_ms": 1845.3,
+      "fps": 0.54,
+      "last_frame_bytes": 2039868
+    },
+    "cdp_jpeg_default": {
+      "seek_ms": 3.6,
+      "capture_ms": 165.4,
+      "fps": 5.92,
+      "last_frame_bytes": 218131
+    },
+    "cdp_png_fast": {
+      "seek_ms": 4.4,
+      "capture_ms": 378.2,
+      "fps": 2.61,
+      "last_frame_bytes": 2753322
+    },
+    "cdp_jpeg_fast": {
+      "seek_ms": 2.7,
+      "capture_ms": 125.6,
+      "fps": 7.79,
+      "last_frame_bytes": 218131
+    }
+  },
+  "enable_gpu": {
+    "cdp_png_default": {
+      "seek_ms": 3.5,
+      "capture_ms": 1720.5,
+      "fps": 0.58,
+      "last_frame_bytes": 1973081
+    },
+    "cdp_jpeg_default": {
+      "seek_ms": 3.1,
+      "capture_ms": 106.3,
+      "fps": 9.15,
+      "last_frame_bytes": 224350
+    },
+    "cdp_png_fast": {
+      "seek_ms": 3.6,
+      "capture_ms": 308.6,
+      "fps": 3.2,
+      "last_frame_bytes": 2717675
+    },
+    "cdp_jpeg_fast": {
+      "seek_ms": 2.4,
+      "capture_ms": 100.5,
+      "fps": 9.72,
+      "last_frame_bytes": 224350
+    }
+  }
+}

@@ -1,0 +1,266 @@
+{
+  "chapter": "ch01",
+  "extra_args": [
+    "--num-raster-threads=1",
+    "--disable-gpu-rasterization",
+    "--disable-partial-raster",
+    "--run-all-compositor-stages-before-draw"
+  ],
+  "beat": 1,
+  "frames": 192,
+  "differing_frames": 21,
+  "diffs": [
+    {
+      "beat": 1,
+      "frame": 37,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 40,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 45,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 66,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 67,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 68,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 69,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 70,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 71,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 72,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 73,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 75,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 81,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 89,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 95,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 116,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 117,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 127,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 133,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 134,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    },
+    {
+      "beat": 1,
+      "frame": 135,
+      "pixels": 2,
+      "max_abs": 4,
+      "bbox_xywh": [
+        702,
+        510,
+        1,
+        2
+      ]
+    }
+  ]
+}

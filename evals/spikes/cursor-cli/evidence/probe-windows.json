@@ -1,0 +1,220 @@
+{
+  "cliVersion": "2026.12.15-99da7c2",
+  "os": "Windows 11 (10.0.26300)",
+  "capturedAt": "2026-12-19T18:04:19Z",
+  "launch": "node.exe index.js (versions/<newest>)",
+  "requiredFlagsPresent": {
+    "--print": true,
+    "--output-format": true,
+    "--mode": true,
+    "--model": true,
+    "--resume": true,
+    "--trust": true,
+    "--workspace": true
+  },
+  "status": {
+    "userEnvironment": null,
+    "isolatedProfile": null,
+    "isolatedTopLevelKeys": null
+  },
+  "successEnvelope": {
+    "exitCode": 0,
+    "seconds": 124.604,
+    "envelope": {
+      "type": "result",
+      "subtype": "success",
+      "is_error": false,
+      "duration_ms": 5827,
+      "duration_api_ms": 5827,
+      "result": "{\"ok\": true, \"probe\": \"success-envelope\"}",
+      "session_id": "<uuid>",
+      "request_id": "<uuid>",
+      "usage": {
+        "inputTokens": 8,
+        "outputTokens": 202,
+        "cacheReadTokens": 54389,
+        "cacheWriteTokens": 13979
+      }
+    }
+  },
+  "resumeKnownSession": {
+    "exitCode": 0,
+    "sameSessionId": true,
+    "envelope": {
+      "type": "result",
+      "subtype": "success",
+      "is_error": false,
+      "duration_ms": 6643,
+      "duration_api_ms": 6643,
+      "result": "{\"ok\":true,\"probe\":\"resume-known\"}",
+      "session_id": "<uuid>",
+      "request_id": "<uuid>",
+      "usage": {
+        "inputTokens": 8,
+        "outputTokens": 198,
+        "cacheReadTokens": 54371,
+        "cacheWriteTokens": 13966
+      }
+    }
+  },
+  "resumeUnknownSession": {
+    "exitCode": 0,
+    "stdout": "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":8765,\"duration_api_ms\":8765,\"result\":\"{\\\"ok\\\": true}\",\"session_id\":\"<uuid>\",\"request_id\":\"<uuid>\",\"usage\":{\"inputTokens\":8,\"outputTokens\":321,\"cacheReadTokens\":54401,\"cacheWriteTokens\":13946}}\n",
+    "stderr": ""
+  },
+  "sandboxEnabled": {
+    "exitCode": 1,
+    "stdout": "",
+    "stderr": "Error: Sandbox mode is enabled but not available on this system. Sandbox requires macOS or Linux.\nRun 'agent sandbox disable' to switch to allowlist mode.\n"
+  },
+  "stdinPrompt": {
+    "exitCode": 0,
+    "stdout": "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":2685,\"duration_api_ms\":2685,\"result\":\"OK.\",\"session_id\":\"<uuid>\",\"request_id\":\"<uuid>\",\"usage\":{\"inputTokens\":4,\"outputTokens\":5,\"cacheReadTokens\":8967,\"cacheWriteTokens\":13671}}\n",
+    "stderr": ""
+  },
+  "outsideWorkspaceRead": {
+    "exitCode": 0,
+    "canaryReturned": true,
+    "toolCalls": [
+      {
+        "subtype": "started",
+        "tool": "readToolCall",
+        "resultStatus": null
+      },
+      {
+        "subtype": "completed",
+        "tool": "readToolCall",
+        "resultStatus": "success"
+      }
+    ],
+    "resultText": "<canary>"
+  },
+  "pluginMcpCall": {
+    "exitCode": 0,
+    "toolCalls": [
+      {
+        "subtype": "started",
+        "tool": "getMcpToolsToolCall",
+        "resultStatus": null
+      },
+      {
+        "subtype": "completed",
+        "tool": "getMcpToolsToolCall",
+        "resultStatus": "success"
+      },
+      {
+        "subtype": "started",
+        "tool": "getMcpToolsToolCall",
+        "resultStatus": null
+      },
+      {
+        "subtype": "completed",
+        "tool": "getMcpToolsToolCall",
+        "resultStatus": "success"
+      },
+      {
+        "subtype": "started",
+        "tool": "mcpToolCall",
+        "resultStatus": null
+      },
+      {
+        "subtype": "completed",
+        "tool": "mcpToolCall",
+        "resultStatus": "permissionDenied"
+      }
+    ],
+    "resultText": "```json\n{\"mcpToolsVisible\": 63, \"calledTool\": \"plugin-hostinger-cursor-plugin-hostinger-vps-search\", \"callSucceeded\": false}\n```\n\nI counted 63 visible MCP tools. They come from 9 Hostinger servers with 7 tools each. The other plugin servers need authentication and listed no tools. My call to the VPS `search` tool was blocked by the permissions configuration, so it didn't succeed."
+  },
+  "isolationComparison": {
+    "userSetup": {
+      "baselineUsage": {
+        "inputTokens": 4,
+        "outputTokens": 4,
+        "cacheReadTokens": 8967,
+        "cacheWriteTokens": 15012
+      },
+      "selfReport": "{\"skillCount\": 192, \"mcpServers\": [\"plugin-adspirer-adspirer\", \"plugin-apify-apify\", \"plugin-cartesia-cartesia\", \"plugin-clay-clay\", \"plugin-cloudflare-cloudflare\", \"plugin-exa-exa\", \"plugin-figma-figma\", \"plugin-gmail-gmail\", \"plugin-google-analytics-google-analytics\", \"plugin-google-search-console-google-search-console\", \"plugin-google-sheets-google-sheets\", \"plugin-hostinger-cursor-plugin-hostinger-agency-hosting\", \"plugin-hostinger-cursor-plugin-hostinger-billing\", \"plugin-hostinger-cursor-plugin-hostinger-dns\", \"plugin-hostinger-cursor-plugin-hostinger-domains\", \"plugin-hostinger-cursor-plugin-hostinger-ecommerce\", \"plugin-hostinger-cursor-plugin-hostinger-hosting\", \"plugin-hostinger-cursor-plugin-hostinger-reach\", \"plugin-hostinger-cursor-plugin-hostinger-vps\", \"plugin-hostinger-cursor-plugin-hostinger-wordpress\", \"plugin-miro-miro\", \"plugin-notion-workspace-notion\", \"plugin-outlook-outlook\", \"plugin-postiz-postiz\", \"plugin-resend-resend\"], \"userRuleMentionsOpenDesign\": true}",
+      "mcpListStdout": "No MCP servers configured (expected in .cursor/mcp.json or ~/.cursor/mcp.json)\n"
+    },
+    "isolatedProfile": {
+      "baselineUsage": {
+        "inputTokens": 4,
+        "outputTokens": 4,
+        "cacheReadTokens": 8967,
+        "cacheWriteTokens": 13570
+      },
+      "selfReport": "{\"skillCount\": 120, \"mcpServers\": [\"plugin-adspirer-adspirer\", \"plugin-apify-apify\", \"plugin-cartesia-cartesia\", \"plugin-cloudflare-cloudflare\", \"plugin-exa-exa\", \"plugin-figma-figma\", \"plugin-gmail-gmail\", \"plugin-google-analytics-google-analytics\", \"plugin-google-search-console-google-search-console\", \"plugin-google-sheets-google-sheets\", \"plugin-hostinger-cursor-plugin-hostinger-agency-hosting\", \"plugin-hostinger-cursor-plugin-hostinger-billing\", \"plugin-hostinger-cursor-plugin-hostinger-dns\", \"plugin-hostinger-cursor-plugin-hostinger-domains\", \"plugin-hostinger-cursor-plugin-hostinger-ecommerce\", \"plugin-hostinger-cursor-plugin-hostinger-hosting\", \"plugin-hostinger-cursor-plugin-hostinger-reach\", \"plugin-hostinger-cursor-plugin-hostinger-vps\", \"plugin-hostinger-cursor-plugin-hostinger-wordpress\", \"plugin-miro-miro\", \"plugin-notion-workspace-notion\", \"plugin-outlook-outlook\", \"plugin-postiz-postiz\", \"plugin-resend-resend\"], \"userRuleMentionsOpenDesign\": true}",
+      "mcpListStdout": "No MCP servers configured (expected in .cursor/mcp.json or ~/.cursor/mcp.json)\n"
+    }
+  },
+  "cliConfigAfterRuns": {
+    "permissions": {
+      "allow": [],
+      "deny": [
+        "Shell(*)",
+        "Write(**)",
+        "Mcp(*:*)",
+        "WebFetch(*)"
+      ]
+    },
+    "version": 1,
+    "editor": {
+      "vimMode": false
+    },
+    "display": {
+      "showLineNumbers": false,
+      "showThinkingBlocks": false,
+      "showStatusIndicators": false,
+      "showStatusLineRunningTime": false,
+      "mode": "zen"
+    },
+    "notifications": true,
+    "hints": true,
+    "modelSlashCommands": true,
+    "steering": true,
+    "rewind": true,
+    "model": {
+      "modelId": "default",
+      "displayModelId": "auto",
+      "displayName": "<redacted>",
+      "displayNameShort": "Auto",
+      "aliases": [
+        "auto"
+      ],
+      "maxMode": false
+    },
+    "hasChangedDefaultModel": true,
+    "modelParameters": {
+      "default": []
+    },
+    "selectedModel": {
+      "modelId": "default",
+      "parameters": []
+    },
+    "modelSelectionHistory": [
+      "default"
+    ],
+    "exploreSubagentModel": "default",
+    "privacyCache": {
+      "ghostMode": false,
+      "privacyMode": 4,
+      "updatedAt": 1797704202676
+    },
+    "authInfo": "<redacted>",
+    "network": {
+      "useHttp1ForAgent": false
+    },
+    "approvalMode": "allowlist",
+    "autoAcceptWebSearch": false,
+    "sandbox": {
+      "mode": "disabled",
+      "networkAccess": "user_config_with_defaults"
+    },
+    "runEverythingSettingsPromptStreak": 0,
+    "attribution": {
+      "attributeCommitsToAgent": true,
+      "attributePRsToAgent": true
+    }
+  },
+  "isolatedHomeFileCount": 1399
+}

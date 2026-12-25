@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Equation reveal</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render">
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="../lib/mathjax.js"></script>
+<script>
+'use strict';
+// H0 gate 2 port of renderer/tests/fixtures/static_gate/corpus/equation_reveal.py (Manim EquationReveal).
+// Silent beats: { dur } in the fourth slot, no narration or timings.js (H0 gate 1).
+const CHAPTER = { number: 1, title: 'Equation reveal', minutes: 1, language: 'en' };
+const tag = (e, id) => { e.setAttribute('data-evs-id', id); return e; };
+
+const BEATS = [
+  ['heading', 'Heading', () => {
+    const p = tag(panel(0), 'scene-root');
+    const h = tag(T(p, 'Reveal an equation step by step', { x: 800, y: 150, size: 46, anchor: 'middle', weight: 600, o: 0 }), 'heading');
+    show(h, .2, 1);
+  }, { dur: 1.6 }],
+  ['equation', 'Equation', () => {
+    const p = tag(panel(0), 'scene-root');
+    tag(T(p, 'Reveal an equation step by step', { x: 800, y: 150, size: 46, anchor: 'middle', weight: 600 }), 'heading');
+    const eq = tag(M(p, [TX('\\class{lhs}{x^2 + y^2}\\class{eq}{=}\\class{rhs}{r^2}')], { x: 800, y: 470, size: 120 }), 'equation');
+    const lhs = tag(texPart(eq, 'lhs'), 'equation.lhs'), mid = tag(texPart(eq, 'eq'), 'equation.equals'), rhs = tag(texPart(eq, 'rhs'), 'equation.rhs');
+    for (const part of [lhs, mid, rhs]) put(part, { o: 0 });
+    show(lhs, .1, 1);
+    show(mid, 1.2, .5); show(rhs, 1.4, .8);
+    const brace = tag(path(p, 'M520 540 Q520 575 660 575 L770 575 Q800 575 800 600 Q800 575 830 575 L940 575 Q1080 575 1080 540',
+      { stroke: '#7ee0c3', 'stroke-width': 6 }, { d: 0 }), 'brace');
+    draw(brace, 2.4, .8);
+    const cap = tag(G(p, { o: 0, y: 20 }), 'caption');
+    T(cap, 'A reusable mathematical reveal', { x: 800, y: 680, size: 36, anchor: 'middle', fill: COL.dim });
+    tw(cap, { o: 1, y: 0 }, 2.6, .7, out);
+    const box = tag(path(p, 'M470 360 H1130 V520 H470 Z', { stroke: '#f3d35c', 'stroke-width': 5 }, { d: 0 }), 'circumscribe');
+    draw(box, 3.6, .7); hide(box, 4.4, .4);
+  }, { dur: 5.8 }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+</script>
+</body>
+</html>

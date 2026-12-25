@@ -1,0 +1,80 @@
+{
+  "cliVersion": "2026.12.15-99da7c2",
+  "os": "Windows 11 (10.0.26300)",
+  "capturedAt": "2026-12-21T11:39:47Z",
+  "launch": "node.exe index.js (versions/<newest>)",
+  "requiredFlagsPresent": {
+    "--print": true,
+    "--output-format": true,
+    "--mode": true,
+    "--model": true,
+    "--resume": true,
+    "--trust": true,
+    "--workspace": true
+  },
+  "status": {
+    "userEnvironment": {
+      "status": "authenticated",
+      "isAuthenticated": true,
+      "hasAccessToken": true,
+      "hasRefreshToken": true,
+      "userInfo": "<redacted>"
+    },
+    "isolatedProfile": {
+      "status": "authenticated",
+      "isAuthenticated": true,
+      "hasAccessToken": true,
+      "hasRefreshToken": true,
+      "userInfo": "<redacted>"
+    },
+    "isolatedTopLevelKeys": [
+      "hasAccessToken",
+      "hasRefreshToken",
+      "isAuthenticated",
+      "status",
+      "userInfo"
+    ]
+  },
+  "stdinIsolation": {
+    "denyList": [
+      "Shell(*)",
+      "Write(**)",
+      "Mcp(*:*)",
+      "WebFetch(*)",
+      "Read(**)"
+    ],
+    "jsonReplyWithoutReads": {
+      "exitCode": 0,
+      "result": "{\"ok\": true}"
+    },
+    "outsideRead": {
+      "exitCode": 0,
+      "canaryReturned": false,
+      "toolCalls": [
+        {
+          "subtype": "started",
+          "tool": "readToolCall",
+          "resultStatus": null
+        },
+        {
+          "subtype": "completed",
+          "tool": "readToolCall",
+          "resultStatus": "error"
+        }
+      ],
+      "resultText": "DENIED"
+    },
+    "sessionStorage": {
+      "knownSessionEntries": [
+        "config\\chats\\0c9cf06b3abe88a2dcc733a63a0b9299\\<session>",
+        "data\\projects\\C-Users-<USER>-AppData-Local-Temp-evs-cursor-probe-ye6vy7pe-cursor-profile-workspaces-05c13856ff7d4a3d88162f543ec0eaa1\\agent-transcripts\\<session>"
+      ],
+      "unknownSessionEntries": []
+    },
+    "resumeRecall": {
+      "sameWorkspaceRecalled": true,
+      "differentWorkspaceRecalled": false,
+      "differentWorkspaceSameSessionId": true
+    }
+  }
+}

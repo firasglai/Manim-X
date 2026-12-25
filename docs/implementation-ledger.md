@@ -2438,3 +2438,150 @@ Scope: PRD sections 17.3/17.4; release-status documentation for FR-001, FR-002, 
 
 - Resolved the append-only conflict in this ledger by retaining both the Engine-Fix implementation history and the base branch's v1.1.6 publication entry verbatim. The imported entry is historical release evidence, not a new release verification performed during this merge.
 - Verified: exact preservation of both branches' ledger contents, no unresolved conflict markers, no application-file changes relative to the pre-merge head, and `git diff --check`. Application tests were not rerun for this documentation-only merge.
+
+## 2026-12-21 - Programme H foundation: HTML scene engine, interactive exercises, shared style
+
+Status: **Specified; not implemented.** Scope: PRD sections 1, 6, 7, 22.6 and 23 (scope note only); direction for principle 5.2, section 10, section 13.2, RE-01 to RE-13, section 16, section 17, FR-030 to FR-039 and FR-083 to FR-088, which are amended only when each programme change is archived. [Decision 0061](decisions/0061-html-scene-engine.md), [Decision 0062](decisions/0062-interactive-html-exercises.md), [Decision 0063](decisions/0063-one-project-style-for-every-engine.md).
+
+- Added the working plan [`OPENSPEC_HTML.md`](../OPENSPEC_HTML.md): hybrid Manim + HTML direction, provisional choice of a vendored Papermorph runtime (HyperFrames as fallback, Remotion rejected), target structure (project → chapters from `.tex` → lessons from `\section` and exercises), security non-negotiables, Papermorph integration map, ladder H0–H6 with `openspec new change` commands, risks and open questions.
+- `openspec/config.yaml` now names both programmes, allows H1–H6 as change IDs, and adds the hard rule that generated HTML/JavaScript runs only in the isolated Chromium render subprocess or a sandboxed preview iframe.
+- PRD: new section 1.1 scope note, programme goals in section 6, clarified non-goals in section 7 (no questions inside videos, no learner accounts or hosted delivery, no SCORM, no third-party JavaScript or network), one AI non-goal in section 22.6, and a programme entry in section 23. No existing FR/RE/EX/NFR text was changed.
+- Facts read from Papermorph (`main`, 2026-12-21) and not yet measured here are listed in `OPENSPEC_HTML.md` §2.1; the eight H0 gates in §2.2 are open.
+- No code, schema, charter or test changed. Verification: `git diff --check` on the changed files. Next: run the H0 spike, then open H1 and H2.
+
+## 2026-12-22 - Programme H specification review and complete planning artifacts
+
+Status: **Planning complete; not implemented.** H1-H8 have proposals, 20 capability delta
+files, eight designs and 102 unchecked implementation tasks. H0 has not run; the proposed
+runtime/browser containment is not verified. Planning-complete status does not waive H0
+or authorize apply. The Cursor engine change remains on hold.
+
+Scope: FR-001..025/030..039/060..088/097/099/107..125/127/128; RE-01..13; LTX-01..15;
+RAG-07; NFR-07..10; PRD sections 1.1/8/9.2/10/13/16/17/18/22/23. EX-01..08's video
+format, soundtrack and transition contract is preserved within each lesson. New exercise
+FR/EX identifiers are assigned at its archive. Decisions 0061-0063 are reconciled and new
+[0064](decisions/0064-html-layout-evidence-and-selected-element-chat.md),
+[0065](decisions/0065-chapters-lessons-and-reviewed-source-updates.md),
+[0066](decisions/0066-reviewed-proportional-scene-retiming.md) and
+[0067](decisions/0067-local-script-timing-and-ai-generation.md) record pending PRD deltas.
+
+- Owner decisions: immutable engine chosen once per scene; mixed engines across a lesson;
+  click an HTML element/group and submit an AI edit prompt; defer direct dragging/resizing
+  and Manim-generated components inside HTML. Visual findings leave Export available and
+  teacher prompts remain possible after a run's two automatic attempts.
+- Exercise beta: ephemeral answers/scores/feedback, explicit removal of upstream persistence,
+  portable offline HTML for later separate mobile-WebView consumption; no mobile client.
+- Chapter updates: review differences before mutation, permanent IDs independent of source
+  checksums, shared-context staleness and preservation of old lessons/media/citations.
+- Timing: uniformly rescale authored animations, starts, pauses and holds into reviewed
+  revisions, without encoded playback-rate changes. Local speech extraction keeps audio
+  local; explicit per-scene generation sends approved script/timing text to the selected AI.
+  Mapping identity includes offset, slot/order/scope, script and transcription provenance.
+- Reconciled the programme ladder (integrate H1 before H2), PRD scope notes and OpenSpec
+  context. Main capability specs and existing canonical FR/RE/EX/NFR clauses are not synced
+  or archived by this delivery. [Review map](../OPENSPEC_HTML.md#11-specification-review-map).
+- Verification: `openspec validate --all --strict --no-interactive`: **18 passed, 0 failed**
+  (all eight H changes plus the existing changes/specs). Read-only cross-ladder audit:
+  **20 delta files, 46 requirement blocks, 126 scenarios, 102 unchecked tasks**; proposal
+  capability sets match files and an in-memory ordered merge retains inherited scenarios
+  and known modified requirement names. `git diff --check` passed.
+- No application source, actual runtime schema, charter or test file was changed by this
+  planning delivery. Pre-existing source/test edits were left untouched. No application tests,
+  live generation, browser runtime experiment or native acceptance was performed; those remain
+  explicit future checklist items, not outcomes inferred from OpenSpec validation.
+
+## 2026-12-22 - Native commands off the window thread; agent exit releases waiting callers
+
+Status: **Implemented.** Scope: NFR-01 (responsive UI), RE-06 boundary unchanged. Tauri
+commands that wait on the persistent renderer agent (start/dependency checks, class detection,
+planning validation, Codex/Claude checks, model probe, scene/suggested-scene tasks, open
+project) now run on blocking workers. When the agent exits, every pending JSONL request fails
+immediately with a dependency hint instead of waiting for its timeout, and a previous
+process's late exit cannot fail a restarted agent's requests.
+
+- Verification: `cargo clippy --all-targets --all-features -- -D warnings` clean;
+  `cargo test` **195 passed** (new: off-thread execution, pending-request release, restart
+  isolation); vitest **215 passed** (new: whole-project plan submits the approved TeX
+  attachment). `cargo fmt --check` reports only pre-existing formatting in
+  `project_manager.rs`, which this change does not touch.
+
+## 2026-12-22 - Programme H0: Papermorph engine spike (Windows)
+
+Status: **Measured; runtime approved by the owner.** Scope: `OPENSPEC_HTML.md`
+section 2.2 gates 1-8 (prerequisite of H1/H2 task 1.1); RE-01..13 and NFR-07..10 informed, not
+changed. Decision 0061 records the approval. Evidence:
+[`evals/spikes/papermorph-engine/`](../evals/spikes/papermorph-engine/README.md).
+
+- Runtime: Papermorph `engine/` at `d4b436b8`, unmodified, in a scratch book; Playwright 1.66.1,
+  Chromium 161.0.8219.4 (headless shell build 1260), FFmpeg 7.1, Windows 11, Ryzen 5 5600H.
+- Gates 1-6 pass: silent `{ dur }` beats with no audio requests; `equation_reveal` and
+  `circle_transformation` ported from engine primitives (transform via a `prog()` polygon
+  morph); seek-rendered 1920x1080 30 fps MP4 with the OS sandbox on, fresh profile, offline
+  context, DNS sinkhole, dead proxy and a root-only request filter (seven escape attempts
+  blocked; page storage on `file:` stays writable); decoded frames and MP4 bytes identical
+  across runs, sessions, worker counts and capture methods; semantic-ID boxes from visible
+  leaves with partial coverage reported (0.917 and 0.8 on the untagged controls); a graded
+  exercise in an `allow-scripts` sandboxed frame (opaque origin, storage `SecurityError`, no
+  parent access or Tauri globals, scores reset on reload), also under Edge.
+- Gate 7: headless shell 323.5 MiB on disk, 200 s download here; system Edge 159 is slower and
+  not frame-deterministic, so it cannot render MP4s.
+- Gate 8 against ManimCE 0.22.0 (ManimGX not installed): 480p15 preview HTML 9.7-10.4 s / 5.7 s
+  versus 14.2 s / 7.7 s; 1080p30 final HTML 51-55 s / 30-31 s (6 workers, lossless PNG) versus
+  16.0 s / 16.3 s. Capture dominates (PNG about 0.31-0.38 s a frame, seeking 3-5 ms).
+- Findings carried into H2/H4/H5/H7: reserved runtime global names in the JS gate; exercise
+  preview needs an app custom-scheme origin (sandboxed `file:` frames load no local files);
+  cache identity on inputs only, because 2 pixels of a MathJax glyph edge vary by at most 4/255
+  in raw captures (absorbed by 4:2:0 encoding here); a beat lasts `pre + dur + 0.6 s` hold.
+- Not established: macOS/Linux containment and timing, ManimGX comparison, WebView2 itself.
+- Owner approved the Papermorph runtime on 2026-12-22 (Decision 0061 updated); the macOS and
+  ManimGX measurements became H2 task 1.2. H1 may now start under its own gate.
+
+## 2026-12-23 - PR 9 selected review corrections
+
+Status: **Selected feedback addressed; tooling automatically and natively verified.**
+Scope: PRD sections 1.1/23, FR-030..039/093/108..118/126, RE-01..13, SEQ-10,
+NFR-07..10; Decisions 0046/0060/0061/0067. No Programme H application implementation
+or new PRD divergence.
+
+- Reconciled current programme/PRD/design/decision-index status with the recorded Windows
+  H0 results and owner approval; macOS containment and the ManimGX comparison remain
+  H2 task 1.2. Earlier pre-spike ledger entries remain chronological history, not current gates.
+  The pinned Chromium headless shell is the sole supported HTML MP4 renderer, not system Edge.
+- Corrected Decision 0060's Codex-default reference to 0046, H8's decision references to
+  0024/0067 and offset tests to zero/positive under SEQ-10. Clarified optional initial
+  scene-engine choice with the visible project default and updated PRD freshness metadata.
+- Scoped Manim output-validation/failure scenarios explicitly to Manim and specified HTML
+  output validation as `UNKNOWN_ERROR` at stage `html-output-validation`, retaining prior media.
+- H0 process evidence now uses the launched browser's CDP-reported PID and Windows descendant
+  tree; failed/timed-out queries and missing command lines cannot count as clean evidence.
+  Pixel comparison streams paired frames with bounded live RGB arrays, honors a zero cap,
+  rejects out-of-range beats and closes contexts without replacing reports on failure.
+- Verification: `python -m pytest evals/spikes/papermorph-engine/test_h0_tools.py -q`:
+  **29 passed**; opt-in Windows browser run with `EVS_H0_LIVE_TESTS=1` and
+  `EVS_H0_BROWSER_CHANNEL=msedge`: **30 passed**, including a simultaneous unrelated
+  `--no-sandbox` browser, real 1080p paired captures, zero-frame capture and invalid-beat
+  cleanup. Used an isolated temporary Python 3.11 environment with Playwright 1.66.1;
+  Edge was used only for tooling diagnostics, not MP4 acceptance.
+- Strict OpenSpec validation passed for `add-html-scene-engine`,
+  `add-chapters-from-tex` and `add-recording-driven-generation`. `git diff --check` passed.
+  Historical H0 reports were not regenerated; macOS/ManimGX and full application
+  acceptance remain outside this review correction. Pre-existing unrelated edits were
+  preserved; no commits, push or host review-state changes.
+
+## 2026-12-26 - PR 9 Programme H specification review
+
+Nine selected findings are addressed in the planning artifacts. Implementation tasks
+remain open. Scope covers PRD section 1.1, FR-001 through FR-025, FR-030 through FR-039,
+FR-060 through FR-081, FR-085/086/097/107, FR-108 through FR-125, FR-127/128, RE-01 through RE-13,
+LTX-01 through LTX-15, RAG-07, SEQ-10 and NFR-07 through NFR-10 under Decisions 0061/0062/0064/0065/0067.
+
+- H2 limits scene-engine selection to creation and displays the saved engine as read-only.
+- H4 requires approved semantic mappings for object-specific evidence and selection. HTML without
+  a registry reports incomplete coverage and remains renderable.
+- H5 prioritizes approved extracted exercise blocks, covers choice-ID grading and checks the
+  preview iframe sandbox, CSP, network and Tauri IPC isolation.
+- H6 traces reviewed source updates to RAG-07, NFR-08 through NFR-10 and Decision 0065.
+- H8 checks offset-adjusted anchors and duration at render and final export frame rates. Timing
+  maps use the owning scope before and after H6 and retain the zero/positive soundtrack offset checks.
+- Strict OpenSpec validation passed for all five affected changes. `git diff --check` passed.
+  These checks cover documentation. Runtime and native acceptance remain open.
