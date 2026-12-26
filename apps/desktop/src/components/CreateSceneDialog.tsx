@@ -24,7 +24,7 @@ export function CreateSceneDialog({ initialEngine, initialTitle = "", onClose, o
   return <Dialog open onOpenChange={(open) => { if (!open && !pending) onClose(); }}>
     <DialogContent className="confirm-modal">
       <DialogTitle>Create scene</DialogTitle>
-      <DialogDescription>Choose the scene’s engine once. HTML scenes are edited by hand.</DialogDescription>
+      <DialogDescription>Choose the scene’s engine once. Planning and composition keep that engine.</DialogDescription>
       <form className="grid gap-3" onSubmit={(event) => {
         event.preventDefault();
         if (pending || !title.trim()) return;

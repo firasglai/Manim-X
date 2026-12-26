@@ -4,11 +4,11 @@
 
 **Document status:** Living canonical MVP specification
 **Implementation tracking:** See [`implementation-ledger.md`](implementation-ledger.md) for verified status, remaining acceptance work and deferred scope.
-**Last reconciled with the repository:** 2026-12-23
+**Last reconciled with the repository:** 2026-12-26
 **Platform:** Desktop application
 **Desktop framework:** Tauri v2
 **Frontend:** React and TypeScript
-**Render engine:** Python, ManimGX as the specified default engine with Manim Community Edition as the provisioned fallback, and FFmpeg. Programme H (specified; not implemented) adds an HTML scene engine rendered in isolated headless Chromium — see section 1.1
+**Render engine:** Python, ManimGX as the specified default engine with Manim Community Edition as the provisioned fallback, and FFmpeg. Programme H adds an HTML scene engine rendered in isolated headless Chromium — see section 1.1. H1 style bindings and H2 manual HTML rendering are implemented; H3–H8 remain specified.
 **Initial customer:** One known educational content creator
 **Deployment model:** Local-first, single-user desktop application
 
@@ -35,7 +35,7 @@ The initial version will prioritize the core production workflow:
 
 The initial application will be built for one known client and will run entirely on the client’s computer. It will not include cloud rendering, collaboration, accounts, billing or public project sharing.
 
-### 1.1 Programme H scope change — specified; not implemented
+### 1.1 Programme H scope change
 
 The product is widening from Manim-only videos to three base abilities in one project, specified in [`OPENSPEC_HTML.md`](../OPENSPEC_HTML.md):
 
@@ -45,9 +45,9 @@ The product is widening from Manim-only videos to three base abilities in one pr
 
 One project style charter governs every engine and every exercise ([Decision 0063](decisions/0063-one-project-style-for-every-engine.md)). After these abilities work, the project is organised as chapters (one imported `.tex` each), lessons (one `\section` each, exported as one video) and exercises placed freely within a chapter (programme step H6).
 
-The 2026-12-22 specification review adds click-to-select HTML elements for AI edits, advisory layout findings that leave Export available, reviewed chapter re-import preserving existing work, proportional authored retiming for animation and pauses, and locally extracted spoken script/timings supplied through explicit AI generation. Exercises are an offline beta with no learner-progress storage, intended for later mobile-WebView consumption; mobile-client implementation and Manim-generated components embedded within HTML are deferred. Decisions [0064](decisions/0064-html-layout-evidence-and-selected-element-chat.md), [0065](decisions/0065-chapters-lessons-and-reviewed-source-updates.md), [0066](decisions/0066-reviewed-proportional-scene-retiming.md) and [0067](decisions/0067-local-script-timing-and-ai-generation.md) record the pending deltas. No Programme H implementation is claimed.
+The 2026-12-22 specification review adds click-to-select HTML elements for AI edits, advisory layout findings that leave Export available, reviewed chapter re-import preserving existing work, proportional authored retiming for animation and pauses, and locally extracted spoken script/timings supplied through explicit AI generation. Exercises are an offline beta with no learner-progress storage, intended for later mobile-WebView consumption; mobile-client implementation and Manim-generated components embedded within HTML are deferred. Decisions [0064](decisions/0064-html-layout-evidence-and-selected-element-chat.md), [0065](decisions/0065-chapters-lessons-and-reviewed-source-updates.md), [0066](decisions/0066-reviewed-proportional-scene-retiming.md) and [0067](decisions/0067-local-script-timing-and-ai-generation.md) record the pending deltas. H1 shared style and H2 hand-authored HTML rendering are implemented and absorbed here. H3 HTML composition, H4 layout, H5 exercises and later programme steps remain unimplemented. Native macOS containment and the remaining ManimGX comparison stay H2 task 1.2 and are not claimed.
 
-Requirement text elsewhere in this document still describes the Manim-only product until each programme change is archived and absorbed here.
+Requirement text elsewhere in this document describes Manim unless a Programme H absorption names HTML.
 
 ---
 
@@ -112,7 +112,7 @@ Projects, source code, assets and rendered videos are stored on the user’s com
 
 ### 5.2 Code ownership
 
-Every scene is represented by editable Manim Python code. The user can inspect, modify and export that code.
+Every scene is represented by editable Manim Python or HTML scene code. The user can inspect, modify and export that code. A scene's engine is chosen once at creation and cannot later be switched.
 
 ### 5.3 Scene independence
 
@@ -154,7 +154,7 @@ The initial version must allow the user to:
 
 * Create and open local projects.
 * Add, rename, duplicate, reorder and delete scenes.
-* Edit the Manim Python code of a selected scene.
+* Edit the Manim Python or HTML source of a selected scene.
 * Detect or select the Manim scene class.
 * Render a low-resolution preview.
 * View render progress.
@@ -166,12 +166,12 @@ The initial version must allow the user to:
 * Combine ordered scenes into one final MP4.
 * Optionally attach one project soundtrack, audition the ordered sequence at 480p and export with that audio muxed.
 * Open the project folder and exported files.
-* Confirm that Python, Manim and FFmpeg are available.
+* Confirm that Python, Manim and FFmpeg are available. HTML scenes additionally require the pinned Chromium headless shell; missing HTML components do not disable Manim.
 * Keep rendering failures isolated from the desktop interface.
 
-Programme H goals (section 1.1; specified, not implemented):
+Programme H goals (section 1.1):
 
-* Choose `manim` or `html` per scene and render either to the same preview and export pipeline.
+* Choose `manim` or `html` per scene and render either to the same preview and export pipeline. H2 implements this for hand-authored scenes; AI generation of HTML scenes is H3.
 * Generate, review, preview and export interactive HTML exercises.
 * Apply one project style to Manim scenes, HTML scenes and exercises.
 
@@ -461,7 +461,7 @@ Local Python agent
         │
         └── render queue
                 ↓
-        separate Manim subprocess for each job
+        isolated Manim subprocess, or isolated Chromium HTML worker, for each job
                 ↓
         local preview or final MP4
                 ↓
@@ -480,15 +480,19 @@ Responsible for desktop lifecycle, native dialogs, approved project-folder acces
 
 #### Python agent
 
-Responsible for validating provider-neutral planning contracts, managing planning-run stages, isolating model adapters from rendering, receiving render requests, managing the render queue, starting Manim subprocesses, handling progress/timeouts/cancellation/logs and calling FFmpeg for export.
+Responsible for validating provider-neutral planning contracts, managing planning-run stages, isolating model adapters from rendering, receiving render requests, managing the render queue, starting Manim subprocesses or isolated HTML Chromium workers, handling progress/timeouts/cancellation/logs and calling FFmpeg for export.
 
-Planning and rendering share the approved local-agent boundary but remain separate modules. Scene code is never evaluated inside the persistent agent. Model credentials must be removed from the environment passed to Manim and from renderer logs.
+Planning and rendering share the approved local-agent boundary but remain separate modules. Scene code is never evaluated inside the persistent agent. Generated HTML and JavaScript run only in the isolated Chromium worker. Model credentials must be removed from the environment passed to Manim, Chromium and from renderer logs.
 
 The persistent JSONL transport uses strict UTF-8 in both directions. Rust starts Python with UTF-8 mode and an explicit UTF-8 standard-stream encoding, while the agent reconfigures stdin/stdout before reading requests. Unicode scene text must reach AST class detection and saved-code rendering unchanged on Windows; malformed lone surrogates produce a specific invalid-Unicode diagnostic.
 
 #### Manim subprocess
 
 Responsible for loading one scene file, executing one scene class, producing the requested video and returning logs and process status.
+
+#### Isolated HTML worker
+
+Responsible for seeking one HTML scene in pinned headless Chromium, encoding the requested silent MP4 with FFmpeg, and returning logs and process status. Generated JavaScript runs only in that worker.
 
 #### FFmpeg
 
@@ -614,7 +618,7 @@ planning/
 
 `task.json` is authoritative for one Create or Modify conversation; `latest.json` is only a navigation pointer. Global AI references are application resources and are not copied into a project merely by browsing or selecting them. A task stores only their validated ID, version and hash.
 
-The project folder should remain usable without the application. Scene files are ordinary Python files, planning artifacts are ordinary JSON files and rendered files are ordinary media files.
+The project folder should remain usable without the application. Scene files are ordinary Python or HTML files with an HTML timing manifest, planning artifacts are ordinary JSON files and rendered files are ordinary media files.
 
 Local educational source paths stored in planning artifacts must be relative to the project folder. URL sources are stored as provenance metadata only until a later, explicitly approved ingestion feature exists.
 
@@ -651,12 +655,18 @@ Local educational source paths stored in planning artifacts must be relative to 
 
 `engine.name` and `engine.version` record the engine identity that was verified when the project was created: `manimgx` at its exact pin, or `manim-ce` 0.22.0 on the fallback path. The example above is a ManimCE project. Such projects stay readable and renderable through the verified fallback, and no saved project's source is converted to another engine automatically.
 
+A project v2 record may carry `defaultSceneEngine` as `manim` or `html`. That default applies only to later scene creation. Changing it does not rewrite existing scenes. Legacy project v1 records without `defaultSceneEngine` remain readable and treat new scenes as Manim unless the teacher chooses otherwise.
+
 ### 13.2 Scene
+
+Manim scene:
 
 ```json
 {
   "id": "scene_001",
   "title": "Derivative Introduction",
+  "schemaVersion": 2,
+  "engineKind": "manim",
   "className": "DerivativeIntroduction",
   "codePath": "scenes/scene-001.py",
   "order": 0,
@@ -670,6 +680,8 @@ Local educational source paths stored in planning artifacts must be relative to 
   "updatedAt": "2026-07-29T12:00:00Z"
 }
 ```
+
+HTML scene (H2): `schemaVersion` 2, `engineKind: "html"`, `entryPoint: "BEATS"`, `codePath` `scenes/<id>.html` and `manifestPath` `scenes/<id>.manifest.json`. An HTML scene has no Python class. Legacy scene records without `engineKind` remain Manim. The host owns canonical paths; the frontend supplies IDs and the initial engine choice only.
 
 `templateLibrary` and `templateOrigin` are retired tombstones. Ladder step C1 removed both template systems; because every project a shipped build created carries `templateLibrary` and both records forbid unknown fields, the two keys stay permitted with no inner constraints so an existing project still opens, and the first ordinary save drops them.
 Artifact schema version 3 distinguishes `scope: project | task`. Project-scoped immutable style-charter revisions live under `planning/project-style/` and are referenced from optional `activeStyleCharter` project metadata. AI-managed scene records may retain the exact accepted `styleCharterRef`; legacy and manual scenes remain valid without it. Scene-task schema version 3 additionally records one `videoCategory` and an optional bounded `outputLanguage` for backward-compatible task reads. `referenceTemplateRef` is a retired tombstone on the same terms as the two project keys. Every newly created task persists `outputLanguage`.
@@ -838,9 +850,9 @@ The result is keyed by engine identity rather than by a single `manim` module, a
 
 ### RE-01: Separate process
 
-Every render must run in a separate subprocess, whichever engine is active.
+Every render must run in a separate subprocess, whichever engine is active. HTML scenes run in one isolated Chromium worker started from the FIFO queue; that worker owns Playwright, Chromium descendants and FFmpeg.
 
-The render agent must never execute scene code with `exec`, `eval` or direct module imports inside the persistent agent process. The same rule governs the install-time device probe of ENG-03: its content is application-owned and it runs only in an isolated child.
+The render agent must never execute scene code with `exec`, `eval` or direct module imports inside the persistent agent process. Generated HTML and JavaScript must never run in the persistent agent or the desktop main origin. The same rule governs the install-time device probe of ENG-03: its content is application-owned and it runs only in an isolated child.
 
 ### RE-02: No shell execution
 
@@ -935,7 +947,7 @@ Render stdout and stderr, and the evidence retained from them, must preserve UTF
 
 ### RE-07: Basic code checks
 
-Before rendering, the agent must parse the scene code with Python’s AST parser.
+Before rendering, the agent must parse Manim scene code with Python’s AST parser. HTML scenes are parsed as HTML, CSS and JavaScript without executing them.
 
 The initial checks should detect:
 
@@ -949,6 +961,8 @@ The initial checks should detect:
 * Direct subprocess execution.
 * Socket or network libraries.
 * Obvious filesystem deletion operations.
+
+HTML policy additionally rejects network, dynamic-code, storage APIs and unapproved resource references. A required HTML parser failure blocks HTML execution; Manim's degraded optional type-check policy is not permission to run HTML.
 
 These checks are warnings or blockers according to a fixed rule set. Severity is a property of each rule, decided by whether the defect was measured to fail a real render, and is not user-configurable (Decision 0034).
 
@@ -987,6 +1001,8 @@ The agent must classify common errors:
 
 This vocabulary is fixed and survives the engine migration. Engine-specific diagnostics are mapped only according to demonstrated causes: an unfamiliar diagnostic keeps its raw bounded evidence instead of acquiring an invented cause, and reports `MANIM_RUNTIME_ERROR` for a known engine execution failure or `UNKNOWN_ERROR` where even the source of the failure is unknown. `UNSAFE_CODE` and `REMOTE_ASSET` remain RE-07 policy findings and are not engine failures.
 
+HTML capture and JavaScript failures keep the same vocabulary. A known browser execution failure uses `UNKNOWN_ERROR` with an HTML/browser stage and the original diagnostic, a missing HTML runtime uses `MISSING_DEPENDENCY`, and a failed encode uses `FFMPEG_ERROR`. An invalid or missing expected MP4 after an HTML worker exits 0 uses `UNKNOWN_ERROR` at stage `html-output-validation`, without inventing a Manim or encoder cause. Manim failure mappings and duration-scaled deadlines remain unchanged.
+
 Three mappings are named because they are easy to get wrong:
 
 * An active engine identity that cannot be verified against the running agent runtime is `MISSING_DEPENDENCY`, with actionable readiness guidance. No scene subprocess starts, and no cache entry is reused as though that engine were verified.
@@ -1017,7 +1033,7 @@ Suggested default:
 * Higher-quality encoding.
 * Intended for export.
 
-Both modes run on the host-verified active engine at its exact version. ManimGX preview is 854 × 480 at 15 frames per second; final rendering honours the project's validated resolution and its exact 24, 30 or 60 FPS selection. The engine never changes implicitly because a job failed. A verified ManimCE fallback retains its existing render and export behaviour for compatible ManimCE source, while source carrying ManimGX imports fails explicitly rather than switching engines, rewriting source or replacing retained media.
+Both modes dispatch on the scene's immutable Manim/HTML kind and use that kind's host-verified runtime. The host-selected Manim runtime governs only Manim scenes. ManimGX and HTML preview are 854 × 480 at 15 frames per second; final rendering honours the project's validated resolution and its exact 24, 30 or 60 FPS selection. The engine never changes implicitly because a job failed. A verified ManimCE fallback retains its existing render and export behaviour for compatible ManimCE source, while source carrying ManimGX imports fails explicitly rather than switching engines, rewriting source or replacing retained media.
 
 ### RE-11: Render caching
 
@@ -1026,6 +1042,7 @@ The application must calculate a render hash based on:
 * Scene code.
 * Referenced asset metadata.
 * The engine identifier **and** the engine version.
+* For HTML: immutable scene kind, HTML entry point, runtime content hash, browser identity and version, approved resource content hashes, and capture, clock and encoder adapter versions.
 * Render mode.
 * Width and height.
 * Frame rate.
@@ -1044,7 +1061,7 @@ A new output and its successful hash become authoritative only once the new job 
 
 Before a render is queued, and before the render cache in RE-11 is consulted, the agent must run a static validation gate over the scene code (Decision 0034).
 
-The gate runs in the persistent agent on the AST. Nothing in the scene under test is imported or executed to produce its result, so scene code still executes only in the isolated Manim subprocess.
+The gate runs in the persistent agent. Manim uses the AST; HTML parses document, styles and JavaScript. Nothing in the scene under test is imported or executed to produce its result, so Manim scene code still executes only in the isolated Manim subprocess and HTML executes only in the isolated Chromium worker.
 
 On the ManimGX path the gate has two stages:
 
@@ -1157,6 +1174,7 @@ During development, the application may rely on system-installed:
 * A render engine: ManimGX, or ManimCE on the fallback path.
 * FFmpeg.
 * LaTeX, which only ManimCE needs.
+* For HTML scenes: the pinned Chromium headless shell, Playwright and the vendored Papermorph runtime. System Edge is not a supported MP4 renderer.
 
 A development interpreter is subject to the same engine checks as the managed runtime (ENG-10). Being a development machine does not excuse an unverified interpreter.
 
@@ -1237,6 +1255,15 @@ remove_project_from_recents
 ```
 
 `export_project` in Phase 8 additionally records the soundtrack content hash, stored offset and the ordered Cut/Fade/Crossfade list. Soundtrack commands accept no frontend filesystem path after native selection: Rust copies into `assets/audio/` and subsequent reads use the project-owned identity. `set_scene_transition` accepts a scene ID and an allowlisted type only. `render_sequence_preview` concatenates retained preview MP4s through the isolated FFmpeg path and never executes scene code in the persistent agent. `delete_scene` sends that scene's source, specification, preview, thumbnail and final render to the operating-system trash. `remove_project_from_recents` does not delete draft-task `.trash` entries; moving the project folder uses the operating-system trash after confirmation.
+
+H2 scene-engine and HTML setup commands:
+
+```text
+set_default_scene_engine
+install_html_runtime
+```
+
+`create_scene` may include an explicit Manim or HTML choice, or inherit the visible project default. `set_default_scene_engine` changes only later scenes. `install_html_runtime` is the explicit optional HTML setup action and returns a path-free runtime status.
 
 Project-theme commands:
 
@@ -1333,12 +1360,12 @@ Zustand is recommended for the MVP because the state model is local and moderate
 
 ### Portable project template library — retired
 
-TPL-01 to TPL-09 defined the project-local copy-on-creation template library. They are retired: see [Decision 0039](decisions/0039-retire-the-template-systems.md). No project owns a `templates/` directory, no command initializes or inventories one, and creating a scene has exactly one path — a title.
+TPL-01 to TPL-09 defined the project-local copy-on-creation template library. They are retired: see [Decision 0039](decisions/0039-retire-the-template-systems.md). No project owns a `templates/` directory, no command initializes or inventories one. Creating a scene requires a title and records one engine, Manim or HTML, chosen explicitly or inherited from the visible project default. That engine is immutable. Legacy scenes without an engine kind remain Manim.
 
 ### Rendering
 
-**FR-030** The user can render the active scene in preview mode.
-**FR-031** Rendering occurs in a separate process.
+**FR-030** The user can render the active scene in preview mode. Manim and HTML scenes use the same preview and export controls; HTML preview is 854 × 480 at 15 FPS.
+**FR-031** Rendering occurs in a separate process. Manim uses an isolated Manim subprocess; HTML uses an isolated Chromium worker. Generated JavaScript never runs in the persistent agent or the desktop main origin.
 **FR-032** The user can see the current render state.
 **FR-033** The user can cancel an active render.
 **FR-034** Rendering is automatically stopped after the timeout.
@@ -1359,7 +1386,7 @@ TPL-01 to TPL-09 defined the project-local copy-on-creation template library. Th
 
 ### Dependencies
 
-**FR-050** The application checks the dependencies required by the engine it has selected, and the host and the agent report the engine identifier, the detected and required engine version, Python compatibility, FFmpeg availability, the static type checker and agent support readiness consistently.
+**FR-050** The application checks the dependencies required by the engine it has selected, and the host and the agent report the engine identifier, the detected and required engine version, Python compatibility, FFmpeg availability, the static type checker and agent support readiness consistently. HTML readiness additionally verifies the pinned Chromium build, vendored runtime, mandatory HTML policy and offline capture adapter. Missing HTML components do not disable an otherwise ready Manim render.
 **FR-051** The user receives clear feedback about missing tools, including which engine is active and why a fallback was activated. Guidance is sanitized and exposes no host paths.
 **FR-052** Rendering is disabled when the active runtime is unready. The availability of one engine never satisfies a selection of the other, and a disagreement between the host's selection and the agent's detected engine identity leaves the runtime unready rather than enabling rendering from either result alone.
 
@@ -1532,7 +1559,7 @@ Changing a gutter transition saves it and prepares the stitch automatically. The
 
 **FR-126** Settings > Agent engine selects the default engine for new scene chats: Codex CLI (`gpt-6.1-sol`, `gpt-5.6-sol`, `gpt-5.6-terra`) or Claude Code CLI (`claude-sonnet`, `claude-opus`), plus a default effort. The choice is a global application setting owned by Rust, validated so the model belongs to the engine, and defaults to Codex / `gpt-6.1-sol` / `medium`. The model ID selects the engine at run time; existing tasks keep their frozen model. Claude Code runs headless with no tools, safe mode, no MCP, a schema-bound structured response and the same credential-free child environment as Codex. Settings checks each CLI's version, required flags and login, and never starts login or accepts credentials (Decision 0029).
 
-**FR-127** Before a render is queued, before the RE-11 cache is consulted and before a composed proposal is returned for enqueue, application-owned validation runs the pre-render static validation gate of RE-12 over the scene code and produces a `scene-code-findings` document. A blocking finding prevents the render from being queued and prevents the proposal from reaching enqueue; it is returned to the composer with its rule identity, line number, the scene's own identifier for the object concerned and, where the static surface makes it recoverable, the real signature or the accepted spelling. A warning never prevents a render and is carried to the composer as advisory evidence; a result whose only findings are warnings is `passed_with_warnings`. Severity is fixed per rule by measurement against real render outcomes and is not user-configurable. Every result records its source hash, selected class, engine identifier and version, the actual checker and its version where available, and the identity of the static surface checked against, together with total versus provably checked calls and keywords and the status and reason of any incomplete stage, so a clean result is never presentable as a fully checked one. Identical defects at several sites fold into one finding with the remaining sites listed. Findings documents produced before the migration keep their original identities and meaning: a ManimGX result never relabels itself as the retired runtime-generated surface, and results from different engines, static surfaces or checkers are not comparable (Decision 0034, Decision 0037).
+**FR-127** Before a render is queued, before the RE-11 cache is consulted and before a composed proposal is returned for enqueue, application-owned validation runs the pre-render static validation gate of RE-12 over the scene code and produces a `scene-code-findings` document. A blocking finding prevents the render from being queued and prevents the proposal from reaching enqueue; it is returned to the composer with its rule identity, line number, the scene's own identifier for the object concerned and, where the static surface makes it recoverable, the real signature or the accepted spelling. A warning never prevents a render and is carried to the composer as advisory evidence; a result whose only findings are warnings is `passed_with_warnings`. Severity is fixed per rule by measurement against real render outcomes and is not user-configurable. Every result records its source hash, selected class for Manim or entry point for HTML, engine identifier and version, the actual checker and its version where available, and the identity of the static surface checked against, together with total versus provably checked calls and keywords and the status and reason of any incomplete stage, so a clean result is never presentable as a fully checked one. HTML findings carry parser/policy version, runtime identity and recoverable object IDs instead of a fabricated Python class. Identical defects at several sites fold into one finding with the remaining sites listed. Findings documents produced before the migration keep their original identities and meaning: a ManimGX result never relabels itself as the retired runtime-generated surface, and results from different engines, static surfaces or checkers are not comparable (Decision 0034, Decision 0037).
 
 **FR-128** The static surface the gate checks against is ManimGX's own shipped type declarations at the verified engine version, checked by `ty` at its exact pin. It is never hard-coded and never generated by probing the runtime. For ManimGX the stage must identify an unsupported constructor keyword, an unknown mobject attribute or method, and a misspelled class name, each with its source location and symbol where statically recoverable, retaining the supported signature or accepted spelling where the declarations provide it. A renderer that exits zero does not erase a static diagnostic about silently ignored API usage: ManimGX accepts and ignores constructor keywords it does not support, so `m.Circle(colour=m.BLUE)` renders successfully with the wrong appearance and a clean layout report, and the finding stands as a warning that permits the render. A call whose bindings or keyword expansion static analysis cannot prove against those declarations is recorded as unchecked or partially checked; no signature or spelling is invented for it. The retired ManimCE keyword surface — generated by walking each class's method resolution order, unioning the named parameters of every `__init__`, and admitting a class only once a bogus-keyword probe proved that it rejects unknown keywords — is not ported, because ManimGX rejects nothing and the probe would therefore admit no classes. Findings generated against that surface remain readable as historical ManimCE evidence with their original content hash and Manim version (Decision 0034, Decision 0037).
 
@@ -1977,10 +2004,9 @@ The archived OpenSpec changes `add-manimgx-runtime-environment` (A1) and `add-ma
 
 **A2's renderer and static gate are implemented** (Decision 0044): rendering dispatches on the host-selected engine, the cache identity carries engine id and version, the gate runs `ty` against the engine's shipped types and no longer loads a runtime-generated keyword surface or runs mypy, and the findings contract has a v2 branch. Not delivered or not verified: RE-13 layout diagnostics, end-to-end GX preview/export evidence through the host queue, client device acceptance, and the original A2 keyword-blocking done-when (withdrawn by Decision 0037). The ManimCE fallback cannot detect unknown constructor keywords statically and reports that stage as degraded. A1's runtime provisioning status is as recorded in the ledger, which supersedes the checklist counts stated when both changes were archived as specification-only deliveries (A1 0 of 25, A2 0 of 29). Status, verification evidence, the licensing block on A1 and the open sequencing question that C1 leaves behind are recorded in [`implementation-ledger.md`](implementation-ledger.md). Decision 0036 carries the unresolved licensing question, Decision 0037 the static-gate severity resolution and Decision 0038 the unmeasured client device assumption.
 
-### Programme H: HTML scenes, interactive exercises and chapters — specified; not implemented
+### Programme H: HTML scenes, interactive exercises and chapters
 
-
-H1 shared style bindings are implemented and verified; H2-H8 remain specified. See the H1 contract under FR-083 and the implementation ledger for measured checks and acceptance limits.
+H1 shared style bindings and H2 hand-authored HTML rendering are implemented. H2 was archived with task 1.2 left open: native macOS containment, determinism and exercise checks, plus a same-duration ManimGX comparison, remain unverified by owner instruction. H3–H8 remain specified. See the H1 contract under FR-083, Decisions 0061 and 0063, and the implementation ledger for measured checks and acceptance limits. AI composition of HTML scenes is H3.
 
 Working plan: [`OPENSPEC_HTML.md`](../OPENSPEC_HTML.md). Decisions 0061–0067. Ladder: H0 Papermorph engine spike (no OpenSpec change), H1 engine-neutral project style, H2 HTML scene render engine, H3 HTML scene composition, H4 advisory layout measurement and selected-element AI edits, H5 interactive HTML exercises, H6 reviewed chapters/lessons/exercises from `.tex`, H7 proportionally fit authored scene timing to its Sequence slot, H8 generate scenes from locally extracted approved script/timings (Decision 0067 extends FR-118/NFR-07 only for H8). H1 integrates before H2. Windows H0 is recorded and the runtime is owner-approved; macOS containment and the ManimGX comparison remain H2 task 1.2. Voice-overs retain the video-first path; generated voices remain a later study.
 

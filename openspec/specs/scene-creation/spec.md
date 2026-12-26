@@ -9,7 +9,7 @@ that no longer exists.
 
 ### Requirement: A scene is created from a title alone
 
-Creating a scene SHALL require exactly one user-supplied value, the scene title. The application
+Creating a scene SHALL require a title and resolve its initial engine from an explicit Manim/HTML choice or the visible project default. The application
 SHALL own the scene identifier, the scene directory and the starter scene content. No catalog,
 template identifier, template version or source hash SHALL participate in scene creation, and no
 application command SHALL accept one.
@@ -38,6 +38,10 @@ application command SHALL accept one.
 - **WHEN** the supplied title is empty, whitespace-only, or already names a scene in the project
 - **THEN** the application rejects the request with a message naming the reason, creates no scene
   directory, and leaves the project record unchanged
+
+#### Scenario: Initial engine choice is frozen
+- **WHEN** a new scene is created with a chosen or visibly inherited engine
+- **THEN** the scene stores that kind once, later edits cannot change it, and missing legacy kinds resolve to Manim
 
 ### Requirement: Scenes created by earlier builds stay usable
 

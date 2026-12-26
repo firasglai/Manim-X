@@ -1092,7 +1092,7 @@ def test_scene_spec_contract_is_narrowed_to_the_styles_approved_motion_recipes()
                 walk(value)
 
     walk(narrowed)
-    assert found == [approved]
+    assert found == [approved, approved]
     assert _approved_motion_recipes(None) == []
     assert "emphasis-pulse" in json.dumps(base)  # the shared schema itself is untouched
 

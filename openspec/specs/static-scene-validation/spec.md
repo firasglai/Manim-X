@@ -10,7 +10,7 @@ surface, with auditable severity, source locations and honest validation coverag
 
 The application SHALL statically validate scene source before render-cache reuse or scene
 subprocess execution and before returning a composed proposal for enqueue. It SHALL retain
-the RE-07 AST checks and caller-scoped FR-086 import policy. Nothing in the scene under test
+the RE-07 AST checks and caller-scoped FR-086 import policy for Manim. For HTML it SHALL parse the document, styles and JavaScript without executing them, reject network/dynamic-code/storage APIs and unapproved resource references, and report unsupported syntax or incomplete analysis without a clean-pass claim. Required HTML policy-parser failure SHALL block HTML execution. Nothing in the scene under test
 SHALL be imported, evaluated or constructed inside the persistent agent to produce findings.
 
 #### Scenario: Validation checks a source with a module-body side effect
@@ -32,6 +32,14 @@ SHALL be imported, evaluated or constructed inside the persistent agent to produ
   allowlist and violates none of RE-07's banned constructs
 - **THEN** the composition allowlist is not newly imposed on that render, and a genuinely
   missing import or an existing safety violation still receives its applicable failure
+
+#### Scenario: HTML source contains a forbidden operation
+- **WHEN** generated or manual HTML references a forbidden network, dynamic execution, storage or resource primitive
+- **THEN** the policy returns source-located findings before cache reuse or browser execution and preserves earlier media
+
+#### Scenario: The required HTML parser is unavailable
+- **WHEN** the HTML policy stage cannot safely parse or analyze the submitted source
+- **THEN** HTML execution is refused with incomplete-check evidence rather than using Manim's degraded optional-type-check policy as permission to execute
 
 ### Requirement: Pinned GX types expose unknown API usage
 
@@ -103,7 +111,7 @@ rule without GX outcome evidence SHALL NOT be enabled with an invented severity.
 
 ### Requirement: Findings preserve provenance and honest coverage across engine changes
 
-Every result SHALL identify its source hash, selected class, engine ID/version, actual
+Every result SHALL identify its source hash, selected class for Manim or entry point for HTML, engine ID/version, actual
 checker/version when available and checked static-surface identity. It SHALL report total
 versus provably checked calls/keywords and explicit incomplete-stage status/reason.
 Repeated equivalent defects SHALL fold into one finding with remaining source sites.
@@ -130,6 +138,12 @@ surface or checker identities SHALL NOT be treated as comparable checks.
 - **WHEN** the engine/type-surface identity needed for a check cannot be established
 - **THEN** the result explicitly records unavailable validation coverage, cannot be compared
   as a fully checked pass and cannot authorize a cache hit under an unverified engine
+
+HTML findings SHALL carry their HTML parser/policy version, runtime identity, source hash and recoverable object IDs instead of a fabricated Python class or GX type surface. Legacy Manim findings SHALL remain readable and unchanged.
+
+#### Scenario: An HTML finding is reopened
+- **WHEN** the source, runtime or policy identity differs from retained findings
+- **THEN** the old result is shown as historical evidence and cannot establish a current checked pass or authorize a cache hit
 
 ### Requirement: Checker failure is visible degraded validation
 

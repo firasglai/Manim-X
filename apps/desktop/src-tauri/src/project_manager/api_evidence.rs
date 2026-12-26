@@ -21,6 +21,7 @@ use super::{
     ProjectManager,
 };
 use crate::engine_api::{self, VerifiedSnapshot, GX_ENGINE_ID};
+use crate::html_api;
 
 const MAX_OBJECTIVES: usize = 32;
 const MAX_OBJECT_TYPES: usize = 64;
@@ -118,6 +119,31 @@ impl ProjectManager {
         self.engine_api_root = root;
     }
 
+    pub fn set_html_api_root(&mut self, root: Option<PathBuf>) {
+        self.html_api_root = root;
+    }
+
+    fn html_task(&self, task_id: &str) -> Result<bool, String> {
+        let task = self.read_scene_task(task_id)?;
+        if task.get("engineKind").and_then(Value::as_str) == Some("html") {
+            return Ok(true);
+        }
+        if let Some(scene_id) = task["targetSceneId"].as_str() {
+            if let Ok(scene) = find_scene(self.document()?, scene_id) {
+                return Ok(scene.kind() == super::SceneEngineKind::Html);
+            }
+        }
+        Ok(false)
+    }
+
+    fn verified_html_snapshot(&self) -> Result<html_api::HtmlSnapshot, String> {
+        let root = self
+            .html_api_root
+            .as_ref()
+            .ok_or("API_SNAPSHOT_MISSING: The pinned HTML API corpus is not configured.")?;
+        html_api::load_snapshot(root)
+    }
+
     /// `Some((id, version))` when the open project composes with ManimGX. A project whose
     /// stamped engine disagrees with the runtime-selected one is refused, never silently
     /// grounded in the wrong engine's documentation.
@@ -166,6 +192,9 @@ impl ProjectManager {
             .ok_or("Scene task target is missing.")?;
         find_scene(self.document()?, scene_id)?;
         let spec = &planning_source["artifacts"]["scene-spec"]["content"];
+        if self.html_task(task_id)? {
+            return self.html_api_query_inputs(task_id, &planning_source, spec, render_error);
+        }
         let required_symbols = required_api_symbols(&planning_source)?;
         let mut objectives = Vec::new();
         for phase in spec["phases"].as_array().into_iter().flatten() {
@@ -283,7 +312,11 @@ impl ProjectManager {
                     .into(),
             );
         }
-        engine_api::verify_evidence(&evidence, None)?;
+        if evidence["schemaVersion"] == 3 {
+            html_api::verify_evidence(&evidence, None)?;
+        } else {
+            engine_api::verify_evidence(&evidence, None)?;
+        }
         Ok(evidence)
     }
 
@@ -342,6 +375,25 @@ impl ProjectManager {
         task_id: &str,
         render_error: Option<&Value>,
     ) -> Result<ApiPreparation, String> {
+        if self.html_task(task_id)? {
+            self.require_code_checkpoint_state(task_id)?;
+            let snapshot = self.verified_html_snapshot()?;
+            let inputs = self.api_query_inputs(task_id, render_error)?;
+            if self
+                .matching_html_api_bundle(task_id, &snapshot, &inputs)?
+                .is_some()
+            {
+                return Ok(ApiPreparation::Frozen);
+            }
+            return Ok(ApiPreparation::Prepare(json!({
+                "schemaVersion": 1,
+                "taskId": task_id,
+                "projectPath": self.root()?.to_string_lossy(),
+                "resourceRoot": snapshot.dir.to_string_lossy(),
+                "engineIdentity": html_api::html_identity(),
+                "queryInputs": inputs,
+            })));
+        }
         let Some((engine_id, engine_version)) = self.gx_engine()? else {
             return Ok(ApiPreparation::NotApplicable);
         };
@@ -373,6 +425,9 @@ impl ProjectManager {
         render_error: Option<&Value>,
         result: &Value,
     ) -> Result<(), String> {
+        if self.html_task(task_id)? {
+            return self.commit_html_api_retrieval(task_id, render_error, result);
+        }
         let Some((engine_id, engine_version)) = self.gx_engine()? else {
             return Err(
                 "API_ENGINE_MISMATCH: API evidence is only committed for ManimGX projects.".into(),
@@ -444,6 +499,20 @@ impl ProjectManager {
         task_id: &str,
         render_error: Option<&Value>,
     ) -> Result<Option<Value>, String> {
+        if self.html_task(task_id)? {
+            let Ok(snapshot) = self.verified_html_snapshot() else {
+                return Ok(None);
+            };
+            let inputs = self.api_query_inputs(task_id, render_error)?;
+            let Some(evidence) = self.matching_html_api_bundle(task_id, &snapshot, &inputs)? else {
+                return Ok(None);
+            };
+            return Ok(Some(json!({
+                "evidence": evidence,
+                "resourceRoot": snapshot.dir.to_string_lossy(),
+                "queryInputs": inputs,
+            })));
+        }
         let Some((engine_id, engine_version)) = self.gx_engine()? else {
             return Ok(None);
         };
@@ -489,7 +558,12 @@ impl ProjectManager {
         let grounded = task["apiEvidenceRefs"]
             .as_array()
             .is_some_and(|refs| !refs.is_empty());
+        let html = proposal["schemaVersion"] == 3
+            || proposal.get("engineKind").and_then(Value::as_str) == Some("html");
         let versioned = proposal["schemaVersion"] == 2;
+        if html {
+            return self.verify_html_proposal_api_provenance(task_id, proposal);
+        }
         if !grounded {
             return if versioned
                 || proposal.get("apiCitations").is_some()
@@ -544,6 +618,262 @@ impl ProjectManager {
         let citations = proposal["apiCitations"].as_array().filter(|items| !items.is_empty()).ok_or(
             "API_CITATION_INVALID: A grounded ManimGX proposal must carry at least one API citation.",
         )?;
+        let mut seen = std::collections::BTreeSet::new();
+        for citation in citations {
+            let resolves = citation["bundleId"] == reference["bundleId"]
+                && evidence["orderedChunks"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|chunk| {
+                        chunk["chunkId"] == citation["chunkId"]
+                            && chunk["citationId"] == citation["citationId"]
+                    });
+            if !resolves {
+                return Err(
+                    "API_CITATION_INVALID: A citation does not resolve to a supplied API chunk."
+                        .into(),
+                );
+            }
+            if !seen.insert(citation["citationId"].as_str().unwrap_or("").to_owned()) {
+                return Err(
+                    "API_CITATION_INVALID: The proposal cites the same API chunk twice.".into(),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    fn html_api_query_inputs(
+        &self,
+        task_id: &str,
+        planning: &Value,
+        spec: &Value,
+        render_error: Option<&Value>,
+    ) -> Result<Value, String> {
+        let task = self.read_scene_task(task_id)?;
+        let scene_id = task["targetSceneId"]
+            .as_str()
+            .ok_or("Scene task target is missing.")?;
+        find_scene(self.document()?, scene_id)?;
+        let mut required = html_api::REQUIRED_SYMBOLS
+            .iter()
+            .map(|value| (*value).to_owned())
+            .collect::<Vec<_>>();
+        for object in spec["objects"].as_array().into_iter().flatten() {
+            let kind = object["kind"].as_str().unwrap_or("").to_ascii_lowercase();
+            let extras: &[&str] = match kind.as_str() {
+                "formula" | "math" | "mathtex" => &["M", "texGraphic"],
+                "axes" | "graph" => &["axes"],
+                "arrow" => &["arrow"],
+                "circle" | "dot" => &["dot"],
+                _ => &[],
+            };
+            for name in extras {
+                if required.len() < 12 && !required.iter().any(|item| item == name) {
+                    required.push((*name).to_owned());
+                }
+            }
+        }
+        let mut objectives = Vec::new();
+        for phase in spec["phases"].as_array().into_iter().flatten() {
+            push_unique(
+                &mut objectives,
+                &format!(
+                    "{}: {}",
+                    phase["name"].as_str().unwrap_or(""),
+                    phase["description"].as_str().unwrap_or("")
+                ),
+                2000,
+                MAX_OBJECTIVES,
+            );
+        }
+        let mut object_types = Vec::new();
+        for object in spec["objects"].as_array().into_iter().flatten() {
+            push_unique(
+                &mut object_types,
+                object["kind"].as_str().unwrap_or(""),
+                200,
+                MAX_OBJECT_TYPES,
+            );
+        }
+        let mut motion = Vec::new();
+        for step in spec["timeline"].as_array().into_iter().flatten() {
+            push_unique(
+                &mut motion,
+                step["action"].as_str().unwrap_or(""),
+                200,
+                MAX_MOTION,
+            );
+        }
+        let identifiers = html_api::extract_html_identifiers(&self.read_scene_code(scene_id)?)
+            .into_iter()
+            .map(Value::String)
+            .collect::<Vec<_>>();
+        let (kind, text) = match render_error {
+            Some(error) => (
+                "repair",
+                format!(
+                    "{} {}",
+                    error["category"].as_str().unwrap_or(""),
+                    error["message"].as_str().unwrap_or("")
+                ),
+            ),
+            None if task["operation"] == "create" => {
+                ("generate", task["prompt"].as_str().unwrap_or("").to_owned())
+            }
+            None => ("modify", task["prompt"].as_str().unwrap_or("").to_owned()),
+        };
+        let _ = planning;
+        Ok(json!({
+            "objectives": objectives,
+            "objectTypes": object_types,
+            "motionResources": motion,
+            "engineIdentifiers": identifiers,
+            "requiredSymbols": required,
+            "operation": {"kind": kind, "text": clip(text.trim(), 8000)},
+        }))
+    }
+
+    fn matching_html_api_bundle(
+        &self,
+        task_id: &str,
+        snapshot: &html_api::HtmlSnapshot,
+        inputs: &Value,
+    ) -> Result<Option<Value>, String> {
+        let task = self.read_scene_task(task_id)?;
+        let hashes = engine_api::query_input_hashes(inputs);
+        for reference in task["apiEvidenceRefs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .rev()
+        {
+            let bundle_id = reference["bundleId"].as_str().unwrap_or("");
+            let evidence = self.read_task_api_evidence(task_id, bundle_id)?;
+            let same = evidence["inputHashes"] == hashes
+                && evidence["engineIdentity"] == html_api::html_identity()
+                && evidence["snapshotRef"]["manifestHash"] == snapshot.manifest_hash
+                && evidence["snapshotRef"]["sourceHash"] == snapshot.source_hash;
+            if same {
+                html_api::verify_evidence(&evidence, Some(snapshot))?;
+                return Ok(Some(evidence));
+            }
+        }
+        Ok(None)
+    }
+
+    fn commit_html_api_retrieval(
+        &mut self,
+        task_id: &str,
+        render_error: Option<&Value>,
+        result: &Value,
+    ) -> Result<(), String> {
+        let mut task = self.require_code_checkpoint_state(task_id)?;
+        if result["taskId"] != task_id || result["schemaVersion"] != 1 {
+            return Err(
+                "API_PREPARATION_INVALID: The API preparation result does not belong to this task."
+                    .into(),
+            );
+        }
+        let snapshot = self.verified_html_snapshot()?;
+        let inputs = self.api_query_inputs(task_id, render_error)?;
+        let evidence = result
+            .get("evidence")
+            .ok_or("API_EVIDENCE_INVALID: API evidence is missing.")?;
+        if evidence["inputHashes"] != engine_api::query_input_hashes(&inputs) {
+            return Err(
+                "API_PREPARATION_STALE: The task changed while API evidence was being prepared."
+                    .into(),
+            );
+        }
+        html_api::verify_evidence(evidence, Some(&snapshot))?;
+        let context = result["modelContext"].as_str().unwrap_or("");
+        if context != engine_api::model_context(evidence)?
+            || context.chars().count() > engine_api::MODEL_CONTEXT_LIMIT
+        {
+            return Err(
+                "API_EVIDENCE_TAMPERED: The model context is not derived from the evidence.".into(),
+            );
+        }
+        let directory = self
+            .root()?
+            .join("planning/tasks")
+            .join(task_id)
+            .join("retrieval-evidence");
+        write_immutable_json(
+            &directory.join(format!(
+                "{}.json",
+                evidence["bundleId"].as_str().unwrap_or("")
+            )),
+            evidence,
+        )?;
+        write_immutable_bytes(
+            &directory.join(format!(
+                "{}.context.txt",
+                evidence["bundleId"].as_str().unwrap_or("")
+            )),
+            context.as_bytes(),
+        )?;
+        let reference = json!({
+            "bundleId": evidence["bundleId"],
+            "contentHash": evidence["contentHash"],
+        });
+        let refs = task["apiEvidenceRefs"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        if !refs.iter().any(|existing| existing == &reference) {
+            let mut refs = refs;
+            refs.push(reference);
+            task["apiEvidenceRefs"] = Value::Array(refs);
+            task["updatedAt"] = Value::String(super::timestamp());
+            write_scene_task(self.root()?, &task)?;
+        }
+        Ok(())
+    }
+
+    fn verify_html_proposal_api_provenance(
+        &self,
+        task_id: &str,
+        proposal: &Value,
+    ) -> Result<(), String> {
+        if proposal["schemaVersion"] != 3 || proposal["engineIdentity"] != html_api::html_identity()
+        {
+            return Err(
+                "API_CITATION_INVALID: A grounded HTML task requires a v3 proposal with HTML API citations."
+                    .into(),
+            );
+        }
+        let task = self.read_scene_task(task_id)?;
+        let attempt = proposal["attempt"].as_u64().unwrap_or(0);
+        let render_error = (attempt > 0).then(|| task["lastRenderFailure"].clone());
+        let inputs = self.api_query_inputs(task_id, render_error.as_ref())?;
+        let hashes = engine_api::query_input_hashes(&inputs);
+        let expected = task["apiEvidenceRefs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .rev()
+            .find_map(|reference| {
+                let evidence = self
+                    .read_task_api_evidence(task_id, reference["bundleId"].as_str()?)
+                    .ok()?;
+                (evidence["inputHashes"] == hashes && evidence["schemaVersion"] == 3)
+                    .then_some((reference.clone(), evidence))
+            })
+            .ok_or("API_EVIDENCE_INVALID: No frozen HTML API evidence matches this proposal's attempt.")?;
+        let (reference, evidence) = expected;
+        if proposal["apiEvidenceRefs"] != json!([reference]) {
+            return Err(
+                "API_CITATION_INVALID: The proposal does not reference its attempt's API evidence."
+                    .into(),
+            );
+        }
+        let citations = proposal["apiCitations"]
+            .as_array()
+            .filter(|items| !items.is_empty())
+            .ok_or("API_CITATION_INVALID: A grounded HTML proposal must carry at least one API citation.")?;
         let mut seen = std::collections::BTreeSet::new();
         for citation in citations {
             let resolves = citation["bundleId"] == reference["bundleId"]

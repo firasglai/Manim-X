@@ -3,142 +3,753 @@
   "$id": "https://educational-video-studio.local/schemas/scene-spec.schema.json",
   "title": "Per-scene generation specification artifact",
   "allOf": [
-    { "$ref": "planning-artifact.schema.json#/$defs/baseArtifact" },
     {
-      "required": ["sceneId"],
+      "$ref": "planning-artifact.schema.json#/$defs/baseArtifact"
+    },
+    {
+      "required": [
+        "sceneId"
+      ],
       "properties": {
-        "artifactType": { "const": "scene-spec" },
+        "artifactType": {
+          "const": "scene-spec"
+        },
         "content": {
-          "type": "object",
-          "required": ["sceneClass", "objects", "timeline", "constraints", "acceptanceChecks"],
-          "properties": {
-            "sceneClass": { "enum": ["Scene", "MovingCameraScene", "ThreeDScene"] },
-            "phases": {
-              "type": "array",
-              "minItems": 1,
-              "items": {
-                "type": "object",
-                "required": ["phaseNumber", "name", "durationSeconds", "description"],
-                "properties": {
-                  "phaseNumber": { "type": "integer", "minimum": 1 },
-                  "name": { "type": "string", "minLength": 1 },
-                  "durationSeconds": { "type": "number", "exclusiveMinimum": 0 },
-                  "description": { "type": "string", "minLength": 1 }
-                },
-                "additionalProperties": false
-              }
-            },
-            "areas": {
-              "type": "array",
-              "minItems": 1,
-              "items": {
-                "type": "object",
-                "required": ["id", "name", "bounds", "content", "objectIds"],
-                "properties": {
-                  "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
-                  "name": { "type": "string", "minLength": 1 },
-                  "bounds": {
-                    "type": "object",
-                    "required": ["xMin", "xMax", "yMin", "yMax"],
-                    "properties": {
-                      "xMin": { "type": "number", "minimum": 0, "maximum": 1 },
-                      "xMax": { "type": "number", "minimum": 0, "maximum": 1 },
-                      "yMin": { "type": "number", "minimum": 0, "maximum": 1 },
-                      "yMax": { "type": "number", "minimum": 0, "maximum": 1 }
-                    },
-                    "additionalProperties": false
-                  },
-                  "content": { "type": "string", "minLength": 1 },
-                  "notes": { "type": "string" },
-                  "objectIds": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" } }
-                },
-                "additionalProperties": false
-              }
-            },
-            "objects": {
-              "type": "array",
-              "minItems": 1,
-              "items": {
-                "type": "object",
-                "required": ["id", "kind", "specification"],
-                "properties": {
-                    "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
-                    "kind": { "type": "string", "minLength": 1 },
-                    "specification": { "type": "object" },
-                    "styleRole": { "enum": ["background", "guide", "supporting", "focal", "annotation"] }
-                },
-                "additionalProperties": false
-              }
-            },
-            "timeline": {
-              "type": "array",
-              "minItems": 1,
-              "items": {
-                "type": "object",
-                "required": ["step", "action", "targetIds", "seconds"],
-                "properties": {
-                  "step": { "type": "integer", "minimum": 1 },
-                  "action": { "type": "string", "minLength": 1 },
-                   "targetIds": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" } },
-                   "seconds": { "type": "number", "exclusiveMinimum": 0 },
-                    "phaseNumber": { "type": "integer", "minimum": 1 },
-                    "motionRecipe": { "enum": ["guided-reveal", "continuous-trace", "parameter-morph", "projection-mapping", "progressive-accumulation", "field-reconfiguration", "object-transfer", "cause-effect-transform", "emphasis-pulse", "reading-hold"] },
-                    "lifecycle": { "enum": ["enter", "persist", "transform", "dim", "remove"] },
-                    "relationship": { "type": "string", "minLength": 1 }
-                },
-                "additionalProperties": false
-              }
-            },
-            "resources": {
+          "oneOf": [
+            {
               "type": "object",
-              "required": ["assets", "typographyRoles", "colorAliases", "manimVersion", "requiresLatex"],
+              "required": [
+                "sceneClass",
+                "objects",
+                "timeline",
+                "constraints",
+                "acceptanceChecks"
+              ],
               "properties": {
-                "assets": {
+                "sceneClass": {
+                  "enum": [
+                    "Scene",
+                    "MovingCameraScene",
+                    "ThreeDScene"
+                  ]
+                },
+                "phases": {
                   "type": "array",
+                  "minItems": 1,
                   "items": {
                     "type": "object",
-                    "required": ["projectRelativePath", "purpose", "required"],
+                    "required": [
+                      "phaseNumber",
+                      "name",
+                      "durationSeconds",
+                      "description"
+                    ],
                     "properties": {
-                      "projectRelativePath": { "type": "string", "pattern": "^assets/[A-Za-z0-9_./-]+$" },
-                      "purpose": { "type": "string", "minLength": 1 },
-                      "required": { "type": "boolean" }
+                      "phaseNumber": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "durationSeconds": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "description": {
+                        "type": "string",
+                        "minLength": 1
+                      }
                     },
                     "additionalProperties": false
                   }
                 },
-                "typographyRoles": { "type": "array", "uniqueItems": true, "items": { "enum": ["display", "headline", "body", "caption", "annotation", "objectLabel", "mathPrimary", "mathSecondary", "math"] } },
-                "colorAliases": {
+                "areas": {
                   "type": "array",
+                  "minItems": 1,
                   "items": {
                     "type": "object",
-                    "required": ["constantName", "themeToken"],
+                    "required": [
+                      "id",
+                      "name",
+                      "bounds",
+                      "content",
+                      "objectIds"
+                    ],
                     "properties": {
-                      "constantName": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
-                      "themeToken": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" }
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]+$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "bounds": {
+                        "type": "object",
+                        "required": [
+                          "xMin",
+                          "xMax",
+                          "yMin",
+                          "yMax"
+                        ],
+                        "properties": {
+                          "xMin": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "xMax": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "yMin": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "yMax": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "content": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "notes": {
+                        "type": "string"
+                      },
+                      "objectIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]+$"
+                        }
+                      }
                     },
                     "additionalProperties": false
                   }
                 },
-                "manimVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
-                "requiresLatex": { "type": "boolean" },
-                "runtimeCapabilities": {
-                  "description": "Retired with the manim-physics capability (Decision 0033). A new scene specification must leave this empty; the enum is kept only so approved revisions already on disk still validate. Planning and composition both reject a non-empty list.",
+                "objects": {
                   "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "kind",
+                      "specification"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]+$"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "specification": {
+                        "type": "object"
+                      },
+                      "styleRole": {
+                        "enum": [
+                          "background",
+                          "guide",
+                          "supporting",
+                          "focal",
+                          "annotation"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "timeline": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "step",
+                      "action",
+                      "targetIds",
+                      "seconds"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "action": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "targetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]+$"
+                        }
+                      },
+                      "seconds": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "phaseNumber": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "motionRecipe": {
+                        "enum": [
+                          "guided-reveal",
+                          "continuous-trace",
+                          "parameter-morph",
+                          "projection-mapping",
+                          "progressive-accumulation",
+                          "field-reconfiguration",
+                          "object-transfer",
+                          "cause-effect-transform",
+                          "emphasis-pulse",
+                          "reading-hold"
+                        ]
+                      },
+                      "lifecycle": {
+                        "enum": [
+                          "enter",
+                          "persist",
+                          "transform",
+                          "dim",
+                          "remove"
+                        ]
+                      },
+                      "relationship": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "resources": {
+                  "type": "object",
+                  "required": [
+                    "assets",
+                    "typographyRoles",
+                    "colorAliases",
+                    "manimVersion",
+                    "requiresLatex"
+                  ],
+                  "properties": {
+                    "assets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "projectRelativePath",
+                          "purpose",
+                          "required"
+                        ],
+                        "properties": {
+                          "projectRelativePath": {
+                            "type": "string",
+                            "pattern": "^assets/[A-Za-z0-9_./-]+$"
+                          },
+                          "purpose": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "required": {
+                            "type": "boolean"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "typographyRoles": {
+                      "type": "array",
+                      "uniqueItems": true,
+                      "items": {
+                        "enum": [
+                          "display",
+                          "headline",
+                          "body",
+                          "caption",
+                          "annotation",
+                          "objectLabel",
+                          "mathPrimary",
+                          "mathSecondary",
+                          "math"
+                        ]
+                      }
+                    },
+                    "colorAliases": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "constantName",
+                          "themeToken"
+                        ],
+                        "properties": {
+                          "constantName": {
+                            "type": "string",
+                            "pattern": "^[A-Z][A-Z0-9_]*$"
+                          },
+                          "themeToken": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "manimVersion": {
+                      "type": "string",
+                      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+                    },
+                    "requiresLatex": {
+                      "type": "boolean"
+                    },
+                    "runtimeCapabilities": {
+                      "description": "Retired with the manim-physics capability (Decision 0033). A new scene specification must leave this empty; the enum is kept only so approved revisions already on disk still validate. Planning and composition both reject a non-empty list.",
+                      "type": "array",
+                      "uniqueItems": true,
+                      "items": {
+                        "enum": [
+                          "manim-physics"
+                        ]
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "constraints": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "acceptanceChecks": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "citationIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  }
+                },
+                "curriculumActs": {
+                  "type": "array",
+                  "minItems": 1,
                   "uniqueItems": true,
-                  "items": { "enum": ["manim-physics"] }
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "description": "Decision 0035 lineage: actNumber of every approved project-curriculum act this scene teaches. Required by the planner whenever the project plan is reused."
                 }
               },
+              "allOf": [
+                {
+                  "if": {
+                    "required": [
+                      "phases"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "areas",
+                      "resources"
+                    ]
+                  }
+                }
+              ],
               "additionalProperties": false
             },
-            "constraints": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
-            "acceptanceChecks": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
-            "citationIds": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" } },
-            "curriculumActs": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "integer", "minimum": 1 }, "description": "Decision 0035 lineage: actNumber of every approved project-curriculum act this scene teaches. Required by the planner whenever the project plan is reused." }
-          },
-          "allOf": [
-            { "if": { "required": ["phases"] }, "then": { "required": ["areas", "resources"] } }
-          ],
-          "additionalProperties": false
+            {
+              "type": "object",
+              "required": [
+                "engineKind",
+                "entryPoint",
+                "objects",
+                "timeline",
+                "constraints",
+                "acceptanceChecks"
+              ],
+              "properties": {
+                "phases": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "phaseNumber",
+                      "name",
+                      "durationSeconds",
+                      "description"
+                    ],
+                    "properties": {
+                      "phaseNumber": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "durationSeconds": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "description": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "areas": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "name",
+                      "bounds",
+                      "content",
+                      "objectIds"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]+$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "bounds": {
+                        "type": "object",
+                        "required": [
+                          "xMin",
+                          "xMax",
+                          "yMin",
+                          "yMax"
+                        ],
+                        "properties": {
+                          "xMin": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "xMax": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "yMin": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "yMax": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "content": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "notes": {
+                        "type": "string"
+                      },
+                      "objectIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]+$"
+                        }
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "objects": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "kind",
+                      "specification"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]+$"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "specification": {
+                        "type": "object"
+                      },
+                      "styleRole": {
+                        "enum": [
+                          "background",
+                          "guide",
+                          "supporting",
+                          "focal",
+                          "annotation"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "timeline": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "step",
+                      "action",
+                      "targetIds",
+                      "seconds"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "action": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "targetIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]+$"
+                        }
+                      },
+                      "seconds": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "phaseNumber": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "motionRecipe": {
+                        "enum": [
+                          "guided-reveal",
+                          "continuous-trace",
+                          "parameter-morph",
+                          "projection-mapping",
+                          "progressive-accumulation",
+                          "field-reconfiguration",
+                          "object-transfer",
+                          "cause-effect-transform",
+                          "emphasis-pulse",
+                          "reading-hold"
+                        ]
+                      },
+                      "lifecycle": {
+                        "enum": [
+                          "enter",
+                          "persist",
+                          "transform",
+                          "dim",
+                          "remove"
+                        ]
+                      },
+                      "relationship": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "resources": {
+                  "type": "object",
+                  "required": [
+                    "assets",
+                    "typographyRoles",
+                    "colorAliases",
+                    "runtimeId",
+                    "runtimeRevision",
+                    "requiresLatex"
+                  ],
+                  "properties": {
+                    "assets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "projectRelativePath",
+                          "purpose",
+                          "required"
+                        ],
+                        "properties": {
+                          "projectRelativePath": {
+                            "type": "string",
+                            "pattern": "^assets/[A-Za-z0-9_./-]+$"
+                          },
+                          "purpose": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "required": {
+                            "type": "boolean"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "typographyRoles": {
+                      "type": "array",
+                      "uniqueItems": true,
+                      "items": {
+                        "enum": [
+                          "display",
+                          "headline",
+                          "body",
+                          "caption",
+                          "annotation",
+                          "objectLabel",
+                          "mathPrimary",
+                          "mathSecondary",
+                          "math"
+                        ]
+                      }
+                    },
+                    "colorAliases": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "constantName",
+                          "themeToken"
+                        ],
+                        "properties": {
+                          "constantName": {
+                            "type": "string",
+                            "pattern": "^[A-Z][A-Z0-9_]*$"
+                          },
+                          "themeToken": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "requiresLatex": {
+                      "type": "boolean"
+                    },
+                    "runtimeCapabilities": {
+                      "description": "Retired with the manim-physics capability (Decision 0033). A new scene specification must leave this empty; the enum is kept only so approved revisions already on disk still validate. Planning and composition both reject a non-empty list.",
+                      "type": "array",
+                      "uniqueItems": true,
+                      "items": {
+                        "enum": [
+                          "manim-physics"
+                        ]
+                      }
+                    },
+                    "runtimeId": {
+                      "const": "papermorph"
+                    },
+                    "runtimeRevision": {
+                      "const": "d4b436b81f733fcae8f7adf9214fd1df7b20b771"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "constraints": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "acceptanceChecks": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "citationIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  }
+                },
+                "curriculumActs": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "description": "Decision 0035 lineage: actNumber of every approved project-curriculum act this scene teaches. Required by the planner whenever the project plan is reused."
+                },
+                "engineKind": {
+                  "const": "html"
+                },
+                "entryPoint": {
+                  "const": "BEATS"
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "required": [
+                      "phases"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "areas",
+                      "resources"
+                    ]
+                  }
+                }
+              ],
+              "additionalProperties": false
+            }
+          ]
         }
       }
     }

@@ -26,8 +26,10 @@ PROMPT_VERSION = "phase7-v22-neutral-style"
 #: A3: the grounded ManimGX branch. A distinct version, because its engine-fact rules and
 #: its required citation contract differ from the CE prompt; historical versions remain readable.
 GX_PROMPT_VERSION = "phase7-v23-gx-neutral-style"
+HTML_PROMPT_VERSION = "phase7-v24-html-runtime"
 SCHEMA_ROOT = ROOT / "schemas"
 CHARTER = ROOT / "charters" / "07-manim-scene-composer.md"
+HTML_CHARTER = ROOT / "charters" / "08-html-scene-composer.md"
 
 
 class ComposerFailure(RuntimeError):
@@ -77,6 +79,80 @@ def grounding_operation_kind(params: dict[str, Any]) -> str:
     return "generate" if operation in {"create", "generate"} else operation
 
 
+def html_task(params: dict[str, Any]) -> bool:
+    return params.get("engineKind") == "html"
+
+
+def verify_html_composer_charter() -> None:
+    """Reject a drifted HTML composer charter before any model child starts."""
+    manifest = json.loads((ROOT / "charters" / "scene-composer-manifest.json").read_text(encoding="utf-8-sig"))
+    html = manifest.get("htmlComposer")
+    if not isinstance(html, dict) or html.get("document") != "08-html-scene-composer.md":
+        raise ComposerFailure("HTML_CHARTER_INVALID", "The HTML composer manifest is missing or incomplete.")
+    digest = hashlib.sha256(HTML_CHARTER.read_bytes()).hexdigest()
+    if digest != html.get("documentHash") or html.get("promptTemplateVersion") != HTML_PROMPT_VERSION:
+        raise ComposerFailure("HTML_CHARTER_INVALID", "The HTML composer charter does not match its hashed manifest.")
+
+
+def verify_html_api_grounding(params: dict[str, Any]) -> dict[str, Any]:
+    from renderer_agent.planning import html_api_retrieval
+    from renderer_agent.html_runtime import MANIFEST_HASH, REVISION
+
+    grounding = params.get("apiGrounding")
+    if not isinstance(grounding, dict) or set(grounding) != {"evidence", "resourceRoot", "queryInputs"}:
+        raise ComposerFailure("API_GROUNDING_INVALID", "API grounding must carry exactly evidence, resourceRoot and queryInputs.")
+    identity = {
+        "engineId": "html",
+        "runtimeId": "papermorph",
+        "runtimeRevision": REVISION,
+        "runtimeHash": MANIFEST_HASH,
+    }
+    synthetic = {
+        "schemaVersion": 1, "taskId": str(params.get("taskId", "")), "projectPath": str(params.get("projectPath") or "-"),
+        "resourceRoot": str(grounding["resourceRoot"]), "engineIdentity": identity, "queryInputs": grounding["queryInputs"],
+    }
+    verdict = validate("api-retrieval-request.schema.json", synthetic)
+    if not verdict["valid"]:
+        raise ComposerFailure("API_GROUNDING_INVALID", "HTML API grounding query inputs are invalid: " + json.dumps(verdict["errors"], ensure_ascii=False))
+    evidence = grounding["evidence"]
+    try:
+        snapshot = html_api_retrieval.load_html_snapshot(grounding["resourceRoot"])
+        html_api_retrieval.verify_html_api_evidence(evidence, snapshot)
+        query, hashes = api_retrieval.assemble_query(grounding["queryInputs"])
+    except ApiRetrievalFailure as exc:
+        raise ComposerFailure(exc.code, str(exc)) from exc
+    if evidence.get("engineIdentity") != identity:
+        raise ComposerFailure("API_ENGINE_MISMATCH", "HTML API evidence targets a different runtime than the pinned one.")
+    query_version = api_retrieval.REQUIRED_QUERY_VERSION if "requiredSymbols" in grounding["queryInputs"] else api_retrieval.QUERY_ASSEMBLY_VERSION
+    if query != evidence["query"] or hashes != evidence["inputHashes"] or evidence["queryAssemblyVersion"] != query_version:
+        raise ComposerFailure("API_QUERY_MISMATCH", "HTML API evidence does not match its frozen query inputs.")
+    try:
+        html_api_retrieval.verify_html_required_symbols(
+            [{**item, "sectionPath": item["locator"]["sectionPath"]} for item in evidence["orderedChunks"]],
+            grounding["queryInputs"].get("requiredSymbols", []),
+        )
+    except ApiRetrievalFailure as exc:
+        raise ComposerFailure(exc.code, str(exc)) from exc
+    if grounding["queryInputs"]["operation"]["kind"] != grounding_operation_kind(params):
+        raise ComposerFailure("API_OPERATION_MISMATCH", "API evidence was prepared for a different operation than this attempt.")
+    return evidence
+
+
+def resolve_html_api_citations(evidence: dict[str, Any], output: dict[str, Any]) -> list[dict[str, str]]:
+    citations = output.get("apiCitations")
+    if not isinstance(citations, list) or not citations:
+        raise ComposerFailure("API_CITATIONS_MISSING", "A grounded HTML proposal must cite at least one supplied API excerpt.")
+    supplied = {item["citationId"]: item["chunkId"] for item in evidence["orderedChunks"]}
+    seen: set[str] = set()
+    for citation in citations:
+        if citation["bundleId"] != evidence["bundleId"] or supplied.get(citation["citationId"]) != citation["chunkId"]:
+            raise ComposerFailure("API_CITATION_UNKNOWN", f"Citation {citation['citationId']} does not resolve to a supplied HTML API excerpt.")
+        if citation["citationId"] in seen:
+            raise ComposerFailure("API_CITATION_DUPLICATE", f"Citation {citation['citationId']} is repeated.")
+        seen.add(citation["citationId"])
+    return [{"bundleId": item["bundleId"], "chunkId": item["chunkId"], "citationId": item["citationId"]} for item in citations]
+
+
 def verify_api_grounding(params: dict[str, Any]) -> dict[str, Any]:
     """Revalidate a GX attempt's frozen API context; return the verified evidence bundle.
 
@@ -123,6 +199,12 @@ def verify_api_grounding(params: dict[str, Any]) -> dict[str, Any]:
     return evidence
 
 
+def _output_branch(name: str) -> dict[str, Any]:
+    schema = json.loads((SCHEMA_ROOT / "scene-code-output.schema.json").read_text(encoding="utf-8"))
+    branch = schema["$defs"][name]
+    return {"$schema": schema["$schema"], "$id": schema["$id"], **branch}
+
+
 def gx_producer_output_schema() -> dict[str, Any]:
     """The GX producer contract: `scene-code-output` with `apiCitations` required and nonempty.
 
@@ -130,8 +212,14 @@ def gx_producer_output_schema() -> dict[str, Any]:
     require every property to be listed as required and reject `uniqueItems`, so the model-facing
     schema is exactly that; duplicate and unknown citations are rejected by the application.
     """
-    schema = json.loads((SCHEMA_ROOT / "scene-code-output.schema.json").read_text(encoding="utf-8"))
+    schema = _output_branch("manim")
     schema["required"] = [*schema["required"], "apiCitations"]
+    schema["properties"]["apiCitations"].pop("uniqueItems", None)
+    return schema
+
+
+def html_producer_output_schema() -> dict[str, Any]:
+    schema = _output_branch("html")
     schema["properties"]["apiCitations"].pop("uniqueItems", None)
     return schema
 
@@ -220,7 +308,146 @@ _GX_GROUNDING_RULES = [
 ]
 
 
+def build_html_scene_code_prompt(params: dict[str, Any]) -> str:
+    artifacts = params.get("currentArtifacts")
+    if not isinstance(artifacts, list) or len(artifacts) < 8:
+        raise ComposerFailure("PLANNING_NOT_APPROVED", "Code generation requires the complete approved planning package.")
+    if any(item.get("status") != "approved" for item in artifacts if isinstance(item, dict)):
+        raise ComposerFailure("PLANNING_NOT_APPROVED", "Every planning artifact must be approved before code generation.")
+    scene_spec = next((item for item in artifacts if item.get("artifactType") == "scene-spec"), {})
+    content = scene_spec.get("content", {}) if isinstance(scene_spec, dict) else {}
+    if content.get("engineKind") != "html" or content.get("entryPoint") != "BEATS":
+        raise ComposerFailure("ENGINE_MISMATCH", "The approved scene specification does not match the frozen HTML engine.")
+    verify_html_composer_charter()
+    output_language = str(params.get("outputLanguage", "English"))
+    if output_language not in {"English", "French"}:
+        raise ComposerFailure("OUTPUT_LANGUAGE_INVALID", "Output language must be English or French.")
+    if "apiGrounding" not in params:
+        raise ComposerFailure("API_GROUNDING_REQUIRED", "HTML composition requires frozen runtime API grounding.")
+    evidence = verify_html_api_grounding(params)
+    payload = {
+        "task": "Produce exactly one complete HTML scene proposal for the pinned Papermorph runtime. Return JSON only. Do not execute code or use tools.",
+        "promptTemplateVersion": HTML_PROMPT_VERSION,
+        "operation": params["operation"],
+        "workflowMode": params.get("workflowMode", "full-planning"),
+        "changeRequest": params.get("changeRequest"),
+        "visualFocus": params.get("visualFocus"),
+        "sceneId": params["targetSceneId"],
+        "durationSeconds": params["durationSeconds"],
+        "engineKind": "html",
+        "entryPoint": "BEATS",
+        "approvedArtifacts": artifacts,
+        "styleBindingContract": style_contract(artifacts),
+        "acceptedSource": params["currentSource"],
+        "acceptedSourceHash": params["baseCodeHash"],
+        "outputLanguage": output_language,
+        "renderError": params.get("renderError"),
+        "staticFindings": params.get("staticFindings"),
+        "repairAttempt": params.get("repairAttempt", 0),
+        "repairHistory": params.get("repairHistory", []),
+        "charter": HTML_CHARTER.read_text(encoding="utf-8-sig"),
+        "engine": dict(evidence["engineIdentity"]),
+        "apiContext": {
+            "bundleId": evidence["bundleId"],
+            "contentHash": evidence["contentHash"],
+            "snapshot": {"manifestHash": evidence["snapshotRef"]["manifestHash"], "sourceHash": evidence["snapshotRef"]["sourceHash"]},
+            "chunks": [
+                {"citationId": item["citationId"], "chunkId": item["chunkId"], "sectionPath": item["locator"]["sectionPath"],
+                 "startLine": item["locator"]["startLine"], "endLine": item["locator"]["endLine"], "excerpt": item["excerpt"]}
+                for item in evidence["orderedChunks"]
+            ],
+        },
+        "rules": [
+            "Write one HTML document with the runtime stylesheet, runtime engine script, one evs-scene JSON block and one authored script.",
+            "Define CHAPTER and BEATS, then call boot(). Use silent beats with dur. Do not add questions or narration players.",
+            "Declare objects and groups in evs-scene JSON. Every object ID must match the approved scene specification. Mark elements with data-evs-id.",
+            "Use only APIs documented in apiContext. Cite those excerpts in apiCitations with the exact supplied identifiers.",
+            "Do not invent renderer identity fields, runtime hashes or a Python scene class. The application owns the HTML manifest.",
+            "Use outputLanguage for every learner-visible string. Preserve mathematical notation and API names.",
+            "For code follow-ups and repairs, preserve outputLanguage, object IDs unless the request changes them, and the frozen HTML engine.",
+            "When visualFocus lists timestamps, change only the smallest source regions needed at those times.",
+            "Return language html, engineKind html and entryPoint BEATS with the complete sourceCode.",
+        ],
+    }
+    correction = params.get("preProposalCorrection")
+    if isinstance(correction, dict):
+        payload["preProposalCorrection"] = correction
+        payload["rules"].append("preProposalCorrection.rejectedSource is your own earlier proposal. Return a complete corrected HTML replacement that fixes every listed blocking defect.")
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True)
+
+
+def materialize_html_scene_code(params: dict[str, Any], output: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    from renderer_agent.planning.html_composition import HtmlCompositionFailure, validate_html_proposal
+
+    validation = validate("scene-code-output.schema.json", output)
+    if not validation["valid"] or output.get("language") != "html":
+        raise ComposerFailure("CODE_OUTPUT_INVALID", json.dumps(validation["errors"], ensure_ascii=False) if not validation["valid"] else "HTML composition requires an HTML output branch.")
+    if output.get("engineKind") != "html" or output.get("entryPoint") != "BEATS":
+        raise ComposerFailure("ENGINE_MISMATCH", "The HTML proposal does not match the frozen HTML engine.")
+    evidence = verify_html_api_grounding(params)
+    citations = resolve_html_api_citations(evidence, output)
+    scene_spec = next((item.get("content") for item in params.get("currentArtifacts", []) if item.get("artifactType") == "scene-spec"), {})
+    try:
+        checked = validate_html_proposal(output["sourceCode"], str(params["targetSceneId"]), scene_spec if isinstance(scene_spec, dict) else {})
+    except HtmlCompositionFailure as exc:
+        raise ComposerFailure(exc.code, str(exc), findings=exc.findings, issues=exc.issues) from exc
+    attempt = int(params.get("repairAttempt", 0))
+    if attempt < 0 or attempt > 2:
+        raise ComposerFailure("REPAIR_LIMIT", "Repair attempts are limited to two.")
+    source = output["sourceCode"]
+    if attempt > 0:
+        if not isinstance(params.get("renderError"), dict):
+            raise ComposerFailure("REPAIR_EVIDENCE_MISSING", "Repair requires stored render-failure evidence.")
+        previous_hashes = {str(value) for value in params.get("previousProposalHashes", []) if isinstance(value, str)}
+        if _hash_text(source) in previous_hashes:
+            raise ComposerFailure("DUPLICATE_REPAIR_PROPOSAL", "The repair proposal repeats source that already failed or was already reviewed.")
+    proposal_id = f"proposal_{uuid4().hex}"
+    model = str(params.get("model") or MODEL)
+    proposal = {
+        "schemaVersion": 3,
+        "proposalId": proposal_id,
+        "rootProposalId": str(params.get("rootProposalId") or proposal_id),
+        "taskId": params["taskId"],
+        "projectId": params["projectId"],
+        "sceneId": params["targetSceneId"],
+        "baseCodeHash": params["baseCodeHash"],
+        "proposedCodeHash": _hash_text(source),
+        "sourceCode": source,
+        "language": "html",
+        "engineKind": "html",
+        "entryPoint": "BEATS",
+        "summary": output["summary"],
+        "assumptions": output["assumptions"],
+        "approvedArtifactRevisions": [
+            {"artifactId": item["artifactId"], "revision": item["revision"], "contentHash": item["contentHash"]}
+            for item in params["currentArtifacts"]
+        ],
+        "producer": {
+            "adapter": adapter_for_model(model), "model": model,
+            "reasoningEffort": str(params.get("reasoningEffort") or DEFAULT_REASONING_EFFORT),
+            "promptTemplateVersion": HTML_PROMPT_VERSION,
+        },
+        "attempt": attempt,
+        "status": "needs_review",
+        "createdAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "engineIdentity": dict(evidence["engineIdentity"]),
+        "apiEvidenceRefs": api_evidence_refs(params),
+        "apiCitations": citations,
+    }
+    proposal_validation = validate("scene-code-proposal.schema.json", proposal)
+    if not proposal_validation["valid"]:
+        raise ComposerFailure("CODE_PROPOSAL_INVALID", json.dumps(proposal_validation["errors"], ensure_ascii=False))
+    findings = dict(checked["findings"])
+    findings["proposalId"] = proposal_id
+    findings_validation = validate("scene-code-findings.schema.json", findings)
+    if not findings_validation["valid"]:
+        raise ComposerFailure("CODE_FINDINGS_INVALID", json.dumps(findings_validation["errors"], ensure_ascii=False))
+    return proposal, findings
+
+
 def build_scene_code_prompt(params: dict[str, Any]) -> str:
+    if html_task(params):
+        return build_html_scene_code_prompt(params)
     artifacts = params.get("currentArtifacts")
     if not isinstance(artifacts, list) or len(artifacts) < 8:
         raise ComposerFailure("PLANNING_NOT_APPROVED", "Code generation requires the complete approved planning package.")
@@ -334,6 +561,12 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> tu
     produced for it. A blocking finding raises instead, carrying the document,
     so the render queue is never reached (FR-127).
     """
+    if html_task(params) or output.get("language") == "html":
+        if not html_task(params):
+            raise ComposerFailure("ENGINE_MISMATCH", "An HTML proposal cannot materialize for a Manim task.")
+        return materialize_html_scene_code(params, output)
+    if output.get("language") == "html" or output.get("engineKind") == "html":
+        raise ComposerFailure("ENGINE_MISMATCH", "A Manim task cannot accept an HTML proposal.")
     validation = validate("scene-code-output.schema.json", output)
     if not validation["valid"]:
         raise ComposerFailure("CODE_OUTPUT_INVALID", json.dumps(validation["errors"], ensure_ascii=False))

@@ -44,7 +44,8 @@
                                                           2,
                                                           3,
                                                           4,
-                                                          5
+                                                          5,
+                                                          6
                                                       ]
                                          },
                        "taskId":  {
@@ -342,10 +343,14 @@
                            "uniqueItems": true
                        },
                        "apiEvidenceRefs": {
-                           "description": "A3: every engine-API bundle (retrieval-evidence v2) prepared for this task, one per GX composition attempt, in order. Append-only history: a repair or follow-up adds its own bundle and never overwrites an earlier one. Each planning execution and proposal names the one bundle it used. Distinct from the educational retrievalEvidenceRefs.",
+                           "description": "A3: every engine-API bundle (retrieval-evidence v2) prepared for this task, one per GX composition attempt, in order. Append-only history: a repair or follow-up adds its own bundle and never overwrites an earlier one. Each planning execution and proposal names the one bundle it used. Distinct from the educational retrievalEvidenceRefs. H3 HTML tasks store html-runtime-api bundles in the same field.",
                            "type": "array",
                            "items": { "$ref": "planning-artifact.schema.json#/$defs/retrievalEvidenceReference" },
                            "uniqueItems": true
+                       },
+                       "engineKind": {
+                           "description": "H3: frozen initial scene engine. Required on schemaVersion 6 scene tasks. Historical tasks omit it and remain Manim.",
+                           "enum": ["manim", "html"]
                        }
                    },
     "additionalProperties":  false,
@@ -370,6 +375,25 @@
                                                              { "required": ["latestVisualQa"] }
                                                          ]
                                            }
+                               }
+                  },
+                  {
+                      "if":  {
+                                 "properties":  {
+                                                    "schemaVersion":  { "const": 6 }
+                                                }
+                             },
+                      "then":  {
+                                   "required": ["videoCategory"],
+                                   "not":  {
+                                               "anyOf":  [
+                                                             { "required": ["visualQaStatus"] },
+                                                             { "required": ["latestVisualQaRunId"] },
+                                                             { "required": ["latestVisualQa"] }
+                                                         ]
+                                           },
+                                   "if": { "not": { "properties": { "workflowMode": { "const": "project-education" } }, "required": ["workflowMode"] } },
+                                   "then": { "required": ["engineKind"] }
                                }
                   },
                   {

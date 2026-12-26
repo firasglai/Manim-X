@@ -8,6 +8,8 @@ pub struct StartSuggestedSceneRequest {
     pub curriculum_revision: u64,
     pub curriculum_content_hash: String,
     pub suggestion_id: String,
+    #[serde(default)]
+    pub engine_kind: Option<SceneEngineKind>,
 }
 
 impl ProjectManager {
@@ -125,6 +127,7 @@ impl ProjectManager {
             plan_mode: Some(false),
             project_plan: Some(false),
             update_project_style: false,
+            engine_kind: request.engine_kind,
         };
         let params = self.begin_scene_task_inner(scene_request, true)?;
         let task_id = params["taskId"]

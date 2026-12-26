@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "kind": "html-runtime-api-corpus",
+  "runtimeId": "papermorph",
+  "runtimeRevision": "d4b436b81f733fcae8f7adf9214fd1df7b20b771",
+  "runtimeHash": "1764cfcb99a9a7cafd4d24bae6e26806f571bbf6a8011d02f71a22007e4c5b7c",
+  "files": {
+    "authoring.md": "c0075e1f8fb678aaa292b352b2088c632a74c12714d9ca10d4f1ab9ea8d874d5",
+    "engine-api.md": "0bca5773383755b0d1655db43a8f4de909cef53ffc575a594767ca62b9109dd3",
+    "math-api.md": "4eba50d2701eaef3396a5be452d49d0ec0cb3f7091726a57357397758b169ad7"
+  },
+  "requiredSymbols": [
+    "boot",
+    "T",
+    "panel",
+    "tw"
+  ],
+  "sourceFiles": {
+    "engine/engine.js": "c4bc10463f17dda14469e7b80d59a03f4ee18d9f40715c75549a65ddb7c593a0",
+    "engine/math.js": "9751857fccdf99d193f68176c4a21232ce06973424f88dca4add23a67b2d172c"
+  }
+}

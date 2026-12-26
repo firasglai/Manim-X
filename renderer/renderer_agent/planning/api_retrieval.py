@@ -650,6 +650,9 @@ def prepare_api_retrieval(params: Any, *, deadline_seconds: float = PREPARATION_
     verdict = validate("api-retrieval-request.schema.json", params)
     if not verdict["valid"]:
         raise ApiRetrievalFailure("API_REQUEST_INVALID", "API retrieval request failed schema validation.", verdict["errors"])
+    if isinstance(params, dict) and params.get("engineIdentity", {}).get("engineId") == "html":
+        from renderer_agent.planning.html_api_retrieval import prepare_html_api_retrieval
+        return prepare_html_api_retrieval(params, deadline_seconds=deadline_seconds, cancelled=cancelled)
     project = Path(params["projectPath"])
     try:
         project = project.resolve(strict=True)

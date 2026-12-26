@@ -1,7 +1,8 @@
 # HTML engine and interactive exercises — OpenSpec working plan
 
-Status: **H1 is verified; H2 is implemented locally but not ready to archive;
-H3–H8 remain specified.**
+Status: **H1 is verified; H2 is archived with task 1.2 left open;
+H3 HTML composition is implemented in the working tree and not yet archived;
+H4–H8 remain specified.**
 H1 `add-engine-neutral-project-style` establishes shared tokens, frozen bindings,
 cache identity and reviewed theme updates. Its evidence and acceptance limits are
 in `docs/implementation-ledger.md`. Each subsequent change tracks its own
@@ -438,7 +439,7 @@ macOS containment and the ManimGX comparison remain H2 task 1.2.
 | Step | Main behavior contract | Design | Tasks |
 |---|---|---|---|
 | H1 | [Project style bindings](openspec/changes/archive/2026-12-26-add-engine-neutral-project-style/specs/project-style-bindings/spec.md) | [Design](openspec/changes/archive/2026-12-26-add-engine-neutral-project-style/design.md) | [Tasks](openspec/changes/archive/2026-12-26-add-engine-neutral-project-style/tasks.md) |
-| H2 | [HTML rendering](openspec/changes/add-html-scene-engine/specs/html-scene-rendering/spec.md), [immutable engine choice](openspec/changes/add-html-scene-engine/specs/scene-engine-selection/spec.md) | [Design](openspec/changes/add-html-scene-engine/design.md) | [Tasks](openspec/changes/add-html-scene-engine/tasks.md) |
+| H2 | [HTML rendering](openspec/changes/archive/2026-12-26-add-html-scene-engine/specs/html-scene-rendering/spec.md), [immutable engine choice](openspec/changes/archive/2026-12-26-add-html-scene-engine/specs/scene-engine-selection/spec.md) | [Design](openspec/changes/archive/2026-12-26-add-html-scene-engine/design.md) | [Tasks](openspec/changes/archive/2026-12-26-add-html-scene-engine/tasks.md) |
 | H3 | [HTML composition](openspec/changes/add-html-scene-composition/specs/html-scene-composition/spec.md) | [Design](openspec/changes/add-html-scene-composition/design.md) | [Tasks](openspec/changes/add-html-scene-composition/tasks.md) |
 | H4 | [Layout and selected-element chat](openspec/changes/add-layout-probe/specs/layout-probe/spec.md) | [Design](openspec/changes/add-layout-probe/design.md) | [Tasks](openspec/changes/add-layout-probe/tasks.md) |
 | H5 | [Interactive exercises](openspec/changes/add-interactive-exercises/specs/interactive-exercises/spec.md) | [Design](openspec/changes/add-interactive-exercises/design.md) | [Tasks](openspec/changes/add-interactive-exercises/tasks.md) |

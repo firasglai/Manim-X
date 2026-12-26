@@ -150,7 +150,7 @@ export function ProjectSidebar(props: Props) {
                     {working ? <LoaderCircle className="is-spinning" size={14}/> : <MessageSquareText size={14}/>}
                     <span><strong className="scene-chat-title">{scene.title}</strong><small>{SCENE_ENGINE_LABELS[scene.engineKind ?? "manim"]}</small></span>
                   </button>
-                  {scene.engineKind !== "html" && props.onEditScene && <button type="button" className="scene-delete-button" aria-label={`Edit source for ${scene.title}`} onClick={() => props.onEditScene?.(scene.id)}>Edit</button>}
+                  {props.onEditScene && <button type="button" className="scene-delete-button" aria-label={`Edit source for ${scene.title}`} onClick={() => props.onEditScene?.(scene.id)}>Edit</button>}
                   <button type="button" className="scene-delete-button" aria-label={`Delete ${scene.title}`} title={`Delete ${scene.title}`} onClick={() => props.onDeleteScene(scene.id)}><Trash2 size={12}/></button>
                 </div>;
               })}

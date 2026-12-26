@@ -9,3 +9,5 @@ This verifies contracts, ordering, hashing and evaluation plumbing only. It does
 For a working map of the six specialists, the Phase 7 composer, Plan-mode interview and the current prompt versions, see [`docs/agent-pipeline.md`](../docs/agent-pipeline.md).
 
 `07-manim-scene-composer.md` is not a seventh pre-code stage and is intentionally absent from `manifest.json`. Phase 7 registers it separately in `scene-composer-manifest.json`; it consumes the complete approved eight-artifact chain and returns a reviewable code proposal without execution or file access.
+
+`08-html-scene-composer.md` is the HTML sibling of charter 07. It is hashed under `htmlComposer` in the same composer manifest and is selected only when the frozen task engine is `html`.

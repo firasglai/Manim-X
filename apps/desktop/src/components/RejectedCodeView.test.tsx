@@ -164,4 +164,12 @@ describe("ManimCodePanel with rejected code", () => {
     expect(screen.getByText("Manim code", { selector: "strong" })).toBeInTheDocument();
     expect((screen.getByRole("textbox", { name: "Monaco" }) as HTMLTextAreaElement).value).toBe(scene.code);
   });
+
+  it("shows proposed HTML source during review without replacing the accepted source", () => {
+    const htmlScene = { id: "scene_html", title: "Demo", engineKind: "html" as const, entryPoint: "BEATS" as const, manifestPath: "scenes/demo.manifest.json", codePath: "scenes/demo.html", status: "ready" as const, durationLabel: "5 sec", durationSeconds: 5, code: "<main>Accepted</main>" };
+    render(<ManimCodePanel scene={htmlScene} proposedCode="<main>Proposed</main>" />);
+    expect(screen.getByText("Proposed HTML code")).toBeInTheDocument();
+    expect((screen.getByRole("textbox", { name: "Monaco" }) as HTMLTextAreaElement).value).toBe("<main>Proposed</main>");
+    expect(htmlScene.code).toBe("<main>Accepted</main>");
+  });
 });

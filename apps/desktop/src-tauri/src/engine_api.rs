@@ -69,7 +69,7 @@ pub fn canonical_json(value: &Value) -> Vec<u8> {
     out.into_bytes()
 }
 
-fn canonical_hash(value: &Value) -> String {
+pub(crate) fn canonical_hash(value: &Value) -> String {
     sha256_hex(&canonical_json(value))
 }
 

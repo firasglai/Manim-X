@@ -15,7 +15,7 @@ describe("ProjectSceneSuggestions",()=>{
     expect((screen.getByRole("button",{name:/Build scene/}) as HTMLButtonElement).disabled).toBe(true);
     view.rerender(<ProjectSceneSuggestions task={task} sceneTasks={[]} activeEducationPackage={active} onBuild={onBuild}/>);
     fireEvent.click(screen.getByRole("button",{name:/Build scene/}));
-    await waitFor(()=>expect(onBuild).toHaveBeenCalledWith({curriculumArtifactId:reference.artifactId,curriculumRevision:2,curriculumContentHash:reference.contentHash,suggestionId:scene.id}));
+    await waitFor(()=>expect(onBuild).toHaveBeenCalledWith({curriculumArtifactId:reference.artifactId,curriculumRevision:2,curriculumContentHash:reference.contentHash,suggestionId:scene.id,engineKind:"manim"}));
     expect(screen.getByText(/1 of 3 source sections assigned/)).toBeTruthy();
     expect(screen.getByText(/outline was truncated/)).toBeTruthy();
   });

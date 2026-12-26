@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Local-first Tauri desktop app for authoring Manim educational videos scene by scene. Manual production (Phases 1–6) and task-scoped AI planning + code composition (Phases 5, 5A.1, 7) are implemented. No cloud, auth, billing, collaboration, or multi-scene AI generation.
 
-In flight, not implemented: programme H (`OPENSPEC_HTML.md`; Decisions 0061–0063) adds an HTML scene engine on a vendored Papermorph runtime, interactive HTML exercises and one shared project style. Until its changes land, everything below describes the Manim-only product.
+Programme H (`OPENSPEC_HTML.md`; Decisions 0061–0063): H1 shared style and H2 hand-authored HTML rendering are implemented. H2 task 1.2 (macOS measurements) remains open. H3 HTML composition (`add-html-scene-composition`) is implemented in this working tree: HTML scenes can be planned and composed against the pinned Papermorph API corpus, then reviewed, rendered and boundedly repaired like Manim scenes. Interactive HTML exercises and later programme steps are not implemented.
 
 Canonical spec: `docs/prd.md`. Progress + evidence: `docs/implementation-ledger.md`. Architecture prose: `docs/architecture.md`. LikeC4 diagrams: `docs/likec4/`. Decisions: `docs/decisions/`. Agent pipeline: `docs/agent-pipeline.md`.
 

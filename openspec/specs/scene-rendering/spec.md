@@ -8,8 +8,8 @@ preserving process isolation, readable diagnostics and earlier successful media 
 
 ### Requirement: Preview and final renders honor the verified engine and output settings
 
-The application SHALL render a scene using the host-verified active engine and version.
-ManimGX preview SHALL produce 854 × 480 video at 15 FPS; final rendering SHALL honor the
+The application SHALL dispatch on the scene's immutable Manim/HTML kind and render using that kind's host-verified runtime and version. The host-selected Manim runtime continues to govern only Manim scenes.
+ManimGX and HTML preview SHALL produce 854 × 480 video at 15 FPS; final rendering SHALL honor the
 project's validated resolution and exact 24, 30 or 60 FPS selection. Engine selection SHALL
 NOT change implicitly because a job fails. A verified CE fallback SHALL retain its existing
 render/export behavior for compatible CE source; source conversion SHALL NOT be automatic.
@@ -34,9 +34,13 @@ render/export behavior for compatible CE source; source conversion SHALL NOT be 
 - **THEN** that job uses CE and its requested mode, while incompatible GX imports fail
   explicitly without switching engines, rewriting source or replacing retained media
 
+#### Scenario: HTML runtime identity is verified
+- **WHEN** a saved HTML scene is previewed and exported
+- **THEN** the job uses its verified runtime and browser, produces the requested preview/final settings and never infers a Manim scene from the host's Manim runtime selection
+
 ### Requirement: Each render owns isolated execution and one validated result
 
-Scene code SHALL execute only in the isolated render subprocess after AST validation in the
+Scene code SHALL execute only in the isolated render subprocess after static validation (Python AST or HTML/JavaScript policy) in the
 persistent agent. Each job SHALL own its source copy, temporary output and stdout/stderr
 logs. Only that job's expected valid MP4 SHALL become its successful result. Frontend
 requests SHALL remain bounded to application-owned IDs/settings; arbitrary executable,
@@ -51,10 +55,17 @@ Rendering SHALL remain local and SHALL NOT transmit project content.
 
 #### Scenario: Successful process exit produces no valid expected video
 
-- **WHEN** the child exits 0 but the expected MP4 is missing, empty, invalid or escapes the
+- **WHEN** the Manim child exits 0 but the expected MP4 is missing, empty, invalid or escapes the
   canonical job directory
 - **THEN** the job fails with `MANIM_RUNTIME_ERROR`, retains output-validation evidence and
   does not install another file or overwrite the previous successful output
+
+#### Scenario: Successful HTML process exit produces no valid expected video
+
+- **WHEN** the HTML worker exits 0 but the expected MP4 is missing, empty, invalid or escapes
+  the canonical job directory
+- **THEN** the job fails with `UNKNOWN_ERROR` at stage `html-output-validation`, retains
+  output-validation evidence and does not install another file or overwrite the previous successful output
 
 #### Scenario: Scene source contains a banned construct
 
@@ -62,6 +73,12 @@ Rendering SHALL remain local and SHALL NOT transmit project content.
   operation before rendering
 - **THEN** the application rejects it through the existing policy failure path, executes
   none of the scene in the persistent agent and preserves the last successful preview
+
+For HTML, an isolated render worker SHALL own browser children and encoding under the same job lifecycle. Generated JavaScript SHALL never execute in the persistent agent or the desktop main origin. Only approved job resources and the bundled runtime SHALL be available to render content; required containment failure SHALL refuse execution.
+
+#### Scenario: An HTML render tries to escape its resource set
+- **WHEN** render content requests a resource outside its approved manifest or an unexpected output is produced
+- **THEN** that resource is denied or output rejected, bounded evidence is retained and previous successful media is preserved
 
 ### Requirement: Child diagnostics preserve UTF-8 protocol integrity
 
@@ -158,10 +175,16 @@ possible and prevent partial outputs from becoming success.
 
 #### Scenario: An unrecognized engine failure occurs
 
-- **WHEN** a child fails with diagnostics that match no measured category-specific cause
+- **WHEN** a Manim child fails with diagnostics that match no measured category-specific cause
 - **THEN** the application reports `MANIM_RUNTIME_ERROR` for a known engine execution failure
   or `UNKNOWN_ERROR` when even the failure source is unknown, retains bounded evidence and
   remains available for the next request
+
+HTML capture/JavaScript failures SHALL retain the existing vocabulary: a known browser execution failure uses UNKNOWN_ERROR with an HTML/browser stage and original diagnostic, a missing runtime uses MISSING_DEPENDENCY, and a failed encode uses FFMPEG_ERROR. An invalid or missing expected MP4 after an HTML worker exits 0 SHALL use UNKNOWN_ERROR at stage `html-output-validation`, without inventing a Manim or encoder cause. Manim failure mappings and duration-scaled deadlines SHALL remain unchanged.
+
+#### Scenario: HTML code fails during frame capture
+- **WHEN** an isolated browser reports a JavaScript or capture failure
+- **THEN** the job records its HTML stage, source evidence and compatible error category without inventing a Manim cause or changing the scene engine
 
 ### Requirement: Selected-engine final renders preserve the existing export contract
 
@@ -183,3 +206,7 @@ SHALL remain unchanged. A failed export SHALL preserve the previous export and h
 - **WHEN** any scene final render or FFmpeg normalization/concatenation stage fails
 - **THEN** export stops with the relevant structured scene error or `FFMPEG_ERROR`, does
   not record a partial project export as success and retains the preceding successful file
+
+#### Scenario: Consecutive final clips use different scene engines
+- **WHEN** a lesson contains saved Manim and HTML scenes whose final renders all pass validation
+- **THEN** their MP4s are normalized and assembled in visible order with unchanged soundtrack, slot and transition semantics and any failure preserves the prior export

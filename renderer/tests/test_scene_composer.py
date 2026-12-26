@@ -534,7 +534,7 @@ def test_the_gx_producer_schema_is_strict_and_derived_from_the_base_schema() -> 
     item = schema["properties"]["apiCitations"]["items"]
     assert set(item["required"]) == set(item["properties"]) and item["additionalProperties"] is False
     base = json.loads((composer_module.SCHEMA_ROOT / "scene-code-output.schema.json").read_text(encoding="utf-8"))
-    assert "apiCitations" not in base["required"]  # optional in the base contract: CE and v1 stay valid
+    assert "apiCitations" not in base["$defs"]["manim"]["required"]  # optional in the base contract: CE and v1 stay valid
 
 
 def test_a_blocked_grounded_proposal_never_replaces_accepted_source(tmp_path, monkeypatch) -> None:

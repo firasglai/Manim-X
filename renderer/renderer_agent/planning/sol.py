@@ -20,7 +20,8 @@ from uuid import uuid4
 from renderer_agent.planning.charters import load_manifest
 from renderer_agent.planning.composer import (
     ComposerFailure, api_evidence_refs, build_scene_code_prompt, gx_producer_output_schema,
-    materialize_scene_code, verify_api_grounding,
+    html_producer_output_schema, html_task, materialize_scene_code, verify_api_grounding,
+    verify_html_api_grounding,
 )
 from renderer_agent.engine_selection import ENGINES, selected_engine
 from renderer_agent.planning import pre_proposal_repair
@@ -595,6 +596,8 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str, *, native_s
     for name in schema_names:
         document = json.loads((SCHEMA_ROOT / name).read_text(encoding="utf-8"))
         schemas[name] = _content_contract(document, name)
+        if name == "scene-spec.schema.json":
+            schemas[name] = _scene_spec_content_for_engine(schemas[name], params.get("engineKind"))
     plan_scope = "project" if params.get("planScope") == "project" else "scene"
     education_reused = params.get("educationMode") == "reuse"
     approved_recipes = _approved_motion_recipes(params.get("activeStyleCharter"))
@@ -618,6 +621,7 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str, *, native_s
         "targetSceneId": params.get("targetSceneId"),
         "durationSeconds": params.get("durationSeconds", 30),
         "engineVersion": engine_version,
+        "engineKind": params.get("engineKind") if params.get("planScope") != "project" else None,
         "request": params.get("prompt") if checkpoint == "educational" else None,
         "planScope": plan_scope,
         "educationMode": "reuse" if education_reused else "none",
@@ -668,6 +672,8 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str, *, native_s
             "For French output, use natural French with correct accents. For English output, use natural English. Do not translate source quotations or approved mathematical notation, but explain them in outputLanguage.",
             "Phase numbers start at 1, are contiguous, and phase and per-phase timeline durations match durationSeconds within 0.1 seconds.",
             "Resource paths must be project-relative under assets/, color aliases must reference active style tokens, and resources.manimVersion must equal engineVersion exactly. engineVersion is application-owned and authoritative.",
+            "engineKind is application-owned and frozen before planning. When engineKind is html, the scene specification must use engineKind html and entryPoint BEATS, omit sceneClass, and pin resources.runtimeId papermorph with the application-owned runtimeRevision. Never switch the frozen scene engine.",
+            "The storyboard may suggest engineKind for a not-yet-created scene only. That suggestion never overrides the teacher's frozen initial engine.",
             "resources.runtimeCapabilities is application-owned and must stay empty. No third-party runtime package is available to any category. Physics scenes compute their own motion in Python and animate it with ordinary Manim.",
             "The only permitted storyboard and scene-spec scene ID is targetSceneId.",
             "Make storyboard shot seconds and scene-spec timeline seconds each sum to durationSeconds within 0.1 seconds.",
@@ -914,6 +920,18 @@ def _content_contract(document: dict[str, Any], name: str) -> dict[str, Any]:
     raise SolFailure("CONTENT_SCHEMA_INVALID", f"{name} does not expose a content contract.")
 
 
+def _scene_spec_content_for_engine(contract: dict[str, Any], engine_kind: Any) -> dict[str, Any]:
+    """Expose only the frozen engine's scene-spec branch to the planner."""
+    branches = contract.get("oneOf")
+    if not isinstance(branches, list) or len(branches) != 2:
+        return contract
+    if engine_kind == "html":
+        html = next((item for item in branches if isinstance(item, dict) and "engineKind" in item.get("required", [])), None)
+        return html if isinstance(html, dict) else contract
+    manim = next((item for item in branches if isinstance(item, dict) and "sceneClass" in item.get("required", [])), None)
+    return manim if isinstance(manim, dict) else contract
+
+
 def _approved_motion_recipes(style: Any) -> list[str]:
     content = style.get("content", style) if isinstance(style, dict) else {}
     grammar = content.get("motionGrammar") if isinstance(content, dict) else None
@@ -1116,7 +1134,19 @@ def materialize_checkpoint(
                 raise SolFailure("SCENE_PLAN_INVALID", f"Storyboard scene {scene_id!r} has no scene specification.")
             style_context = next((value for value in accumulated if value.get("artifactType") == "style-charter"), params.get("activeStyleCharter"))
             engine_version = project_manim_version(params)
-            stamp_scene_spec_manim_version(item["content"], engine_version)
+            if params.get("engineKind") == "html":
+                from renderer_agent.html_runtime import REVISION
+                item["content"]["engineKind"] = "html"
+                item["content"]["entryPoint"] = "BEATS"
+                item["content"].pop("sceneClass", None)
+                resources = item["content"].setdefault("resources", {})
+                resources.pop("manimVersion", None)
+                resources["runtimeId"] = "papermorph"
+                resources["runtimeRevision"] = REVISION
+            else:
+                if item["content"].get("engineKind") == "html":
+                    raise SolFailure("ENGINE_MISMATCH", "A Manim task cannot accept an HTML scene specification.")
+                stamp_scene_spec_manim_version(item["content"], engine_version)
             style_content = style_context.get("content", {}) if isinstance(style_context, dict) else {}
             preset = style_content.get("visualPreset")
             if isinstance(preset, dict):
@@ -1433,7 +1463,11 @@ def validate_phased_scene_spec(
         if unknown:
             raise SolFailure("SCENE_REFERENCE_INVALID", f"Area references unknown objects: {sorted(unknown)}")
     resources = content.get("resources", {})
-    if resources.get("manimVersion") != engine_version:
+    if content.get("engineKind") == "html":
+        from renderer_agent.html_runtime import REVISION
+        if content.get("entryPoint") != "BEATS" or resources.get("runtimeId") != "papermorph" or resources.get("runtimeRevision") != REVISION:
+            raise SolFailure("ENGINE_MISMATCH", "The HTML scene specification does not match the pinned runtime.")
+    elif resources.get("manimVersion") != engine_version:
         received = resources.get("manimVersion", "missing")
         raise SolFailure(
             "MANIM_VERSION_MISMATCH",
@@ -1635,8 +1669,13 @@ class PlanningJobManager:
                 "checkpoint": checkpoint, "stage": "context",
             }))
             if checkpoint == "code":
-                gx_selected = (selected_engine()[0] is not None and selected_engine()[0].identifier == "manimgx")
-                if "apiGrounding" in params or gx_selected:
+                html = html_task(params)
+                gx_selected = (not html) and (selected_engine()[0] is not None and selected_engine()[0].identifier == "manimgx")
+                if html:
+                    if "apiGrounding" not in params:
+                        raise ComposerFailure("API_GROUNDING_REQUIRED", "HTML composition requires frozen runtime API grounding.")
+                    verify_html_api_grounding(params)
+                elif "apiGrounding" in params or gx_selected:
                     # A3: revalidate the frozen evidence against the verified snapshot, engine and
                     # query inputs *before* any model child exists. No fallback to a CE prompt.
                     if "apiGrounding" not in params:
@@ -1662,12 +1701,16 @@ class PlanningJobManager:
             def hook(process: subprocess.Popen[str] | None) -> None:
                 job.process = process
 
-            grounded_code = checkpoint == "code" and "apiGrounding" in params
-            if grounded_code:
+            html_code = checkpoint == "code" and html_task(params)
+            grounded_code = checkpoint == "code" and "apiGrounding" in params and not html_code
+            if html_code:
+                (job_dir / "scene-code-output.html.schema.json").write_text(json.dumps(html_producer_output_schema(), indent=2), encoding="utf-8")
+            elif grounded_code:
                 # The GX producer contract (required nonempty apiCitations), derived from the base schema.
                 (job_dir / "scene-code-output.gx.schema.json").write_text(json.dumps(gx_producer_output_schema(), indent=2), encoding="utf-8")
             output_schema = (
-                "scene-code-output.gx.schema.json" if grounded_code
+                "scene-code-output.html.schema.json" if html_code
+                else "scene-code-output.gx.schema.json" if grounded_code
                 else "scene-code-output.schema.json" if checkpoint == "code"
                 else "planning-interview.schema.json" if checkpoint == "interview"
                 else NATIVE_STORYBOARD_SCHEMA if native_storyboard
@@ -1675,7 +1718,7 @@ class PlanningJobManager:
             )
             try:
                 codex_run = run_engine_json(
-                    prompt, job_dir, (job_dir if grounded_code else SCHEMA_ROOT) / output_schema, job.cancelled,
+                    prompt, job_dir, (job_dir if grounded_code or html_code else SCHEMA_ROOT) / output_schema, job.cancelled,
                     params.get("sessionId"), model=model, reasoning_effort=reasoning_effort,
                     process_hook=hook,
                 )
@@ -1696,7 +1739,7 @@ class PlanningJobManager:
                 def relaunch(correction_prompt: str) -> CodexRun:
                     # The same isolated child launch (and environment filter) as the first call.
                     return run_engine_json(
-                        correction_prompt, job_dir, (job_dir if grounded_code else SCHEMA_ROOT) / output_schema, job.cancelled,
+                        correction_prompt, job_dir, (job_dir if grounded_code or html_code else SCHEMA_ROOT) / output_schema, job.cancelled,
                         params.get("sessionId"), model=model, reasoning_effort=reasoning_effort,
                         process_hook=hook,
                     )

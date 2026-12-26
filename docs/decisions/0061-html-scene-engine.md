@@ -2,7 +2,7 @@
 
 Date: 2026-12-21
 
-Status: Accepted; H2 manual rendering is implemented in the working change, with acceptance results tracked in the [implementation ledger](../implementation-ledger.md). H3 composition is separate. Runtime approved by the owner on 2026-12-22 after the Windows H0 spike ([evidence](../../evals/spikes/papermorph-engine/README.md)): Papermorph `engine/` at `d4b436b8`, rendered with a pinned Chromium headless shell (system Edge rejected for MP4). The owner deferred native macOS measurements; missing platform evidence does not establish readiness.
+Status: Accepted; H2 manual rendering is implemented and archived as `2026-12-26-add-html-scene-engine`, with task 1.2 left open. Acceptance results are tracked in the [implementation ledger](../implementation-ledger.md). H3 composition is separate. Runtime approved by the owner on 2026-12-22 after the Windows H0 spike ([evidence](../../evals/spikes/papermorph-engine/README.md)): Papermorph `engine/` at `d4b436b8`, rendered with a pinned Chromium headless shell (system Edge rejected for MP4). The owner deferred native macOS measurements; missing platform evidence does not establish readiness.
 
 Affected requirements: section 1 and section 2 (product is no longer Manim-only), principle 5.2 (scene code may be HTML and JavaScript), section 6 goals, section 10 architecture (a second isolated render process), section 13.2 (scene gains an engine), RE-01 to RE-13 (apply to the HTML engine), RE-07 and RE-12 (a JavaScript static gate), RE-11 (runtime hash in cache identity), section 17 (Chromium readiness), FR-030 to FR-039. Leaves EX-01 to EX-08 unchanged. Does not amend [Decision 0053](0053-manimgx-is-required-not-preferred.md), which still governs which Manim engine renders a Manim scene.
 
@@ -36,9 +36,9 @@ Manim stays stronger for term-by-term equation morphing and 3D maths, and it is 
 ## Consequences
 
 - The pinned Chromium headless shell becomes a render-time dependency, with a readiness check beside Python, Manim and FFmpeg. H0 gate 7 measured 323.5 MiB on disk and rejected system Edge for MP4 because it was slow and non-deterministic.
-- The scene data model, scene schemas and static gate gain an engine branch. The existing composer continues to accept only Manim targets until H3.
+- The scene data model, scene schemas and static gate gain an engine branch. H3 adds HTML composition on the existing reviewed-proposal loop while keeping the saved scene engine immutable.
 - See the [architecture](../architecture.md) and [setup and contracts](../html-scene-contracts.md) for the separate worker and readiness path.
-- Principle 5.2 ("every scene is represented by editable Manim Python code") is amended at archive to "editable Manim Python or HTML scene code".
+- Principle 5.2 is amended to "editable Manim Python or HTML scene code".
 - H1 integrates before H2 because both affect frozen style and render-cache identity. See Decisions 0064–0067 for the subsequent layout, chapter, retiming and recording contracts.
 
 ## Measured containment scope

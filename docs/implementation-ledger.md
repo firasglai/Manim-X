@@ -2843,3 +2843,27 @@ behavior changed.
   `.\.venv\Scripts\python.exe -m pytest renderer/tests` exited 0; and
   `git diff --check` passed. Hosted Windows CI still needs a new run after
   this change is committed. H2 task 1.2 remains open.
+
+## 2026-12-26 - H2 HTML scene engine archived with task 1.2 open
+
+Status: **Archived as `2026-12-26-add-html-scene-engine` with 15 of 16 tasks complete.**
+Scope: FR-030–039/050/127/128, RE-01–13, EX-01–08, principle 5.2, sections 1.1, 6, 10, 13.2 and 17; Decision 0061.
+The owner asked to leave task 1.2 open and archive so H3 can start.
+
+- Task 1.2 remains unchecked: native macOS containment, determinism and exercise checks, and a same-duration ManimGX comparison, are still unverified. Windows H0, Windows H2 queue evidence and hosted Windows CI on `f9ef6cf` do not establish macOS readiness.
+- Main specs now include `html-scene-rendering` and `scene-engine-selection`, and absorb the H2 modifications to scene rendering, static validation, render cache, engine readiness and scene creation.
+- The H2 delta is absorbed into `docs/prd.md`, including RE-09 HTML failure mappings, project v2 `defaultSceneEngine`, the isolated HTML worker, H2 Tauri commands and the section 23 archive note. H3 HTML composition remains unimplemented.
+- No live macOS runner result is claimed. `git diff --check` should be recorded with the archive working tree; no product tests were rerun solely for the archive.
+
+## 2026-12-26 - H3 HTML scene composition implemented; live AI smoke not run
+
+Status: **Implemented locally and automatically verified on Windows. OpenSpec change `add-html-scene-composition` has 11 of 12 tasks complete; task 5.2 remains open because no live model run was invoked.**
+Scope: FR-070–081/085/086/099/107, section 22; Decisions 0050, 0056 and 0061.
+H2 task 1.2 remains open. macOS readiness is not claimed.
+
+- New scene tasks use `scene-task` schema version 6 and freeze `engineKind`. Historical tasks 1–5 remain readable as Manim. HTML specifications use `engineKind: html` and `entryPoint: BEATS`. HTML proposals are schema version 3 with `language: html` and prompt `phase7-v24-html-runtime`. Technical citations use `API_HTML_` against v3 `html-runtime-api` evidence. Educational citations stay separate. Approval gates are unchanged.
+- Charter `charters/08-html-scene-composer.md` hash `a395211447a06122bac08941785115424a1b32b26bd9ad30ff47589a8236f3df`. Runtime identity remains Papermorph `d4b436b81f733fcae8f7adf9214fd1df7b20b771`, runtime hash `1764cfcb99a9a7cafd4d24bae6e26806f571bbf6a8011d02f71a22007e4c5b7c`. API corpus `manifest.json` SHA-256 `3fb95530f120dfcfb5597d8391077bd460fedcc3a3bf313625905a1d6f79f9cc`; snapshot manifest hash `e73ea869f39c5d5baa45e66d93194ff0365335e2add76ed09583225194a25264`; source hash `236dba7a0ed5fe067bc80d3226332b04e80d7eb4a85fd61bdd637cd97d986f21`. Corpus files: `authoring.md` `c0075e1f8fb678aaa292b352b2088c632a74c12714d9ca10d4f1ab9ea8d874d5`, `engine-api.md` `0bca5773383755b0d1655db43a8f4de909cef53ffc575a594767ca62b9109dd3`, `math-api.md` `4eba50d2701eaef3396a5be452d49d0ec0cb3f7091726a57357397758b169ad7`.
+- Offline charter rehearsal: `charters validate` reported `valid: true`, 6 stages, `modelCalls: 0`; `charters evaluate` reported `passed: true`, 12 cases, `modelCalls: 0`. These results verify contracts only.
+- Task 5.2 was not run. No live HTML generation, review, preview, follow-up or cancellation used a model. Offline rehearsal is not live-model evidence.
+- `pnpm check` with `.venv\Scripts` on PATH: lint 0 errors (4 existing react-refresh warnings), typecheck passed, Vitest 29 files / 228 tests passed, pytest 936 passed / 12 skipped. `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test` (215 passed) succeeded in `apps/desktop/src-tauri`. `openspec validate add-html-scene-composition --strict --no-interactive` reported the change valid. `git diff --check` exited 0.
+- Native desktop smoke of a live HTML AI proposal was not performed in this increment.

@@ -43,6 +43,7 @@ describe("project AI chat", () => {
   it("shows category, language, and timer in the new-scene planning options", () => {
     render(<EditWorkspace {...baseProps}/>);
     fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
+    expect(screen.getByLabelText("New scene engine")).toBeInTheDocument();
     expect(screen.getByText("Language")).toBeInTheDocument();
     expect(screen.getByRole("radio",{name:"French"})).toBeChecked();
     expect(screen.getByRole("radio",{name:"English"})).not.toBeChecked();
@@ -680,17 +681,53 @@ describe("project-wide educational plan (Decision 0035)", () => {
     const approved:SceneTask = {...projectTask,status:"completed",approvalGates:{educational:"approved",production:"pending"},artifacts:{curriculum:{...curriculum,status:"approved"}}};
     const activeEducationPackage = {taskId:approved.taskId,artifacts:[{artifactId:curriculum.artifactId,revision:2,contentHash:curriculum.contentHash}]};
     view.rerender(<EditWorkspace {...baseProps} projectPlanMode activeTask={approved} activeEducationPackage={activeEducationPackage} sceneTasks={[]} onBuildSuggestedScene={build} onOpenSuggestedScene={openChat} defaultSceneEngine="html" onCreateManualScene={createManual}/>);
-    fireEvent.click(screen.getByRole("button",{name:"Create manual HTML scene: Understand the first definition"}));
-    expect(createManual).toHaveBeenCalledWith("html", "Understand the first definition");
-    expect(build).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByRole("combobox",{name:"New scene engine"}),{target:{value:"manim"}});
     fireEvent.click(screen.getByRole("button",{name:"Build scene 1: Understand the first definition"}));
     const identifiers = {curriculumArtifactId:curriculum.artifactId,curriculumRevision:2,curriculumContentHash:curriculum.contentHash,suggestionId:"suggestion_intro"};
-    await waitFor(() => expect(build).toHaveBeenCalledWith(identifiers));
+    await waitFor(() => expect(build).toHaveBeenCalledWith({...identifiers,engineKind:"html"}));
+    expect(createManual).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole("combobox",{name:"New scene engine"}),{target:{value:"manim"}});
+    fireEvent.click(screen.getByRole("button",{name:"Build scene 1: Understand the first definition"}));
+    await waitFor(() => expect(build).toHaveBeenCalledWith({...identifiers,engineKind:"manim"}));
     const linked:SceneTask = {...task,taskId:"task_suggestion_intro",status:"planningProduction",suggestedSceneRef:{...identifiers,curriculumActs:[1]}};
     view.rerender(<EditWorkspace {...baseProps} projectPlanMode activeTask={approved} activeEducationPackage={activeEducationPackage} sceneTasks={[linked]} onBuildSuggestedScene={build} onOpenSuggestedScene={openChat}/>);
     fireEvent.click(screen.getByRole("button",{name:"Open chat for Understand the first definition"}));
     expect(openChat).toHaveBeenCalledWith("task_suggestion_intro");
-    expect(build).toHaveBeenCalledTimes(1);
+    expect(build).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts a new HTML scene task with the confirmed engine and keeps an existing HTML engine fixed", async () => {
+    const onStart = vi.fn<(request: {engineKind?: string}) => Promise<void>>(async () => {});
+    const htmlScene = {id:"scene_html",title:"Demo",engineKind:"html" as const,entryPoint:"BEATS" as const,manifestPath:"scenes/scene_html.manifest.json",codePath:"scenes/scene_html.html",status:"ready" as const,durationLabel:"12 sec",durationSeconds:12,code:"<main>Demo</main>"};
+    const view = render(<EditWorkspace {...baseProps} onStart={onStart} defaultSceneEngine="html" onCreateManualScene={vi.fn()}/>);
+    fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
+    expect(screen.getByLabelText("New scene engine")).toHaveValue("html");
+    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Show a title card"}});
+    fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
+    await waitFor(() => expect(onStart).toHaveBeenCalledWith(expect.objectContaining({operation:"create",engineKind:"html"})));
+    view.rerender(<EditWorkspace {...baseProps} scenes={[htmlScene]} sceneSessionId="scene_html" onStart={onStart}/>);
+    if (!screen.queryByText("HTML (fixed)")) fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));
+    expect(screen.getByText("Engine")).toBeInTheDocument();
+    expect(screen.getByText("HTML (fixed)")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox",{name:"New scene engine"})).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Slow the title reveal"}});
+    fireEvent.click(screen.getByRole("button",{name:"Start scene task"}));
+    await waitFor(() => expect(onStart).toHaveBeenLastCalledWith(expect.objectContaining({operation:"modify",targetSceneId:"scene_html"})));
+    expect(onStart.mock.calls[onStart.mock.calls.length - 1]?.[0]).not.toHaveProperty("engineKind");
+  });
+
+  it("shows an HTML proposal and HTML repair for a source-level render failure", () => {
+    const htmlScene = {id:"scene_html",title:"Demo",engineKind:"html" as const,entryPoint:"BEATS" as const,manifestPath:"scenes/scene_html.manifest.json",codePath:"scenes/scene_html.html",status:"ready" as const,durationLabel:"12 sec",durationSeconds:12,code:"<main>Demo</main>"};
+    const proposal = {schemaVersion:3 as const,proposalId:"proposal_html",rootProposalId:"proposal_html",taskId:"task_html",projectId:"project_1",sceneId:"scene_html",baseCodeHash:"a".repeat(64),proposedCodeHash:"b".repeat(64),sourceCode:"<main>Proposed</main>",language:"html" as const,engineKind:"html" as const,entryPoint:"BEATS" as const,summary:"Reveal the title.",assumptions:[],attempt:0,status:"needs_review" as const};
+    const review:SceneTask = {...task,schemaVersion:6,engineKind:"html",taskId:"task_html",targetSceneId:"scene_html",status:"waitingCodeReview",approvalGates:{educational:"approved",production:"approved"},latestProposal:proposal};
+    const view = render(<EditWorkspace {...baseProps} scenes={[htmlScene]} sceneSessionId="scene_html" activeTask={review}/>);
+    expect(screen.getByText("HTML proposal / attempt 0")).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:/Accept & render/})).toBeEnabled();
+    const failed:SceneTask = {...review,status:"failed",latestProposal:{...proposal,status:"accepted"},repairAttempts:0,lastRenderFailure:{category:"UNKNOWN_ERROR",message:"HTML source failed mandatory policy validation.",evidence:{stage:"html-static-validation"}}};
+    view.rerender(<EditWorkspace {...baseProps} scenes={[htmlScene]} sceneSessionId="scene_html" activeTask={failed}/>);
+    expect(screen.getByRole("button",{name:/Repair/})).toBeEnabled();
+    expect(screen.getByText("HTML source failed mandatory policy validation.")).toBeInTheDocument();
+    view.rerender(<EditWorkspace {...baseProps} scenes={[htmlScene]} sceneSessionId="scene_html" activeTask={{...failed,lastRenderFailure:{category:"MISSING_DEPENDENCY",message:"Chromium is missing.",evidence:{stage:"html-readiness"}}}}/>);
+    expect(screen.queryByRole("button",{name:/Repair/})).not.toBeInTheDocument();
+    expect(screen.getByText(/diagnostic-only/)).toBeInTheDocument();
   });
 });

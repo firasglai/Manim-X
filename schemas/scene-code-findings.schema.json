@@ -748,6 +748,9 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{1,128}$"
         },
+        "proposalId": {
+          "$ref": "#/$defs/proposalId"
+        },
         "engineKind": {
           "const": "html"
         },

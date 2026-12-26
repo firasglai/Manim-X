@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://educational-video-studio.local/schemas/retrieval-evidence.schema.json",
-  "title": "Immutable local retrieval evidence (v1 educational LaTeX, or v2 engine API)",
-  "description": "Discriminated by schemaVersion/sourceKind. Branch 1 is the historical v1 LaTeX bundle, byte-for-byte the previous contract (also addressable as #/$defs/historicalLatex so educational consumers stay on v1 only). Branch 2 is the closed v2 engine-api bundle defined in retrieval-evidence-api.schema.json, which documents the exact hash inputs, settings, positive-score rule and the API_MANIMGX_ citation namespace. A bundle cannot be both: v1 requires sourcePackRef, v2 forbids it.",
+  "title": "Immutable local retrieval evidence (v1 educational LaTeX, v2 engine API, or v3 HTML runtime API)",
+  "description": "Discriminated by schemaVersion/sourceKind. Branch 1 is the historical v1 LaTeX bundle, byte-for-byte the previous contract (also addressable as #/$defs/historicalLatex so educational consumers stay on v1 only). Branch 2 is the closed API bundle defined in retrieval-evidence-api.schema.json: v2 ManimGX engine-api with API_MANIMGX_ citations, or v3 HTML runtime-api with API_HTML_ citations. A bundle cannot mix educational and technical sources.",
   "oneOf": [
     {
       "$ref": "#/$defs/historicalLatex"

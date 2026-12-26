@@ -31,7 +31,7 @@ export function ProjectSceneSuggestions({task,sceneTasks,activeEducationPackage,
   const build=async (id:string)=>{
     if (!onBuild || pending) return;
     setPending(id);setError(null);
-    try { await onBuild({curriculumArtifactId:curriculum.artifactId,curriculumRevision:curriculum.revision,curriculumContentHash:curriculum.contentHash,suggestionId:id}); }
+    try { await onBuild({curriculumArtifactId:curriculum.artifactId,curriculumRevision:curriculum.revision,curriculumContentHash:curriculum.contentHash,suggestionId:id,engineKind:engine}); }
     catch (caught) { setError(String(caught)); }
     finally {setPending(null);}
   };
@@ -46,12 +46,10 @@ export function ProjectSceneSuggestions({task,sceneTasks,activeEducationPackage,
       return <li key={scene.id}>
         <div className="suggestion-number" aria-hidden="true">{index+1}</div>
         <div className="suggestion-copy"><h4>{scene.title}<span>{scene.estimatedSeconds}s</span></h4><p>{scene.objective}</p>{scene.sourceSections.length>0 && <p className="suggestion-sources">{scene.sourceSections.map(section=><span key={section.sectionId}>{section.sectionPath.join(" › ") || "Document introduction"} · lines {section.startLine}–{section.endLine}</span>)}</p>}<small>Curriculum {scene.curriculumActs.map(act=>`act ${act}`).join(", ")}{linked?` · ${linked.status.replace(/([A-Z])/g," $1").toLowerCase()}`:""}</small></div>
-        {linked ? <button type="button" disabled={!onOpenTask} onClick={()=>onOpenTask?.(linked.taskId)} aria-label={`Open chat for ${scene.title}`}>Open chat <ArrowUpRight size={13}/></button> : engine === "html" && onCreateManualScene
-          ? <button type="button" disabled={!current || busy} onClick={()=>onCreateManualScene("html",scene.title)} aria-label={`Create manual HTML scene: ${scene.title}`}>Create HTML scene</button>
-          : <button type="button" disabled={!current || busy || Boolean(pending) || !onBuild} onClick={()=>void build(scene.id)} aria-label={`Build scene ${index+1}: ${scene.title}`}>{pending===scene.id?"Starting…":"Build scene"}</button>}
+        {linked ? <button type="button" disabled={!onOpenTask} onClick={()=>onOpenTask?.(linked.taskId)} aria-label={`Open chat for ${scene.title}`}>Open chat <ArrowUpRight size={13}/></button> : <button type="button" disabled={!current || busy || Boolean(pending) || !onBuild} onClick={()=>void build(scene.id)} aria-label={`Build scene ${index+1}: ${scene.title}`}>{pending===scene.id?"Starting…":"Build scene"}</button>}
       </li>;
     })}</ol>
-    <p className="suggestions-note">{engine === "html" && onCreateManualScene ? "HTML uses the suggested title to start a separate manual scene without an AI chat." : "Build one scene at a time. Each opens its own chat and keeps production and code review. This list preserves teaching order; building a scene does not reorder existing timeline scenes."}</p>
+    <p className="suggestions-note">Build one scene at a time. Each opens its own chat, keeps the confirmed {engine === "html" ? "HTML" : "Manim"} engine, and keeps production and code review. This list preserves teaching order; building a scene does not reorder existing timeline scenes.</p>
     {error && <p role="alert">{error}</p>}
   </section>;
 }

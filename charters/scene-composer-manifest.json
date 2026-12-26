@@ -26,5 +26,12 @@
     "approval": false,
     "codeExecution": false,
     "templateMutation": false
+  },
+  "htmlComposer": {
+    "id": "html-scene-composer",
+    "document": "08-html-scene-composer.md",
+    "version": 1,
+    "documentHash": "a395211447a06122bac08941785115424a1b32b26bd9ad30ff47589a8236f3df",
+    "promptTemplateVersion": "phase7-v24-html-runtime"
   }
 }

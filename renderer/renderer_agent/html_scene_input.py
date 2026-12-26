@@ -59,10 +59,37 @@ def _declarations(source: bytes, previous: Path, scene_id: str) -> dict[str, Any
     if len(data_blocks) != 1:
         raise ValueError("Declare beat timing in one application/json script with id evs-scene.")
     data = json.loads(data_blocks[0].text or "", object_pairs_hook=_unique_keys)
-    if not isinstance(data, dict) or set(data) != {"beats", "resources"} or not isinstance(data["resources"], list):
+    allowed = {"beats", "resources", "objects", "groups"}
+    if not isinstance(data, dict) or not {"beats", "resources"} <= set(data) or set(data) - allowed or not isinstance(data["resources"], list):
         raise ValueError("evs-scene JSON must declare beats and a resources array.")
     if any(not isinstance(resource, dict) or set(resource) != {"path", "mediaType"} for resource in data["resources"]):
         raise ValueError("Each HTML resource must declare its project asset path and media type.")
+    objects = data.get("objects")
+    if objects is not None:
+        if not isinstance(objects, list):
+            raise ValueError("HTML objects must be an array of stable identifiers.")
+        seen: set[str] = set()
+        for item in objects:
+            if not isinstance(item, dict) or set(item) - {"id", "group"} or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", str(item.get("id", ""))):
+                raise ValueError("Each HTML object must declare a stable id.")
+            if item["id"] in seen:
+                raise ValueError(f"Duplicate HTML object id {item['id']}.")
+            seen.add(item["id"])
+    groups = data.get("groups")
+    if groups is not None:
+        if not isinstance(groups, list):
+            raise ValueError("HTML groups must be an array.")
+        object_ids = {item["id"] for item in objects} if isinstance(objects, list) else set()
+        seen_groups: set[str] = set()
+        for group in groups:
+            if not isinstance(group, dict) or set(group) != {"id", "objectIds"} or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", str(group.get("id", ""))):
+                raise ValueError("Each HTML group must declare an id and objectIds.")
+            if group["id"] in seen_groups:
+                raise ValueError(f"Duplicate HTML group id {group['id']}.")
+            unknown = [item for item in group.get("objectIds", []) if item not in object_ids]
+            if unknown:
+                raise ValueError(f"Group {group['id']} references unknown objects: {unknown}.")
+            seen_groups.add(group["id"])
     return data
 
 

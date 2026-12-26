@@ -35,7 +35,7 @@ const activityLabels: Partial<Record<SceneTask["status"], string>> = {
   preparingSources:"Preparing the approved LaTeX source",
   planningInterview:"Asking how the scene should teach and move",
   planningEducational:"Building the educational plan", planningProduction:"Building the visual production plan",
-  generatingCode:"Generating a reviewable Manim proposal", rendering:"Rendering the accepted source",
+  generatingCode:"Generating a reviewable scene proposal", rendering:"Rendering the accepted source",
 };
 const suggestionPageSize = 4;
 const suggestedPrompts = [
@@ -54,6 +54,8 @@ const suggestedPrompts = [
 ];
 const suggestionPageCount = Math.ceil(suggestedPrompts.length / suggestionPageSize);
 const repairableCategories = new Set(["SYNTAX_ERROR","INVALID_SCENE_CLASS","SCENE_CLASS_NOT_FOUND","UNSAFE_CODE","REMOTE_ASSET","MISSING_ASSET","PYTHON_RUNTIME_ERROR","MANIM_RUNTIME_ERROR","LATEX_ERROR","TIMEOUT"]);
+const htmlRepairableStages = new Set(["html-static-validation","html-capture","html-output-validation"]);
+const repairableFailure = (failure: {category: string; evidence?: {stage?: string} | null}) => repairableCategories.has(failure.category) || Boolean(failure.evidence?.stage && htmlRepairableStages.has(failure.evidence.stage) && failure.category !== "CANCELLED" && failure.category !== "MISSING_DEPENDENCY" && failure.category !== "FFMPEG_ERROR");
 type ComposerModel = AiModel;
 const modelLabel = (model:ComposerModel) => catalogModelLabel(model);
 const timestampLabel = (timestampMs:number) => `${Math.floor(timestampMs/60000).toString().padStart(2,"0")}:${((timestampMs%60000)/1000).toFixed(3).padStart(6,"0")}`;
@@ -131,9 +133,7 @@ export function EditWorkspace(props: Props) {
   const codeFollowUp = task?.workflowMode === "code-follow-up";
   const isProjectPlanTask = task?.workflowMode === "project-education";
   const projectPlanMode = Boolean(props.projectPlanMode || isProjectPlanTask);
-  const showEnginePicker = Boolean(props.onCreateManualScene && props.projectOpen && !task && !projectPlanMode && operation === "create");
   const initialEngine = chosenEngine ?? props.defaultSceneEngine ?? "manim";
-  const manualHtml = showEnginePicker && initialEngine === "html";
   const selectedPreset = task?.presetSelectionApplied === false ? task.presetSelection : props.projectVisualPreset;
   const inheritedPreset = task ? task.artifacts["style-charter"]?.content?.visualPreset as VisualPreset | undefined : props.projectVisualPreset;
   const needsPreset = Boolean(task?.presetSelectionRequired && !task.presetSelection && !props.projectVisualPreset);
@@ -159,6 +159,7 @@ export function EditWorkspace(props: Props) {
     return () => { active = false; };
   },[taskId,retrievalBundleId]);
   const targetScene = props.scenes.find((scene) => scene.id === (task?.targetSceneId ?? targetSceneId));
+  const frozenEngine = targetScene?.engineKind ?? task?.engineKind ?? (operation === "create" ? initialEngine : "manim");
   const effectiveVideoCategory = codeOnlyComposer ? task?.videoCategory ?? videoCategory : videoCategory;
   const effectiveOutputLanguage = codeOnlyComposer ? task?.outputLanguage ?? "English" : outputLanguage;
   const pinEligible = Boolean(task?.status === "completed" && task.latestProposal?.status === "accepted" && targetScene?.status === "ready");
@@ -180,7 +181,7 @@ export function EditWorkspace(props: Props) {
   const timeline = Array.isArray(sceneSpec?.timeline) ? sceneSpec.timeline as Array<Record<string,unknown>> : [];
   const resources = sceneSpec?.resources as Record<string,unknown> | undefined;
   const proposal = task?.latestProposal;
-  const repairEligible = Boolean(task?.status === "failed" && proposal?.status === "accepted" && task.lastRenderFailure && repairableCategories.has(task.lastRenderFailure.category) && task.repairAttempts < 2);
+  const repairEligible = Boolean(task?.status === "failed" && proposal?.status === "accepted" && task.lastRenderFailure && repairableFailure(task.lastRenderFailure) && task.repairAttempts < 2);
   const renderRetryEligible = Boolean(task?.status === "failed" && proposal?.status === "accepted" && task.lastRenderFailure);
   const codeGenerationRetryEligible = Boolean(task?.status === "failed" && task.approvalGates.production === "approved" && !task.lastRenderFailure && proposal?.status !== "needs_review" && proposal?.status !== "accepted" && props.onRetryCodeGeneration);
   const checkpointCommitFailure = task?.diagnostics.slice().reverse().find((item) => item.code === "CHECKPOINT_COMMIT_FAILED");
@@ -220,7 +221,6 @@ export function EditWorkspace(props: Props) {
     setPrompt("");
   });
   const submit = () => run(async () => {
-    if (manualHtml || targetScene?.engineKind === "html") return;
     if (fixMode && fixPayload && props.onFixRejected) {
       await props.onFixRejected(fixPayload, promptForTask || undefined);
       setPrompt("");
@@ -235,7 +235,7 @@ export function EditWorkspace(props: Props) {
       setPrompt("");
       return;
     }
-    await props.onStart(operation === "create" ? {operation,prompt:promptForTask,durationSeconds:projectPlanMode?projectDuration:duration,...(projectPlanMode?{projectPlan:true}:{}),videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,model,...(props.defaultCompositionModel&&engineOfModel(props.defaultCompositionModel)===engineOfModel(model)?{compositionModel:props.defaultCompositionModel}:{}),reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{})} : {operation,prompt:promptForTask,targetSceneId,videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,model,...(props.defaultCompositionModel&&engineOfModel(props.defaultCompositionModel)===engineOfModel(model)?{compositionModel:props.defaultCompositionModel}:{}),reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{}),...(pinnedTimestampsMs.length?{visualFocusTimestampsMs:pinnedTimestampsMs}:{})});
+    await props.onStart(operation === "create" ? {operation,prompt:promptForTask,durationSeconds:projectPlanMode?projectDuration:duration,...(projectPlanMode?{projectPlan:true}:{engineKind:initialEngine}),videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,model,...(props.defaultCompositionModel&&engineOfModel(props.defaultCompositionModel)===engineOfModel(model)?{compositionModel:props.defaultCompositionModel}:{}),reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{})} : {operation,prompt:promptForTask,targetSceneId,videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,model,...(props.defaultCompositionModel&&engineOfModel(props.defaultCompositionModel)===engineOfModel(model)?{compositionModel:props.defaultCompositionModel}:{}),reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{}),...(pinnedTimestampsMs.length?{visualFocusTimestampsMs:pinnedTimestampsMs}:{})});
     setPrompt(""); setLatexSourceRef(null); setPendingLatex(null); setPinnedTimestampsMs([]);
   });
   const pinCurrentFrame = () => {
@@ -271,11 +271,7 @@ export function EditWorkspace(props: Props) {
         <button type="button" aria-label={previewOpen ? "Hide Preview" : "Show Preview"} title={`${previewOpen ? "Hide" : "Show"} Preview (${shortcutLabel("t")})`} onClick={props.onTogglePreview}>{previewOpen ? <PanelRightClose size={15}/> : <PanelRightOpen size={15}/>}</button>
       </div>
     </div>
-    {showEnginePicker && <div className="conversation-empty"><SceneEnginePicker value={initialEngine} onChange={setChosenEngine}/></div>}
-    {manualHtml ? <div className="conversation-body"><div className="conversation-empty">
-      <p>HTML scenes are edited by hand. AI composition is available for Manim scenes.</p>
-      <Button onClick={() => props.onCreateManualScene?.("html")}>Create HTML scene</Button>
-    </div></div> : <div className="conversation-body evs-portal" data-evs-theme="dark">
+    <div className="conversation-body evs-portal" data-evs-theme="dark">
       {!projectPlanMode && inheritedPreset && <p className="inherited-project-preset">Project style: <strong>{inheritedPreset.id === "fractions-dark" ? "Dark grid" : "Light graph paper"}</strong> · inherited from Project plan</p>}
       {!projectPlanMode && targetSceneId && props.themeOutdated && <StatusCard tone="warn" icon={<CircleAlert size={14}/>} title="Theme outdated" actions={
         <Button size="sm" variant="outline" disabled={Boolean(props.runningTaskId) || props.renderActive || Boolean(task && !taskTerminal)} onClick={() => void run(() => props.onStart({operation:"modify",targetSceneId,updateProjectStyle:true,prompt:"Update this scene to the current project style while preserving its educational content and timing. Present a reviewed proposal.",videoCategory,outputLanguage,model,compositionModel:props.defaultCompositionModel ?? model,reasoningEffort,planMode:false}))}>Update this scene to project style</Button>
@@ -391,17 +387,16 @@ export function EditWorkspace(props: Props) {
           planRevisionWaiting={planRevisionWaiting}
           onApprove={() => void run(() => props.onApproveProduction(task.taskId))}
         />}
-        {proposal && <StatusCard tone="info" icon={<Code2 size={13}/>} title={`Manim proposal / attempt ${proposal.attempt}`} trailing={<Badge variant="neutral" dot>{proposal.status}</Badge>}
+        {proposal && <StatusCard tone="info" icon={<Code2 size={13}/>} title={`${proposal.language === "html" || task.engineKind === "html" ? "HTML" : "Manim"} proposal / attempt ${proposal.attempt}`} trailing={<Badge variant="neutral" dot>{proposal.status}</Badge>}
           actions={task.status === "waitingCodeReview" ? <><Button variant="default" disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onAccept(task.taskId))}><Check size={13}/> Accept &amp; render</Button><Button disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onReject(task.taskId))}><X size={13}/> Reject</Button></> : undefined}><p>{proposal.summary}</p></StatusCard>}
         {(task.status === "completed" || task.status === "failed" || task.status === "cancelled" || task.status === "rejected") && <StatusCard tone={task.status === "completed" ? "ok" : task.status === "failed" ? "danger" : "neutral"} icon={task.status === "completed" ? <Check size={13}/> : <CircleAlert size={13}/>} title="Task result" trailing={<Badge variant={task.status === "completed" ? "ok" : task.status === "failed" ? "danger" : "neutral"} dot>{task.status}</Badge>}
-          actions={(repairEligible || renderRetryEligible || codeGenerationRetryEligible || fixPayload) ? <>{fixPayload && <Button variant="default" onClick={() => void fixRejected()}><Wand2 size={13}/> Fix with AI ({fixesLeft} left)</Button>}{codeGenerationRetryEligible && <Button variant="default" disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onRetryCodeGeneration!(task.taskId))}><RotateCcw size={13}/> Retry code generation</Button>}{repairEligible && <Button onClick={() => void run(() => props.onRepair(task.taskId))}><RotateCcw size={13}/> Repair ({2 - task.repairAttempts} left)</Button>}{renderRetryEligible && <Button onClick={() => void run(() => props.onRetryRender(task.taskId))}><RotateCcw size={13}/> Retry preview render</Button>}</> : undefined}><p>{task.status === "completed" ? "Playable preview is ready." : task.status === "rejected" ? "Proposal rejected; accepted source was preserved." : checkpointCommitFailure ? `Code generation failed after production approval: ${checkpointCommitFailure.message}` : task.lastRenderFailure?.message ?? `Task ${task.status}.`}</p>{codeGenerationRetryEligible && <p>The approved production plan is intact. Retry composition to produce a reviewable Manim proposal.</p>}{fixEvidence && fixTarget && !task.lastRenderFailure && <p><b className="font-medium text-foreground">Rejected before rendering:</b> {fixSummary}</p>}{fixEvidence && fixesLeft === 0 && <p>AI fix limit reached ({MAX_MANUAL_FIX_ATTEMPTS} of {MAX_MANUAL_FIX_ATTEMPTS}). Edit the code yourself or start a new request.</p>}{task.status === "failed" && task.lastRenderFailure && !repairEligible && <p>This failure is diagnostic-only; retry the accepted source after resolving its environment or renderer cause.</p>}{task.lastRenderFailure?.evidence && <p><b className="font-medium text-foreground">Failure phase:</b> {describeFailureEvidence(task.lastRenderFailure.evidence)}</p>}</StatusCard>}
-        {(stale || showDiagnostics) && <StatusCard tone={stale ? "warn" : task.status === "failed" ? "danger" : "info"} icon={<CircleAlert size={13}/>} title={stale ? "Some planning artifacts are stale and must be refreshed." : failedPlanning ? "Planning output was rejected before Manim ran." : codeGenerationRetryEligible ? "Code generation failed after the production plan was approved." : task.status === "failed" ? "Diagnostics" : "Previous attempt diagnostics"}
+          actions={(repairEligible || renderRetryEligible || codeGenerationRetryEligible || fixPayload) ? <>{fixPayload && <Button variant="default" onClick={() => void fixRejected()}><Wand2 size={13}/> Fix with AI ({fixesLeft} left)</Button>}{codeGenerationRetryEligible && <Button variant="default" disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onRetryCodeGeneration!(task.taskId))}><RotateCcw size={13}/> Retry code generation</Button>}{repairEligible && <Button onClick={() => void run(() => props.onRepair(task.taskId))}><RotateCcw size={13}/> Repair ({2 - task.repairAttempts} left)</Button>}{renderRetryEligible && <Button onClick={() => void run(() => props.onRetryRender(task.taskId))}><RotateCcw size={13}/> Retry preview render</Button>}</> : undefined}><p>{task.status === "completed" ? "Playable preview is ready." : task.status === "rejected" ? "Proposal rejected; accepted source was preserved." : checkpointCommitFailure ? `Code generation failed after production approval: ${checkpointCommitFailure.message}` : task.lastRenderFailure?.message ?? `Task ${task.status}.`}</p>{codeGenerationRetryEligible && <p>The approved production plan is intact. Retry composition to produce a reviewable {task.engineKind === "html" ? "HTML" : "Manim"} proposal.</p>}{fixEvidence && fixTarget && !task.lastRenderFailure && <p><b className="font-medium text-foreground">Rejected before rendering:</b> {fixSummary}</p>}{fixEvidence && fixesLeft === 0 && <p>AI fix limit reached ({MAX_MANUAL_FIX_ATTEMPTS} of {MAX_MANUAL_FIX_ATTEMPTS}). Edit the code yourself or start a new request.</p>}{task.status === "failed" && task.lastRenderFailure && !repairEligible && <p>This failure is diagnostic-only; retry the accepted source after resolving its environment or renderer cause.</p>}{task.lastRenderFailure?.evidence && <p><b className="font-medium text-foreground">Failure phase:</b> {describeFailureEvidence(task.lastRenderFailure.evidence)}</p>}</StatusCard>}
+        {(stale || showDiagnostics) && <StatusCard tone={stale ? "warn" : task.status === "failed" ? "danger" : "info"} icon={<CircleAlert size={13}/>} title={stale ? "Some planning artifacts are stale and must be refreshed." : failedPlanning ? `Planning output was rejected before ${task?.engineKind === "html" ? "HTML" : "Manim"} ran.` : codeGenerationRetryEligible ? "Code generation failed after the production plan was approved." : task.status === "failed" ? "Diagnostics" : "Previous attempt diagnostics"}
           actions={(stale || failedPlanning || codeGenerationRetryEligible) ? <>{stale && <Button disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onRegenerate(task.taskId,"source-pack"))}>Regenerate affected planning</Button>}{failedPlanning && <Button disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onRegenerate(task.taskId,retryPlanningFrom))}><RotateCcw size={13}/> {retryPlanningFrom === "intent-brief" ? "Retry educational planning" : "Retry visual planning"}</Button>}{codeGenerationRetryEligible && <Button disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onRetryCodeGeneration!(task.taskId))}><RotateCcw size={13}/> Retry code generation</Button>}</> : undefined}>
           <details open={Boolean(checkpointCommitFailure)}><summary className="cursor-pointer text-[12px] text-muted hover:text-foreground">Technical diagnostics</summary>{task.diagnostics.map((item,index) => <pre className="mt-1.5 overflow-auto whitespace-pre-wrap rounded-md border border-solid border-line bg-background/60 p-2 font-mono text-[11px] text-muted" key={`${item.createdAt}-${index}`}>{item.code}: {item.message}</pre>)}</details></StatusCard>}
       </div>}
     </div>
-    }
-    {composerVisible && !manualHtml && <Composer className="evs-portal" data-evs-theme="dark">
+    {composerVisible && <Composer className="evs-portal" data-evs-theme="dark">
       {(latexSourceRef || (pinEligible && pinnedTimestampsMs.length > 0)) && <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3">
         {latexSourceRef && <ComposerChip icon={<FileText size={13}/>} removeLabel="Remove LaTeX attachment" onRemove={()=>setLatexSourceRef(null)} title="Approved LaTeX source">{latexSourceRef.title} / {latexSourceRef.lineCount} lines</ComposerChip>}
         {pinEligible && pinnedTimestampsMs.map((timestampMs)=><ComposerChip key={timestampMs} icon={<Crosshair size={13}/>} removeLabel={`Remove pinned frame ${timestampLabel(timestampMs)}`} onRemove={()=>unpinFrame(timestampMs)} className="font-mono"><strong className="font-medium">{timestampLabel(timestampMs)}</strong></ComposerChip>)}
@@ -416,7 +411,7 @@ export function EditWorkspace(props: Props) {
       </div>}
       {fixMode && fixPayload && <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3"><ComposerChip icon={<Wand2 size={13}/>} removeLabel="Start a new request instead of fixing the rejected code" onRemove={() => setFixDismissed(true)} title={fixSummary}>Fixing rejected code: {fixSummary}</ComposerChip></div>}
       {fixMode && <p className="m-0 px-4 pt-2 text-[12px] text-muted">Send instructions to have AI fix the rejected code ({fixesLeft} left). Remove the chip above to start a new request instead.</p>}
-      {codeOnlyComposer && !fixMode && <p className="m-0 px-4 pt-3 text-[12px] text-muted">Updates the accepted Manim source for {targetScene?.title ?? "this scene"}; the approved educational and visual plan stays unchanged.</p>}
+      {codeOnlyComposer && !fixMode && <p className="m-0 px-4 pt-3 text-[12px] text-muted">Updates the accepted {frozenEngine === "html" ? "HTML" : "Manim"} source for {targetScene?.title ?? "this scene"}; the approved educational and visual plan stays unchanged.</p>}
       {interviewWaiting && <div className="grid gap-2 px-4 pt-3"><p className="m-0 text-[12px] leading-[1.5] text-muted">Select an answer above, type a custom reply, then submit. You can also generate the typed plan from what you already said.</p><div className="flex gap-2"><Button size="sm" disabled={Boolean(props.runningTaskId)} onClick={() => void run(async () => { await flushInterviewAnswers(); await onFinishInterview(task!.taskId, false); })}>Generate plan</Button><Button size="sm" variant="ghost" disabled={Boolean(props.runningTaskId)} onClick={() => void run(async () => { await flushInterviewAnswers(); await onFinishInterview(task!.taskId, true); })}>Skip questions</Button></div></div>}
       {planRevisionWaiting && <p className="m-0 px-4 pt-3 text-[12px] text-muted">{isProjectPlanTask ? "Chat to update the project plan. Approve the new revision to apply it to scenes created afterwards." : "Plan mode can revise this draft before you approve it."}</p>}
       <ComposerTextarea value={prompt} onChange={(event) => setPrompt(event.target.value)} onSubmit={() => { if (canSubmit) void submit(); }} placeholder={fixMode ? "Tell the AI how to fix the rejected code…" : interviewWaiting ? "Or type a custom answer…" : planRevisionWaiting && isProjectPlanTask ? "Tell the assistant what to change in the plan…" : operation === "modify" ? `Message ${targetScene?.title ?? "this scene"}…` : projectPlanMode ? "Describe the whole video to plan…" : "Message the assistant…"} aria-label="Scene task prompt"/>
@@ -430,6 +425,9 @@ export function EditWorkspace(props: Props) {
             <OptionField label="Language">{codeOnlyComposer
               ? <strong className="text-[12px] font-medium">{effectiveOutputLanguage} (kept)</strong>
               : <OptionSegments label="Output language" value={outputLanguage} onValueChange={(next)=>setOutputLanguage(next as OutputLanguage)} options={[{value:"English",label:"English"},{value:"French",label:"French"}]}/>}</OptionField>
+            {operation === "create" && !projectPlanMode
+              ? <OptionField label="Engine"><SceneEnginePicker value={initialEngine} onChange={setChosenEngine}/></OptionField>
+              : operation === "modify" ? <OptionField label="Engine"><strong className="text-[12px] font-medium">{frozenEngine === "html" ? "HTML" : "Manim"} (fixed)</strong></OptionField> : null}
           </ComposerPopover>
           {!codeOnlyComposer && <ComposerToggle aria-label="Toggle plan mode" title={planMode ? "Plan mode asks clarifying questions before generating artifacts" : "Plan mode is off; planning generates artifacts immediately"} pressed={planMode} onPressedChange={setPlanMode} className="w-6 justify-center rounded-full px-0"><ClipboardList size={13}/></ComposerToggle>}
           {pinEligible && <ComposerPill className="w-6 justify-center rounded-full px-0" aria-label="Pin current preview frame" title={`Pin current Preview frame at ${timestampLabel(Math.round((props.currentPreviewTimeSeconds ?? 0)*1000))}`} onClick={pinCurrentFrame}><Crosshair size={13}/></ComposerPill>}
@@ -453,6 +451,6 @@ export function EditWorkspace(props: Props) {
       </ComposerToolbar>
       {error && <div role="alert" className="border-0 border-t border-solid border-danger/30 px-4 py-2 text-[12px] text-danger">{error}</div>}
     </Composer>}
-    {composerVisible && !manualHtml && props.projectRootPath && <div className="evs-portal" data-evs-theme="dark"><ComposerFooter path={props.projectRootPath}/></div>}
+    {composerVisible && props.projectRootPath && <div className="evs-portal" data-evs-theme="dark"><ComposerFooter path={props.projectRootPath}/></div>}
   </section>;
 }

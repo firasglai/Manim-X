@@ -147,7 +147,7 @@ export default function App() {
   const openRuntimeSettings = () => { setParametersSection("video"); setParametersOpen(true); };
   const activeTask = sceneTasks.find((task) => task.taskId === activeTaskId) ?? null;
   // The task whose failure explains the scene code on screen: the open chat task when it targets this scene, otherwise the scene's latest.
-  const codeTask = active && active.engineKind !== "html" ? (activeTask?.targetSceneId === active.id ? activeTask : sceneTasks.filter((task) => task.targetSceneId === active.id).sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0] ?? null) : null;
+  const codeTask = active ? (activeTask?.targetSceneId === active.id ? activeTask : sceneTasks.filter((task) => task.targetSceneId === active.id).sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0] ?? null) : null;
   const rejectedCode = useRejectedSceneCode(codeTask);
   // Manual "Fix with AI" (Decision 0050): offered only while the scene has rejected-code evidence, no AI job is running and the per-task limit is not spent.
   const fixesLeft = Math.max(0, MAX_MANUAL_FIX_ATTEMPTS - (codeTask?.manualFixAttempts ?? 0));
@@ -567,15 +567,12 @@ export default function App() {
   };
   const beginPlanning = async (request: StartSceneTaskRequest) => {
     if (!project) throw new Error("Open or create a project first.");
-    if (request.targetSceneId && studio.scenes.some((scene) => scene.id === request.targetSceneId && scene.engineKind === "html")) {
-      throw new Error("HTML scenes are edited by hand.");
-    }
     const result = await startSceneTask(request);
     setSceneTasks((tasks) => [result.task, ...tasks.filter((task) => task.taskId !== result.task.taskId)]);
     setActiveTaskId(result.task.taskId); setProjectPlanOpen(result.task.workflowMode === "project-education");
     if (result.job) {
       setActivePlanningTaskId(result.task.taskId); setPlanningJobId(result.job.jobId);
-      setPlanningStatus(result.task.workflowMode === "code-follow-up" ? "Generating focused Manim update" : result.task.planMode ? "Asking plan questions" : result.task.educationMode === "reuse" ? "Building visual production plan" : "Building educational plan");
+      setPlanningStatus(result.task.workflowMode === "code-follow-up" ? `Generating focused ${result.task.engineKind === "html" ? "HTML" : "Manim"} update` : result.task.planMode ? "Asking plan questions" : result.task.educationMode === "reuse" ? "Building visual production plan" : "Building educational plan");
     } else {
       setActivePlanningTaskId(null); setPlanningJobId(null); setPlanningStatus("Source preparation failed");
     }
@@ -642,7 +639,7 @@ export default function App() {
     await loadSnapshot(result.snapshot, result.task.targetSceneId, false);
     setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
     setActiveTaskId(taskId); setActivePlanningTaskId(taskId);
-    setPlanningJobId(result.job.jobId); setPlanningStatus("Generating Manim proposal");
+    setPlanningJobId(result.job.jobId); setPlanningStatus(result.task.engineKind === "html" ? "Generating HTML proposal" : "Generating Manim proposal");
   };
   const acceptProposal = async (taskId: string) => {
     const result = await acceptSceneCodeProposal(taskId);
@@ -669,15 +666,15 @@ export default function App() {
     if (!result.job) throw new Error("Code generation did not restart.");
     setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
     setActiveTaskId(taskId); setActivePlanningTaskId(taskId);
-    setPlanningJobId(result.job.jobId); setPlanningStatus("Retrying Manim proposal");
-    setPlanningTrace(["Retrying Manim code generation"]);
+    setPlanningJobId(result.job.jobId); setPlanningStatus(result.task.engineKind === "html" ? "Retrying HTML proposal" : "Retrying Manim proposal");
+    setPlanningTrace([result.task.engineKind === "html" ? "Retrying HTML code generation" : "Retrying Manim code generation"]);
   };
   const fixRejectedCode = async (payload: FixWithAiPayload, note?: string) => {
     const result = await fixRejectedSceneCode(payload.taskId, payload.jobId, payload.attempt, note);
     if (!result.job) throw new Error("The AI fix did not start.");
     setSceneTasks((tasks) => tasks.map((task) => task.taskId === payload.taskId ? result.task : task));
     setActiveTaskId(payload.taskId); setActivePlanningTaskId(payload.taskId); setPlanningJobId(result.job.jobId);
-    setPlanningStatus("Fixing the rejected Manim code"); setPlanningTrace(["Fixing the rejected Manim code"]);
+    setPlanningStatus(`Fixing the rejected ${result.task.engineKind === "html" ? "HTML" : "Manim"} code`); setPlanningTrace([`Fixing the rejected ${result.task.engineKind === "html" ? "HTML" : "Manim"} code`]);
   };
   const retryTaskRender = async (taskId: string) => {
     const result = await retrySceneTaskRender(taskId);
@@ -799,19 +796,16 @@ export default function App() {
   const openSceneChat = (sceneId: string, taskId: string | null) => {
     setProjectPlanOpen(false);
     if (active?.id !== sceneId) setSceneSwitching(true);
-    const html = studio.scenes.some((scene) => scene.id === sceneId && scene.engineKind === "html");
-    if (!html) studio.setActiveTab("chat");
-    selectScene(sceneId, html);
-    if (html) setPreviewOpen(true);
-    setActiveTaskId(html ? null : taskId); setSceneSessionId(sceneId); setSequenceOpen(false);
+    studio.setActiveTab("chat");
+    selectScene(sceneId);
+    setActiveTaskId(taskId); setSceneSessionId(sceneId); setSequenceOpen(false);
   };
   const openSceneSource = (sceneId: string) => {
     setPreviewOpen(true);
     selectScene(sceneId, true);
   };
   const closeSceneSource = () => {
-    if (active?.engineKind === "html") openNewChat();
-    else if (active) openSceneChat(active.id, sceneTasks.find((task) => task.targetSceneId === active.id)?.taskId ?? null);
+    if (active) openSceneChat(active.id, sceneTasks.find((task) => task.targetSceneId === active.id)?.taskId ?? null);
   };
   const applyProjectSnapshot = (snapshot: ProjectSnapshot) => {
     sequenceRevision.current += 1;

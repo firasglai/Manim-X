@@ -58,6 +58,19 @@ asset contents. Setup is explicit and optional; readiness checks do not download
 anything. See the [H2 contracts and setup](html-scene-contracts.md) and
 [Decision 0061](decisions/0061-html-scene-engine.md) for the measured limits.
 
+## H3 HTML composition boundary
+
+New scene tasks use schema version 6 and freeze `engineKind` before planning.
+Existing tasks inherit the saved scene engine; a model response cannot switch it.
+HTML composition uses charter 08 and a host-owned `renderer/html_runtime/api-corpus`
+snapshot, hashed independently from the H2 runtime tree. Retrieval produces v3
+`html-runtime-api` evidence with `API_HTML_` citations. The persistent agent
+statically checks generated HTML, including declared object IDs and beat timing,
+and never executes scene JavaScript. Accepted HTML proposals write `.html` source
+and the H2 manifest atomically. Follow-ups, timestamp focus, two automatic
+repairs per run and later teacher prompts reuse the existing review loop.
+See [HTML composition contracts](html-composition.md).
+
 ## Six-charter rehearsal boundary
 
 Six Markdown charters and one hashed manifest cover the eight artifact types. The offline stage-request assembler freezes charter version/hash and artifact revisions, has every execution capability disabled and records `modelCall: false`. Frozen JSONL mutations produce deterministic reports. This tests contracts and evaluation plumbing, not semantic model quality.

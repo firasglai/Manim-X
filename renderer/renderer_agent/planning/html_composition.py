@@ -1,0 +1,139 @@
+"""Offline HTML proposal validation. Authored HTML/JS is never executed here."""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from typing import Any
+
+from renderer_agent.html_gate import SCENE_DATA_ATTRIBUTES, run_html_gate
+from renderer_agent.html_runtime import BROWSER_BUILD, BROWSER_VERSION, MANIFEST_HASH, PACKAGE_PINS, REVISION
+from renderer_agent.html_readiness import check_html_readiness
+
+ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+FORBIDDEN_IDENTITY = (
+    "runtimeHash", "browserHash", "encoderHash", "fontHash", "adapterHash",
+    "browserVersion", "playwrightVersion", "runtimeRevision",
+)
+AUTHORED_KEYS = {"beats", "resources", "objects", "groups"}
+
+
+class HtmlCompositionFailure(ValueError):
+    def __init__(self, code: str, message: str, issues: list[dict[str, Any]] | None = None, findings: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.issues = issues or [{"category": code, "message": message}]
+        self.findings = findings
+
+
+def composition_renderer_identity() -> dict[str, Any]:
+    readiness = check_html_readiness()
+    if readiness.get("ready") and isinstance(readiness.get("identity"), dict):
+        return dict(readiness["identity"])
+    zeros = "0" * 64
+    return {
+        "runtimeId": "papermorph",
+        "runtimeRevision": REVISION,
+        "runtimeHash": MANIFEST_HASH,
+        "browserVersion": BROWSER_VERSION,
+        "browserBuild": BROWSER_BUILD,
+        "playwrightVersion": PACKAGE_PINS["playwright"],
+        "policyVersion": "evs-html-policy-1",
+        "captureVersion": "evs-html-capture-1",
+        "clockVersion": "papermorph-seek-1",
+        "encoderVersion": "composition-offline",
+        "browserHash": zeros,
+        "encoderHash": zeros,
+        "fontHash": zeros,
+        "adapterHash": zeros,
+    }
+
+
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise HtmlCompositionFailure("HTML_MANIFEST_INVALID", "Duplicate key in HTML scene data.")
+        result[key] = value
+    return result
+
+
+def parse_authored_scene(source: str) -> dict[str, Any]:
+    import html5lib
+
+    parser = html5lib.HTMLParser(namespaceHTMLElements=False)
+    document = parser.parse(source)
+    blocks = [element for element in document.iter("script") if element.attrib == SCENE_DATA_ATTRIBUTES]
+    if len(blocks) != 1:
+        raise HtmlCompositionFailure("HTML_MANIFEST_INVALID", "Declare beat timing in one application/json script with id evs-scene.")
+    try:
+        data = json.loads(blocks[0].text or "", object_pairs_hook=_unique_keys)
+    except json.JSONDecodeError as exc:
+        raise HtmlCompositionFailure("HTML_MANIFEST_INVALID", "evs-scene JSON is not valid.") from exc
+    if not isinstance(data, dict) or not {"beats", "resources"} <= set(data) or set(data) - AUTHORED_KEYS:
+        raise HtmlCompositionFailure("HTML_MANIFEST_INVALID", "evs-scene JSON must declare beats, resources and optional objects/groups.")
+    return data
+
+
+def validate_html_proposal(source: str, scene_id: str, scene_spec: dict[str, Any] | None = None) -> dict[str, Any]:
+    if any(token in source for token in FORBIDDEN_IDENTITY):
+        raise HtmlCompositionFailure("HTML_RUNTIME_IDENTITY_FORBIDDEN", "HTML source cannot invent renderer identity fields.")
+    renderer = composition_renderer_identity()
+    gate = run_html_gate(source, scene_id, renderer)
+    if gate.blocked:
+        raise HtmlCompositionFailure(
+            "CODE_STATIC_VALIDATION_BLOCKED",
+            "Pre-render HTML validation rejected the proposal.",
+            issues=[{"category": item["ruleId"], "message": item["message"], "line": item.get("line"), "column": item.get("column")} for item in gate.document["findings"]],
+            findings=gate.document,
+        )
+    data = parse_authored_scene(source)
+    objects = data.get("objects")
+    groups = data.get("groups", [])
+    if not isinstance(objects, list) or not objects:
+        raise HtmlCompositionFailure("HTML_OBJECT_IDS_REQUIRED", "Generated HTML must declare stable semantic object identifiers.")
+    object_ids: list[str] = []
+    for item in objects:
+        if not isinstance(item, dict) or set(item) - {"id", "group"} or not ID.match(str(item.get("id", ""))):
+            raise HtmlCompositionFailure("HTML_OBJECT_IDS_INVALID", "Each HTML object must declare a stable id.")
+        if item["id"] in object_ids:
+            raise HtmlCompositionFailure("HTML_OBJECT_IDS_DUPLICATE", f"Duplicate HTML object id {item['id']}.")
+        object_ids.append(item["id"])
+    group_ids: list[str] = []
+    if not isinstance(groups, list):
+        raise HtmlCompositionFailure("HTML_GROUP_IDS_INVALID", "HTML groups must be an array.")
+    for group in groups:
+        if not isinstance(group, dict) or set(group) != {"id", "objectIds"} or not ID.match(str(group.get("id", ""))):
+            raise HtmlCompositionFailure("HTML_GROUP_IDS_INVALID", "Each HTML group must declare an id and objectIds.")
+        if group["id"] in group_ids:
+            raise HtmlCompositionFailure("HTML_GROUP_IDS_DUPLICATE", f"Duplicate HTML group id {group['id']}.")
+        unknown = [item for item in group.get("objectIds", []) if item not in object_ids]
+        if unknown:
+            raise HtmlCompositionFailure("HTML_OBJECT_IDS_UNRESOLVED", f"Group {group['id']} references unknown objects: {unknown}.")
+        group_ids.append(group["id"])
+    for item in objects:
+        group = item.get("group")
+        if group is not None and group not in group_ids:
+            raise HtmlCompositionFailure("HTML_OBJECT_IDS_UNRESOLVED", f"Object {item['id']} references unknown group {group}.")
+    approved = {item.get("id") for item in (scene_spec or {}).get("objects", []) if isinstance(item, dict)}
+    if approved:
+        unresolved = [item for item in object_ids if item not in approved]
+        missing = [item for item in approved if item not in object_ids]
+        if unresolved or missing:
+            raise HtmlCompositionFailure(
+                "HTML_OBJECT_IDS_MISMATCH",
+                f"HTML object IDs must match the approved scene specification. Unresolved: {unresolved or 'none'}; missing: {missing or 'none'}.",
+            )
+    beat_ids = []
+    action_ids = []
+    for beat in data.get("beats", []):
+        if not isinstance(beat, dict) or beat.get("id") in beat_ids:
+            raise HtmlCompositionFailure("HTML_TIMING_INVALID", "HTML beats must have unique ids.")
+        beat_ids.append(beat.get("id"))
+        for action in beat.get("actions", []):
+            if not isinstance(action, dict) or action.get("id") in action_ids:
+                raise HtmlCompositionFailure("HTML_TIMING_INVALID", "HTML actions must have unique ids.")
+            action_ids.append(action.get("id"))
+    if "const BEATS" not in source or "boot()" not in source:
+        raise HtmlCompositionFailure("HTML_ENTRYPOINT_INVALID", "HTML source must define BEATS and call boot().")
+    return {"authored": data, "findings": gate.document, "sourceHash": hashlib.sha256(source.encode("utf-8")).hexdigest()}

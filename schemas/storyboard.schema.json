@@ -20,6 +20,10 @@
                 "properties": {
                   "sceneId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
                   "title": { "type": "string", "minLength": 1 },
+                  "engineSuggestion": {
+                    "description": "H3: optional planner suggestion for a not-yet-created scene. The teacher confirms the initial engine; a later model response cannot switch a saved scene.",
+                    "enum": ["manim", "html"]
+                  },
                   "actNumbers": {
                     "type": "array",
                     "minItems": 1,

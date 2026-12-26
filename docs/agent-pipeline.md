@@ -81,7 +81,8 @@ Current frozen prompt versions:
 | Plan-mode interview + ordinary educational/legacy production | `PLANNING_PROMPT_VERSION` | `phase5-v13-project-preset` | `renderer/renderer_agent/planning/sol.py` |
 | Whole-project education + scene breakdown | `PROJECT_PLAN_PROMPT_VERSION` | `phase5-v15-scene-suggestions` | `renderer/renderer_agent/planning/sol.py` |
 | Native-storyboard Codex production | `NATIVE_STORYBOARD_PROMPT_VERSION` | `phase5-v14-native-storyboard` | `renderer/renderer_agent/planning/sol.py` |
-| Manim composer | `PROMPT_VERSION` | `phase7-v12-no-visual-critic` | `renderer/renderer_agent/planning/composer.py` |
+| Manim composer | `PROMPT_VERSION` | `phase7-v22-neutral-style` | `renderer/renderer_agent/planning/composer.py` |
+| HTML composer | `HTML_PROMPT_VERSION` | `phase7-v24-html-runtime` | `renderer/renderer_agent/planning/composer.py` |
 | Live eval suite (historical) | `generatorPromptVersion` | `phase5-v3-single-scene` | `evals/phase5-prompt-suite.yaml` |
 
 The live eval suite has **not** been refreshed to v11. v3 results are historical evidence only.
@@ -286,15 +287,15 @@ Freezes style (bootstrap), storyboard and the selected scene-spec (FR-066). Code
 
 ---
 
-## Stage 7 — Manim Scene Composer
+## Stage 7 — Manim Scene Composer / HTML Scene Composer
 
 | | |
 | --- | --- |
-| File | `charters/07-manim-scene-composer.md` (version 10) | 
-| Manifest | `charters/scene-composer-manifest.json` (not in the six-charter manifest) |
-| Prompt builder | `build_scene_code_prompt` in `composer.py` |
-| Output | One complete replacement source + summary + assumptions (`scene-code-proposal`) |
-| Engine | ManimCE 0.22.0; one of `Scene`, `MovingCameraScene`, `ThreeDScene` |
+| File | `charters/07-manim-scene-composer.md` for Manim; `charters/08-html-scene-composer.md` for HTML |
+| Manifest | `charters/scene-composer-manifest.json` (not in the six-charter manifest); HTML uses `htmlComposer` hash `a395211447a06122bac08941785115424a1b32b26bd9ad30ff47589a8236f3df` |
+| Prompt builder | `build_scene_code_prompt` in `composer.py`; HTML branch `build_html_scene_code_prompt` |
+| Output | One complete replacement source + summary + assumptions (`scene-code-proposal`); HTML proposals are schema version 3 with `language: html` and `API_HTML_` citations |
+| Engine | Frozen on the task. Manim keeps the selected ManimGX/CE engine. HTML uses entry point `BEATS` and the pinned Papermorph runtime. |
 
 The composer always receives the **entire approved eight-artifact chain**, accepted source + hash, duration, category, language, optional reference template, optional originating project template (ID/version/hash/source only).
 
@@ -400,6 +401,10 @@ Behavior worth knowing when tuning:
 - A positive score is not evidence that the API is covered, and a resolved citation is not evidence that the code is right. Retrieval quality is measured offline in `renderer/tests/test_api_acceptance_corpus.py`; correctness remains A2's static gate and the isolated render.
 - Redistribution of the snapshot is pending owner confirmation (`manifest.json` `ownerConfirmation: pending`).
 
+## HTML runtime API evidence (H3)
+
+HTML tasks do not reuse ManimGX signatures. The host resolves `renderer/html_runtime/api-corpus`, the agent retrieves bounded excerpts, and the composer cites `API_HTML_` IDs from a v3 `html-runtime-api` bundle. Required symbols `boot`, `T`, `panel` and `tw` are reserved before launch. Missing, stale or over-budget evidence fails before the model child starts. Approval gates are unchanged. Contracts: [`html-composition.md`](html-composition.md).
+
 ---
 
 ## Evaluation vs prompt quality
@@ -442,9 +447,10 @@ When editing:
 | Path | Role |
 | --- | --- |
 | `charters/01`–`06-*.md` | Six specialist contracts |
-| `charters/07-manim-scene-composer.md` | Code-proposal contract |
+| `charters/07-manim-scene-composer.md` | Manim code-proposal contract |
+| `charters/08-html-scene-composer.md` | HTML code-proposal contract |
 | `charters/manifest.json` | Order, hashes, disabled capabilities |
-| `charters/scene-composer-manifest.json` | Composer hash + `phase7-v12-no-visual-critic` |
+| `charters/scene-composer-manifest.json` | Manim composer hash + `phase7-v22-neutral-style`; HTML `htmlComposer` + `phase7-v24-html-runtime` |
 | `charters/README.md` | Offline rehearsal vs live quality |
 | `renderer/renderer_agent/planning/sol.py` | Interview + checkpoint prompts, Codex launch |
 | `renderer/renderer_agent/planning/composer.py` | Phase 7 prompt + proposal materialization |

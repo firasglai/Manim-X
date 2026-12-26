@@ -2,23 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://educational-video-studio.local/schemas/api-retrieval-request.schema.json",
   "title": "Bounded local engine-API retrieval request (internal host to agent)",
-  "description": "Sent only by the native host. projectPath and resourceRoot are host-owned canonical directories; the agent additionally requires resourceRoot to end in engine-api/<engineId>/<engineVersion> and to hold only the verified snapshot. No URL, source path or evidence reference is accepted: the contract is closed. queryInputs are frozen inputs assembled in a fixed order: objectives, objectTypes, motionResources, engineIdentifiers, optional requiredSymbols, operation.text. requiredSymbols reserves exact reference-signature coverage inside the same context budget; absence preserves historical request identity.",
-  "type": "object",
-  "required": ["schemaVersion", "taskId", "projectPath", "resourceRoot", "engineIdentity", "queryInputs"],
-  "properties": {
-    "schemaVersion": { "const": 1 },
-    "taskId": { "type": "string", "pattern": "^task_[A-Za-z0-9_]+$" },
-    "projectPath": { "type": "string", "minLength": 1, "maxLength": 4096 },
-    "resourceRoot": { "type": "string", "minLength": 1, "maxLength": 4096 },
-    "engineIdentity": {
-      "type": "object",
-      "required": ["engineId", "engineVersion"],
-      "properties": {
-        "engineId": { "const": "manimgx" },
-        "engineVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" }
-      },
-      "additionalProperties": false
-    },
+  "description": "Sent only by the native host. ManimGX requests keep the historical v1 identity. HTML requests name the pinned Papermorph runtime. queryInputs remain the frozen planning inputs.",
+  "oneOf": [
+    { "$ref": "#/$defs/manimgx" },
+    { "$ref": "#/$defs/html" }
+  ],
+  "$defs": {
     "queryInputs": {
       "type": "object",
       "required": ["objectives", "objectTypes", "motionResources", "engineIdentifiers", "operation"],
@@ -39,7 +28,50 @@
         }
       },
       "additionalProperties": false
+    },
+    "manimgx": {
+      "type": "object",
+      "required": ["schemaVersion", "taskId", "projectPath", "resourceRoot", "engineIdentity", "queryInputs"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "taskId": { "type": "string", "pattern": "^task_[A-Za-z0-9_]+$" },
+        "projectPath": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "resourceRoot": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "engineIdentity": {
+          "type": "object",
+          "required": ["engineId", "engineVersion"],
+          "properties": {
+            "engineId": { "const": "manimgx" },
+            "engineVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" }
+          },
+          "additionalProperties": false
+        },
+        "queryInputs": { "$ref": "#/$defs/queryInputs" }
+      },
+      "additionalProperties": false
+    },
+    "html": {
+      "type": "object",
+      "required": ["schemaVersion", "taskId", "projectPath", "resourceRoot", "engineIdentity", "queryInputs"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "taskId": { "type": "string", "pattern": "^task_[A-Za-z0-9_]+$" },
+        "projectPath": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "resourceRoot": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "engineIdentity": {
+          "type": "object",
+          "required": ["engineId", "runtimeId", "runtimeRevision", "runtimeHash"],
+          "properties": {
+            "engineId": { "const": "html" },
+            "runtimeId": { "const": "papermorph" },
+            "runtimeRevision": { "const": "d4b436b81f733fcae8f7adf9214fd1df7b20b771" },
+            "runtimeHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+          },
+          "additionalProperties": false
+        },
+        "queryInputs": { "$ref": "#/$defs/queryInputs" }
+      },
+      "additionalProperties": false
     }
-  },
-  "additionalProperties": false
+  }
 }

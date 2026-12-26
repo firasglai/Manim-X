@@ -2,16 +2,20 @@ schema: spec-driven
 
 context: |
   Product: Educational Video Studio (EVS) - a local-first Tauri desktop app for
-  authoring educational videos scene by scene, with Manim, and (programme H,
-  not yet implemented) HTML scenes and interactive HTML exercises. No cloud,
-  auth, billing, collaboration or multi-scene AI generation.
+  authoring educational videos scene by scene, with Manim, and (programme H)
+  HTML scenes and interactive HTML exercises. H1 shared style and H2
+  hand-authored HTML rendering are implemented; H3 HTML composition is
+  implemented in the working tree; H4–H8 remain specified.
+  No cloud, auth, billing, collaboration or multi-scene AI generation.
 
   Active programmes, each with its own working plan, change ladder and measured
   facts at the repository root:
     - OPENSPEC_MANIMGX.md - the ManimGX migration (C1, A0-A3, B0-B6, J1-J2).
     - OPENSPEC_HTML.md - the HTML scene engine and interactive exercises
-      (H0-H8; Decisions 0061-0067). H1 is implemented; H2-H8 remain specified, not implemented.
-      Windows H0 is measured and owner-approved; H2 retains platform acceptance gates.
+      (H0-H8; Decisions 0061-0067). H1 is implemented; H2 hand-authored
+      rendering is implemented with task 1.2 (macOS measurements) left open;
+      H3 HTML composition is implemented in the working tree; H4-H8 remain
+      specified. Windows H0 is measured and owner-approved.
   Read the relevant section of the programme's file plus docs/prd.md before
   drafting any artifact.
 
@@ -38,8 +42,10 @@ context: |
       path selection.
     - The Codex child env is filtered - no API keys, tokens, secrets or
       render-provider vars leak in. Auth is user-owned under CODEX_HOME.
-    - Preview cache identity includes code + class + mode/preset + engine identity
-      + asset metadata. A later failure never overwrites the last successful preview.
+    - Preview cache identity includes code + class or HTML entry point + mode/preset
+      + engine identity + asset metadata, and for HTML the runtime, browser and
+      capture/clock/encoder versions. A later failure never overwrites the last
+      successful preview.
     - Planning artifacts are immutable revisions; edits propagate staleness and
       revoke gates. Approvals freeze exact revisions.
       planning/tasks/<taskId>/task.json is the sole authoritative task manifest.

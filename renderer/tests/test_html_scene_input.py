@@ -77,6 +77,22 @@ def test_preparation_fails_closed_for_stale_source_or_unavailable_runtime(saved_
         html_scene_input.prepare_html_scene(params)
 
 
+def test_authored_objects_reject_duplicate_and_unresolved_ids(saved_html):
+    params, save = saved_html
+    save(starter().replace(
+        '"resources": []',
+        '"resources": [], "objects": [{"id": "title"}, {"id": "title"}]',
+    ))
+    with pytest.raises(ValueError, match="Duplicate HTML object id title"):
+        html_scene_input.prepare_html_scene(params)
+    save(starter().replace(
+        '"resources": []',
+        '"resources": [], "objects": [{"id": "title"}], "groups": [{"id": "hero", "objectIds": ["missing"]}]',
+    ))
+    with pytest.raises(ValueError, match="unknown objects"):
+        html_scene_input.prepare_html_scene(params)
+
+
 def test_data_block_does_not_exempt_other_scripts_from_the_policy(saved_html):
     params, save = saved_html
     save(starter())

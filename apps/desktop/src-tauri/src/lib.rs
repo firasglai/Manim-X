@@ -6,6 +6,7 @@ mod app_settings;
 #[cfg(feature = "desktop-e2e")]
 mod desktop_e2e;
 mod engine_api;
+mod html_api;
 mod latex_source;
 mod launch_path;
 mod license;
@@ -16,8 +17,8 @@ mod recent_projects;
 use agent_manager::{AgentManager, AgentStatus};
 use project_manager::{
     preview_timeout_seconds, ApiPreparation, ArtifactRevisionRequest, ExportRecordRequest,
-    ProjectManager, ProjectSnapshot, RenderRecordRequest, SceneEngineKind, SceneUpdate,
-    StartSceneTaskRequest, StartSuggestedSceneRequest, StyleExportAcknowledgement,
+    ProjectManager, ProjectSnapshot, RenderRecordRequest, SceneEngineKind, SceneRecord,
+    SceneUpdate, StartSceneTaskRequest, StartSuggestedSceneRequest, StyleExportAcknowledgement,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -269,6 +270,45 @@ fn engine_api_root(app: &AppHandle) -> Result<PathBuf, String> {
     )
 }
 
+fn html_api_root(app: &AppHandle) -> Result<PathBuf, String> {
+    html_api::resolve_corpus_root(
+        app.path().resource_dir().ok(),
+        Some(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../renderer/html_runtime/api-corpus"),
+        ),
+        !cfg!(debug_assertions),
+    )
+}
+
+fn html_preview_request(
+    app: &AppHandle,
+    agent: &State<'_, AgentState>,
+    project: &State<'_, ProjectState>,
+    project_path: &str,
+    scene: &SceneRecord,
+    timeout_seconds: f64,
+    render_settings: Value,
+) -> Result<Value, String> {
+    let manifest = ensure_agent(app.clone(), agent)?.prepare_html_scene(project_path, &scene.id)?;
+    project
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?
+        .record_html_manifest(project_path, &scene.id, &manifest)?;
+    Ok(json!({
+        "projectPath": project_path,
+        "sceneId": scene.id,
+        "codePath": scene.code_path,
+        "mode": "preview",
+        "timeoutSeconds": timeout_seconds,
+        "renderSettings": render_settings,
+        "schemaVersion": 2,
+        "engineKind": SceneEngineKind::Html,
+        "entryPoint": scene.entry_point,
+        "manifest": manifest,
+    }))
+}
+
 fn api_failure(message: &str) -> Value {
     let (category, text) = engine_api::split_error(message);
     json!({"category": category, "message": text})
@@ -305,6 +345,7 @@ fn ground_scene_code_params(
             .map_err(|_| "Project state is unavailable.".to_owned())?;
         let root = engine_api_root(app);
         manager.set_engine_api_root(root.ok());
+        manager.set_html_api_root(html_api_root(app).ok());
         manager.api_preparation(task_id, render_error.as_ref())
     };
     match plan {
@@ -788,18 +829,28 @@ fn accept_scene_code_proposal(
         .and_then(Value::as_str)
         .ok_or("Proposed source is unavailable.")?
         .to_owned();
-    let class_name = task
-        .pointer("/latestProposal/className")
+    let html_proposal = task
+        .pointer("/latestProposal/language")
         .and_then(Value::as_str)
-        .ok_or("Proposed class is unavailable.")?
-        .to_owned();
-    let validation =
-        ensure_agent(app.clone(), &agent)?.validate_template_scene(code, class_name)?;
-    if validation.get("valid").and_then(Value::as_bool) != Some(true) {
-        return Err(format!(
-            "Generated scene failed AST safety validation: {}",
-            validation.get("issues").unwrap_or(&Value::Null)
-        ));
+        == Some("html")
+        || task
+            .pointer("/latestProposal/engineKind")
+            .and_then(Value::as_str)
+            == Some("html");
+    if !html_proposal {
+        let class_name = task
+            .pointer("/latestProposal/className")
+            .and_then(Value::as_str)
+            .ok_or("Proposed class is unavailable.")?
+            .to_owned();
+        let validation =
+            ensure_agent(app.clone(), &agent)?.validate_template_scene(code, class_name)?;
+        if validation.get("valid").and_then(Value::as_bool) != Some(true) {
+            return Err(format!(
+                "Generated scene failed AST safety validation: {}",
+                validation.get("issues").unwrap_or(&Value::Null)
+            ));
+        }
     }
     let snapshot = project
         .lock()
@@ -815,12 +866,25 @@ fn accept_scene_code_proposal(
         .iter()
         .find(|item| item.id == scene_id)
         .ok_or("Accepted scene is unavailable.")?;
-    let render_request = json!({
-        "projectPath":snapshot.root_path,"sceneId":scene.id,"codePath":scene.code_path,
-        "className":scene.class_name,"mode":"preview",
-        "timeoutSeconds": preview_timeout_seconds(scene.duration_seconds),
-        "renderSettings":snapshot.project.render_settings,
-    });
+    let render_request = if scene.kind() == SceneEngineKind::Html {
+        html_preview_request(
+            &app,
+            &agent,
+            &project,
+            &snapshot.root_path,
+            scene,
+            preview_timeout_seconds(scene.duration_seconds),
+            serde_json::to_value(&snapshot.project.render_settings)
+                .map_err(|error| error.to_string())?,
+        )?
+    } else {
+        json!({
+            "projectPath":snapshot.root_path,"sceneId":scene.id,"codePath":scene.code_path,
+            "className":scene.class_name,"mode":"preview",
+            "timeoutSeconds": preview_timeout_seconds(scene.duration_seconds),
+            "renderSettings":snapshot.project.render_settings,
+        })
+    };
     let render_job =
         match ensure_agent(app, &agent).and_then(|mut value| value.render_scene(render_request)) {
             Ok(job) => job,
@@ -930,14 +994,43 @@ fn retry_scene_task_render(
     project: State<'_, ProjectState>,
     task_id: String,
 ) -> Result<Value, String> {
-    let params = project
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .retry_scene_task_render_request(&task_id)?;
+    let (params, html_scene) = {
+        let manager = project
+            .lock()
+            .map_err(|_| "Project state is unavailable.".to_owned())?;
+        let params = manager.retry_scene_task_render_request(&task_id)?;
+        let scene_id = params["sceneId"]
+            .as_str()
+            .ok_or("Task scene ID is unavailable.")?
+            .to_owned();
+        let html = params.get("engineKind").and_then(Value::as_str) == Some("html");
+        let scene = if html {
+            Some(manager.render_target(&scene_id)?.1)
+        } else {
+            None
+        };
+        (params, scene)
+    };
     let scene_id = params["sceneId"]
         .as_str()
         .ok_or("Task scene ID is unavailable.")?
         .to_owned();
+    let params = if let Some(scene) = html_scene.as_ref() {
+        let project_path = params["projectPath"]
+            .as_str()
+            .ok_or("Project path is unavailable.")?;
+        html_preview_request(
+            &app,
+            &agent,
+            &project,
+            project_path,
+            scene,
+            params["timeoutSeconds"].as_f64().unwrap_or(60.0),
+            params["renderSettings"].clone(),
+        )?
+    } else {
+        params
+    };
     let render_job =
         match ensure_agent(app, &agent).and_then(|mut value| value.render_scene(params)) {
             Ok(job) => job,

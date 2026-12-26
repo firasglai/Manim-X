@@ -21,12 +21,12 @@ export function ManimCodePanel({ scene, proposedCode = null, switching = false, 
   const [expanded, setExpanded] = useState(false);
   const html = scene.engineKind === "html";
   const label = html ? "HTML code" : "Manim code";
-  const displayedCode = (html ? null : proposedCode) ?? scene.code;
-  const reviewingProposal = !html && Boolean(proposedCode);
+  const displayedCode = proposedCode ?? scene.code;
+  const reviewingProposal = Boolean(proposedCode);
   const [showAccepted, setShowAccepted] = useState(false);
   const rejectedJobId = rejectedCode?.jobId ?? null;
   useEffect(() => { setShowAccepted(false); }, [rejectedJobId, scene.id]);
-  const showingRejected = !html && Boolean(rejectedCode) && !reviewingProposal && !showAccepted;
+  const showingRejected = Boolean(rejectedCode) && !reviewingProposal && !showAccepted;
 
   const copyCode = async () => {
     await navigator.clipboard?.writeText(displayedCode);
@@ -36,9 +36,9 @@ export function ManimCodePanel({ scene, proposedCode = null, switching = false, 
 
   return <section className={`manim-code-panel${expanded ? " is-expanded" : ""}${showingRejected ? " is-rejected" : ""}`} aria-label={label}>
     <header className="panel-heading">
-      <div><Braces size={15}/><strong>{showingRejected ? "Rejected Manim code" : reviewingProposal ? "Proposed Manim code" : label}</strong><span>{scene.title}</span></div>
+      <div><Braces size={15}/><strong>{showingRejected ? `Rejected ${html ? "HTML" : "Manim"} code` : reviewingProposal ? `Proposed ${html ? "HTML" : "Manim"} code` : label}</strong><span>{scene.title}</span></div>
       <div className="panel-heading-actions">
-        {!html && rejectedCode && !reviewingProposal && <div className="rejected-code-toggle" role="group" aria-label="Code shown">
+        {rejectedCode && !reviewingProposal && <div className="rejected-code-toggle" role="group" aria-label="Code shown">
           <button type="button" aria-pressed={!showAccepted} onClick={() => setShowAccepted(false)}>Rejected</button>
           <button type="button" aria-pressed={showAccepted} onClick={() => setShowAccepted(true)}>Scene code</button>
         </div>}

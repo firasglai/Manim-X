@@ -149,7 +149,14 @@ impl SceneRecord {
         if self.kind() == SceneEngineKind::Manim {
             Ok(())
         } else {
-            Err("This scene is HTML and its engine cannot change. Edit its HTML source; AI composition for HTML is not available yet.".into())
+            Err("This scene is HTML and its engine cannot change.".into())
+        }
+    }
+
+    fn engine_kind_label(&self) -> &'static str {
+        match self.kind() {
+            SceneEngineKind::Html => "html",
+            SceneEngineKind::Manim => "manim",
         }
     }
 }
@@ -241,6 +248,9 @@ pub struct StartSceneTaskRequest {
     /// Explicit reviewed single-scene update; ordinary follow-ups keep frozen style.
     #[serde(default)]
     pub update_project_style: bool,
+    /// Teacher-confirmed initial engine for a new scene. Ignored on modify; the saved scene wins.
+    #[serde(default)]
+    pub engine_kind: Option<SceneEngineKind>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -411,6 +421,8 @@ pub struct ProjectManager {
     active_engine: Option<Engine>,
     /// Host-resolved `engine-api` resource root (A3). Never set from a request.
     engine_api_root: Option<PathBuf>,
+    /// Host-resolved HTML runtime API corpus root (H3). Never set from a request.
+    html_api_root: Option<PathBuf>,
 }
 
 impl ProjectManager {
@@ -1744,13 +1756,27 @@ impl ProjectManager {
                 .target_scene_id
                 .ok_or("Modify mode requires one referenced scene.")?;
             let scene = find_scene(self.document()?, &scene_id)?;
-            scene.require_manim_task()?;
+            if request.engine_kind.is_some_and(|kind| kind != scene.kind()) {
+                return Err("The saved scene engine cannot change.".into());
+            }
             (
                 scene_id,
                 scene
                     .duration_seconds
                     .filter(|value| *value > 0.0)
                     .unwrap_or(30.0),
+            )
+        };
+        let frozen_engine = if project_plan {
+            None
+        } else if operation == "modify" {
+            Some(find_scene(self.document()?, &target_scene_id)?.kind())
+        } else {
+            Some(
+                request
+                    .engine_kind
+                    .or(self.document()?.default_scene_engine)
+                    .unwrap_or_default(),
             )
         };
         let visual_focus = normalize_visual_focus_timestamps(
@@ -1802,12 +1828,13 @@ impl ProjectManager {
                     return Err("Code-only scene follow-ups cannot attach a new source; start a newly planned scene for that context.".into());
                 }
                 let mut task = json!({
-                    "schemaVersion": 5,
+                    "schemaVersion": 6,
                     "taskId": task_id,
                     "runId": task_id,
                     "projectId": self.document()?.id,
                     "operation": "modify",
                     "workflowMode": "code-follow-up",
+                    "engineKind": frozen_engine.map(|kind| match kind { SceneEngineKind::Html => "html", SceneEngineKind::Manim => "manim" }).unwrap_or("manim"),
                     "parentTaskId": parent["taskId"],
                     "planningSourceTaskId": planning_source_task_id,
                     "prompt": prompt,
@@ -1972,7 +1999,7 @@ impl ProjectManager {
             "planningEducational"
         };
         let mut task = json!({
-            "schemaVersion": 5,
+            "schemaVersion": 6,
             "taskId": task_id,
             "runId": task_id,
             "projectId": self.document()?.id,
@@ -2009,6 +2036,11 @@ impl ProjectManager {
             task["workflowMode"] = Value::String("project-education".into());
             task["presetSelectionRequired"] =
                 json!(self.document()?.active_style_charter.is_none());
+        } else if let Some(kind) = frozen_engine {
+            task["engineKind"] = Value::String(match kind {
+                SceneEngineKind::Html => "html".into(),
+                SceneEngineKind::Manim => "manim".into(),
+            });
         }
         if reuse_education {
             task["educationMode"] = Value::String("reuse".into());
@@ -2478,9 +2510,15 @@ impl ProjectManager {
             .ok_or("Scene task target is missing.")?;
         let current_scenes = if task["operation"] == "modify" {
             let scene = find_scene(self.document()?, target)?;
-            vec![
-                json!({"id":scene.id,"title":scene.title,"className":scene.class_name,"order":scene.order,"durationSeconds":scene.duration_seconds}),
-            ]
+            vec![json!({
+                "id":scene.id,
+                "title":scene.title,
+                "className":scene.class_name,
+                "engineKind": scene.engine_kind_label(),
+                "entryPoint": scene.entry_point,
+                "order":scene.order,
+                "durationSeconds":scene.duration_seconds
+            })]
         } else {
             Vec::new()
         };
@@ -2542,6 +2580,7 @@ impl ProjectManager {
             "sessionId": session_id,
             "renderSettings": self.document()?.render_settings,
             "engineVersion": self.document()?.engine.version,
+            "engineKind": task.get("engineKind").cloned().unwrap_or(Value::Null),
             "styleMode": task["styleMode"],
             "activeStyleCharter": task["artifacts"]["style-charter"],
             "retrievalEvidenceRefs": evidence_refs,
@@ -2919,16 +2958,38 @@ impl ProjectManager {
                 .pointer("/artifacts/storyboard/content/scenes/0")
                 .ok_or("The one-scene storyboard is unavailable.")?;
             let title = storyboard["title"].as_str().unwrap_or("Planned Scene");
-            let mut scene = new_scene(&root, title, self.document()?.scenes.len())?;
+            let kind = match task.get("engineKind").and_then(Value::as_str) {
+                Some("html") => SceneEngineKind::Html,
+                _ => SceneEngineKind::Manim,
+            };
+            let mut scene =
+                create_starter_scene(&root, title, self.document()?.scenes.len(), kind)?;
             let old_path = root.join(&scene.code_path);
-            let code_path = format!("scenes/{target}.py");
+            let suffix = if kind == SceneEngineKind::Html {
+                "html"
+            } else {
+                "py"
+            };
+            let code_path = format!("scenes/{target}.{suffix}");
             fs::rename(old_path, root.join(&code_path)).map_err(io_error)?;
             scene.id = target.clone();
             scene.code_path = code_path;
+            if kind == SceneEngineKind::Html {
+                scene.manifest_path = Some(format!("scenes/{target}.manifest.json"));
+                scene.entry_point = Some("BEATS".into());
+                scene.engine_kind = Some(SceneEngineKind::Html);
+            }
             scene.duration_seconds = task["durationSeconds"].as_f64();
             self.register_new_scene(scene)?;
         } else {
-            find_scene(self.document()?, &target)?.require_manim_task()?;
+            let scene = find_scene(self.document()?, &target)?;
+            if task
+                .get("engineKind")
+                .and_then(Value::as_str)
+                .is_some_and(|kind| kind != scene.engine_kind_label())
+            {
+                return Err("The saved scene engine cannot change.".into());
+            }
         }
         let bootstrap = task["styleMode"] == "bootstrap";
         if bootstrap && self.document()?.active_style_charter.is_some() {
@@ -2973,7 +3034,7 @@ impl ProjectManager {
             .and_then(Value::as_str)
             != Some("approved")
         {
-            return Err("Approve the scene plan before generating Manim code.".into());
+            return Err("Approve the scene plan before generating scene code.".into());
         }
         let planning_source = if task["workflowMode"] == "code-follow-up" {
             let source_task_id = task["planningSourceTaskId"]
@@ -3004,7 +3065,13 @@ impl ProjectManager {
             .as_str()
             .ok_or("Scene task target is missing.")?;
         let scene = find_scene(self.document()?, scene_id)?;
-        scene.require_manim_task()?;
+        if task
+            .get("engineKind")
+            .and_then(Value::as_str)
+            .is_some_and(|kind| kind != scene.engine_kind_label())
+        {
+            return Err("The task engine does not match the saved scene.".into());
+        }
         let source = self.read_scene_code(scene_id)?;
         let attempt = if render_error.is_some() {
             task["pendingRepairAttempt"]
@@ -3037,7 +3104,9 @@ impl ProjectManager {
             "outputLanguage": planning_source.get("outputLanguage").cloned().unwrap_or_else(|| Value::String("English".into())),
             "retrievalEvidenceRefs": task["retrievalEvidenceRefs"],
             "currentArtifacts": artifacts,
-            "currentScenes": [{"id":scene.id,"title":scene.title,"className":scene.class_name,"order":scene.order}],
+            "currentScenes": [{"id":scene.id,"title":scene.title,"className":scene.class_name,"engineKind":scene.engine_kind_label(),"entryPoint":scene.entry_point,"order":scene.order}],
+            "engineKind": scene.engine_kind_label(),
+            "entryPoint": scene.entry_point.clone().unwrap_or_else(|| scene.class_name.clone()),
             "currentSource": source,
             "baseCodeHash": scene.current_code_hash,
             "renderSettings": self.document()?.render_settings,
@@ -3066,7 +3135,7 @@ impl ProjectManager {
             return Err("Only an accepted proposal with a failed render can be repaired.".into());
         }
         let render_error = task["lastRenderFailure"].clone();
-        if !repairable_render_category(render_error["category"].as_str().unwrap_or("")) {
+        if !repairable_render_failure(&render_error) {
             return Err(
                 "This failure is infrastructure-related and is not eligible for AI repair.".into(),
             );
@@ -3126,7 +3195,7 @@ impl ProjectManager {
         append_task_diagnostic(
             &mut task,
             "CODE_GENERATION_RETRY",
-            "Retrying Manim code generation after a failed composition or proposal commit.",
+            "Retrying scene code generation after a failed composition or proposal commit.",
             None,
         );
         write_scene_task(self.root()?, &task)?;
@@ -3148,7 +3217,6 @@ impl ProjectManager {
             .as_str()
             .ok_or("Task scene ID is unavailable.")?;
         let scene = find_scene(self.document()?, scene_id)?;
-        scene.require_manim_task()?;
         let accepted_hash = task
             .pointer("/latestProposal/proposedCodeHash")
             .and_then(Value::as_str)
@@ -3159,11 +3227,10 @@ impl ProjectManager {
                     .into(),
             );
         }
-        Ok(json!({
+        let mut params = json!({
             "projectPath": self.root()?.to_string_lossy(),
             "sceneId": scene.id,
             "codePath": scene.code_path,
-            "className": scene.class_name,
             "mode": "preview",
             "timeoutSeconds": preview_timeout_seconds(
                 scene
@@ -3171,7 +3238,15 @@ impl ProjectManager {
                     .or_else(|| task.get("durationSeconds").and_then(Value::as_f64)),
             ),
             "renderSettings": self.document()?.render_settings,
-        }))
+        });
+        if scene.kind() == SceneEngineKind::Html {
+            params["schemaVersion"] = json!(2);
+            params["engineKind"] = json!("html");
+            params["entryPoint"] = json!(scene.entry_point);
+        } else {
+            params["className"] = json!(scene.class_name);
+        }
+        Ok(params)
     }
 
     pub fn commit_scene_code_proposal(
@@ -3190,13 +3265,28 @@ impl ProjectManager {
         let target = task["targetSceneId"]
             .as_str()
             .ok_or("Scene task target is missing.")?;
-        find_scene(self.document()?, target)?.require_manim_task()?;
-        if proposal["sceneId"].as_str() != Some(target)
-            || proposal
-                .get("engineKind")
-                .is_some_and(|kind| kind != "manim")
+        let scene = find_scene(self.document()?, target)?;
+        let expected_engine = scene.engine_kind_label();
+        if task
+            .get("engineKind")
+            .and_then(Value::as_str)
+            .is_some_and(|kind| kind != expected_engine)
         {
-            return Err("The proposal does not match the saved Manim scene.".into());
+            return Err("The task engine does not match the saved scene.".into());
+        }
+        let proposal_engine = proposal
+            .get("engineKind")
+            .and_then(Value::as_str)
+            .unwrap_or("manim");
+        if proposal["sceneId"].as_str() != Some(target) || proposal_engine != expected_engine {
+            return Err("The proposal does not match the saved scene engine.".into());
+        }
+        if expected_engine == "html"
+            && (proposal["language"] != "html" || proposal["entryPoint"] != "BEATS")
+        {
+            return Err(
+                "An HTML proposal must identify HTML source and the BEATS entry point.".into(),
+            );
         }
         let proposal_id = proposal["proposalId"]
             .as_str()
@@ -3262,10 +3352,16 @@ impl ProjectManager {
             .ok_or("Proposal scene ID is missing.")?
             .to_owned();
         let scene = find_scene(self.document()?, &scene_id)?;
-        scene.require_manim_task()?;
-        if proposal
+        let expected_engine = scene.engine_kind_label();
+        let proposal_engine = proposal
             .get("engineKind")
-            .is_some_and(|kind| kind != "manim")
+            .and_then(Value::as_str)
+            .unwrap_or("manim");
+        if proposal_engine != expected_engine
+            || task
+                .get("engineKind")
+                .and_then(Value::as_str)
+                .is_some_and(|kind| kind != expected_engine)
         {
             return Err("The proposal's engine does not match the saved scene.".into());
         }
@@ -3282,22 +3378,34 @@ impl ProjectManager {
             return Err("The proposal source no longer matches its recorded hash.".into());
         }
         let previous = self.read_scene_code(&scene_id)?;
+        let html = scene.kind() == SceneEngineKind::Html;
+        let backup_suffix = if html { "html" } else { "py" };
         let backup = self
             .root()?
             .join("planning/tasks")
             .join(task_id)
             .join("source-revisions")
-            .join(format!("{}.py", scene.current_code_hash));
+            .join(format!("{}.{}", scene.current_code_hash, backup_suffix));
         if !backup.exists() {
             write_text_atomic(&backup, &previous)?;
         }
-        let class_name = proposal["className"]
-            .as_str()
-            .ok_or("Proposed class is missing.")?
-            .to_owned();
-        if !valid_identifier(&class_name) {
-            return Err("Scene class name is invalid.".into());
-        }
+        let class_name = if html {
+            if proposal["language"] != "html" || proposal["entryPoint"] != "BEATS" {
+                return Err(
+                    "An HTML proposal must identify HTML source and the BEATS entry point.".into(),
+                );
+            }
+            String::new()
+        } else {
+            let class_name = proposal["className"]
+                .as_str()
+                .ok_or("Proposed class is missing.")?
+                .to_owned();
+            if !valid_identifier(&class_name) {
+                return Err("Scene class name is invalid.".into());
+            }
+            class_name
+        };
         let active_style = task
             .get("styleCharterRef")
             .filter(|value| !value.is_null())
@@ -3334,7 +3442,9 @@ impl ProjectManager {
             write_text_atomic(&source_path, source)?;
             let scene = find_scene_mut(self.document_mut()?, &scene_id)?;
             scene.current_code_hash = sha256(source.as_bytes());
-            scene.class_name = class_name;
+            if !html {
+                scene.class_name = class_name;
+            }
             scene.style_charter_ref = active_style;
             scene.status = "modified".into();
             scene.updated_at = timestamp();
@@ -5131,6 +5241,24 @@ fn repairable_render_category(category: &str) -> bool {
     )
 }
 
+fn repairable_render_failure(error: &Value) -> bool {
+    let category = error["category"].as_str().unwrap_or("");
+    if repairable_render_category(category) {
+        return true;
+    }
+    let stage = error
+        .pointer("/evidence/stage")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    matches!(
+        stage,
+        "html-static-validation" | "html-capture" | "html-output-validation"
+    ) && !matches!(
+        category,
+        "CANCELLED" | "MISSING_DEPENDENCY" | "FFMPEG_ERROR"
+    )
+}
+
 fn render_error_fingerprint(error: &Value) -> String {
     error
         .pointer("/evidence/fingerprint")
@@ -5946,6 +6074,7 @@ mod tests {
             plan_mode: Some(false),
             project_plan: None,
             update_project_style: false,
+            engine_kind: None,
         }
     }
 
@@ -6054,6 +6183,7 @@ mod tests {
             curriculum_revision: reference.revision,
             curriculum_content_hash: reference.content_hash,
             suggestion_id: "definition".into(),
+            engine_kind: None,
         };
         (temp, manager, request)
     }
@@ -6373,6 +6503,7 @@ mod tests {
                 plan_mode: Some(false),
                 project_plan: None,
                 update_project_style: false,
+                engine_kind: None,
             })
             .unwrap();
         assert_eq!(referenced_params["videoCategory"], "Math");
@@ -7655,6 +7786,16 @@ mod tests {
         // No change to scene code can shorten the project's own location, so a
         // refused output path is diagnostic-only (RE-09, Decision 0042).
         assert!(!repairable_render_category("OUTPUT_PATH_TOO_LONG"));
+        assert!(repairable_render_failure(&json!({
+            "category":"UNKNOWN_ERROR",
+            "message":"HTML source failed mandatory policy validation.",
+            "evidence":{"stage":"html-static-validation"}
+        })));
+        assert!(!repairable_render_failure(&json!({
+            "category":"MISSING_DEPENDENCY",
+            "message":"Chromium is missing.",
+            "evidence":{"stage":"html-readiness"}
+        })));
     }
 
     #[test]
@@ -9037,5 +9178,269 @@ class GenScene(Scene):
                 "{name}"
             );
         }
+    }
+
+    fn html_corpus_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../renderer/html_runtime/api-corpus")
+            .canonicalize()
+            .unwrap()
+    }
+
+    fn prepare_html_api_result(request: &Value) -> Value {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let python = {
+            let windows = repo.join(".venv/Scripts/python.exe");
+            if windows.exists() {
+                windows
+            } else {
+                repo.join(".venv/bin/python")
+            }
+        };
+        let mut child = Command::new(python)
+            .args([
+                "-c",
+                "import json,sys; from renderer_agent.planning.html_api_retrieval import prepare_html_api_retrieval; print(json.dumps(prepare_html_api_retrieval(json.load(sys.stdin))))",
+            ])
+            .env("PYTHONPATH", repo.join("renderer"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(serde_json::to_vec(request).unwrap().as_slice())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+
+    fn html_generated_source(title: &str) -> String {
+        format!(
+            "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>{title}</title>\n  <link rel=\"stylesheet\" href=\"runtime/engine.css\">\n</head>\n<body>\n<script type=\"application/json\" id=\"evs-scene\">\n{{\n  \"beats\": [{{\"id\": \"intro\", \"preSeconds\": 0, \"durationSeconds\": 1, \"holdSeconds\": 0.6, \"actions\": [{{\"id\": \"show-title\"}}]}}],\n  \"resources\": [],\n  \"objects\": [{{\"id\": \"title\"}}]\n}}\n</script>\n<script src=\"runtime/engine.js\"></script>\n<script>\nconst CHAPTER = {{number: 1, title: '{title}', minutes: 1, language: 'en'}};\nconst BEATS = [\n  {{id: 'intro', title: 'Intro', dur: 1, run: () => {{\n    const p = panel(0);\n    const title = T(p, '{title}', {{x: 800, y: 450, size: 64, anchor: 'middle'}});\n    title.setAttribute('data-evs-id', 'title');\n  }}}}\n];\nboot();\n</script>\n</body>\n</html>\n"
+        )
+    }
+
+    fn approve_html_task(manager: &mut ProjectManager, task_id: &str) {
+        let mut task = manager.read_scene_task(task_id).unwrap();
+        let mut artifacts = serde_json::Map::new();
+        for (index, kind) in ARTIFACT_TYPES.iter().enumerate() {
+            let content = if *kind == "scene-spec" {
+                json!({
+                    "engineKind":"html",
+                    "entryPoint":"BEATS",
+                    "phases":[{"phaseNumber":1,"name":"Intro","durationSeconds":3.0,"description":"Show a title"}],
+                    "objects":[{"id":"title","kind":"text","specification":{}}],
+                    "timeline":[{"step":1,"action":"Reveal the title","targetIds":["title"],"seconds":1.0,"motionRecipe":"guided-reveal"}],
+                    "constraints":["x"],
+                    "acceptanceChecks":["y"]
+                })
+            } else {
+                json!({})
+            };
+            artifacts.insert(
+                (*kind).into(),
+                json!({"artifactId":format!("artifact_{index}"),"artifactType":kind,"revision":1,
+                    "contentHash":format!("{:064x}", index + 1),"status":"approved","content":content}),
+            );
+        }
+        task["artifacts"] = Value::Object(artifacts);
+        task["approvalGates"] = json!({"educational":"approved","production":"approved"});
+        task["status"] = Value::String("generatingCode".into());
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+    }
+
+    #[test]
+    fn html_tasks_freeze_the_initial_engine_and_reject_later_switches() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        manager
+            .create(temp.0.to_str().unwrap(), "HTML freeze")
+            .unwrap();
+        let html = manager
+            .create_scene_with_engine("HTML lesson", SceneEngineKind::Html)
+            .unwrap();
+        let html_id = html
+            .project
+            .scenes
+            .iter()
+            .find(|scene| scene.title == "HTML lesson")
+            .unwrap()
+            .id
+            .clone();
+        let mut create = scene_task_request("create", "Show a title", Some(30), None);
+        create.engine_kind = Some(SceneEngineKind::Html);
+        let created = manager.begin_scene_task(create).unwrap();
+        let created_task = manager
+            .read_scene_task(created["taskId"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(created_task["schemaVersion"], 6);
+        assert_eq!(created_task["engineKind"], "html");
+        let mut switched =
+            scene_task_request("modify", "Switch engines", None, Some(html_id.clone()));
+        switched.engine_kind = Some(SceneEngineKind::Manim);
+        assert!(manager.begin_scene_task(switched).is_err());
+        let modify = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Keep HTML",
+                None,
+                Some(html_id),
+            ))
+            .unwrap();
+        let modify_task = manager
+            .read_scene_task(modify["taskId"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(modify_task["engineKind"], "html");
+    }
+
+    #[test]
+    fn html_proposals_commit_atomically_and_leave_accepted_source_after_reject_or_stale_review() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        manager
+            .create(temp.0.to_str().unwrap(), "HTML commit")
+            .unwrap();
+        let created = manager
+            .create_scene_with_engine("HTML lesson", SceneEngineKind::Html)
+            .unwrap();
+        let scene = created
+            .project
+            .scenes
+            .iter()
+            .find(|item| item.title == "HTML lesson")
+            .unwrap()
+            .clone();
+        let params = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Reveal the title",
+                None,
+                Some(scene.id.clone()),
+            ))
+            .unwrap();
+        let task_id = params["taskId"].as_str().unwrap().to_owned();
+        approve_html_task(&mut manager, &task_id);
+        manager.set_html_api_root(Some(html_corpus_root()));
+        let ApiPreparation::Prepare(request) = manager.api_preparation(&task_id, None).unwrap()
+        else {
+            panic!("HTML composition must prepare runtime API evidence");
+        };
+        assert_eq!(request["engineIdentity"]["engineId"], "html");
+        let prepared = prepare_html_api_result(&request);
+        manager
+            .commit_api_retrieval(&task_id, None, &prepared)
+            .unwrap();
+        let original = manager.read_scene_code(&scene.id).unwrap();
+        let proposed = html_generated_source("Reviewed");
+        let evidence = &prepared["evidence"];
+        let citation = &evidence["orderedChunks"][0];
+        let proposal = json!({
+            "schemaVersion": 3,
+            "proposalId": "proposal_htmlcommit",
+            "rootProposalId": "proposal_htmlcommit",
+            "taskId": task_id,
+            "projectId": manager.document().unwrap().id,
+            "sceneId": scene.id,
+            "baseCodeHash": scene.current_code_hash,
+            "proposedCodeHash": sha256(proposed.as_bytes()),
+            "sourceCode": proposed,
+            "language": "html",
+            "engineKind": "html",
+            "entryPoint": "BEATS",
+            "summary": "Reveal the title.",
+            "assumptions": ["Use pinned HTML APIs."],
+            "approvedArtifactRevisions": ARTIFACT_TYPES.iter().enumerate().map(|(index, _kind)| json!({
+                "artifactId": format!("artifact_{index}"),
+                "revision": 1,
+                "contentHash": format!("{:064x}", index + 1)
+            })).collect::<Vec<_>>(),
+            "producer": {"adapter":"codex-cli","model":"gpt-6.1-sol","reasoningEffort":"medium","promptTemplateVersion":"phase7-v24-html-runtime"},
+            "attempt": 0,
+            "status": "needs_review",
+            "createdAt": "2026-12-26T18:00:00Z",
+            "engineIdentity": evidence["engineIdentity"],
+            "apiEvidenceRefs": manager.read_scene_task(&task_id).unwrap()["apiEvidenceRefs"],
+            "apiCitations": [{
+                "bundleId": evidence["bundleId"],
+                "chunkId": citation["chunkId"],
+                "citationId": citation["citationId"]
+            }]
+        });
+        let mut mismatch = proposal.clone();
+        mismatch["engineKind"] = json!("manim");
+        mismatch["language"] = json!("html");
+        let job_dir = manager
+            .root()
+            .unwrap()
+            .join(".cache/planning-runs")
+            .join(&task_id)
+            .join("jobs")
+            .join("planning_htmlcommit");
+        fs::create_dir_all(&job_dir).unwrap();
+        fs::write(
+            job_dir.join("proposal.json"),
+            serde_json::to_vec(&mismatch).unwrap(),
+        )
+        .unwrap();
+        assert!(manager
+            .commit_scene_code_proposal(&task_id, "planning_htmlcommit")
+            .is_err());
+        assert_eq!(manager.read_scene_code(&scene.id).unwrap(), original);
+        fs::write(
+            job_dir.join("proposal.json"),
+            serde_json::to_vec(&proposal).unwrap(),
+        )
+        .unwrap();
+        let committed = manager
+            .commit_scene_code_proposal(&task_id, "planning_htmlcommit")
+            .unwrap();
+        assert_eq!(committed["status"], "waitingCodeReview");
+        assert_eq!(manager.read_scene_code(&scene.id).unwrap(), original);
+        let rejected = manager.reject_scene_code_proposal(&task_id).unwrap();
+        assert_eq!(rejected["status"], "rejected");
+        assert_eq!(manager.read_scene_code(&scene.id).unwrap(), original);
+
+        let mut review = manager.read_scene_task(&task_id).unwrap();
+        review["status"] = Value::String("waitingCodeReview".into());
+        review["latestProposal"] = proposal.clone();
+        write_scene_task(manager.root().unwrap(), &review).unwrap();
+        let mut stale = proposal.clone();
+        stale["baseCodeHash"] = json!("0".repeat(64));
+        review["latestProposal"] = stale;
+        write_scene_task(manager.root().unwrap(), &review).unwrap();
+        assert!(manager.accept_scene_code_proposal(&task_id).is_err());
+        assert_eq!(manager.read_scene_code(&scene.id).unwrap(), original);
+
+        review["latestProposal"] = proposal;
+        write_scene_task(manager.root().unwrap(), &review).unwrap();
+        let accepted = manager.accept_scene_code_proposal(&task_id).unwrap();
+        assert_eq!(manager.read_scene_code(&scene.id).unwrap(), proposed);
+        let accepted_scene = accepted
+            .project
+            .scenes
+            .iter()
+            .find(|item| item.id == scene.id)
+            .unwrap();
+        assert_eq!(accepted_scene.kind(), SceneEngineKind::Html);
+        assert!(accepted_scene.code_path.ends_with(".html"));
+        let backup = manager
+            .root()
+            .unwrap()
+            .join("planning/tasks")
+            .join(&task_id)
+            .join("source-revisions")
+            .join(format!("{}.html", scene.current_code_hash));
+        assert_eq!(fs::read_to_string(backup).unwrap(), original);
     }
 }
