@@ -148,8 +148,9 @@ async def render(box, book, chapter, fps, height, out_mp4, capture='cdp-png', jo
     clip = await first.locator('#stage').bounding_box()
     codec = 'mjpeg' if capture == 'cdp-jpeg' else 'png'
     part = out_mp4.with_suffix('.tmp.mp4')
+    width = 2 * round((height * 16 / 9) / 2)
     enc = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'image2pipe', '-framerate', str(fps), '-c:v', codec, '-i', '-',
-                            '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p', '-c:v', 'libx264', '-crf', '18',
+                            '-vf', f'scale={width}:{height},setsar=1,format=yuv420p', '-c:v', 'libx264', '-crf', '18',
                             '-preset', 'medium', '-pix_fmt', 'yuv420p', str(part)], stdin=subprocess.PIPE)
 
     async def shoot(w, i, f):
