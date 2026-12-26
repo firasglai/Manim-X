@@ -27,6 +27,19 @@ const baseProps = {projectOpen:true,scenes:[scene],activeTask:null,runningTaskId
 const openSection = (name:string) => fireEvent.mouseDown(screen.getByRole("tab",{name:new RegExp(name)}),{button:0,ctrlKey:false});
 
 describe("project AI chat", () => {
+  it("offers a reviewed update for one outdated scene without a style selector", () => {
+    const onStart = vi.fn(async () => {});
+    const view = render(<EditWorkspace {...baseProps} sceneSessionId={scene.id} themeOutdated onStart={onStart}/>);
+    expect(screen.getByRole("heading", {name:"Theme outdated"})).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", {name:/style|preset/i})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name:"Dark grid"})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name:"Update this scene to project style"}));
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({operation:"modify",targetSceneId:scene.id,updateProjectStyle:true}));
+    view.rerender(<EditWorkspace {...baseProps} sceneSessionId={scene.id} themeOutdated={false} onStart={onStart}/>);
+    expect(screen.queryByRole("heading", {name:"Theme outdated"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name:"Update this scene to project style"})).not.toBeInTheDocument();
+  });
+
   it("shows category, language, and timer in the new-scene planning options", () => {
     render(<EditWorkspace {...baseProps}/>);
     fireEvent.click(screen.getByRole("button",{name:"Toggle planning options"}));

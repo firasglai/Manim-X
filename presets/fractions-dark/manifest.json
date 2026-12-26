@@ -1,7 +1,7 @@
 {
   "id": "fractions-dark",
   "name": "Graph paper · Dark mathematics",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "status": "authored-reference-preset; native-fidelity-unverified",
   "source": "2_Comparer des fractions_1.mp4",
   "sourceSha256": "d935ab76d0570cea620883bac5a99a3acf437e55d5f08ae00d92c92414f1d305",
@@ -168,8 +168,8 @@
     },
     {
       "path": "GENERATION.md",
-      "sha256": "6090521b8e8eabcc06d6435d25ea257d1c9e653d0760a378b9535b79e293689d",
-      "bytes": 2746
+      "sha256": "723d8c2b2925c108a428cf7486c54c3e87867f703de206e38b586e7c925e5bb0",
+      "bytes": 3339
     },
     {
       "path": "render-recipe.json",
@@ -178,8 +178,8 @@
     },
     {
       "path": "style-charter.content.json",
-      "sha256": "af9b311feb0330b6a4031c046222805181217820ae9425b037dde7abaea0e69f",
-      "bytes": 7523
+      "sha256": "fe0c4f7314684a3a819ca180bbe1c8ff0618a3261eb83aa200c9b54eb0bc299b",
+      "bytes": 10154
     },
     {
       "path": "thumbnail.jpg",

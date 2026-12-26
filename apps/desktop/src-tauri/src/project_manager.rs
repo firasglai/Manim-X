@@ -15,6 +15,7 @@ use crate::recent_projects;
 
 mod api_evidence;
 mod scene_suggestions;
+pub(crate) mod style_bindings;
 mod visual_presets;
 pub use api_evidence::ApiPreparation;
 pub use scene_suggestions::StartSuggestedSceneRequest;
@@ -203,6 +204,9 @@ pub struct StartSceneTaskRequest {
     /// Plan the whole video once (Decision 0035) instead of one scene.
     #[serde(default)]
     pub project_plan: Option<bool>,
+    /// Explicit reviewed single-scene update; ordinary follow-ups keep frozen style.
+    #[serde(default)]
+    pub update_project_style: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -651,6 +655,7 @@ impl ProjectManager {
         base_revision: Option<u64>,
     ) -> Result<ProjectSnapshot, String> {
         validate_project_style_content(&content)?;
+        style_bindings::verify_content_assets(self.root()?, &content)?;
         let current = self.document()?.active_style_charter.clone();
         if base_revision != current.as_ref().map(|value| value.revision) {
             return Err("The project theme changed while this form was open. Reload it before activating a revision.".into());
@@ -684,12 +689,7 @@ impl ProjectManager {
             "content": content,
         });
         let reference = artifact_ref(&artifact)?;
-        let root = self.root()?.to_owned();
-        let path = project_style_revision_path(&root, &reference);
-        write_immutable_json(&path, &artifact)?;
-        write_json_atomic(&root.join("planning/project-style/current.json"), &artifact)?;
-        self.document_mut()?.active_style_charter = Some(reference);
-        self.persist()?;
+        self.commit_project_style(&artifact, reference)?;
         self.snapshot()
     }
 
@@ -704,26 +704,36 @@ impl ProjectManager {
         self.project
             .as_ref()
             .map(|doc| {
-                doc.scenes
-                    .iter()
-                    .filter(|scene| {
-                        scene
-                            .style_charter_ref
-                            .as_ref()
-                            .is_some_and(|value| value != active)
-                    })
-                    .map(|scene| scene.id.clone())
-                    .collect()
+                style_bindings::collect_style_mismatches(
+                    active,
+                    doc.scenes
+                        .iter()
+                        .map(|scene| (scene.id.as_str(), scene.style_charter_ref.as_ref())),
+                )
             })
             .unwrap_or_default()
     }
 
     fn read_project_style(&self, reference: &ArtifactRef) -> Result<Value, String> {
-        let path = project_style_revision_path(self.root()?, reference);
-        let artifact: Value =
-            serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)?;
-        validate_project_style_revision(&artifact, reference)?;
-        visual_presets::verify_asset(self.root()?, &artifact["content"])?;
+        let ref_value = serde_json::to_value(reference).map_err(io_error)?;
+        style_bindings::validate_schema(
+            "style-binding-request",
+            &json!({"projectPath":self.active_path()?,"sceneId":"style_validation","styleRef":ref_value,"engineKind":"manim"}),
+        )?;
+        let path = project_style_revision_path(self.root()?, reference)
+            .canonicalize()
+            .map_err(io_error)?;
+        if !path.starts_with(self.root()?) {
+            return Err("Frozen style revision escaped the project root.".into());
+        }
+        let artifact = style_bindings::read_revision_bytes(
+            &style_bindings::read_bounded(&path, 8 * 1024 * 1024)?,
+            reference,
+        )?;
+        if artifact["projectId"] != self.document()?.id {
+            return Err("Frozen style belongs to another project.".into());
+        }
+        style_bindings::verify_content_assets(self.root()?, &artifact["content"])?;
         Ok(artifact)
     }
 
@@ -745,7 +755,7 @@ impl ProjectManager {
         acknowledgement: Option<StyleExportAcknowledgement>,
     ) -> Result<ExportProjectRequest, String> {
         let mismatches = self.style_mismatch_ids();
-        if !mismatches.is_empty() {
+        if !mismatches.is_empty() || acknowledgement.is_some() {
             let active_hash = self
                 .document()?
                 .active_style_charter
@@ -1631,7 +1641,14 @@ impl ProjectManager {
             );
         }
         let now = timestamp();
-        let follow_up_parent = if operation == "modify" {
+        if request.update_project_style
+            && (operation != "modify"
+                || project_plan
+                || !self.style_mismatch_ids().contains(&target_scene_id))
+        {
+            return Err("A style update requires one theme-outdated AI-managed scene.".into());
+        }
+        let follow_up_parent = if operation == "modify" && !request.update_project_style {
             self.list_scene_tasks()?.into_iter().find(|task| {
                 task["targetSceneId"] == target_scene_id
                     && matches!(
@@ -1730,6 +1747,15 @@ impl ProjectManager {
         }
         let active_style_ref = if project_plan {
             None
+        } else if operation == "modify" && !request.update_project_style {
+            find_scene(self.document()?, &target_scene_id)?
+                .style_charter_ref
+                .clone()
+                .or_else(|| {
+                    self.document()
+                        .ok()
+                        .and_then(|doc| doc.active_style_charter.clone())
+                })
         } else {
             self.document()?.active_style_charter.clone()
         };
@@ -2534,9 +2560,15 @@ impl ProjectManager {
             &serde_json::to_value(&package).map_err(io_error)?,
         )?;
         let previous = self.document()?.clone();
-        self.apply_selected_preset(task)?;
         self.document_mut()?.active_education_package = Some(package);
-        if let Err(error) = self.persist() {
+        let result = self.apply_selected_preset(task).and_then(|applied| {
+            if applied {
+                Ok(())
+            } else {
+                self.persist()
+            }
+        });
+        if let Err(error) = result {
             self.project = Some(previous);
             return Err(error);
         }
@@ -2796,12 +2828,8 @@ impl ProjectManager {
                 .cloned()
                 .ok_or("The bootstrap style charter is missing.")?;
             let reference = artifact_ref(&style)?;
-            let root = self.root()?.to_owned();
-            write_immutable_json(&project_style_revision_path(&root, &reference), &style)?;
-            write_json_atomic(&root.join("planning/project-style/current.json"), &style)?;
-            self.document_mut()?.active_style_charter = Some(reference.clone());
+            self.commit_project_style(&style, reference.clone())?;
             task["styleCharterRef"] = serde_json::to_value(reference).map_err(io_error)?;
-            self.persist()?;
         }
         let approval_set: &[&str] = if task["educationMode"] == "reuse" {
             &ARTIFACT_TYPES[..]
@@ -3129,43 +3157,72 @@ impl ProjectManager {
             .as_str()
             .ok_or("Proposed class is missing.")?
             .to_owned();
-        self.write_scene_code(&scene_id, source)?;
-        self.update_scene(
-            &scene_id,
-            SceneUpdate {
-                title: None,
-                class_name: Some(class_name),
-            },
-        )?;
+        if !valid_identifier(&class_name) {
+            return Err("Scene class name is invalid.".into());
+        }
         let active_style = task
             .get("styleCharterRef")
             .filter(|value| !value.is_null())
             .map(|value| serde_json::from_value::<ArtifactRef>(value.clone()).map_err(io_error))
             .transpose()?
-            .or_else(|| {
-                self.document()
-                    .ok()
-                    .and_then(|doc| doc.active_style_charter.clone())
-            });
-        find_scene_mut(self.document_mut()?, &scene_id)?.style_charter_ref = active_style;
-        self.persist()?;
+            .or_else(|| scene.style_charter_ref.clone());
+        if let Some(reference) = &active_style {
+            self.read_project_style(reference)?;
+        }
+        let previous_document = self.document()?.clone();
+        let previous_task = task.clone();
+        let source_path = safe_join(self.root()?, &scene.code_path)?;
         task["latestProposal"]["status"] = Value::String("accepted".into());
         task["status"] = Value::String("rendering".into());
         task["updatedAt"] = Value::String(timestamp());
         let review = json!({"proposalId":proposal["proposalId"],"decision":"accepted","decidedAt":timestamp()});
-        write_json_atomic(
-            &self
-                .root()?
-                .join("planning/tasks")
-                .join(task_id)
-                .join("reviews")
-                .join(format!(
-                    "{}.json",
-                    proposal["proposalId"].as_str().unwrap_or("proposal")
-                )),
-            &review,
-        )?;
-        write_scene_task(self.root()?, &task)?;
+        let review_path = self
+            .root()?
+            .join("planning/tasks")
+            .join(task_id)
+            .join("reviews")
+            .join(format!(
+                "{}.json",
+                proposal["proposalId"].as_str().unwrap_or("proposal")
+            ));
+        let prior_review = if review_path.exists() {
+            Some(fs::read(&review_path).map_err(io_error)?)
+        } else {
+            None
+        };
+        let result = (|| {
+            write_json_atomic(&review_path, &review)?;
+            write_scene_task(self.root()?, &task)?;
+            write_text_atomic(&source_path, source)?;
+            let scene = find_scene_mut(self.document_mut()?, &scene_id)?;
+            scene.current_code_hash = sha256(source.as_bytes());
+            scene.class_name = class_name;
+            scene.style_charter_ref = active_style;
+            scene.status = "modified".into();
+            scene.updated_at = timestamp();
+            self.persist()
+        })();
+        if let Err(error) = result {
+            self.project = Some(previous_document);
+            let restored = (|| {
+                if fs::read_to_string(&source_path).map_err(io_error)? != previous {
+                    write_text_atomic(&source_path, &previous)?;
+                }
+                if self.read_scene_task(task_id)? != previous_task {
+                    write_scene_task(self.root()?, &previous_task)?;
+                }
+                Ok(())
+            })();
+            let review_restore = match prior_review {
+                Some(bytes) => fs::write(&review_path, bytes).map_err(io_error),
+                None if review_path.is_file() => fs::remove_file(&review_path).map_err(io_error),
+                None => Ok(()),
+            };
+            return Err(match restored.and(review_restore) {
+                Ok(()) => error,
+                Err(restore) => format!("{error}; accepted source rollback failed: {restore}"),
+            });
+        }
         self.snapshot()
     }
 
@@ -4061,8 +4118,16 @@ fn validate_project_style_revision(
     artifact: &Value,
     reference: &ArtifactRef,
 ) -> Result<(), String> {
-    if artifact["schemaVersion"] != 3
-        || artifact["scope"] != "project"
+    validate_project_style_revision_with_source_hash(artifact, reference, None)
+}
+
+fn validate_project_style_revision_with_source_hash(
+    artifact: &Value,
+    reference: &ArtifactRef,
+    source_hash: Option<&str>,
+) -> Result<(), String> {
+    if !matches!(artifact["schemaVersion"].as_u64(), Some(1..=3))
+        || (artifact.get("scope").is_some() && artifact["scope"] != "project")
         || artifact["artifactType"] != "style-charter"
         || artifact["status"] != "approved"
         || artifact["content"].as_object().is_none()
@@ -4075,7 +4140,9 @@ fn validate_project_style_revision(
         return Err("The active project theme revision does not match project metadata.".into());
     }
     let content = serde_json::to_vec(&artifact["content"]).map_err(io_error)?;
-    if artifact["contentHash"].as_str() != Some(&sha256(&content)) {
+    if artifact["contentHash"].as_str() != Some(&sha256(&content))
+        && artifact["contentHash"].as_str() != source_hash
+    {
         return Err("The active project theme content hash is invalid.".into());
     }
     validate_project_style_content(&artifact["content"])
@@ -4167,11 +4234,21 @@ fn validate_reused_task_style(root: &Path, task: &Value) -> Result<(), String> {
     let task_style = task
         .pointer("/artifacts/style-charter")
         .ok_or("The reused project theme artifact is missing.")?;
-    let path = project_style_revision_path(root, &reference);
-    let authoritative: Value =
-        serde_json::from_str(&fs::read_to_string(path).map_err(io_error)?).map_err(io_error)?;
-    validate_project_style_revision(&authoritative, &reference)?;
-    visual_presets::verify_asset(root, &authoritative["content"])?;
+    style_bindings::validate_schema(
+        "style-binding-request",
+        &json!({"projectPath":root.to_string_lossy(),"sceneId":"style_validation","styleRef":reference,"engineKind":"manim"}),
+    )?;
+    let path = project_style_revision_path(root, &reference)
+        .canonicalize()
+        .map_err(io_error)?;
+    if !path.starts_with(root) {
+        return Err("Frozen style revision escaped the project root.".into());
+    }
+    let authoritative = style_bindings::read_revision_bytes(
+        &style_bindings::read_bounded(&path, 8 * 1024 * 1024)?,
+        &reference,
+    )?;
+    style_bindings::verify_content_assets(root, &authoritative["content"])?;
     if task_style != &authoritative {
         return Err(
             "The reused project theme does not match its immutable project revision.".into(),
@@ -4181,6 +4258,10 @@ fn validate_reused_task_style(root: &Path, task: &Value) -> Result<(), String> {
 }
 
 fn validate_project_style_content(content: &Value) -> Result<(), String> {
+    style_bindings::validate_tokens(content)?;
+    if content.get("tokenVersion").is_some() {
+        return style_bindings::validate_schema("style-content", content);
+    }
     let object = content
         .as_object()
         .ok_or("Project theme content must be an object.")?;
@@ -4204,7 +4285,9 @@ fn validate_project_style_content(content: &Value) -> Result<(), String> {
         .get("fontFamily")
         .and_then(Value::as_str)
         .is_none_or(str::is_empty)
-        || typography.get("mathRenderer").and_then(Value::as_str) != Some("latex")
+        || typography
+            .get("mathRenderer")
+            .is_some_and(|value| value.as_str() != Some("latex"))
     {
         return Err(
             "Theme typography requires a text font family and LaTeX math rendering.".into(),
@@ -4213,10 +4296,13 @@ fn validate_project_style_content(content: &Value) -> Result<(), String> {
     let palette = content["palette"]
         .as_object()
         .ok_or("Theme palette is invalid.")?;
-    let tokens = palette
-        .get("tokens")
-        .and_then(Value::as_array)
-        .ok_or("Theme palette requires named tokens.")?;
+    let no_tokens = Vec::new();
+    let tokens = match palette.get("tokens") {
+        Some(value) => value
+            .as_array()
+            .ok_or("Theme palette requires named tokens.")?,
+        None => &no_tokens, // Historical charters derive semantic roles in memory.
+    };
     let mut ids = std::collections::HashSet::new();
     for token in tokens {
         let id = token["id"].as_str().ok_or("Theme token ID is missing.")?;
@@ -4227,6 +4313,7 @@ fn validate_project_style_content(content: &Value) -> Result<(), String> {
             return Err("Theme tokens must have unique IDs and six-digit hex colors.".into());
         }
     }
+    ids.extend(["background", "text", "primary"]);
     let layout = content["layout"]
         .as_object()
         .ok_or("Theme layout must define safe margins and rules.")?;
@@ -5494,6 +5581,7 @@ mod tests {
             visual_focus_timestamps_ms: None,
             plan_mode: Some(false),
             project_plan: None,
+            update_project_style: false,
         }
     }
 
@@ -5920,6 +6008,7 @@ mod tests {
                 visual_focus_timestamps_ms: None,
                 plan_mode: Some(false),
                 project_plan: None,
+                update_project_style: false,
             })
             .unwrap();
         assert_eq!(referenced_params["videoCategory"], "Math");
@@ -7882,6 +7971,226 @@ class GenScene(Scene):
         assert!(validate_project_style_content(&theme)
             .unwrap_err()
             .contains("quiet guides"));
+    }
+
+    #[test]
+    fn h1_frozen_followups_and_explicit_style_update_inherit_different_reviewed_revisions() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Frozen follow-up")
+            .unwrap();
+        let old = manager
+            .activate_project_style(theme_content("#111111"), None)
+            .unwrap()
+            .project
+            .active_style_charter
+            .unwrap();
+        let scene_id = snapshot.project.scene_order[0].clone();
+        find_scene_mut(manager.document_mut().unwrap(), &scene_id)
+            .unwrap()
+            .style_charter_ref = Some(old.clone());
+        manager.persist().unwrap();
+        let current = manager
+            .activate_project_style(theme_content("#222222"), Some(1))
+            .unwrap()
+            .project
+            .active_style_charter
+            .unwrap();
+        let frozen = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Adjust only the explanation",
+                None,
+                Some(scene_id.clone()),
+            ))
+            .unwrap();
+        assert_eq!(
+            frozen["activeStyleCharter"]["contentHash"],
+            old.content_hash
+        );
+        let task_id = frozen["taskId"].as_str().unwrap();
+        let task = manager.read_scene_task(task_id).unwrap();
+        validate_reused_task_style(manager.root().unwrap(), &task).unwrap();
+        let mut update = scene_task_request(
+            "modify",
+            "Update this scene to project style",
+            None,
+            Some(scene_id.clone()),
+        );
+        update.update_project_style = true;
+        let updated = manager.begin_scene_task(update).unwrap();
+        assert_eq!(
+            updated["activeStyleCharter"]["contentHash"],
+            current.content_hash
+        );
+        assert_eq!(updated["checkpoint"], "educational");
+        assert_ne!(updated["workflowMode"], "code-follow-up");
+        assert_eq!(
+            find_scene(manager.document().unwrap(), &scene_id)
+                .unwrap()
+                .style_charter_ref
+                .as_ref(),
+            Some(&old)
+        );
+        let manual = manager
+            .create_scene("Manual")
+            .unwrap()
+            .project
+            .scenes
+            .last()
+            .unwrap()
+            .id
+            .clone();
+        let mut invalid = scene_task_request("modify", "Update manual", None, Some(manual));
+        invalid.update_project_style = true;
+        assert!(manager
+            .begin_scene_task(invalid)
+            .unwrap_err()
+            .contains("theme-outdated"));
+        let mut invalid = scene_task_request("create", "Update without scene", Some(30), None);
+        invalid.update_project_style = true;
+        assert!(manager
+            .begin_scene_task(invalid)
+            .unwrap_err()
+            .contains("theme-outdated"));
+    }
+
+    #[test]
+    fn h1_export_rejects_changed_hash_changed_scene_set_and_cleared_mismatch_acknowledgements() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let created = manager
+            .create(temp.0.to_str().unwrap(), "Export proof")
+            .unwrap();
+        let old = manager
+            .activate_project_style(theme_content("#111111"), None)
+            .unwrap()
+            .project
+            .active_style_charter
+            .unwrap();
+        let scene_id = created.project.scene_order[0].clone();
+        find_scene_mut(manager.document_mut().unwrap(), &scene_id)
+            .unwrap()
+            .style_charter_ref = Some(old.clone());
+        let active = manager
+            .activate_project_style(theme_content("#222222"), Some(1))
+            .unwrap()
+            .project
+            .active_style_charter
+            .unwrap();
+        let acknowledgement = || {
+            Some(StyleExportAcknowledgement {
+                active_style_hash: active.content_hash.clone(),
+                scene_ids: vec![scene_id.clone()],
+            })
+        };
+        manager
+            .export_request_with_style_ack(None, acknowledgement())
+            .unwrap();
+        manager
+            .activate_project_style(theme_content("#333333"), Some(2))
+            .unwrap();
+        assert!(manager
+            .export_request_with_style_ack(None, acknowledgement())
+            .unwrap_err()
+            .starts_with("STYLE_MISMATCH_CONFIRMATION_REQUIRED"));
+        let hash = manager
+            .document()
+            .unwrap()
+            .active_style_charter
+            .as_ref()
+            .unwrap()
+            .content_hash
+            .clone();
+        let fresh = || {
+            Some(StyleExportAcknowledgement {
+                active_style_hash: hash.clone(),
+                scene_ids: vec![scene_id.clone()],
+            })
+        };
+        let added = manager
+            .create_scene("Second managed scene")
+            .unwrap()
+            .project
+            .scenes
+            .last()
+            .unwrap()
+            .id
+            .clone();
+        find_scene_mut(manager.document_mut().unwrap(), &added)
+            .unwrap()
+            .style_charter_ref = Some(old);
+        assert!(manager
+            .export_request_with_style_ack(None, fresh())
+            .unwrap_err()
+            .starts_with("STYLE_MISMATCH_CONFIRMATION_REQUIRED"));
+        for scene in &mut manager.document_mut().unwrap().scenes {
+            scene.style_charter_ref = None;
+        }
+        assert!(manager
+            .export_request_with_style_ack(None, fresh())
+            .unwrap_err()
+            .starts_with("STYLE_MISMATCH_CONFIRMATION_REQUIRED"));
+        manager.export_request(None).unwrap();
+    }
+
+    #[test]
+    fn h1_failed_acceptance_restores_source_metadata_task_and_media() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let snapshot = manager
+            .create(temp.0.to_str().unwrap(), "Acceptance rollback")
+            .unwrap();
+        manager
+            .activate_project_style(theme_content("#111111"), None)
+            .unwrap();
+        let scene_id = snapshot.project.scene_order[0].clone();
+        let params = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Modify safely",
+                None,
+                Some(scene_id.clone()),
+            ))
+            .unwrap();
+        let task_id = params["taskId"].as_str().unwrap();
+        let original = manager.read_scene_code(&scene_id).unwrap();
+        let mut task = manager.read_scene_task(task_id).unwrap();
+        task["status"] = json!("waitingCodeReview");
+        let replacement = "from manim import *\nclass NewScene(Scene):\n    def construct(self):\n        self.wait(1)\n";
+        task["latestProposal"] = json!({"proposalId":"proposal_h1_rollback","sceneId":scene_id,"baseCodeHash":sha256(original.as_bytes()),"proposedCodeHash":sha256(replacement.as_bytes()),"sourceCode":replacement,"className":"NewScene","status":"needs_review"});
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        let root = manager.root().unwrap().to_owned();
+        fs::write(
+            root.join("renders/previews/retained.mp4"),
+            b"retained preview",
+        )
+        .unwrap();
+        find_scene_mut(manager.document_mut().unwrap(), &scene_id)
+            .unwrap()
+            .preview_path = Some("renders/previews/retained.mp4".into());
+        manager.persist().unwrap();
+        let prior_doc = serde_json::to_value(manager.document().unwrap()).unwrap();
+        fs::create_dir(root.join("project.tmp")).unwrap();
+        assert!(manager.accept_scene_code_proposal(task_id).is_err());
+        assert_eq!(manager.read_scene_code(&scene_id).unwrap(), original);
+        assert_eq!(
+            serde_json::to_value(manager.document().unwrap()).unwrap(),
+            prior_doc
+        );
+        assert_eq!(manager.read_scene_task(task_id).unwrap(), task);
+        assert_eq!(
+            fs::read(root.join("renders/previews/retained.mp4")).unwrap(),
+            b"retained preview"
+        );
+        fs::remove_dir(root.join("project.tmp")).unwrap();
+        manager.accept_scene_code_proposal(task_id).unwrap();
+        assert_eq!(manager.read_scene_code(&scene_id).unwrap(), replacement);
+        assert_eq!(
+            manager.read_scene_task(task_id).unwrap()["status"],
+            "rendering"
+        );
     }
 
     #[test]

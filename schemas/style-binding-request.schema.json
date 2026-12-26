@@ -1,0 +1,12 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://educational-video-studio.local/schemas/style-binding-request.schema.json",
+  "title":"Host-internal read-only frozen binding verification request",
+  "type":"object", "required":["projectPath","sceneId","styleRef","engineKind"],
+  "properties":{
+    "projectPath":{"type":"string","minLength":1,"maxLength":4096},
+    "sceneId":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,128}$"},
+    "styleRef":{"$ref":"planning-artifact.schema.json#/$defs/artifactDependency"},
+    "engineKind":{"enum":["manim","html"]}
+  },"additionalProperties":false
+}

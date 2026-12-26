@@ -18,13 +18,14 @@ from renderer_agent.scene_analysis import detect_scene_classes
 from renderer_agent.engine_selection import ENGINES, Engine, require_engine, selected_engine
 from renderer_agent.static_gate import gate_summary, import_allowlist_for, run_gate
 from renderer_agent.template_validation import validate_template_scene
+from renderer_agent.planning.style_bindings import resolve_tokens, BINDING_NAMES
 
 MODEL = "gpt-6.1-sol"
 DEFAULT_REASONING_EFFORT = "medium"
-PROMPT_VERSION = "phase7-v20-complete-scene"
+PROMPT_VERSION = "phase7-v22-neutral-style"
 #: A3: the grounded ManimGX branch. A distinct version, because its engine-fact rules and
 #: its required citation contract differ from the CE prompt; historical versions remain readable.
-GX_PROMPT_VERSION = "phase7-v21-gx-required-api"
+GX_PROMPT_VERSION = "phase7-v23-gx-neutral-style"
 SCHEMA_ROOT = ROOT / "schemas"
 CHARTER = ROOT / "charters" / "07-manim-scene-composer.md"
 
@@ -155,6 +156,18 @@ def _hash_text(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def style_contract(artifacts: list[dict[str, Any]]) -> dict[str, Any] | None:
+    style = next((item for item in artifacts if item.get("artifactType") == "style-charter"), None)
+    if style is None:
+        return None
+    try:
+        tokens = resolve_tokens(style["content"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ComposerFailure("STYLE_BINDING_INVALID", str(exc)) from exc
+    return {"module": "evs_style", "constants": sorted(BINDING_NAMES), "tokens": tokens,
+            "styleRef": {key: style[key] for key in ("artifactId", "revision", "contentHash")}}
+
+
 def _approved_runtime_capabilities(artifacts: list[dict[str, Any]]) -> set[str]:
     scene_spec = next((item for item in artifacts if item.get("artifactType") == "scene-spec"), None)
     resources = scene_spec.get("content", {}).get("resources", {}) if isinstance(scene_spec, dict) else {}
@@ -239,6 +252,7 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
         "sceneId": params["targetSceneId"],
         "durationSeconds": params["durationSeconds"],
         "approvedArtifacts": artifacts,
+        "styleBindingContract": style_contract(artifacts),
         "projectVisualPreset": next((item.get("content", {}).get("visualPreset") for item in artifacts if item.get("artifactType") == "style-charter"), None),
         "acceptedSource": params["currentSource"],
         "acceptedSourceHash": params["baseCodeHash"],
@@ -252,10 +266,11 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
         "repairHistory": params.get("repairHistory", []),
         "charter": CHARTER.read_text(encoding="utf-8-sig"),
         "rules": [
+            "Read styleBindingContract from the exact approved task style, including on repairs and code follow-ups; never substitute the active project style. Import only named constants from evs_style: COLORS, TYPOGRAPHY, SAFE_MARGINS, LAYOUTS, ASSETS. Reference semantic colors, typography roles and safe margins/layouts through those constants; never duplicate token values as literals. Normalized coordinates are x-right/y-up: convert x to (x-0.5)*config.frame_width and y to (y-0.5)*config.frame_height. Use ASSETS for approved assets. No wildcard, module, relative or submodule binding imports are allowed.",
             _ENGINE_RULE_SCENE_CLASS_GX if grounded else _ENGINE_RULE_SCENE_CLASS_CE,
             "Keep the total planned animation and wait time aligned with durationSeconds and the approved phase plan.",
             "Use the approved area bounds, typography roles, and theme-token color aliases exactly.",
-            "If projectVisualPreset is present, obey its renderRecipe and generationRules. Load its exact backgroundPath relative to the render working directory and keep it full-frame behind all teaching objects, including after scene cleanup. The host stages that verified asset in the isolated subprocess job. Use its declared text font; never silently substitute an engine-default font or a flat background. Simple numeral fractions may use separately styled upright Text glyphs and a horizontal rule per its math recipe; use the approved equation renderer for other mathematics. Missing engine APIs or font support must be reported rather than claiming an exact clone.",
+            "If projectVisualPreset is present, obey its renderRecipe and generationRules. Read its exact backgroundPath through ASSETS[presetBackground] relative to the render working directory and keep it full-frame behind all teaching objects, including after scene cleanup. The host stages that verified asset in the isolated subprocess job. Use its declared text font; never silently substitute an engine-default font or a flat background. Simple numeral fractions may use separately styled upright Text glyphs and a horizontal rule per its math recipe; use the approved equation renderer for other mathematics. Missing engine APIs or font support must be reported rather than claiming an exact clone.",
             "Implement the approved shapeLanguage, composition, and motionGrammar exactly. Keep guides subordinate, focal objects visually dominant, and obsolete layers removed, transformed, or dimmed according to each timeline lifecycle.",
             "Treat each motionRecipe as an educational relationship: use ValueTracker/updaters/always_redraw or traced paths for continuous causality, Transform for state continuity, and explicit reading holds after completed ideas. Do not add decorative motion that is absent from the approved plan.",
             "Use the exact text font family, size, weight, width, and semantic color role from the approved style. Use MathTex for approved mathematics except when the project's visual preset requires simple fractions built from separate Text glyphs and rules. Use Text for prose; do not treat LaTeX as a text font family.",
@@ -349,6 +364,27 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> tu
     # A valid class and valid API citations do not make an explicit failure stub a scene.
     # Inspect syntax only: never execute model source in this persistent process.
     tree = ast.parse(source)
+    contract = style_contract(params.get("currentArtifacts", []))
+    if contract is not None:
+        aliases = {alias.asname or alias.name: alias.name for node in ast.walk(tree)
+                   if isinstance(node, ast.ImportFrom) and node.module == "evs_style"
+                   for alias in node.names if alias.name in BINDING_NAMES}
+        used = {aliases[node.id] for node in ast.walk(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in aliases}
+        if not {"COLORS", "TYPOGRAPHY"} <= used or not used.intersection({"SAFE_MARGINS", "LAYOUTS"}):
+            raise ComposerFailure("STYLE_TOKEN_REFERENCES_REQUIRED", "Composed scenes must reference bound colors, typography and safe margins or layouts.")
+        tokens = contract["tokens"]
+        if (tokens["assets"] or any(item.get("content", {}).get("visualPreset") for item in params.get("currentArtifacts", []) if item.get("artifactType") == "style-charter")) and "ASSETS" not in used:
+            raise ComposerFailure("STYLE_TOKEN_REFERENCES_REQUIRED", "Composed scenes with approved style assets must reference ASSETS.")
+        roles = {"COLORS": set(tokens["colors"]), "TYPOGRAPHY": set(tokens["typography"]),
+                 "SAFE_MARGINS": set(tokens["safeMargins"]), "LAYOUTS": set(tokens["layouts"]),
+                 "ASSETS": {asset["id"] for asset in tokens["assets"]} | {"presetBackground"}}
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id in aliases
+                    and isinstance(node.slice, ast.Constant) and node.slice.value not in roles[aliases[node.value.id]]):
+                raise ComposerFailure("STYLE_TOKEN_ROLE_UNKNOWN", "Unknown named style token role.")
+        forbidden = set(tokens["colors"].values()) | {role["fontFamily"] for role in tokens["typography"].values()}
+        if any(isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in forbidden for node in ast.walk(tree)):
+            raise ComposerFailure("STYLE_TOKEN_LITERAL_FORBIDDEN", "Reference named binding tokens instead of copying color or font values.")
     entrypoints = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == classes[0]]
     statements = list(tree.body)
     for scene in entrypoints:

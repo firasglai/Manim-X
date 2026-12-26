@@ -38,3 +38,7 @@ Changing a preset creates a new project-style revision. Preserve existing code,
 accepted media and exact style lineage. Restyle existing scenes only through
 reviewable one-scene Modify tasks. The project selection/activation adapter is
 not implemented by this package-authoring increment.
+
+## H1 binding authoring contract
+
+Import only named constants from `evs_style`: `COLORS`, `TYPOGRAPHY`, `SAFE_MARGINS`, `LAYOUTS`, `ASSETS`. Reference named roles instead of copying color, font or margin values. Layout coordinates are normalized x-right/y-up; map x with `(x-0.5)*config.frame_width` and y with `(y-0.5)*config.frame_height`. Read the background from `ASSETS["presetBackground"]`. The application stages verified data and approved assets beside the isolated scene. Repairs and follow-ups keep the task's immutable style revision. Existing project copies remain unchanged.

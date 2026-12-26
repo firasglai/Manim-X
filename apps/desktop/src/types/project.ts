@@ -8,7 +8,14 @@ export interface TypographyRole { id:TypographyRoleId;fontFamily:string;fontSize
 export interface ShapeLanguage { primaryStrokeWidth:number;secondaryStrokeWidth:number;guideStrokeWidth:number;focalFillOpacity:number;supportingFillOpacity:number;dotRadius:number;arrowStrokeWidth:number;maxArrowTipRatio:number;cornerRadius:number;rules:string[]; }
 export interface CompositionGrammar { density:"sparse"|"balanced"|"dense";maxSimultaneousTextBlocks:number;maxDominantObjects:number;layerOrder:Array<"background"|"guide"|"supporting"|"focal"|"annotation">;cleanupPolicy:"remove"|"dim"|"transform";layouts:Array<"central-demonstration"|"diagram-panel"|"split-comparison"|"full-stage-trace">;rules:string[]; }
 export interface MotionGrammar { recipes:MotionRecipe[];revealSeconds:number;transitionSeconds:number;holdSeconds:number;rateFunction:"smooth"|"linear"|"ease-in-out";continuityPolicy:"preserve-transform"|"replace-cleanly"|"dim-supporting";rules:string[]; }
-export interface ProjectStyleContent {
+export interface NeutralStyleTokens {
+  colors: Record<string,string>;
+  typography: Record<TypographyRoleId,Omit<TypographyRole,"id"> & {fontAsset?:string}>;
+  safeMargins: {left:number;right:number;bottom:number;top:number};
+  layouts: Record<string,{xMin:number;xMax:number;yMin:number;yMax:number}>;
+  assets: Array<{id:string;kind:"font"|"background";path:string;contentHash:string}>;
+}
+export interface LegacyProjectStyleContent {
   visualPreset?:VisualPreset;
   typography:{fontFamily:string;headlineSize:number;bodySize:number;mathSize:number;mathRenderer:"latex";roles?:TypographyRole[]};
   palette:{background:string;text:string;accents:string[];tokens:ThemeToken[]};
@@ -18,7 +25,12 @@ export interface ProjectStyleContent {
   motionGrammar?:MotionGrammar;
   camera:string[];pacing:string[];captions:string[];accessibility:string[];
 }
-export type CompleteProjectStyleContent = Omit<ProjectStyleContent,"typography"|"shapeLanguage"|"composition"|"motionGrammar"> & {typography:Omit<ProjectStyleContent["typography"],"roles">&{roles:TypographyRole[]};shapeLanguage:ShapeLanguage;composition:CompositionGrammar;motionGrammar:MotionGrammar};
+export interface NativeProjectStyleContent {
+  tokenVersion:1;tokens:NeutralStyleTokens;visualPreset?:VisualPreset;
+  camera:string[];pacing:string[];captions:string[];accessibility:string[];
+}
+export type ProjectStyleContent = LegacyProjectStyleContent | NativeProjectStyleContent;
+export type CompleteProjectStyleContent = Omit<LegacyProjectStyleContent,"typography"|"shapeLanguage"|"composition"|"motionGrammar"> & {typography:Omit<LegacyProjectStyleContent["typography"],"roles">&{roles:TypographyRole[]};shapeLanguage:ShapeLanguage;composition:CompositionGrammar;motionGrammar:MotionGrammar};
 export interface ProjectStyleState { active:({content:ProjectStyleContent}&Record<string,unknown>)|null; activeRef:ArtifactRef|null; mismatchedSceneIds:string[]; }
 export interface StyleExportAcknowledgement { activeStyleHash:string; sceneIds:string[]; }
 export interface RenderSettings { aspectRatio: string; width: number; height: number; fps: number; backgroundColor: string; }

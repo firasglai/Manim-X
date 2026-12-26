@@ -181,14 +181,17 @@ function tokenColor(tokens: Record<string, unknown>[], id: string, fallback = "#
 }
 
 function StyleCharterView({ content }: { content: Record<string, unknown> }) {
-  const typography = asRecord(content.typography) ?? {};
+  const neutral = asRecord(content.tokens);
+  const neutralRoles = asRecord(neutral?.typography);
+  const typography = asRecord(neutralRoles?.body) ?? asRecord(content.typography) ?? {};
   const palette = asRecord(content.palette) ?? {};
-  const tokens = asObjectList(palette.tokens);
+  const colors = asRecord(neutral?.colors);
+  const tokens = colors ? Object.entries(colors).map(([id,color]) => ({id,label:id,color})) : asObjectList(palette.tokens);
   const composition = asRecord(content.composition) ?? {};
   const motion = asRecord(content.motionGrammar) ?? {};
   const shape = asRecord(content.shapeLanguage) ?? {};
-  const background = asString(palette.background, "#111111");
-  const text = asString(palette.text, "#f5f5f5");
+  const background = asString(colors?.background ?? palette.background, "#111111");
+  const text = asString(colors?.text ?? palette.text, "#f5f5f5");
   const primary = tokenColor(tokens, "primary", asStringList(palette.accents)[0] || "#14b8a6");
   const secondary = tokenColor(tokens, "secondary", asStringList(palette.accents)[1] || "#6A9BCC");
   const accent = tokenColor(tokens, "accent", asStringList(palette.accents)[2] || "#788C5D");

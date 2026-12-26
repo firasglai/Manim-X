@@ -1160,14 +1160,29 @@ fn export_project(
     let request = project
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
-        .export_request_with_style_ack(Some(300.0), style_acknowledgement)?;
+        .export_request_with_style_ack(Some(300.0), style_acknowledgement.clone())?;
     let mut agent = agent
         .lock()
         .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
     if !agent.is_running() {
         agent.start(app)?;
     }
-    agent.export_project(serde_json::to_value(request).map_err(|error| error.to_string())?)
+    let params = serde_json::to_value(request).map_err(|error| error.to_string())?;
+    let submitted = params.clone();
+    agent.export_project(params, || {
+        // Binding verification can wait on the local agent. Check FR-088 again
+        // immediately before submission, along with the scene/source/settings snapshot.
+        let fresh = project
+            .lock()
+            .map_err(|_| "Project state is unavailable.".to_owned())?
+            .export_request_with_style_ack(Some(300.0), style_acknowledgement)?;
+        if serde_json::to_value(fresh).map_err(|error| error.to_string())? != submitted {
+            return Err(
+                "The project changed during export preparation. Start export again.".into(),
+            );
+        }
+        Ok(())
+    })
 }
 
 #[tauri::command]

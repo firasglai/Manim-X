@@ -1,17 +1,14 @@
 # HTML engine and interactive exercises — OpenSpec working plan
 
-Status: **planning artifacts completed; Programme H not implemented.** The PRD scope note,
-Decisions 0061–0067 and this programme record the agreed behavior. All eight changes have
-proposals, delta specifications, designs and unchecked implementation tasks (H1
-`add-engine-neutral-project-style`, H2 `add-html-scene-engine`, H3 `add-html-scene-composition`,
-H4 `add-layout-probe`, H5 `add-interactive-exercises`, H6 `add-chapters-from-tex`, H7
-`add-fit-scene-to-slot`, H8 `add-recording-driven-generation`). Planning completion and strict
-validation are not implementation evidence. `add-cursor-cli-agent-engine` remains on hold.
+Status: **H1 implemented and verified; H2-H8 remain specified, not implemented.**
+H1 `add-engine-neutral-project-style` establishes shared tokens, frozen bindings,
+cache identity and reviewed theme updates. Its evidence and acceptance limits are
+in `docs/implementation-ledger.md`. The remaining seven changes retain their own
+unchecked implementation tasks. `add-cursor-cli-agent-engine` remains on hold.
 H0 ran on Windows on 2026-12-22 ([evidence](evals/spikes/papermorph-engine/README.md)):
 gates 1–6 pass, gates 7–8 are measured, and the Papermorph engine is recommended without the
 HyperFrames fallback. The owner approved that runtime on 2026-12-22; macOS containment and a
-ManimGX speed comparison are not measured and are H2 task 1.2. No application code or actual
-schema change has been made. Review date: 2026-12-22.
+ManimGX speed comparison are not measured and are H2 task 1.2. H1 application/schema integration was verified on 2026-12-26; HTML rendering remains H2.
 
 This file is the agreed shape of the work and the order to run it in. It is not a PRD and not a
 decision record. Canonical rules stay in [`docs/prd.md`](docs/prd.md); progress and evidence stay
@@ -438,7 +435,7 @@ macOS containment and the ManimGX comparison remain H2 task 1.2.
 
 | Step | Main behavior contract | Design | Tasks |
 |---|---|---|---|
-| H1 | [Project style bindings](openspec/changes/add-engine-neutral-project-style/specs/project-style-bindings/spec.md) | [Design](openspec/changes/add-engine-neutral-project-style/design.md) | [Tasks](openspec/changes/add-engine-neutral-project-style/tasks.md) |
+| H1 | [Project style bindings](openspec/changes/archive/2026-12-26-add-engine-neutral-project-style/specs/project-style-bindings/spec.md) | [Design](openspec/changes/archive/2026-12-26-add-engine-neutral-project-style/design.md) | [Tasks](openspec/changes/archive/2026-12-26-add-engine-neutral-project-style/tasks.md) |
 | H2 | [HTML rendering](openspec/changes/add-html-scene-engine/specs/html-scene-rendering/spec.md), [immutable engine choice](openspec/changes/add-html-scene-engine/specs/scene-engine-selection/spec.md) | [Design](openspec/changes/add-html-scene-engine/design.md) | [Tasks](openspec/changes/add-html-scene-engine/tasks.md) |
 | H3 | [HTML composition](openspec/changes/add-html-scene-composition/specs/html-scene-composition/spec.md) | [Design](openspec/changes/add-html-scene-composition/design.md) | [Tasks](openspec/changes/add-html-scene-composition/tasks.md) |
 | H4 | [Layout and selected-element chat](openspec/changes/add-layout-probe/specs/layout-probe/spec.md) | [Design](openspec/changes/add-layout-probe/design.md) | [Tasks](openspec/changes/add-layout-probe/tasks.md) |

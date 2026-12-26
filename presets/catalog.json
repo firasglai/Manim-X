@@ -3,15 +3,15 @@
   "presets": [
     {
       "id": "fractions-dark",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "manifest": "fractions-dark/manifest.json",
-      "sha256": "fe09a9cff9d01e94d20e21f08483d8cddc119e4558ee700c77492c423f35a92a"
+      "sha256": "375e6071d069cb37e805ed9107312db344ff1621373b3b628a29190232a112cb"
     },
     {
       "id": "matter-light",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "manifest": "matter-light/manifest.json",
-      "sha256": "0941007f66b564cfd25ac3747604583cda8fd8ba6e741b47a4b00771f55248d5"
+      "sha256": "97939b09e8ddafef5b4e6991db0fe3faf4822b184dd0704984098f369cab5bea"
     }
   ]
 }

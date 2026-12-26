@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/style-tokens.schema.json",
+  "title": "Engine-neutral style tokens v1 (normalized x-right, y-up)",
+  "$defs": {
+    "name": {"type":"string", "pattern":"^[A-Za-z][A-Za-z0-9_-]{0,63}$"},
+    "asset": {
+      "type":"object", "required":["id","kind","path","contentHash"],
+      "properties": {
+        "id":{"$ref":"#/$defs/name"},
+        "kind":{"enum":["font","background"]},
+        "path":{"type":"string", "maxLength":512, "pattern":"^assets/(fonts|images)/[A-Za-z0-9_-][A-Za-z0-9_./-]*$", "not":{"pattern":"(^|/)\\.{1,2}(/|$)|//|\\./|(^|/)([Cc][Oo][Nn]|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|[Cc][Oo][Mm][1-9]|[Ll][Pp][Tt][1-9])(\\.|/|$)"}},
+        "contentHash":{"type":"string","pattern":"^[a-f0-9]{64}$"}
+      },
+      "allOf":[
+        {"if":{"properties":{"kind":{"const":"font"}}},"then":{"properties":{"path":{"pattern":"^assets/fonts/.*\\.(ttf|otf|woff|woff2)$"}}}},
+        {"if":{"properties":{"kind":{"const":"background"}}},"then":{"properties":{"path":{"pattern":"^assets/images/.*\\.(png|jpg|jpeg|webp)$"}}}}
+      ], "additionalProperties":false
+    },
+    "typographyRole": {
+      "type":"object", "required":["fontFamily","fontSize","weight","colorToken","lineSpacing","maxWidthPercent"],
+      "properties": {
+        "fontFamily":{"type":"string","maxLength":128,"pattern":"^[A-Za-z0-9][A-Za-z0-9 _-]*$"},
+        "fontSize":{"type":"integer","minimum":1,"maximum":512},
+        "weight":{"enum":["normal","medium","semibold","bold"]},
+        "colorToken":{"$ref":"#/$defs/name"},
+        "lineSpacing":{"type":"number","minimum":0.8,"maximum":2},
+        "maxWidthPercent":{"type":"number","minimum":10,"maximum":100},
+        "fontAsset":{"$ref":"#/$defs/name"}
+      },"additionalProperties":false
+    },
+    "fraction":{"type":"number","minimum":0,"maximum":1},
+    "bounds":{"type":"object","required":["xMin","xMax","yMin","yMax"],"properties":{"xMin":{"$ref":"#/$defs/fraction"},"xMax":{"$ref":"#/$defs/fraction"},"yMin":{"$ref":"#/$defs/fraction"},"yMax":{"$ref":"#/$defs/fraction"}},"additionalProperties":false}
+  },
+  "type":"object", "required":["colors","typography","safeMargins","layouts","assets"],
+  "properties": {
+    "colors":{"type":"object","required":["background","text","primary"],"maxProperties":128,"propertyNames":{"$ref":"#/$defs/name"},"additionalProperties":{"type":"string","pattern":"^#[A-Fa-f0-9]{6}$"}},
+    "typography":{"type":"object","required":["display","headline","body","caption","annotation","objectLabel","mathPrimary","mathSecondary"],"properties":{"display":{"$ref":"#/$defs/typographyRole"},"headline":{"$ref":"#/$defs/typographyRole"},"body":{"$ref":"#/$defs/typographyRole"},"caption":{"$ref":"#/$defs/typographyRole"},"annotation":{"$ref":"#/$defs/typographyRole"},"objectLabel":{"$ref":"#/$defs/typographyRole"},"mathPrimary":{"$ref":"#/$defs/typographyRole"},"mathSecondary":{"$ref":"#/$defs/typographyRole"}},"additionalProperties":false},
+    "safeMargins":{"type":"object","required":["left","right","bottom","top"],"properties":{"left":{"type":"number","minimum":0,"exclusiveMaximum":0.5},"right":{"type":"number","minimum":0,"exclusiveMaximum":0.5},"bottom":{"type":"number","minimum":0,"exclusiveMaximum":0.5},"top":{"type":"number","minimum":0,"exclusiveMaximum":0.5}},"additionalProperties":false},
+    "layouts":{"type":"object","minProperties":1,"maxProperties":32,"propertyNames":{"$ref":"#/$defs/name"},"additionalProperties":{"$ref":"#/$defs/bounds"}},
+    "assets":{"type":"array","maxItems":64,"items":{"$ref":"#/$defs/asset"},"uniqueItems":true}
+  },"additionalProperties":false
+}

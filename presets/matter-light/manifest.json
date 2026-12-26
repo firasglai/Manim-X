@@ -1,7 +1,7 @@
 {
   "id": "matter-light",
   "name": "Graph paper · Light science",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "status": "authored-reference-preset; native-fidelity-unverified",
   "source": "2_Les changements d_état de la matière.mp4",
   "sourceSha256": "87b7ab1af2cbb9ef6037aec7016fe08a1dd38dc5ebf2f3c944c556baeec61bc9",
@@ -158,8 +158,8 @@
     },
     {
       "path": "GENERATION.md",
-      "sha256": "b8b62d549542d223c06ca49641a5c264a6cdecb69407c08a917bf9c5a581307e",
-      "bytes": 2518
+      "sha256": "13048cd7a7335f3e1ff5bace9b5c02bcb8521b00286064bfcad2ea305787e083",
+      "bytes": 3111
     },
     {
       "path": "render-recipe.json",
@@ -168,8 +168,8 @@
     },
     {
       "path": "style-charter.content.json",
-      "sha256": "e86432c166c8787a5f29d15e4606e74b0c911a09bba981a38295ca8cd54582e6",
-      "bytes": 7475
+      "sha256": "7a5333788fa0e8b95f24b77b05d27d70eb1da71a2e90c5027b2e83ea693178f9",
+      "bytes": 10174
     },
     {
       "path": "thumbnail.jpg",

@@ -1,0 +1,11 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://educational-video-studio.local/schemas/style-binding-result.schema.json",
+  "title":"Verified frozen style binding result",
+  "type":"object", "required":["manifest","bindingUtf8","identity"],
+  "properties":{
+    "manifest":{"$ref":"style-binding-manifest.schema.json"},
+    "bindingUtf8":{"type":"string","minLength":1,"maxLength":1048576},
+    "identity":{"type":"string","pattern":"^[a-f0-9]{64}$"}
+  },"additionalProperties":false
+}

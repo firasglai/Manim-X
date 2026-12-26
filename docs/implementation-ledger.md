@@ -2585,3 +2585,75 @@ LTX-01 through LTX-15, RAG-07, SEQ-10 and NFR-07 through NFR-10 under Decisions 
   maps use the owning scope before and after H6 and retain the zero/positive soundtrack offset checks.
 - Strict OpenSpec validation passed for all five affected changes. `git diff --check` passed.
   These checks cover documentation. Runtime and native acceptance remain open.
+
+## 2026-12-26 - H1 engine-neutral project style implementation started
+
+Status: **In progress; not archived.** Scope: FR-083/086/087/088, RE-11 and
+NFR-08/09/10; Decision 0063. OpenSpec change: `add-engine-neutral-project-style`.
+Windows H0 and owner approval are recorded in
+[`evals/spikes/papermorph-engine/README.md`](../evals/spikes/papermorph-engine/README.md).
+H2 runtime integration, macOS containment and ManimGX comparison remain outside H1.
+
+- The owner requested asynchronous orchestration. Three local Codex workers share this
+  checkout with separate ownership: schema/binding (tasks 1.1/1.2/2.1), render/composer
+  (2.2/2.3), and host/UI (3.1/3.2/4.1). The coordinator owns documentation, combined
+  verification and archiving (5.1/5.2/5.3). Interfaces and ownership are in
+  [`tasks/h1-orchestration.md`](tasks/h1-orchestration.md).
+- Added an initial, unfinished data-only binding generator for specialist completion.
+  No implementation task is marked complete from that draft.
+- Checkout setup: `pnpm install --offline --frozen-lockfile` succeeded; created this
+  checkout's Python 3.13 environment and installed `renderer[dev,render]` from the local
+  uv cache, including ManimCE 0.22.0 and ty 0.0.89. This is development setup, not
+  application runtime provisioning or render acceptance.
+- Initial Orca worker starts were blocked by sandbox EPERM; approved starts succeeded
+  for all three workers. Worker coordination commands subsequently requested permission.
+  Their approvals remain pending at this checkpoint; no task completion or verification
+  is inferred from a worker being ready or waiting.
+- Required combined checks, rendered-preset evidence, schema synchronization and archive
+  remain pending. Existing approved artifacts and retained project media are untouched.
+
+## 2026-12-26 - H1 engine-neutral project style completed
+
+Status: **Implemented and verified; archived as `2026-12-26-add-engine-neutral-project-style`.**
+Scope: FR-083/086/087/088, RE-11/12, FR-127, NFR-08/09/10; Decision 0063.
+Windows H0 evidence/owner approval remain in `evals/spikes/papermorph-engine/README.md`.
+H2-H8 and native HTML/macOS/ManimGX/client-device acceptance remain outside this increment.
+
+- Three asynchronous Codex workers used gpt-6.1-sol/high. Ownership is recorded in
+  `docs/tasks/h1-orchestration.md`; no worker commits or archives were made.
+- Added versioned neutral tokens, deterministic data-only Manim/CSS bindings, bounded
+  host verification, legacy/source-number compatibility without artifact migration,
+  frozen asset integrity before cache reuse, explicit unbound identity, native 1.1.0
+  presets, bounded composer imports/token references and a static checker stub.
+- Rust verifies frozen lineage and binding schemas/hashes/assets offline, preserves
+  accepted state on failed replacement/activation, retains ordinary follow-up style,
+  supports reviewed single-scene updates and revalidates exact export acknowledgements.
+  Existing UI components show theme-outdated state and current affected scene names.
+- Worker evidence: schemas/bindings **139 passed** (tracked evidence at
+  `schemas/fixtures/style-bindings/EVIDENCE.md`); renderer **296 passed, 3 explained
+  baseline skips**, then **26 targeted passes** and **4 Pillow-12 control passes**.
+  Shared Rust/Python Unicode/numeric fixtures validate `style-source-numbers-1`.
+- Combined `pnpm check` with `.venv` on PATH: lint completed with four existing
+  fast-refresh warnings; typecheck passed; **219 frontend tests passed**. Python
+  completed **799 passed, 4 skipped, 2 failed**, both ImageMobject controls under
+  installed Pillow 13. After aligning `.venv` to the checkout's Pillow 12 requirement,
+  the exact two failing controls passed. The entire combined command was not rerun
+  after that environment-only correction; passing components and the focused repair
+  are recorded separately. The four skips concern unavailable optional GX acceptance.
+- Final `cargo fmt --check` and strict all-target/all-feature Clippy passed.
+  `cargo test` passed **206/206** outside the sandbox. The initial sandbox run passed
+  205 and exceeded a probe-child termination deadline; the outside-sandbox rerun
+  resolved it. Vitest also needed an outside-sandbox run after esbuild spawn EPERM.
+- Both original ImageMobject preset controls rendered real MP4s and decoded frames
+  using ManimCE 0.22.0/Pillow 12.0.0/NumPy 2.5.5/ty 0.0.89. Evidence is retained at
+  `.cache/h1-controls/p12.0.0-w/`; earlier controls are at
+  `.cache/h1-style-evidence/pillow-12.0.0/`. Backgrounds and readable white/purple serif
+  text were visually inspected. This does not establish full source-video fidelity.
+- Concurrent Pillow compatibility edits in `python_runtime.rs`/`renderer/pyproject.toml`
+  were preserved; they were not authored by these three H1 workers. The local
+  environment was aligned to their Pillow 12 requirement for final controls.
+- Main OpenSpec style-binding/cache contracts were synchronized; other cache
+  requirements were preserved. The H1 delta is absorbed under PRD FR-083/086/087/088
+  and RE-11. Strict spec/change validation and diff-whitespace checks passed.
+- No live model generation, native full-app visual run, browser containment, HTML
+  runtime/device or ManimGX/macOS render acceptance is claimed. Those remain separate.

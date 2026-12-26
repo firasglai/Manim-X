@@ -38,6 +38,7 @@ from __future__ import annotations
 import ast
 import difflib
 import hashlib
+from renderer_agent.planning.style_bindings import binding_import_allowed, binding_stub
 import json
 import os
 import platform
@@ -681,6 +682,8 @@ def _import_policy(tree: ast.Module, allowlist: frozenset[str]) -> list[Finding]
             modules = [node.module or ""]
         else:
             continue
+        if binding_import_allowed(node):
+            continue
         for module in modules:
             root = module.split(".", 1)[0]
             if root and root not in allowlist:
@@ -859,6 +862,7 @@ def _type_check_stage(
         root = Path(directory)
         target = root / "scene_under_test.py"
         target.write_text(code, encoding="utf-8")
+        (root / "evs_style.pyi").write_text(binding_stub(), encoding="utf-8")
         command = [
             str(executable),
             "check",
@@ -966,6 +970,7 @@ def _type_check_stage(
                     "command": command[1:],
                     "engineId": engine.identifier,
                     "engineVersion": engine.version,
+                    "styleBindingStubHash": _hash_text(binding_stub()),
                 },
                 sort_keys=True,
             )

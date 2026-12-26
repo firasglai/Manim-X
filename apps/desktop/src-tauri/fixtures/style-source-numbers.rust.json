@@ -1,0 +1,313 @@
+{
+  "artifact": {
+    "artifactId": "style_rust_numbers",
+    "artifactType": "style-charter",
+    "content": {
+      "accessibility": [
+        "Do not communicate symbol identity by color alone."
+      ],
+      "camera": [
+        "Équation — طاقة",
+        "Unicode \\u00e9 remains literal text"
+      ],
+      "captions": [
+        "Use one concise lower-third caption per formula."
+      ],
+      "composition": {
+        "cleanupPolicy": "transform",
+        "density": "balanced",
+        "layerOrder": [
+          "background",
+          "guide",
+          "supporting",
+          "focal",
+          "annotation"
+        ],
+        "layouts": [
+          "central-demonstration",
+          "diagram-panel"
+        ],
+        "maxDominantObjects": 2,
+        "maxSimultaneousTextBlocks": 2,
+        "rules": [
+          "Keep one teaching relationship dominant per beat."
+        ]
+      },
+      "layout": {
+        "rules": [
+          "Keep content inside the safe frame."
+        ],
+        "safeMarginPercent": 15
+      },
+      "motionGrammar": {
+        "continuityPolicy": "preserve-transform",
+        "holdSeconds": 1.8,
+        "rateFunction": "smooth",
+        "recipes": [
+          "guided-reveal",
+          "parameter-morph",
+          "cause-effect-transform",
+          "reading-hold"
+        ],
+        "revealSeconds": 0.7,
+        "rules": [
+          "Motion must expose an approved relationship."
+        ],
+        "transitionSeconds": 1.2
+      },
+      "pacing": [
+        "Hold each completed formula for at least one second."
+      ],
+      "palette": {
+        "accents": [
+          "#D97757",
+          "#6A9BCC",
+          "#788C5D"
+        ],
+        "background": "#0C0C0B",
+        "text": "#FAF9F5",
+        "tokens": [
+          {
+            "color": "#FAF9F5",
+            "id": "text",
+            "label": "Text"
+          },
+          {
+            "color": "#D97757",
+            "id": "primary",
+            "label": "Primary"
+          },
+          {
+            "color": "#6A9BCC",
+            "id": "secondary",
+            "label": "Secondary"
+          },
+          {
+            "color": "#788C5D",
+            "id": "accent",
+            "label": "Accent"
+          },
+          {
+            "color": "#767676",
+            "id": "guide",
+            "label": "Guide"
+          }
+        ]
+      },
+      "shapeLanguage": {
+        "arrowStrokeWidth": 3,
+        "cornerRadius": 0.16,
+        "dotRadius": 0.09,
+        "focalFillOpacity": 0.9,
+        "guideStrokeWidth": 1,
+        "maxArrowTipRatio": 0.16,
+        "primaryStrokeWidth": 3,
+        "rules": [
+          "Guides remain subordinate to focal geometry."
+        ],
+        "secondaryStrokeWidth": 2,
+        "supportingFillOpacity": 0.35
+      },
+      "tokenVersion": 1,
+      "tokens": {
+        "assets": [],
+        "colors": {
+          "accent": "#788C5D",
+          "background": "#0C0C0B",
+          "guide": "#767676",
+          "primary": "#D97757",
+          "secondary": "#6A9BCC",
+          "text": "#FAF9F5"
+        },
+        "layouts": {
+          "central-demonstration": {
+            "xMax": 0.85,
+            "xMin": 0.15,
+            "yMax": 0.85,
+            "yMin": 0.15
+          },
+          "diagram": {
+            "xMax": 0.8,
+            "xMin": 0.2,
+            "yMax": 0.65,
+            "yMin": 0.15
+          },
+          "diagram-panel": {
+            "xMax": 0.85,
+            "xMin": 0.15,
+            "yMax": 0.85,
+            "yMin": 0.15
+          }
+        },
+        "safeMargins": {
+          "bottom": 0.00001,
+          "left": 1e-7,
+          "right": 0.12,
+          "top": -0.0
+        },
+        "typography": {
+          "annotation": {
+            "colorToken": "accent",
+            "fontFamily": "Inter",
+            "fontSize": 22,
+            "lineSpacing": 1.15,
+            "maxWidthPercent": 36,
+            "weight": "medium"
+          },
+          "body": {
+            "colorToken": "text",
+            "fontFamily": "Inter",
+            "fontSize": 32,
+            "lineSpacing": 1.25,
+            "maxWidthPercent": 72,
+            "weight": "normal"
+          },
+          "caption": {
+            "colorToken": "text",
+            "fontFamily": "Inter",
+            "fontSize": 26,
+            "lineSpacing": 1.2,
+            "maxWidthPercent": 74,
+            "weight": "medium"
+          },
+          "display": {
+            "colorToken": "text",
+            "fontFamily": "Inter",
+            "fontSize": 72,
+            "lineSpacing": 1.1,
+            "maxWidthPercent": 88,
+            "weight": "bold"
+          },
+          "headline": {
+            "colorToken": "text",
+            "fontFamily": "Inter",
+            "fontSize": 64,
+            "lineSpacing": 1.15,
+            "maxWidthPercent": 86,
+            "weight": "semibold"
+          },
+          "mathPrimary": {
+            "colorToken": "text",
+            "fontFamily": "LaTeX",
+            "fontSize": 56,
+            "lineSpacing": 1.1,
+            "maxWidthPercent": 82,
+            "weight": "medium"
+          },
+          "mathSecondary": {
+            "colorToken": "text",
+            "fontFamily": "LaTeX",
+            "fontSize": 40,
+            "lineSpacing": 1.1,
+            "maxWidthPercent": 72,
+            "weight": "normal"
+          },
+          "objectLabel": {
+            "colorToken": "text",
+            "fontFamily": "Inter",
+            "fontSize": 24,
+            "lineSpacing": 1.1,
+            "maxWidthPercent": 32,
+            "weight": "semibold"
+          }
+        }
+      },
+      "typography": {
+        "bodySize": 32,
+        "fontFamily": "Inter",
+        "headlineSize": 64,
+        "mathRenderer": "latex",
+        "mathSize": 56,
+        "roles": [
+          {
+            "colorToken": "text",
+            "fontFamily": "Inter",
+            "fontSize": 72,
+            "id": "display",
+            "lineSpacing": 1.1,
+            "maxWidthPercent": 88,
+            "weight": "bold"
+          },
+          {
+            "colorToken": "text",
+            "fontFamily": "Inter",
+            "fontSize": 64,
+            "id": "headline",
+            "lineSpacing": 1.15,
+            "maxWidthPercent": 86,
+            "weight": "semibold"
+          },
+          {
+            "colorToken": "text",
+            "fontFamily": "Inter",
+            "fontSize": 32,
+            "id": "body",
+            "lineSpacing": 1.25,
+            "maxWidthPercent": 72,
+            "weight": "normal"
+          },
+          {
+            "colorToken": "text",
+            "fontFamily": "Inter",
+            "fontSize": 26,
+            "id": "caption",
+            "lineSpacing": 1.2,
+            "maxWidthPercent": 74,
+            "weight": "medium"
+          },
+          {
+            "colorToken": "accent",
+            "fontFamily": "Inter",
+            "fontSize": 22,
+            "id": "annotation",
+            "lineSpacing": 1.15,
+            "maxWidthPercent": 36,
+            "weight": "medium"
+          },
+          {
+            "colorToken": "text",
+            "fontFamily": "Inter",
+            "fontSize": 24,
+            "id": "objectLabel",
+            "lineSpacing": 1.1,
+            "maxWidthPercent": 32,
+            "weight": "semibold"
+          },
+          {
+            "colorToken": "text",
+            "fontFamily": "LaTeX",
+            "fontSize": 56,
+            "id": "mathPrimary",
+            "lineSpacing": 1.1,
+            "maxWidthPercent": 82,
+            "weight": "medium"
+          },
+          {
+            "colorToken": "text",
+            "fontFamily": "LaTeX",
+            "fontSize": 40,
+            "id": "mathSecondary",
+            "lineSpacing": 1.1,
+            "maxWidthPercent": 72,
+            "weight": "normal"
+          }
+        ]
+      }
+    },
+    "contentHash": "cc975f4b11cb2e8607ba75e83b4ec70fd0bc7aa6d7e8d561243d26cd697a0f9b",
+    "createdAt": "2026-12-26T00:00:00Z",
+    "producer": {
+      "kind": "human"
+    },
+    "projectId": "project_numbers",
+    "revision": 1,
+    "schemaVersion": 3,
+    "scope": "project",
+    "sourceReferences": [],
+    "status": "approved",
+    "upstreamArtifacts": []
+  },
+  "canonicalContent": "{\"accessibility\":[\"Do not communicate symbol identity by color alone.\"],\"camera\":[\"Équation — طاقة\",\"Unicode \\\\u00e9 remains literal text\"],\"captions\":[\"Use one concise lower-third caption per formula.\"],\"composition\":{\"cleanupPolicy\":\"transform\",\"density\":\"balanced\",\"layerOrder\":[\"background\",\"guide\",\"supporting\",\"focal\",\"annotation\"],\"layouts\":[\"central-demonstration\",\"diagram-panel\"],\"maxDominantObjects\":2,\"maxSimultaneousTextBlocks\":2,\"rules\":[\"Keep one teaching relationship dominant per beat.\"]},\"layout\":{\"rules\":[\"Keep content inside the safe frame.\"],\"safeMarginPercent\":15},\"motionGrammar\":{\"continuityPolicy\":\"preserve-transform\",\"holdSeconds\":1.8,\"rateFunction\":\"smooth\",\"recipes\":[\"guided-reveal\",\"parameter-morph\",\"cause-effect-transform\",\"reading-hold\"],\"revealSeconds\":0.7,\"rules\":[\"Motion must expose an approved relationship.\"],\"transitionSeconds\":1.2},\"pacing\":[\"Hold each completed formula for at least one second.\"],\"palette\":{\"accents\":[\"#D97757\",\"#6A9BCC\",\"#788C5D\"],\"background\":\"#0C0C0B\",\"text\":\"#FAF9F5\",\"tokens\":[{\"color\":\"#FAF9F5\",\"id\":\"text\",\"label\":\"Text\"},{\"color\":\"#D97757\",\"id\":\"primary\",\"label\":\"Primary\"},{\"color\":\"#6A9BCC\",\"id\":\"secondary\",\"label\":\"Secondary\"},{\"color\":\"#788C5D\",\"id\":\"accent\",\"label\":\"Accent\"},{\"color\":\"#767676\",\"id\":\"guide\",\"label\":\"Guide\"}]},\"shapeLanguage\":{\"arrowStrokeWidth\":3,\"cornerRadius\":0.16,\"dotRadius\":0.09,\"focalFillOpacity\":0.9,\"guideStrokeWidth\":1,\"maxArrowTipRatio\":0.16,\"primaryStrokeWidth\":3,\"rules\":[\"Guides remain subordinate to focal geometry.\"],\"secondaryStrokeWidth\":2,\"supportingFillOpacity\":0.35},\"tokenVersion\":1,\"tokens\":{\"assets\":[],\"colors\":{\"accent\":\"#788C5D\",\"background\":\"#0C0C0B\",\"guide\":\"#767676\",\"primary\":\"#D97757\",\"secondary\":\"#6A9BCC\",\"text\":\"#FAF9F5\"},\"layouts\":{\"central-demonstration\":{\"xMax\":0.85,\"xMin\":0.15,\"yMax\":0.85,\"yMin\":0.15},\"diagram\":{\"xMax\":0.8,\"xMin\":0.2,\"yMax\":0.65,\"yMin\":0.15},\"diagram-panel\":{\"xMax\":0.85,\"xMin\":0.15,\"yMax\":0.85,\"yMin\":0.15}},\"safeMargins\":{\"bottom\":0.00001,\"left\":1e-7,\"right\":0.12,\"top\":-0.0},\"typography\":{\"annotation\":{\"colorToken\":\"accent\",\"fontFamily\":\"Inter\",\"fontSize\":22,\"lineSpacing\":1.15,\"maxWidthPercent\":36,\"weight\":\"medium\"},\"body\":{\"colorToken\":\"text\",\"fontFamily\":\"Inter\",\"fontSize\":32,\"lineSpacing\":1.25,\"maxWidthPercent\":72,\"weight\":\"normal\"},\"caption\":{\"colorToken\":\"text\",\"fontFamily\":\"Inter\",\"fontSize\":26,\"lineSpacing\":1.2,\"maxWidthPercent\":74,\"weight\":\"medium\"},\"display\":{\"colorToken\":\"text\",\"fontFamily\":\"Inter\",\"fontSize\":72,\"lineSpacing\":1.1,\"maxWidthPercent\":88,\"weight\":\"bold\"},\"headline\":{\"colorToken\":\"text\",\"fontFamily\":\"Inter\",\"fontSize\":64,\"lineSpacing\":1.15,\"maxWidthPercent\":86,\"weight\":\"semibold\"},\"mathPrimary\":{\"colorToken\":\"text\",\"fontFamily\":\"LaTeX\",\"fontSize\":56,\"lineSpacing\":1.1,\"maxWidthPercent\":82,\"weight\":\"medium\"},\"mathSecondary\":{\"colorToken\":\"text\",\"fontFamily\":\"LaTeX\",\"fontSize\":40,\"lineSpacing\":1.1,\"maxWidthPercent\":72,\"weight\":\"normal\"},\"objectLabel\":{\"colorToken\":\"text\",\"fontFamily\":\"Inter\",\"fontSize\":24,\"lineSpacing\":1.1,\"maxWidthPercent\":32,\"weight\":\"semibold\"}}},\"typography\":{\"bodySize\":32,\"fontFamily\":\"Inter\",\"headlineSize\":64,\"mathRenderer\":\"latex\",\"mathSize\":56,\"roles\":[{\"colorToken\":\"text\",\"fontFamily\":\"Inter\",\"fontSize\":72,\"id\":\"display\",\"lineSpacing\":1.1,\"maxWidthPercent\":88,\"weight\":\"bold\"},{\"colorToken\":\"text\",\"fontFamily\":\"Inter\",\"fontSize\":64,\"id\":\"headline\",\"lineSpacing\":1.15,\"maxWidthPercent\":86,\"weight\":\"semibold\"},{\"colorToken\":\"text\",\"fontFamily\":\"Inter\",\"fontSize\":32,\"id\":\"body\",\"lineSpacing\":1.25,\"maxWidthPercent\":72,\"weight\":\"normal\"},{\"colorToken\":\"text\",\"fontFamily\":\"Inter\",\"fontSize\":26,\"id\":\"caption\",\"lineSpacing\":1.2,\"maxWidthPercent\":74,\"weight\":\"medium\"},{\"colorToken\":\"accent\",\"fontFamily\":\"Inter\",\"fontSize\":22,\"id\":\"annotation\",\"lineSpacing\":1.15,\"maxWidthPercent\":36,\"weight\":\"medium\"},{\"colorToken\":\"text\",\"fontFamily\":\"Inter\",\"fontSize\":24,\"id\":\"objectLabel\",\"lineSpacing\":1.1,\"maxWidthPercent\":32,\"weight\":\"semibold\"},{\"colorToken\":\"text\",\"fontFamily\":\"LaTeX\",\"fontSize\":56,\"id\":\"mathPrimary\",\"lineSpacing\":1.1,\"maxWidthPercent\":82,\"weight\":\"medium\"},{\"colorToken\":\"text\",\"fontFamily\":\"LaTeX\",\"fontSize\":40,\"id\":\"mathSecondary\",\"lineSpacing\":1.1,\"maxWidthPercent\":72,\"weight\":\"normal\"}]}}",
+  "numberCasesCanonical": "[1e-7,0.00001,1e+16,0.1,0.15,0.65,1.0,-0.0]",
+  "verifier": "style-source-numbers-1"
+}

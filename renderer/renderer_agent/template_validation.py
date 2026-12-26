@@ -7,6 +7,7 @@ from typing import Any
 from renderer_agent.rendering.validation import ValidationIssue, validate_scene_code
 from renderer_agent.scene_analysis import detect_scene_classes
 from renderer_agent.static_gate import TEMPLATE_IMPORT_ALLOWLIST
+from renderer_agent.planning.style_bindings import binding_import_allowed
 
 # The same FR-086 allowlist the static gate applies, kept in step with it rather
 # than duplicated by hand: this module is the AST safety check every composed
@@ -25,6 +26,8 @@ def validate_template_scene(code: Any, class_name: Any) -> dict[str, Any]:
         tree = ast.parse(code)
         for node in ast.walk(tree):
             if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                continue
+            if binding_import_allowed(node):
                 continue
             modules = [alias.name for alias in node.names] if isinstance(node, ast.Import) else [node.module or ""]
             for module in modules:

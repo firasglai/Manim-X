@@ -133,8 +133,8 @@ pub fn verify_asset(root: &Path, content: &Value) -> Result<(), String> {
     }
     let path = root.join(relative);
     ensure_within(root, &path)?;
-    let bytes = fs::read(&path).map_err(|_| {
-        "The project preset background is missing from this project folder.".to_owned()
+    let bytes = style_bindings::read_bounded(&path, 32 * 1024 * 1024).map_err(|error| {
+        format!("The project preset background is missing or cannot be verified: {error}")
     })?;
     if sha256(&bytes) != preset["backgroundHash"] {
         return Err("The project preset background is missing or changed.".into());
@@ -209,12 +209,17 @@ impl ProjectManager {
             return Err("Apply a style change from the approved current Project plan.".into());
         }
         let previous = self.document()?.clone();
-        self.apply_selected_preset(&mut task)?;
-        if let Err(error) = self.persist() {
+        let result = self.apply_selected_preset(&mut task).and_then(|applied| {
+            if applied {
+                Ok(())
+            } else {
+                self.persist()
+            }
+        });
+        if let Err(error) = result {
             self.project = Some(previous);
             return Err(error);
         }
-        write_scene_task(self.root()?, &task)?;
         Ok(json!({"task":task,"snapshot":self.snapshot()?}))
     }
 
@@ -260,21 +265,23 @@ impl ProjectManager {
         })))
     }
 
-    pub(super) fn apply_selected_preset(&mut self, task: &mut Value) -> Result<(), String> {
+    pub(super) fn apply_selected_preset(&mut self, task: &mut Value) -> Result<bool, String> {
         if let Some(artifact) = self.selected_preset_artifact(task)? {
             let reference = artifact_ref(&artifact)?;
-            write_immutable_json(
-                &project_style_revision_path(self.root()?, &reference),
-                &artifact,
-            )?;
-            write_json_atomic(
-                &self.root()?.join("planning/project-style/current.json"),
-                &artifact,
-            )?;
-            self.document_mut()?.active_style_charter = Some(reference.clone());
+            let previous_task = task.clone();
             task["appliedPresetStyleRef"] = serde_json::to_value(reference).map_err(io_error)?;
             task["presetSelectionApplied"] = json!(true);
+            write_scene_task(self.root()?, task)?;
+            let reference = artifact_ref(&artifact)?;
+            if let Err(error) = self.commit_project_style(&artifact, reference) {
+                *task = previous_task;
+                if let Err(restore) = write_scene_task(self.root()?, task) {
+                    return Err(format!("{error}; preset task rollback failed: {restore}"));
+                }
+                return Err(error);
+            }
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 }

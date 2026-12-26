@@ -33,7 +33,7 @@ Rendering dispatches on the engine the host selected, not on whatever is importa
 
 Before a render is queued, before the cache is consulted, and for every scene of an export, the static gate (RE-12) runs in the agent: the RE-07 AST checks, then the pinned `ty` checker against the selected engine's own shipped types. Nothing is imported or executed. The result is a v2 `scene-code-findings` document whose `stages` record whether each stage completed, was skipped or degraded; an incomplete stage never reads as a clean pass. On ManimGX an unknown constructor keyword is a warning and the render proceeds (Decision 0037), while unknown names, attributes and classes block. The ManimCE fallback types constructors with `**kwargs`, so it cannot detect unknown keywords statically and reports that stage as degraded. Layout diagnostics (RE-13) are specified but not yet implemented.
 
-Preview cache identity includes saved code, selected class, render mode/preset, width, height and frame rate, the engine id and version, project asset metadata and, for ManimGX, the frozen encoder settings. Entries written by different engines or versions never match, an unverified engine is a miss rather than a shared placeholder, and a recorded hash whose media is empty is not a hit. Exact hits reuse the installed project preview; code, settings or asset changes make the prior preview visibly outdated.
+Preview cache identity includes saved code, selected class, render mode/preset, width, height and frame rate, the engine id and version, effective project asset metadata and, for ManimGX, the frozen encoder settings. H1 also includes the verified frozen style-binding identity (generator/format/mapping versions and asset hashes), or an explicit unbound identity for manual/legacy scenes. Bound scenes retain their frozen asset inputs when another preset is activated; unrelated retained preset packages do not replace them. Entries written by different engines or versions never match, an unverified engine is a miss rather than a shared placeholder, and a recorded hash whose media is empty is not a hit. Exact hits reuse the installed project preview; effective code, settings or asset changes make the prior preview visibly outdated.
 
 Offline planning validation uses the eight Draft 2020-12 schemas plus cross-artifact checks for exact upstream revisions, source/citation integrity, status and stage ordering. Edits create immutable revisions, propagate staleness and revoke affected gates. Approval commands validate the full applicable chain before freezing exact revisions.
 
@@ -84,6 +84,21 @@ Decision [0045](decisions/0045-engine-api-evidence-is-application-prepared-techn
 ## Project style and phased-scene boundary
 
 The active project style is an immutable version-3 planning artifact stored under `planning/project-style/`. The first scene task may bootstrap it; reuse tasks receive only its exact ID, revision, hash and validated content. Accepted AI scenes record that reference. Theme edits create new revisions and expose mismatches without rewriting source. Current styles add structured typography roles, shape language, composition and motion grammar while older content remains readable. Scene-spec v3 binds numbered phases, normalized areas, visual roles, motion/lifecycle actions and bounded resource declarations to the same approved style and project engine.
+
+H1's engine-neutral binding integration is implemented; see the
+[binding contract](style-bindings.md) and implementation ledger for completion evidence.
+New token content is versioned separately from the immutable artifact envelope. Legacy
+content maps in memory. The application generates data-only Manim constants and CSS
+from the exact frozen charter, with generator/format/mapping versions and content-hashed
+assets participating in binding identity. The existing cache inputs remain required;
+explicitly unbound manual scenes do not inherit an invented active-style binding.
+
+The internal `verifyStyleBinding` request carries a host-owned project root, scene ID,
+frozen style reference and engine kind. Its closed result contains a manifest, UTF-8
+binding data and canonical manifest identity. Rust validates schemas, lineage and hashes;
+Python independently checks frozen inputs before cache reuse and stages only approved
+resources in job directories. Neither the verification method nor a binding executes
+scene code or starts a model child. React receives no new filesystem or shell authority.
 
 Export mismatch acknowledgment carries only the active style hash and computed scene IDs. Rust recomputes both before submitting the existing isolated export request.
 

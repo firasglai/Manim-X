@@ -234,5 +234,114 @@
   "accessibility": [
     "Preserve the reference palette but also convey comparisons with symbols, position and wording.",
     "Do not shrink text to resolve overlap; simplify the current beat."
-  ]
+  ],
+  "tokenVersion": 1,
+  "tokens": {
+    "colors": {
+      "background": "#F7F7F7",
+      "text": "#080808",
+      "primary": "#3714F6",
+      "guide": "#B9B9B9",
+      "orange": "#F06104",
+      "red": "#ED2220",
+      "blue": "#428AF9",
+      "green": "#0BA43C",
+      "cyan": "#2AD0FA",
+      "yellow": "#FCFF42",
+      "pink": "#EE2069"
+    },
+    "typography": {
+      "display": {
+        "fontFamily": "Times New Roman",
+        "fontSize": 54,
+        "weight": "bold",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 88
+      },
+      "headline": {
+        "fontFamily": "Times New Roman",
+        "fontSize": 54,
+        "weight": "bold",
+        "colorToken": "primary",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 88
+      },
+      "body": {
+        "fontFamily": "Times New Roman",
+        "fontSize": 42,
+        "weight": "normal",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 88
+      },
+      "caption": {
+        "fontFamily": "Times New Roman",
+        "fontSize": 28,
+        "weight": "normal",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 72
+      },
+      "annotation": {
+        "fontFamily": "Times New Roman",
+        "fontSize": 34,
+        "weight": "bold",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 72
+      },
+      "objectLabel": {
+        "fontFamily": "Times New Roman",
+        "fontSize": 54,
+        "weight": "bold",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 72
+      },
+      "mathPrimary": {
+        "fontFamily": "Times New Roman",
+        "fontSize": 70,
+        "weight": "normal",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 72
+      },
+      "mathSecondary": {
+        "fontFamily": "Times New Roman",
+        "fontSize": 48,
+        "weight": "normal",
+        "colorToken": "text",
+        "lineSpacing": 1.05,
+        "maxWidthPercent": 72
+      }
+    },
+    "safeMargins": {
+      "left": 0.05,
+      "right": 0.05,
+      "bottom": 0.05,
+      "top": 0.05
+    },
+    "layouts": {
+      "central-demonstration": {
+        "xMin": 0.05,
+        "xMax": 0.95,
+        "yMin": 0.05,
+        "yMax": 0.95
+      },
+      "split-comparison": {
+        "xMin": 0.05,
+        "xMax": 0.95,
+        "yMin": 0.05,
+        "yMax": 0.95
+      },
+      "diagram-panel": {
+        "xMin": 0.05,
+        "xMax": 0.95,
+        "yMin": 0.05,
+        "yMax": 0.95
+      }
+    },
+    "assets": []
+  }
 }

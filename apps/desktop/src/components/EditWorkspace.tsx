@@ -59,6 +59,7 @@ const timestampLabel = (timestampMs:number) => `${Math.floor(timestampMs/60000).
 const maxPinnedFrames = 2;
 
 interface Props {
+  themeOutdated?: boolean;
   projectVisualPreset?: VisualPreset | null;
   onSelectProjectPreset?: (taskId:string,presetId:string)=>Promise<void>;
   onApplyProjectPreset?: (taskId:string)=>Promise<void>;
@@ -264,6 +265,9 @@ export function EditWorkspace(props: Props) {
     </div>
     <div className="conversation-body evs-portal" data-evs-theme="dark">
       {!projectPlanMode && inheritedPreset && <p className="inherited-project-preset">Project style: <strong>{inheritedPreset.id === "fractions-dark" ? "Dark grid" : "Light graph paper"}</strong> · inherited from Project plan</p>}
+      {!projectPlanMode && targetSceneId && props.themeOutdated && <StatusCard tone="warn" icon={<CircleAlert size={14}/>} title="Theme outdated" actions={
+        <Button size="sm" variant="outline" disabled={Boolean(props.runningTaskId) || props.renderActive || Boolean(task && !taskTerminal)} onClick={() => void run(() => props.onStart({operation:"modify",targetSceneId,updateProjectStyle:true,prompt:"Update this scene to the current project style while preserving its educational content and timing. Present a reviewed proposal.",videoCategory,outputLanguage,model,compositionModel:props.defaultCompositionModel ?? model,reasoningEffort,planMode:false}))}>Update this scene to project style</Button>
+      }><p>This scene keeps its accepted style and media until you approve a replacement.</p></StatusCard>}
       {isProjectPlanTask && task && <ProjectPresetPicker
         selected={selectedPreset} applied={task.presetSelectionApplied !== false && Boolean(props.projectVisualPreset)}
         approvedPlan={task.status === "completed"} disabled={Boolean(props.runningTaskId) || !["waitingInterview","waitingEducationalApproval","completed","failed","cancelled"].includes(task.status)}

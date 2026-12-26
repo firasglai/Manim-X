@@ -31,6 +31,7 @@ import { usePlaybackStore } from "./state/playbackStore";
 import { useRenderStore } from "./state/renderStore";
 import { useStudioStore } from "./state/studioStore";
 import { resolveSceneConversation } from "./sceneConversation";
+import { confirmStyleExport } from "./styleExportConfirmation";
 import { onlyPrimaryModifier } from "./lib/platform";
 import type { ProjectSnapshot, ProjectStyleState } from "./types/project";
 import { normalizeSettings } from "./settings/modelCatalog";
@@ -465,10 +466,7 @@ export default function App() {
       setProject(snapshot);
       studio.syncSceneRecords(snapshot.project.scenes);
       useExportStore.getState().reset();
-      const mismatchIds = projectStyle?.mismatchedSceneIds ?? [];
-      const acknowledgement = mismatchIds.length && projectStyle?.activeRef
-        ? (await confirm({ title: "Export older theme?", message: "Some AI-generated scenes use an older project theme: " + mismatchIds.join(", ") + ". Export anyway?", confirmLabel: "Export anyway" }) ? {activeStyleHash:projectStyle.activeRef.contentHash,sceneIds:mismatchIds} : null)
-        : undefined;
+      const acknowledgement = await confirmStyleExport(getProjectStyle, confirm, snapshot.project.scenes);
       if (acknowledgement === null) return;
       await exportProject(acknowledgement);
       setNotice(`Final export started at ${snapshot.project.renderSettings.width}x${snapshot.project.renderSettings.height} and ${snapshot.project.renderSettings.fps} FPS.`);
@@ -992,6 +990,7 @@ export default function App() {
             key={activeTaskId ?? (projectPlanOpen ? `project-plan-${newChatKey}` : sceneSessionId ? `scene-${sceneSessionId}-${newChatKey}` : `new-${newChatKey}`)}
             projectPlanMode={projectPlanOpen}
             projectVisualPreset={projectStyle?.active?.content.visualPreset ?? null}
+            themeOutdated={Boolean(activeSceneConversation.sceneId && projectStyle?.mismatchedSceneIds.includes(activeSceneConversation.sceneId))}
             onSelectProjectPreset={async (taskId,presetId)=>{
               const updated = await selectProjectPlanPreset(taskId,presetId);
               setSceneTasks(tasks=>tasks.map(task=>task.taskId===taskId ? updated : task));

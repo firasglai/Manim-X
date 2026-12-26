@@ -212,10 +212,10 @@ fn pinned_requirements(spec: &EngineSpec) -> Vec<String> {
 /// separate entry in the package set and a separate row in the stepper.
 const CHECKER: (&str, &str) = ("ty", "0.0.89");
 
-/// ManimCE's transitive tree was never measured the way ManimGX's was, so only
-/// the engine distribution itself is pinned. Claiming an exact lock for the rest
-/// would be a fiction.
-const MANIM_CE_PINS: &[(&str, &str)] = &[("manim", "0.22.0")];
+/// Pillow 13 removed the array-mode coercion used by ManimCE 0.22.0's
+/// ImageMobject. Keep the version verified with both preset backgrounds;
+/// the rest of the CE transitive tree is not locked.
+const MANIM_CE_PINS: &[(&str, &str)] = &[("manim", "0.22.0"), ("pillow", "12.0.0")];
 
 /// Every distribution one engine's verification asks about: its pinned set,
 /// plus the separately installed checker where the engine carries one. The
@@ -3341,7 +3341,7 @@ mod tests {
         parse_probe(
             r#"{"version":"3.13.15","executable":"py","architecture":"AMD64","pointerBits":64,
             "modules":{"bm25s":true,"jsonschema":true,"yaml":true,"manim":true},
-            "distributions":{"manim":"0.22.0"},"ffmpeg":"/rt/ffmpeg","checker":null}"#,
+            "distributions":{"manim":"0.22.0","pillow":"12.0.0"},"ffmpeg":"/rt/ffmpeg","checker":null}"#,
             &MANIM_CE,
         )
         .unwrap()
@@ -3611,8 +3611,16 @@ mod tests {
         }
         assert!(requirements.contains(&"numpy==2.5.4".to_owned()));
         assert!(requirements.contains(&"typer==0.27.3".to_owned()));
-        // ManimCE pins only its engine, which its package set already names.
-        assert!(pinned_requirements(&MANIM_CE).is_empty());
+        assert_eq!(pinned_requirements(&MANIM_CE), ["pillow==12.0.0"]);
+    }
+
+    #[test]
+    fn manim_ce_rejects_pillow_13_before_rendering() {
+        let mut probe = ce_probe();
+        probe
+            .distributions
+            .insert("pillow".into(), Some("13.0.0".into()));
+        assert!(!verify(&probe, &MANIM_CE).ok());
     }
 
     #[test]

@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import keyword
 from dataclasses import dataclass
+from renderer_agent.planning.style_bindings import binding_import_allowed
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,9 @@ def validate_scene_code(code: str, class_name: str) -> list[ValidationIssue]:
                 )
 
         if isinstance(node, (ast.Import, ast.ImportFrom)):
+            binding_modules = [alias.name for alias in node.names] if isinstance(node, ast.Import) or node.module is None else [node.module]
+            if any(name.split(".", 1)[0] == "evs_style" for name in binding_modules) and not binding_import_allowed(node):
+                issues.append(ValidationIssue("UNSAFE_CODE", "Only named EVS style constants may be imported from evs_style.", node.lineno))
             names = [alias.name for alias in node.names] if isinstance(node, ast.Import) else [node.module or ""]
             for name in names:
                 root = name.split(".", 1)[0]

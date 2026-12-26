@@ -9,8 +9,14 @@
         "artifactType": { "const": "style-charter" },
         "content": {
           "type": "object",
-          "required": ["typography", "palette", "layout", "camera", "pacing", "captions", "accessibility"],
+          "anyOf": [
+            {"required": ["typography", "palette", "layout", "camera", "pacing", "captions", "accessibility"]},
+            {"required": ["tokenVersion", "tokens", "camera", "pacing", "captions", "accessibility"]}
+          ],
+          "dependentRequired": {"tokenVersion": ["tokens"], "tokens": ["tokenVersion"]},
           "properties": {
+            "tokenVersion": {"type":"integer", "const":1},
+            "tokens": {"$ref":"style-tokens.schema.json"},
             "visualPreset": {
               "type":"object",
               "required":["id","name","version","manifestHash","backgroundPath","backgroundHash","renderRecipe","generationRules"],

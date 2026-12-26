@@ -17,6 +17,7 @@ from renderer_agent.planning.claude_code import check_claude_code
 from renderer_agent.planning.api_retrieval import PREPARATION_DEADLINE_SECONDS, ApiRetrievalFailure, prepare_api_retrieval
 from renderer_agent.planning.latex_retrieval import LatexRetrievalFailure, prepare_latex_retrieval
 from renderer_agent.model_health import probe_model_health
+from renderer_agent.planning.style_bindings import verify_style_binding
 
 
 class JsonlWriter:
@@ -131,6 +132,11 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                     writer.emit(completed(request_id, validate_artifact_chain(params.get("artifacts") if isinstance(params, dict) else None)))
                 elif method == "validatePlanningRun":
                     writer.emit(completed(request_id, validate_run(params.get("run") if isinstance(params, dict) else None)))
+                elif method == "verifyStyleBinding":
+                    try:
+                        writer.emit(completed(request_id, verify_style_binding(params)))
+                    except (ValueError, OSError, KeyError, TypeError, RecursionError, OverflowError) as exc:
+                        writer.emit(failed(request_id, AgentError("STYLE_BINDING_INVALID", str(exc)[:2048])))
                 elif method == "checkCodex":
                     writer.emit(completed(request_id, check_codex()))
                 elif method == "checkClaudeCode":

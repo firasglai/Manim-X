@@ -26,7 +26,8 @@ from renderer_agent.exporting import (
 from renderer_agent.protocol import AgentError, completed, event, failed
 from renderer_agent.engine_selection import EngineSelectionError
 from renderer_agent.rendering import RenderController, RenderMode, RenderRequest, compute_render_hash
-from renderer_agent.rendering.engine import build_render_environment, strip_windows_extended_prefix
+from renderer_agent.rendering.engine import build_render_environment, strip_windows_extended_prefix, build_render_evidence
+from renderer_agent.rendering.style_inputs import prepare_style, StyleBindingFailure
 from renderer_agent.static_gate import GateResult, gate_summary, run_gate, warm as warm_static_gate
 from renderer_agent.tools import ffmpeg_executable, ffprobe_executable
 from renderer_agent.sequence import (
@@ -270,6 +271,10 @@ class RenderJobManager:
                     ))
                     message["result"] = {"jobId": job.job_id, "sceneId": job.scene_id}
                     self._emit(message)
+            except StyleBindingFailure as exc:
+                message = failed(job.request_id, AgentError("MISSING_ASSET", "Frozen style binding could not be verified.", str(exc), evidence=build_render_evidence("MISSING_ASSET", str(exc), phase="style-binding")))
+                message["result"] = {"jobId": job.job_id, "sceneId": job.scene_id}
+                self._emit(message)
             except Exception as exc:
                 message = failed(job.request_id, AgentError("AGENT_ERROR", "Render job failed.", str(exc)))
                 message["result"] = {"jobId": job.job_id, "sceneId": job.scene_id}
@@ -426,6 +431,8 @@ class RenderJobManager:
             self._emit(export_failed(job, AgentError("CANCELLED", "Export was cancelled.")))
         except ExportFailure as exc:
             self._emit(export_failed(job, AgentError(exc.category, exc.message, exc.details)))
+        except StyleBindingFailure as exc:
+            self._emit(export_failed(job, AgentError("MISSING_ASSET", "Frozen style binding could not be verified.", str(exc), evidence=build_render_evidence("MISSING_ASSET", str(exc), phase="style-binding"))))
         except Exception as exc:
             self._emit(export_failed(
                 job,
@@ -789,6 +796,9 @@ def static_validation(job: QueuedRender) -> GateResult | None:
 
 
 def cached_render(job: QueuedRender, request: RenderRequest) -> dict[str, Any] | None:
+    # Verify even on a cache miss, and before consulting retained media. Only generated
+    # data and approved assets are staged; no project module is imported here.
+    prepare_style(job.code_path, request.output_root / (request.job_id + "-style-inputs"))
     destination = job.project_path / "renders" / ("previews" if job.mode is RenderMode.PREVIEW else "final") / f"{job.scene_id}.mp4"
     project_file = job.project_path / "project.json"
     if not destination.is_file() or not project_file.is_file():
@@ -803,6 +813,8 @@ def cached_render(job: QueuedRender, request: RenderRequest) -> dict[str, Any] |
         # category the host understands; raising here would take down the worker
         # thread instead.
         return None
+    except StyleBindingFailure:
+        raise
     except (OSError, ValueError, KeyError, StopIteration, TypeError):
         return None
     hash_field = "lastRenderHash" if job.mode is RenderMode.PREVIEW else "finalRenderHash"

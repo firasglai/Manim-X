@@ -321,7 +321,26 @@ impl AgentManager {
         )?)
     }
 
+    fn verify_frozen_style_bindings(&mut self, params: &Value) -> Result<(), String> {
+        use crate::project_manager::style_bindings;
+        let started = std::time::Instant::now();
+        for request in style_bindings::verification_requests(params)? {
+            let remaining = Duration::from_secs(60)
+                .checked_sub(started.elapsed())
+                .filter(|remaining| !remaining.is_zero())
+                .ok_or("Frozen style verification exceeded its 60-second submission budget.")?;
+            let result = completed_result(self.request(
+                "verifyStyleBinding",
+                request.clone(),
+                remaining.min(Duration::from_secs(15)),
+            )?)?;
+            style_bindings::verify_result(&request, &result)?;
+        }
+        Ok(())
+    }
+
     pub fn render_scene(&mut self, params: Value) -> Result<Value, String> {
+        self.verify_frozen_style_bindings(&params)?;
         let response = self.request("renderScene", params, Duration::from_secs(10))?;
         if response.get("event").and_then(Value::as_str) == Some("queued") {
             response
@@ -333,7 +352,13 @@ impl AgentManager {
         }
     }
 
-    pub fn export_project(&mut self, params: Value) -> Result<Value, String> {
+    pub fn export_project(
+        &mut self,
+        params: Value,
+        revalidate: impl FnOnce() -> Result<(), String>,
+    ) -> Result<Value, String> {
+        self.verify_frozen_style_bindings(&params)?;
+        revalidate()?;
         let response = self.request("exportProject", params, Duration::from_secs(10))?;
         if response.get("event").and_then(Value::as_str) == Some("queued") {
             response
@@ -346,6 +371,7 @@ impl AgentManager {
     }
 
     pub fn render_sequence_preview(&mut self, params: Value) -> Result<Value, String> {
+        self.verify_frozen_style_bindings(&params)?;
         let response = self.request("renderSequencePreview", params, Duration::from_secs(10))?;
         if response.get("event").and_then(Value::as_str) == Some("queued") {
             response

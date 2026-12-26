@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import errno
+import ast
 import hashlib
 import json
 import os
@@ -22,6 +23,10 @@ from renderer_agent.engine_selection import (
 )
 from renderer_agent.rendering.models import RenderError, RenderRequest, RenderResult
 from renderer_agent.rendering.validation import ValidationIssue, validate_scene_code
+from renderer_agent.rendering.style_inputs import prepare_style, StyleBindingFailure
+from renderer_agent.planning.style_bindings import StyleBinding, canonical, digest, resolve_tokens
+
+_UNRESOLVED_BINDING = object()
 
 SAFE_JOB_ID = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -108,8 +113,8 @@ class RenderController:
                 raise OSError(f"Scene path is not a file: {source}")
             code = source.read_text(encoding="utf-8")
             shutil.copy2(source, scene_copy)
-            from .preset_assets import stage_preset_background
-            stage_preset_background(source, job_root)
+            binding = prepare_style(source, job_root)
+            render_hash = _render_hash(code, request, engine, binding=binding)
         except (OSError, UnicodeError, ValueError, KeyError, TypeError) as exc:
             details = str(exc)
             return _failure(
@@ -119,9 +124,9 @@ class RenderController:
                 stderr_path,
                 RenderError(
                     "MISSING_ASSET",
-                    "The scene source could not be read.",
+                    "The scene source or frozen style binding could not be verified.",
                     details,
-                    build_render_evidence("MISSING_ASSET", details, phase="source-load"),
+                    build_render_evidence("MISSING_ASSET", details, phase="style-binding" if isinstance(exc, StyleBindingFailure) else "source-load"),
                 ),
             )
 
@@ -278,7 +283,7 @@ class RenderController:
             mode=request.mode.value,
             duration_ms=_elapsed_ms(started_at),
             video_path=str(output_path.resolve()),
-            render_hash=_render_hash(code, request, engine),
+            render_hash=render_hash,
             stdout_path=str(stdout_path.resolve()),
             stderr_path=str(stderr_path.resolve()),
         )
@@ -765,7 +770,7 @@ def _cleanup_temporary_media(media_dir: Path) -> None:
         shutil.rmtree(media_dir, ignore_errors=True)
 
 
-def _render_hash(code: str, request: RenderRequest, engine: Engine | None = None) -> str:
+def _render_hash(code: str, request: RenderRequest, engine: Engine | None = None, *, binding: StyleBinding | None | object = _UNRESOLVED_BINDING) -> str:
     """The cache identity: everything that can change the bytes of the output.
 
     **Engine identity is part of it, not just a version string.** ManimGX 0.1.1 and
@@ -783,6 +788,9 @@ def _render_hash(code: str, request: RenderRequest, engine: Engine | None = None
     rendered.
     """
     engine = engine or require_engine()
+    if binding is _UNRESOLVED_BINDING:
+        binding = prepare_style(request.scene_path)
+    assert binding is None or isinstance(binding, StyleBinding)
     preset = request.preset
     payload = {
         "code": code,
@@ -793,7 +801,8 @@ def _render_hash(code: str, request: RenderRequest, engine: Engine | None = None
         "frameRate": preset.frame_rate,
         "engineId": engine.identifier,
         "engineVersion": engine.version,
-        "assets": _asset_metadata(request.scene_path),
+        "assets": _asset_metadata(request.scene_path, binding, code),
+        "styleBinding": binding.identity if binding else "unbound-v1",
     }
     if engine.identifier == "manimgx":
         # Only where they are actually passed: adding them unconditionally would change
@@ -810,13 +819,69 @@ def compute_render_hash(
     return _render_hash(code, request, engine)
 
 
-def _asset_metadata(scene_path: Path) -> list[dict[str, object]]:
+def _asset_metadata(scene_path: Path, binding: StyleBinding | None = None, code: str = "") -> list[dict[str, object]]:
     project_root = scene_path.parent.parent
     assets = project_root / "assets"
     if not assets.is_dir():
         return []
     values: list[dict[str, object]] = []
+    frozen_assets = set(binding.assets) if binding else set()
+    style_assets: set[str] = set()
+    if binding:
+        # Font/background files can be shared with retained style revisions outside
+        # preset package folders. Classify only verified application-owned approvals;
+        # malformed unrelated revisions neither supply inputs nor block this scene.
+        revisions = project_root / "planning/project-style/revisions"
+        for revision in revisions.glob("*/*.json"):
+            try:
+                if not revision.resolve().is_relative_to(project_root.resolve()):
+                    continue
+                style = json.loads(revision.read_text(encoding="utf-8-sig"))
+                if (style.get("artifactType") == "style-charter" and style.get("status") == "approved"
+                        and digest(canonical(style["content"])) == style.get("contentHash")):
+                    style_assets.update(asset["path"] for asset in resolve_tokens(style["content"])["assets"])
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+    try:
+        tree = ast.parse(code)
+        asset_literals = [node.value for node in ast.walk(tree)
+                          if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.startswith("assets")]
+        asset_names = {alias.asname or alias.name for node in ast.walk(tree)
+                       if isinstance(node, ast.ImportFrom) and node.module == "evs_style"
+                       for alias in node.names if alias.name == "ASSETS"}
+        assigned = {target.id: node.value for node in ast.walk(tree) if isinstance(node, ast.Assign)
+                    for target in node.targets if isinstance(target, ast.Name)}
+
+        def known_path(node: ast.AST, seen: frozenset[str] = frozenset()) -> bool:
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                return True
+            if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id in asset_names:
+                return True
+            if isinstance(node, ast.Name) and node.id in assigned and node.id not in seen:
+                return known_path(assigned[node.id], seen | {node.id})
+            return False
+
+        # Hand edits can use computed paths. If a resource consumer's input cannot
+        # be tied to a literal or frozen ASSETS lookup, retain the original broad
+        # metadata inputs rather than guessing which package it might read.
+        consumers = {"ImageMobject", "SVGMobject", "register_font", "open", "load", "read_text", "read_bytes"}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                name = node.func.id if isinstance(node.func, ast.Name) else node.func.attr if isinstance(node.func, ast.Attribute) else ""
+                if name in consumers and (not node.args or not known_path(node.args[0])):
+                    asset_literals.append("assets")
+            if isinstance(node, ast.Assign) and any(isinstance(target, ast.Attribute) and target.attr == "background_image" for target in node.targets) and not known_path(node.value):
+                asset_literals.append("assets")
+    except SyntaxError:
+        asset_literals = ["assets"]  # Static rejection remains authoritative; never narrow uncertain inputs.
     for path in sorted(item for item in assets.rglob("*") if item.is_file()):
+        relative = path.relative_to(project_root).as_posix()
+        # Preset packages are installed content-addressed and retained across style
+        # activation. Only the frozen package (or an explicit source reference) is
+        # effective input for this bound scene. Keep all ordinary project asset inputs.
+        if (binding and (relative.startswith("assets/images/presets/") or relative in style_assets) and relative not in frozen_assets
+                and not any(relative.startswith(literal) for literal in asset_literals)):
+            continue
         stat = path.stat()
         values.append({"path": path.relative_to(project_root).as_posix(), "size": stat.st_size, "modifiedNs": stat.st_mtime_ns})
     return values

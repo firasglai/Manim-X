@@ -10,8 +10,8 @@ context: |
   facts at the repository root:
     - OPENSPEC_MANIMGX.md - the ManimGX migration (C1, A0-A3, B0-B6, J1-J2).
     - OPENSPEC_HTML.md - the HTML scene engine and interactive exercises
-      (H0-H8; Decisions 0061-0067). H1-H8 are specified, not implemented;
-      H0 evidence is still required before runtime-dependent implementation.
+      (H0-H8; Decisions 0061-0067). H1 is implemented; H2-H8 remain specified, not implemented.
+      Windows H0 is measured and owner-approved; H2 retains platform acceptance gates.
   Read the relevant section of the programme's file plus docs/prd.md before
   drafting any artifact.
 

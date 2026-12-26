@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
@@ -72,7 +73,9 @@ def test_composer_inherits_exact_project_preset_on_followups_and_repairs():
     for attempt in (0, 1):
         request = params(repair_attempt=attempt)
         request["workflowMode"] = "code-follow-up"
-        request["currentArtifacts"][5].update({"artifactType":"style-charter", "content":{"visualPreset":preset}})
+        content = json.loads((Path(__file__).resolve().parents[2] / 'presets/matter-light/style-charter.content.json').read_text('utf-8'))
+        content['visualPreset'] = preset
+        request["currentArtifacts"][5].update({"artifactType":"style-charter", "content":content})
         payload = json.loads(build_scene_code_prompt(request))
         assert payload["projectVisualPreset"] == preset
         assert any("relative to the render working directory" in rule for rule in payload["rules"])
@@ -90,7 +93,7 @@ def test_composer_prompt_requires_exact_approved_context_and_bounded_inputs() ->
     request = params()
     request.update({"videoCategory": "Math", "outputLanguage": "French"})
     payload = json.loads(build_scene_code_prompt(request))
-    assert payload["promptTemplateVersion"] == "phase7-v20-complete-scene"
+    assert payload["promptTemplateVersion"] == "phase7-v22-neutral-style"
     assert payload["sceneId"] == "scene_1"
     assert payload["durationSeconds"] == 30
     assert payload["videoCategory"] == "Math"
@@ -337,7 +340,7 @@ def test_grounded_prompt_supplies_exactly_the_frozen_slices_and_no_ce_engine_rul
     use_gx(monkeypatch)
     request, evidence = grounded_params(tmp_path)
     payload = json.loads(build_scene_code_prompt(request))
-    assert payload["promptTemplateVersion"] == GX_PROMPT_VERSION == "phase7-v21-gx-required-api"
+    assert payload["promptTemplateVersion"] == GX_PROMPT_VERSION == "phase7-v23-gx-neutral-style"
     assert "ManimGX 0.1.1" in payload["task"] and "0.22.0" not in payload["task"]
     assert payload["engine"] == {"engineId": "manimgx", "engineVersion": "0.1.1"}
     chunks = payload["apiContext"]["chunks"]
