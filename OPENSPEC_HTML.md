@@ -1,6 +1,6 @@
 # HTML engine and interactive exercises — OpenSpec working plan
 
-Status: **H1 is verified; H2 is archived with task 1.2 left open;
+Status: **H1 and H2 are verified and archived.
 H3 HTML composition is implemented in the working tree and not yet archived;
 H4–H8 remain specified.**
 H1 `add-engine-neutral-project-style` establishes shared tokens, frozen bindings,
@@ -9,9 +9,11 @@ in `docs/implementation-ledger.md`. Each subsequent change tracks its own
 implementation tasks. `add-cursor-cli-agent-engine` remains on hold.
 H0 ran on Windows on 2026-12-22 ([evidence](evals/spikes/papermorph-engine/README.md)):
 gates 1–6 pass, gates 7–8 are measured, and the Papermorph engine is recommended without the
-HyperFrames fallback. The owner approved that runtime on 2026-12-22. Windows
-ManimGX timings are recorded, with different durations from the earlier HTML
-runs. Native macOS measurements remain open in H2 task 1.2 by owner instruction.
+HyperFrames fallback. The owner approved that runtime on 2026-12-22. The
+[duration-matched Windows benchmark](evals/spikes/papermorph-engine/evidence/h2-matched-windows-2026-12-26.md)
+compares both scenes with ManimGX at preview and final settings. The
+[native Intel macOS evidence](evals/spikes/papermorph-engine/evidence/h2-native-macos-2026-12-26.md)
+completes task 1.2.
 
 This file is the agreed shape of the work and the order to run it in. It is not a PRD and not a
 decision record. Canonical rules stay in [`docs/prd.md`](docs/prd.md); progress and evidence stay
@@ -86,8 +88,8 @@ Source: `github.com/DozenTwelve/Papermorph`, `main`, read 2026-12-21.
 
 Gates 1–6 pass on Windows and gates 7–8 are measured. The owner approved Papermorph
 `engine/` at `d4b436b8` with the pinned Chromium headless shell; Edge was rejected for MP4.
-The table records the spike's gate criteria, not pending Windows work. macOS containment
-and the ManimGX comparison remain H2 task 1.2.
+The table records the spike's gate criteria. H2 task 1.2 records the Intel macOS
+containment, determinism and exercise checks and the Windows ManimGX comparison.
 
 | # | Gate | Why it matters |
 |---|---|---|
@@ -229,7 +231,7 @@ model. Generated voices are a later, separate study.
 
 Completed on Windows on 2026-12-22 against §2.2: gates 1–6 pass, gates 7–8 are measured,
 and the owner approved Papermorph without the HyperFrames fallback. Evidence is in
-`evals/spikes/papermorph-engine/`. See H2 task 1.2 for the remaining measurements
+`evals/spikes/papermorph-engine/`. See H2 task 1.2 for the follow-up measurements
 and the ledger for the Windows application and queue acceptance evidence.
 
 ### H1 — One project style for every engine
@@ -433,8 +435,8 @@ Answered by the owner, 2026-12-21:
 ## 11. Specification review map
 
 Each proposal lists its complete capability delta set; the links below open the main new
-behavior contract, design and future implementation checklist. Windows H0 evidence is recorded;
-macOS containment and the ManimGX comparison remain H2 task 1.2.
+behavior contract, design and implementation checklist. See H2 task 1.2
+for the Intel macOS H0 follow-up and the Windows ManimGX comparison.
 
 | Step | Main behavior contract | Design | Tasks |
 |---|---|---|---|

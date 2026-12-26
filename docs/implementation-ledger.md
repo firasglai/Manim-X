@@ -2867,3 +2867,29 @@ H2 task 1.2 remains open. macOS readiness is not claimed.
 - Task 5.2 was not run. No live HTML generation, review, preview, follow-up or cancellation used a model. Offline rehearsal is not live-model evidence.
 - `pnpm check` with `.venv\Scripts` on PATH: lint 0 errors (4 existing react-refresh warnings), typecheck passed, Vitest 29 files / 228 tests passed, pytest 936 passed / 12 skipped. `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test` (215 passed) succeeded in `apps/desktop/src-tauri`. `openspec validate add-html-scene-composition --strict --no-interactive` reported the change valid. `git diff --check` exited 0.
 - Native desktop smoke of a live HTML AI proposal was not performed in this increment.
+
+## 2026-12-26 - H2 task 1.2 duration-matched benchmark
+
+Scope: RE-01–08, RE-10, RE-12 and NFR-10. The measurement harness now captures
+at fixed Chromium raster density and encodes the requested size. The earlier
+852×480 preview and inconsistent decoded equation frames were reproducible with
+the previous capture settings. Both scenes now repeat with identical decoded
+frames on Windows at preview and final settings.
+
+- [Windows comparison](../evals/spikes/papermorph-engine/evidence/h2-matched-windows-2026-12-26.md):
+  FFprobe verified equal video-stream durations for both engines in all four
+  scene/preset combinations. ManimGX finished faster in all four comparisons
+  and encoded fewer frames during holds. The comparison records the timing,
+  capture and encoding settings.
+- H0 tooling regression tests passed (**66 passed, 1 opt-in browser test
+  skipped**). Strict OpenSpec validation passed **19/19**.
+
+Status: **H2 task 1.2 verified; 16 of 16 archived tasks complete.**
+
+- [Hosted Intel macOS H0 evidence](../evals/spikes/papermorph-engine/evidence/h2-native-macos-2026-12-26.md):
+  the workflow passed preview and final containment, decoded-frame determinism
+  and offline exercise checks on macOS 15.8.3. The downloaded reports passed
+  acceptance validation independently and matched the local harness hash.
+  Pinned FFmpeg and FFprobe binaries replaced the slow Homebrew setup in
+  the H0 workflow. Packaged desktop and Apple Silicon acceptance remain
+  unverified by this measurement.

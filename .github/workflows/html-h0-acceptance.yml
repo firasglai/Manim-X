@@ -27,10 +27,19 @@ jobs:
           python-version: "3.13"
       - name: Install spike tools
         run: python -m pip install playwright==1.66.1 numpy Pillow==12.0.0 pytest
-      - name: Install FFmpeg
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: brew list ffmpeg || brew install ffmpeg
+      - name: Install pinned Intel FFmpeg and FFprobe
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          python -m pip install --only-binary=:all: imageio-ffmpeg==0.6.0
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/h0-probe" @ffprobe-installer/darwin-x64@5.1.0
+          mkdir -p "$RUNNER_TEMP/h0-bin"
+          install -m 755 "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" "$RUNNER_TEMP/h0-bin/ffmpeg"
+          install -m 755 "$RUNNER_TEMP/h0-probe/node_modules/@ffprobe-installer/darwin-x64/ffprobe" "$RUNNER_TEMP/h0-bin/ffprobe"
+          export PATH="$RUNNER_TEMP/h0-bin:$PATH"
+          ffmpeg -version
+          ffprobe -version
+          printf '%s\n' "$RUNNER_TEMP/h0-bin" >> "$GITHUB_PATH"
       - name: Install pinned Chromium headless shell
         run: python -m playwright install --only-shell chromium
       - name: Check measurement tooling

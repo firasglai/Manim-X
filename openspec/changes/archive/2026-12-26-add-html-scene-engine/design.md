@@ -7,8 +7,8 @@ See proposal.md and the delta specs. The current host selects one verified Manim
 Scene kind is a new axis, not another value of the existing machine selection.
 PRD: FR-030..039, FR-127/128, RE-01..13, EX-01..08, Decision 0061.
 Integrate H1 before H2. Windows H0 gates 1–6 pass and gates 7–8 are measured; the owner
-approved Papermorph `engine/` at `d4b436b8` on 2026-12-22. macOS containment and the
-ManimGX comparison remain in task 1.2.
+approved Papermorph `engine/` at `d4b436b8` on 2026-12-22. Task 1.2 records the
+native Intel macOS H0 results and the duration-matched Windows ManimGX comparison.
 
 ## Goals / Non-Goals
 

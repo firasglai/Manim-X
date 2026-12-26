@@ -4,7 +4,7 @@
 
 AI models write HTML, SVG and JavaScript more reliably than Manim code, and a browser can report where every element is. The owner wants explanatory videos made with either Manim or HTML in the same project, chosen by the teacher. This change makes an HTML scene render to MP4 through the same queue, cache and export as a Manim scene.
 
-Programme step **H2** of `OPENSPEC_HTML.md`, implementing [Decision 0061](../../../docs/decisions/0061-html-scene-engine.md). Windows H0 gates 1–6 pass and gates 7–8 are measured; the owner approved Papermorph `engine/` at `d4b436b8` on 2026-12-22. H1's integrated binding/cache contract remains a prerequisite; macOS containment and the ManimGX comparison remain task 1.2. Unblocks H3, H4, H5 and H7. Also absorbs the initial engine picker deferred as J2 in `OPENSPEC_MANIMGX.md`.
+Programme step **H2** of `OPENSPEC_HTML.md`, implementing [Decision 0061](../../../docs/decisions/0061-html-scene-engine.md). Windows H0 gates 1–6 pass and gates 7–8 are measured; the owner approved Papermorph `engine/` at `d4b436b8` on 2026-12-22. H1's integrated binding/cache contract remains a prerequisite; Task 1.2 covers native Intel macOS H0 checks and the Windows ManimGX comparison. Unblocks H3, H4, H5 and H7. Also absorbs the initial engine picker deferred as J2 in `OPENSPEC_MANIMGX.md`.
 
 ## What Changes
 

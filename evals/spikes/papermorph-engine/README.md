@@ -4,8 +4,9 @@ Throwaway measurement of the vendored-runtime candidate for programme H (`OPENSP
 2026-12-22 on one Windows machine. This is evidence, not product code: nothing here is imported by the app.
 
 **Outcome: gates 1–6 pass on Windows and gates 7–8 are measured, so the Papermorph engine is kept as the HTML runtime and
-the HyperFrames fallback is not needed.** The owner approved that runtime on 2026-12-22 (Decision 0061). macOS
-containment and a ManimGX speed comparison are not measured; they are H2 task 1.2.
+the HyperFrames fallback is not needed.** The owner approved that runtime on 2026-12-22 (Decision 0061).
+H2 task 1.2 later measured [Intel macOS](evidence/h2-native-macos-2026-12-26.md)
+and [duration-matched Windows ManimGX timings](evidence/h2-matched-windows-2026-12-26.md).
 
 ## What ran
 
@@ -49,13 +50,15 @@ An opt-in Windows smoke uses a locally installed browser (`EVS_H0_LIVE_TESTS=1`,
 The process query starts from the launched browser's CDP-reported PID and includes only its
 process tree (CIM on Windows, `/bin/ps` on macOS). Failed queries, missing command lines and
 unsupported platforms fail instead of appearing clean. This records launch flags, not independent
-proof of OS sandbox enforcement. The macOS query has mocked regression coverage only; it still
-needs a native run. The retained 2026-12-22 gate reports are historical measurements.
+proof of OS sandbox enforcement. The macOS query has mocked regression coverage and
+passed the native H2 task 1.2 run. The retained 2026-12-22 gate reports are historical measurements.
 
-For the GX comparison, use `benchmark_gx.py --manimgx <pinned-cli> --out <new-directory>`
-with FFprobe on `PATH`. It copies the two corpus scenes, swaps only their import, renders both
-presets twice, and records wall times and verified stream metadata. Keep it separate from the
-December 22 ManimCE results.
+For the duration-matched GX comparison, run the two Chromium presets above on the same
+machine, then use `benchmark_gx.py --manimgx <pinned-cli> --html-reports <report-directory> --out <new-directory>`
+with FFprobe on `PATH`. It ports the two corpus imports to ManimGX and calibrates the
+closing hold in each scratch scene to match the HTML video duration to the nearest nominal
+frame. It times two renders per preset after calibration. The report includes both video
+stream durations and frame counts, since ManimGX may encode fewer frames during holds.
 
 ## Gates
 
@@ -86,8 +89,8 @@ offline context, a DNS sinkhole (`--host-resolver-rules=MAP * ~NOTFOUND`), a dea
 only `file:` URLs under the approved root plus `data:`/`blob:`. Result of `ch09`'s attempts: HTTPS fetch, loopback fetch,
 fetch and `<img>` of a real file outside the root, remote `<img>` and WebSocket were all blocked; `sendBeacon` returned
 "queued" but its request was refused by the filter (listed as blocked). `localStorage` is writable on a `file:` render
-page; the profile is discarded with the browser. Only Windows was measured; macOS and OS-level enforcement beyond
-Chromium's own sandbox (AppContainer, firewall) are not established here.
+page; the profile is discarded with the browser. The later Intel macOS run measured the
+same browser controls. OS-level enforcement beyond Chromium's sandbox remains unverified.
 
 ### 4 — determinism and its residue
 
@@ -136,7 +139,7 @@ longer because each beat ends with the engine's 0.6 s hold after its `dur`.
 
 ## Not established
 
-macOS (and Linux) containment and timings; a ManimGX comparison; behavior of real AI-written scenes; WebView2 itself
+Linux containment and timings; behavior of real AI-written scenes; WebView2 itself
 as the exercise host (only Edge through Playwright); fonts beyond the engine defaults and MathJax.
 
 ## Native macOS follow-up tooling (H2 task 1.2)
@@ -148,7 +151,8 @@ reports and videos. `test_acceptance.py` checks this tooling with synthetic cont
 it does not establish native macOS behavior.
 
 The manual `html-h0-acceptance.yml` workflow uses the existing Intel macOS target.
-It has not been pushed or dispatched. On 2026-12-26 the owner requested leaving
-macOS unverified while local H2 work continues. Task 1.2 remains unchecked.
-Windows GX timings are in `evidence/gx-benchmark-windows-2026-12-26.md`;
-historical H0 results above are unchanged.
+The [successful native run](https://github.com/firasglai/Manim-X/actions/runs/52005675333)
+used pinned encoder and probe binaries to avoid Homebrew setup delays.
+See the [duration-matched Windows comparison](evidence/h2-matched-windows-2026-12-26.md)
+for the task 1.2 benchmark and the [earlier Windows GX timings](evidence/gx-benchmark-windows-2026-12-26.md)
+for the original corpus durations.
