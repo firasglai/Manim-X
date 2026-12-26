@@ -30,7 +30,21 @@ jobs:
       - name: Install FFmpeg
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: brew list ffmpeg || brew install ffmpeg
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        shell: bash
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            # Match release CI's fix for framework Python links on hosted Intel runners.
+            for link in /usr/local/bin/*; do
+              if [[ -L "$link" && "$(readlink "$link")" == *Library/Frameworks/Python.framework/* ]]; then
+                unlink "$link"
+              fi
+            done
+            brew install --overwrite ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
       - name: Install pinned Chromium headless shell
         run: python -m playwright install --only-shell chromium
       - name: Check measurement tooling
