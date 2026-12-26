@@ -129,9 +129,9 @@ async def render(box, book, chapter, fps, height, out_mp4, capture='cdp-png', jo
     Worker j shoots frames j, j + jobs, ...; like Papermorph's exporter it evaluates every frame time since its last
     shot, because a tween takes its start value when first reached.
     """
-    scale = height / STAGE_H
-    # Playwright screenshots honour the device scale factor; CDP captures take the output scale in their clip instead.
-    ctx = await box.context(scale if capture == 'pw-png' else 1.0)
+    # Match the production worker's fixed raster density. Rescaling each CDP
+    # screenshot can produce differing MathJax edge pixels between renders.
+    ctx = await box.context(height / STAGE_H)
     errors = []
     url = (book / chapter / 'index.html').resolve().as_uri()
     t0 = time.perf_counter()
@@ -162,7 +162,7 @@ async def render(box, book, chapter, fps, height, out_mp4, capture='cdp-png', jo
         w['last'] = f
         if capture == 'pw-png':
             return await w['page'].screenshot(clip=clip, type='png')
-        params = {'format': 'png' if capture == 'cdp-png' else 'jpeg', 'optimizeForSpeed': True, 'clip': {**clip, 'scale': scale}}
+        params = {'format': 'png' if capture == 'cdp-png' else 'jpeg', 'optimizeForSpeed': True, 'clip': {**clip, 'scale': 1}}
         if capture == 'cdp-jpeg':
             params['quality'] = 92
         return base64.b64decode((await w['cdp'].send('Page.captureScreenshot', params))['data'])
