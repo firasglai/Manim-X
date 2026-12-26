@@ -2,6 +2,7 @@ import { AlertTriangle, Check, CircleDashed, Download, FileText, Loader2, Minus,
 import { ENGINE_LABELS } from "../types/agent";
 import { isMacPlatform } from "../lib/platform";
 import type { PythonRuntimeStatus, RuntimeComponent, RuntimeComponentState, RuntimeSetupEvent, RuntimeSetupStage } from "../types/agent";
+import { HtmlRuntimeStatus, type HtmlRuntimeStatusProps } from "./HtmlRuntimeStatus";
 
 interface RuntimeSetupGateProps {
   /** Null when the status call itself failed — the wizard still has to say so. */
@@ -16,6 +17,7 @@ interface RuntimeSetupGateProps {
   onCancel: () => void;
   onRecheck: () => void;
   onOpenLog: () => void;
+  htmlRuntime?: HtmlRuntimeStatusProps;
 }
 
 /**
@@ -149,7 +151,7 @@ function DeviceOutcome({ status, onInstallFallback }: { status: PythonRuntimeSta
   return null;
 }
 
-export function RuntimeSetupGate({ status, progress, error, checking, onInstall, onInstallFallback, onRepair, onCancel, onRecheck, onOpenLog }: RuntimeSetupGateProps) {
+export function RuntimeSetupGate({ status, progress, error, checking, onInstall, onInstallFallback, onRepair, onCancel, onRecheck, onOpenLog, htmlRuntime }: RuntimeSetupGateProps) {
   if (!status) return <UnknownState error={error} checking={checking} onRecheck={onRecheck}/>;
 
   const running = status.installing || Boolean(progress && !["completed", "failed", "cancelled"].includes(progress.stage));
@@ -212,6 +214,7 @@ export function RuntimeSetupGate({ status, progress, error, checking, onInstall,
           These are a first-run snapshot only. Once the renderer is running, the studio&apos;s own dependency screen is the authority on them.
         </p>
       </details>}
+      <HtmlRuntimeStatus {...htmlRuntime} status={status.html} setupDisabled={!status.ready || running || checking || htmlRuntime?.setupDisabled}/>
 
       {error && <p className="runtime-gate-error" role="alert">
         <AlertTriangle size={15}/> {error}

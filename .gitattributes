@@ -8,6 +8,9 @@ charters/** -text
 resources/engine-api/** -text
 renderer/tests/fixtures/engine_api/** -text
 
+# H2's pinned Papermorph/MathJax bytes are verified before every HTML job.
+renderer/html_runtime/** -text
+
 # Shell scripts run under bash on macOS and CI runners; a CRLF checkout breaks
 # them (`set -o pipefail\r`), so they are always checked out with LF.
 *.sh text eol=lf

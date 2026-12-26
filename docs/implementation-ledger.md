@@ -2657,3 +2657,162 @@ H2-H8 and native HTML/macOS/ManimGX/client-device acceptance remain outside this
   and RE-11. Strict spec/change validation and diff-whitespace checks passed.
 - No live model generation, native full-app visual run, browser containment, HTML
   runtime/device or ManimGX/macOS render acceptance is claimed. Those remain separate.
+
+## 2026-12-26 - H2 HTML scene engine prerequisite audit
+
+Status: **Task 1.1 verified; task 1.2 open.** Scope: FR-030..039/127/128,
+RE-01..13, EX-01..08 and Decision 0061. No application behavior changed.
+
+- Audited the tracked [Windows H0 reports](../evals/spikes/papermorph-engine/README.md)
+  and owner approval: gates 1–6 passed on Windows; gates 7–8 were measured,
+  with ManimCE only for gate 8. Resolved the approved Papermorph revision to
+  `d4b436b81f733fcae8f7adf9214fd1df7b20b771`; the reports retain Playwright
+  1.66.1 and Chromium 161.0.8219.4 (headless shell build 1260).
+- Confirmed H1 in `origin/master` at `f6dab7c` and its archived change and
+  synchronized style-binding spec.
+- Task 1.2 partial: [Windows ManimGX 0.1.1 timings](../evals/spikes/papermorph-engine/evidence/gx-benchmark-windows-2026-12-26.md)
+  cover two renders per scene and mode, eight H.264 MP4s total, verified by
+  FFprobe for dimensions and nominal frame rate. The HTML comparison uses
+  separate historical runs with different scene durations.
+- Added macOS process-tree evidence collection to the H0 harness; unsupported or
+  unreadable process queries cannot report a clean result. Tooling regression
+  checks: **34 passed, 1 opt-in live browser test skipped** with Playwright 1.66.1.
+  Native macOS containment, determinism and exercise checks still need a runner.
+
+
+## 2026-12-26 - H2 contracts and isolated worker implementation
+
+Status: **In progress; not ready to archive.** Tasks 2.1/2.2 complete; browser/worker
+integration remains in progress. Scope: FR-030..039/127/128, RE-01..13 and unchanged
+EX-01..08; Decision 0061. The owner explicitly asked to leave macOS measurements
+unverified and continue local implementation; task 1.2 remains open.
+
+- Added versioned legacy/Manim/HTML scene, project, request, readiness and findings
+  branches and the HTML timing/resource manifest. Added positive fixtures and
+  negative controls for source/class separation, immutable request mismatch, stale
+  manifest source, parser/runtime identity, traversal, timing and optional readiness.
+  See [contract documentation](html-scene-contracts.md). Host command enforcement
+  and frontend controls remain separate pending tasks, not supplied by schemas.
+- Vendored exact Git blob bytes of the approved Papermorph revision with MIT and
+  MathJax Apache licenses. Runtime integrity is anchored to a canonical manifest
+  hash; Git preserves the bytes on every platform. Added exact optional parser/browser
+  pins and Tauri resource inclusion. No upstream skills or site media are bundled.
+- Implemented a parser-only HTML/CSS/JS policy module and an isolated worker with
+  default-deny synthetic-origin resource serving, CSP, fresh browser context,
+  sandbox flag verification, unavailable storage, controlled clock and MP4 encoding.
+  These modules are not yet wired into the app render queue or host setup.
+- Worker-level Windows measurement: pinned Chromium 161.0.8219.4/build 1260,
+  Playwright 1.66.1; native probe denied HTTPS, loopback and local-file fetches,
+  denied localStorage and found no Tauri bridge. This is browser/resource-policy
+  evidence, not proof of unrestricted OS filesystem confinement.
+- A hand-authored worker control rendered 39 frames, 854x480/15 FPS, declared
+  duration 2.6 s. Local artifacts: `.cache/h2-worker-probe/worker-result.json` and
+  `.cache/h2-worker-render/scene.mp4`. Repeated decoded frames, final FPS modes,
+  app queue/cache/cancellation and mixed-engine export remain unverified.
+- Verification before browser/worker integration: `pnpm check` passed lint
+  (4 existing warnings), TypeScript, **219 frontend tests**, and **863 Python tests
+  with 4 skips**. Focused contract/legacy controls: **139 passed**. Policy/runtime
+  controls: **45 passed** after JavaScript scope checks. Acceptance-tool controls:
+  **32 passed**. These are tooling tests, not native macOS results. Later integration
+  edits require their own checks; no Rust acceptance is claimed here.
+
+## 2026-12-26 - H2 Python FIFO, cache and mixed export
+
+Status: **In progress; not ready to archive.** Tasks 3.1, 3.2 and 3.4 are
+verified at the agent boundary. Scope: FR-030..039/127/128, RE-01..13,
+unchanged EX-01..08, and Decision 0061. Native macOS task 1.2 remains open
+by owner instruction.
+
+- HTML preview and export verify the saved scene kind, canonical source and
+  timing manifest, then run mandatory parsing before queue admission, cache
+  reuse or browser execution. Manim retains its own gate and runtime selection.
+  The HTML cache compares verified renderer, capture settings, frozen binding
+  (or explicit unbound identity) and approved resource hashes.
+- The worker serves only staged resources, including verified frozen CSS and
+  style assets. The controller checks decoded frame count and format against the
+  timing manifest before installing media. Policy rejection, missing/empty/partial
+  output and timeout controls preserved the previous preview. A Windows process
+  tree control cancelled a stand-in HTML worker and confirmed its real subprocess
+  descendant was gone. See [the agent contracts](html-scene-contracts.md) for
+  deadlines and error stages.
+- Native Windows Chromium 161.0.8219.4/build 1260 produced matching decoded
+  frames across two silent 854×480/15 FPS previews (39 frames, 2.6 s). A
+  subsequent cache hit returned the existing file; a mismatched declared action
+  duration failed without replacing it.
+- A stronger MathJax fixture prompted a worker change: the worker now loads
+  declared fonts and awaits MathJax startup before booting the first beat.
+  The formula rendered, but one repeated pair differed in decoded pixels.
+  Three subsequent pairs passed individually. Comparing all six outputs
+  together found two different pre-encode PNG stream hashes and two different
+  decoded frame sets. The variation begins during capture, before FFmpeg.
+  MathJax determinism remains open; task 3.3 is not checked off.
+- The native Python export control assembled a ManimCE 0.22.0 clip and an HTML
+  clip in scene order at 1280×720/24 FPS. FFprobe confirmed a ~3.6 s H.264
+  picture with a crossfade and the original 4 s AAC soundtrack. This used a
+  short project path to avoid a ManimCE temporary concat-path limit in the
+  first run. This is agent export evidence, not desktop command acceptance.
+- `pnpm check` passed lint (4 existing warnings), TypeScript, 219 frontend
+  tests and 922 Python tests (4 skipped) before the final native controls.
+  The expanded offline suite passed 162 tests with 2 native opt-ins skipped.
+  `cargo fmt --check`, strict all-feature/all-target Clippy and 206 Rust tests
+  passed. Strict OpenSpec validation and the whitespace check passed. A built
+  renderer wheel included all 18 pinned runtime assets, verified against the
+  vendored manifest. Dev installs include the parser pins; browser provisioning
+  is still optional.
+- Still open: complete worker font/math acceptance, native 30/60 FPS and live Chromium
+  cancellation, Rust host and app UI integration, and the final documentation
+  and desktop acceptance. No macOS or native desktop readiness is claimed.
+
+## 2026-12-26 - H2 desktop integration and Windows acceptance
+
+Status: **15 of 16 tasks verified.** Only prerequisite measurement task 1.2
+remains open.
+
+Scope: FR-030–039/127/128, RE-01–13, with EX-01–08 unchanged. H1's frozen
+style and cache identity remain in use. H0's Windows runtime approval and
+task 1.2's remaining macOS evidence are recorded above; the owner deferred
+native macOS checks. H2 is not ready to archive.
+
+- Rust now resolves the immutable scene kind and canonical source from the
+  saved scene ID. The project default only affects future scenes. Rust tests
+  cover non-mutating legacy reads, failed writes, same-kind duplication,
+  canonical HTML paths, source-bound manifest replacement and existing
+  planning commands. HTML composition and repair remain outside H2.
+- The desktop can install optional pinned Chromium components through a
+  parameterless command. Setup is serialized with Manim provisioning, and
+  missing HTML components, missing FFprobe or a failed isolation result leave
+  Manim readiness independent. The host checks agent identity agreement and
+  exposes path-free status and diagnostics. UI regression tests cover mixed
+  scene creation, future-only defaults, read-only saved kind, HTML code saves
+  and Manim preview when Chromium is missing.
+- Kept raster density fixed before loading the capture page and applied
+  frozen CSS before Papermorph resolves its palette. On Windows, the pinned
+  Chromium 161.0.8219.4/build 1260 and Playwright 1.66.1 passed seven native
+  queue controls: six uncached MathJax previews agreed in both PNG capture
+  hash and decoded frame content (39 frames at 854×480/15 FPS), and both
+  independent cohorts had the same capture SHA-256
+  `8e4c36742487f5711bae3daf89d4798ca11c132eaa25b7e852d80bcbcc740330`; verified
+  frozen font and palette rendered; final 30/60 FPS had exact frame counts;
+  mixed 24 FPS ManimCE/HTML export preserved the crossfade and AAC soundtrack;
+  live timeout and cancellation stopped Chromium descendants and preserved
+  the last preview. An overlapping provision run invalidated isolation proof
+  during an earlier test; both exclusive browser-root runs passed.
+- A separate real Windows JSONL run prepared the desktop starter's
+  source-bound manifest and rendered its 1.6-second preview through the
+  persistent agent and isolated worker.
+- [Decision 0061](decisions/0061-html-scene-engine.md), the architecture and
+  the [setup/contract notes](html-scene-contracts.md) document what the
+  measured browser content boundary does and does not guarantee. LikeC4 1.53.0
+  validated all five files with no errors.
+- Windows Rust verification: formatting, strict all-target/all-feature
+  Clippy, and **213 tests** passed. The test binary had imported
+  `TaskDialogIndirect` without a Common Controls v6 manifest; the MSVC linker
+  now embeds that dependency in both app and test binaries.
+- Final `pnpm check` with the repository venv on `PATH` passed lint (four
+  existing warnings), TypeScript, **225 frontend tests**, and **928 Python
+  tests with 12 skips**. The eight opt-in HTML native scenarios passed in
+  the dedicated Windows runs above. Strict OpenSpec validation and
+  `git diff --check` passed.
+- Native queue evidence does not exercise a packaged installer, a full
+  WebView2 desktop render/export interaction, macOS, or additional Windows
+  devices. No H3 or later feature is claimed.

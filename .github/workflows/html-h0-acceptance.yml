@@ -1,0 +1,46 @@
+name: Native HTML H0 measurements
+
+# Explicit evidence run, separate from product CI and GPU-dependent ManimGX acceptance.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  html-h0-macos:
+    runs-on: macos-15-intel
+    timeout-minutes: 50
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/h0-browsers
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out owner-approved Papermorph source
+        uses: actions/checkout@v4
+        with:
+          repository: DozenTwelve/Papermorph
+          ref: d4b436b81f733fcae8f7adf9214fd1df7b20b771
+          path: .cache/h0-papermorph
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install spike tools
+        run: python -m pip install playwright==1.66.1 numpy Pillow==12.0.0 pytest
+      - name: Install FFmpeg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew list ffmpeg || brew install ffmpeg
+      - name: Install pinned Chromium headless shell
+        run: python -m playwright install --only-shell chromium
+      - name: Check measurement tooling
+        run: python -m pytest evals/spikes/papermorph-engine/test_h0_tools.py evals/spikes/papermorph-engine/test_acceptance.py -q
+      - name: Measure native containment, repeated frames and exercise behavior
+        run: python evals/spikes/papermorph-engine/run_acceptance.py --runtime-source .cache/h0-papermorph --out .artifacts/html-h0-macos
+      - name: Preserve reports, provenance and videos, including failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: html-h0-macos-${{ github.run_id }}
+          path: .artifacts/html-h0-macos/
+          if-no-files-found: warn

@@ -88,13 +88,31 @@ pub struct EducationPackageRef {
     pub task_id: String,
     pub artifacts: Vec<ArtifactRef>,
 }
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SceneEngineKind {
+    #[default]
+    Manim,
+    Html,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SceneRecord {
     pub id: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema_version: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_kind: Option<SceneEngineKind>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub class_name: String,
     pub code_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_point: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest_path: Option<String>,
     pub order: usize,
     pub duration_seconds: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -122,6 +140,20 @@ pub struct SceneRecord {
     pub updated_at: String,
 }
 
+impl SceneRecord {
+    pub(crate) fn kind(&self) -> SceneEngineKind {
+        self.engine_kind.unwrap_or_default()
+    }
+
+    fn require_manim_task(&self) -> Result<(), String> {
+        if self.kind() == SceneEngineKind::Manim {
+            Ok(())
+        } else {
+            Err("This scene is HTML and its engine cannot change. Edit its HTML source; AI composition for HTML is not available yet.".into())
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectDocument {
@@ -131,6 +163,8 @@ pub struct ProjectDocument {
     pub created_at: String,
     pub updated_at: String,
     pub engine: Engine,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_scene_engine: Option<SceneEngineKind>,
     pub render_settings: RenderSettings,
     /// Deprecated tombstone. Every project any shipped build created carries
     /// this key, so it stays accepted on read; the value is free-form, never
@@ -267,7 +301,14 @@ pub struct StyleExportAcknowledgement {
 pub struct ExportSceneRequest {
     pub scene_id: String,
     pub code_path: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub class_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub schema_version: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine_kind: Option<SceneEngineKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry_point: Option<String>,
     pub slot_start_seconds: f64,
     pub slot_duration_seconds: f64,
     pub clip_duration_seconds: Option<f64>,
@@ -466,12 +507,13 @@ impl ProjectManager {
         let scene = new_scene(&root, "Opening Scene", 0)?;
         let initial_scene_id = scene.id.clone();
         let document = ProjectDocument {
-            schema_version: 1,
+            schema_version: 2,
             id: project_id.clone(),
             title: title.trim().to_owned(),
             created_at: now.clone(),
             updated_at: now,
             engine: self.engine_for_new_project(),
+            default_scene_engine: Some(SceneEngineKind::Manim),
             render_settings: RenderSettings {
                 aspect_ratio: "16:9".into(),
                 width: 1920,
@@ -505,7 +547,7 @@ impl ProjectManager {
                 .map_err(io_error)?;
         validate_project(&root, &value)?;
         for scene in &mut value.scenes {
-            let code = fs::read_to_string(safe_join(&root, &scene.code_path)?).map_err(io_error)?;
+            let code = fs::read_to_string(scene_source_path(&root, scene)?).map_err(io_error)?;
             let current = sha256(code.as_bytes());
             if current != scene.current_code_hash {
                 scene.current_code_hash = current;
@@ -540,24 +582,73 @@ impl ProjectManager {
         self.persist()?;
         self.snapshot()
     }
-    pub fn create_scene(&mut self, title: &str) -> Result<ProjectSnapshot, String> {
-        let root = self.root()?.to_owned();
-        let order = self.document()?.scenes.len();
-        let scene = new_scene(
-            &root,
-            if title.trim().is_empty() {
-                "Untitled Scene"
-            } else {
-                title.trim()
-            },
-            order,
-        )?;
-        initialize_scene_spec(&root, &self.document()?.id, &scene.id)?;
-        let doc = self.document_mut()?;
-        doc.scene_order.push(scene.id.clone());
-        doc.scenes.push(scene);
-        self.persist()?;
+    pub fn set_default_scene_engine(
+        &mut self,
+        engine: SceneEngineKind,
+    ) -> Result<ProjectSnapshot, String> {
+        let mut next = self.document()?.clone();
+        next.schema_version = 2;
+        next.default_scene_engine = Some(engine);
+        self.commit_scene_document(next)?;
         self.snapshot()
+    }
+
+    pub fn create_scene(&mut self, title: &str) -> Result<ProjectSnapshot, String> {
+        let kind = self.document()?.default_scene_engine.unwrap_or_default();
+        self.create_scene_with_engine(title, kind)
+    }
+
+    pub fn create_scene_with_engine(
+        &mut self,
+        title: &str,
+        kind: SceneEngineKind,
+    ) -> Result<ProjectSnapshot, String> {
+        let title = title.trim();
+        let doc = self.document()?;
+        if title.is_empty()
+            || doc
+                .scenes
+                .iter()
+                .any(|scene| scene.title.eq_ignore_ascii_case(title))
+        {
+            return Err(
+                "Choose a nonempty scene title that is not already in this project.".into(),
+            );
+        }
+        let scene = create_starter_scene(self.root()?, title, doc.scenes.len(), kind)?;
+        self.register_new_scene(scene)
+    }
+
+    fn register_new_scene(&mut self, scene: SceneRecord) -> Result<ProjectSnapshot, String> {
+        let root = self.root()?.to_owned();
+        let mut next = self.document()?.clone();
+        let source = root.join(&scene.code_path);
+        let spec = artifact_path(&root, "scene-spec", Some(&scene.id))?;
+        let result = (|| {
+            initialize_scene_spec(&root, &next.id, &scene.id)?;
+            next.schema_version = 2;
+            next.default_scene_engine
+                .get_or_insert(SceneEngineKind::Manim);
+            next.scene_order.push(scene.id.clone());
+            next.scenes.push(scene);
+            self.commit_scene_document(next)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(source);
+            let _ = fs::remove_file(spec);
+        }
+        result?;
+        self.snapshot()
+    }
+
+    fn commit_scene_document(&mut self, mut next: ProjectDocument) -> Result<(), String> {
+        next.updated_at = timestamp();
+        write_json_atomic(
+            &self.root()?.join("project.json"),
+            &serde_json::to_value(&next).map_err(io_error)?,
+        )?;
+        self.project = Some(next);
+        Ok(())
     }
 
     pub fn update_scene(
@@ -566,6 +657,12 @@ impl ProjectManager {
         update: SceneUpdate,
     ) -> Result<ProjectSnapshot, String> {
         let scene = find_scene_mut(self.document_mut()?, scene_id)?;
+        if let Some(class_name) = &update.class_name {
+            scene.require_manim_task()?;
+            if !valid_identifier(class_name) {
+                return Err("Scene class name is invalid.".into());
+            }
+        }
         if let Some(title) = update.title {
             if title.trim().is_empty() {
                 return Err("Scene title cannot be empty.".into());
@@ -573,9 +670,6 @@ impl ProjectManager {
             scene.title = title;
         }
         if let Some(class_name) = update.class_name {
-            if !valid_identifier(&class_name) {
-                return Err("Scene class name is invalid.".into());
-            }
             scene.class_name = class_name;
             scene.status = "modified".into();
         }
@@ -587,21 +681,16 @@ impl ProjectManager {
     pub fn duplicate_scene(&mut self, scene_id: &str) -> Result<ProjectSnapshot, String> {
         let root = self.root()?.to_owned();
         let source = find_scene(self.document()?, scene_id)?.clone();
-        let mut duplicate = new_scene(
+        let code = self.read_scene_code(scene_id)?;
+        let duplicate = create_scene_source(
             &root,
             &format!("{} Copy", source.title),
             self.document()?.scenes.len(),
+            source.kind(),
+            &source.class_name,
+            &code,
         )?;
-        initialize_scene_spec(&root, &self.document()?.id, &duplicate.id)?;
-        let code = fs::read_to_string(root.join(&source.code_path)).map_err(io_error)?;
-        fs::write(root.join(&duplicate.code_path), &code).map_err(io_error)?;
-        duplicate.current_code_hash = sha256(code.as_bytes());
-        duplicate.class_name = source.class_name;
-        let doc = self.document_mut()?;
-        doc.scene_order.push(duplicate.id.clone());
-        doc.scenes.push(duplicate);
-        self.persist()?;
-        self.snapshot()
+        self.register_new_scene(duplicate)
     }
 
     pub fn delete_scene(&mut self, scene_id: &str) -> Result<ProjectSnapshot, String> {
@@ -795,7 +884,7 @@ impl ProjectManager {
             if let Some(reference) = &scene.style_charter_ref {
                 self.read_project_style(reference)?;
             }
-            let source = safe_join(root, &scene.code_path)?;
+            let source = scene_source_path(root, scene)?;
             let code = fs::read_to_string(&source).map_err(io_error)?;
             if sha256(code.as_bytes()) != scene.current_code_hash {
                 return Err(format!("Scene {} has unsaved source changes.", scene.title));
@@ -820,6 +909,10 @@ impl ProjectManager {
                 scene_id: scene.id.clone(),
                 code_path: scene.code_path.clone(),
                 class_name: scene.class_name.clone(),
+                schema_version: (scene.kind() == SceneEngineKind::Html).then_some(2),
+                engine_kind: (scene.kind() == SceneEngineKind::Html)
+                    .then_some(SceneEngineKind::Html),
+                entry_point: scene.entry_point.clone(),
                 slot_start_seconds: start,
                 slot_duration_seconds: duration,
                 clip_duration_seconds: clip,
@@ -838,28 +931,53 @@ impl ProjectManager {
         })
     }
 
-    pub fn validate_render_target(
-        &self,
-        scene_id: &str,
-        code_path: &str,
-        class_name: &str,
-    ) -> Result<String, String> {
+    pub fn render_target(&self, scene_id: &str) -> Result<(String, SceneRecord), String> {
         let scene = find_scene(self.document()?, scene_id)?;
         if let Some(reference) = &scene.style_charter_ref {
             self.read_project_style(reference)?;
         }
-        if scene.code_path != code_path || scene.class_name != class_name {
-            return Err("Render target must match the saved scene metadata.".into());
+        scene_source_path(self.root()?, scene)?;
+        Ok((self.active_path()?, scene.clone()))
+    }
+
+    pub fn record_html_manifest(
+        &self,
+        project_path: &str,
+        scene_id: &str,
+        manifest: &Value,
+    ) -> Result<(), String> {
+        let (active_path, scene) = self.render_target(scene_id)?;
+        if active_path != project_path
+            || scene.kind() != SceneEngineKind::Html
+            || manifest["sceneId"].as_str() != Some(scene_id)
+            || manifest["sourceHash"].as_str() != Some(scene.current_code_hash.as_str())
+        {
+            return Err(
+                "The saved HTML scene changed during render preparation. Try again.".into(),
+            );
         }
-        let source = safe_join(self.root()?, &scene.code_path)?;
-        if !source.is_file() {
-            return Err("Saved scene source is unavailable.".into());
+        let source = scene_source_path(self.root()?, &scene)?;
+        if fs::metadata(&source).map_err(io_error)?.len() > 1024 * 1024
+            || sha256(&fs::read(source).map_err(io_error)?) != scene.current_code_hash
+        {
+            return Err(
+                "The saved HTML source changed during render preparation. Save it and try again."
+                    .into(),
+            );
         }
-        self.active_path()
+        style_bindings::validate_schema("html-scene-manifest", manifest)?;
+        let relative = scene
+            .manifest_path
+            .ok_or("HTML scene manifest path is missing.")?;
+        let target = safe_join(self.root()?, &relative)?;
+        if target != self.root()?.join(relative) || target.is_symlink() {
+            return Err("Scene manifest is outside its canonical location.".into());
+        }
+        write_json_atomic(&target, manifest)
     }
     pub fn read_scene_code(&self, scene_id: &str) -> Result<String, String> {
         let scene = find_scene(self.document()?, scene_id)?;
-        fs::read_to_string(self.root()?.join(&scene.code_path)).map_err(io_error)
+        fs::read_to_string(scene_source_path(self.root()?, scene)?).map_err(io_error)
     }
 
     pub fn download_scene_preview(
@@ -949,8 +1067,7 @@ impl ProjectManager {
         code: &str,
     ) -> Result<ProjectSnapshot, String> {
         let root = self.root()?.to_owned();
-        let path = find_scene(self.document()?, scene_id)?.code_path.clone();
-        let target = safe_join(&root, &path)?;
+        let target = scene_source_path(&root, find_scene(self.document()?, scene_id)?)?;
         write_text_atomic(&target, code)?;
         let scene = find_scene_mut(self.document_mut()?, scene_id)?;
         scene.current_code_hash = sha256(code.as_bytes());
@@ -1352,6 +1469,10 @@ impl ProjectManager {
                 scene_id: scene.id.clone(),
                 code_path: scene.code_path.clone(),
                 class_name: scene.class_name.clone(),
+                schema_version: (scene.kind() == SceneEngineKind::Html).then_some(2),
+                engine_kind: (scene.kind() == SceneEngineKind::Html)
+                    .then_some(SceneEngineKind::Html),
+                entry_point: scene.entry_point.clone(),
                 slot_start_seconds: start,
                 slot_duration_seconds: duration,
                 clip_duration_seconds: scene.duration_seconds,
@@ -1623,6 +1744,7 @@ impl ProjectManager {
                 .target_scene_id
                 .ok_or("Modify mode requires one referenced scene.")?;
             let scene = find_scene(self.document()?, &scene_id)?;
+            scene.require_manim_task()?;
             (
                 scene_id,
                 scene
@@ -2804,13 +2926,9 @@ impl ProjectManager {
             scene.id = target.clone();
             scene.code_path = code_path;
             scene.duration_seconds = task["durationSeconds"].as_f64();
-            self.document_mut()?.scene_order.push(target.clone());
-            self.document_mut()?.scenes.push(scene);
-            normalize_order(self.document_mut()?);
-            initialize_scene_spec(&root, &self.document()?.id, &target)?;
-            self.persist()?;
+            self.register_new_scene(scene)?;
         } else {
-            find_scene(self.document()?, &target)?;
+            find_scene(self.document()?, &target)?.require_manim_task()?;
         }
         let bootstrap = task["styleMode"] == "bootstrap";
         if bootstrap && self.document()?.active_style_charter.is_some() {
@@ -2886,6 +3004,7 @@ impl ProjectManager {
             .as_str()
             .ok_or("Scene task target is missing.")?;
         let scene = find_scene(self.document()?, scene_id)?;
+        scene.require_manim_task()?;
         let source = self.read_scene_code(scene_id)?;
         let attempt = if render_error.is_some() {
             task["pendingRepairAttempt"]
@@ -3029,6 +3148,7 @@ impl ProjectManager {
             .as_str()
             .ok_or("Task scene ID is unavailable.")?;
         let scene = find_scene(self.document()?, scene_id)?;
+        scene.require_manim_task()?;
         let accepted_hash = task
             .pointer("/latestProposal/proposedCodeHash")
             .and_then(Value::as_str)
@@ -3067,6 +3187,17 @@ impl ProjectManager {
             return Err("Staged scene-code proposal does not belong to the completed job.".into());
         }
         let mut task = self.read_scene_task(task_id)?;
+        let target = task["targetSceneId"]
+            .as_str()
+            .ok_or("Scene task target is missing.")?;
+        find_scene(self.document()?, target)?.require_manim_task()?;
+        if proposal["sceneId"].as_str() != Some(target)
+            || proposal
+                .get("engineKind")
+                .is_some_and(|kind| kind != "manim")
+        {
+            return Err("The proposal does not match the saved Manim scene.".into());
+        }
         let proposal_id = proposal["proposalId"]
             .as_str()
             .ok_or("Proposal ID is missing.")?;
@@ -3131,6 +3262,13 @@ impl ProjectManager {
             .ok_or("Proposal scene ID is missing.")?
             .to_owned();
         let scene = find_scene(self.document()?, &scene_id)?;
+        scene.require_manim_task()?;
+        if proposal
+            .get("engineKind")
+            .is_some_and(|kind| kind != "manim")
+        {
+            return Err("The proposal's engine does not match the saved scene.".into());
+        }
         if scene.current_code_hash != proposal["baseCodeHash"].as_str().unwrap_or("") {
             return Err(
                 "The scene changed after this proposal was generated. Generate a fresh proposal."
@@ -3789,7 +3927,11 @@ impl ProjectManager {
             fs::rename(old_path, new_path).map_err(io_error)?;
             scene.id = scene_id.clone();
             scene.code_path = code_path;
-            self.document_mut()?.scenes.push(scene);
+            let doc = self.document_mut()?;
+            doc.schema_version = 2;
+            doc.default_scene_engine
+                .get_or_insert(SceneEngineKind::Manim);
+            doc.scenes.push(scene);
         }
         let unplanned: Vec<String> = self
             .document()?
@@ -4416,29 +4558,53 @@ fn valid_hex_color(value: &str) -> bool {
 }
 
 fn new_scene(root: &Path, title: &str, order: usize) -> Result<SceneRecord, String> {
-    let code = "from manim import *\n\n\nclass GenScene(Scene):\n    def construct(self):\n        self.add(Text(\"New scene\"))\n        self.wait(1)\n";
-    new_scene_from_code(root, title, order, "GenScene", code)
+    create_starter_scene(root, title, order, SceneEngineKind::Manim)
 }
 
-fn new_scene_from_code(
+const HTML_STARTER: &str = include_str!("project_manager/html_starter.html");
+
+fn create_starter_scene(
     root: &Path,
     title: &str,
     order: usize,
+    kind: SceneEngineKind,
+) -> Result<SceneRecord, String> {
+    match kind {
+        SceneEngineKind::Html => create_scene_source(root, title, order, kind, "", HTML_STARTER),
+        SceneEngineKind::Manim => {
+            let code = "from manim import *\n\n\nclass GenScene(Scene):\n    def construct(self):\n        self.add(Text(\"New scene\"))\n        self.wait(1)\n";
+            create_scene_source(root, title, order, kind, "GenScene", code)
+        }
+    }
+}
+
+fn create_scene_source(
+    root: &Path,
+    title: &str,
+    order: usize,
+    kind: SceneEngineKind,
     class_name: &str,
     code: &str,
 ) -> Result<SceneRecord, String> {
-    if !valid_identifier(class_name) {
+    if kind == SceneEngineKind::Manim && !valid_identifier(class_name) {
         return Err("Scene class is invalid.".into());
     }
     let id = format!("scene_{}", Uuid::new_v4().simple());
-    let code_path = format!("scenes/{id}.py");
-    write_text_atomic(&root.join(&code_path), code)?;
+    let is_html = kind == SceneEngineKind::Html;
+    let suffix = if is_html { "html" } else { "py" };
+    let code_path = format!("scenes/{id}.{suffix}");
+    let source = safe_join(root, &code_path)?;
+    write_text_atomic(&source, code)?;
     let now = timestamp();
     Ok(SceneRecord {
+        manifest_path: is_html.then(|| format!("scenes/{id}.manifest.json")),
         id,
         title: title.into(),
+        schema_version: Some(2),
+        engine_kind: Some(kind),
         class_name: class_name.into(),
         code_path,
+        entry_point: is_html.then(|| "BEATS".into()),
         order,
         duration_seconds: None,
         slot_start_seconds: None,
@@ -5041,6 +5207,7 @@ fn scene_owned_paths(root: &Path, scene: &SceneRecord) -> Result<Vec<PathBuf>, S
         scene.preview_path.as_deref(),
         scene.final_path.as_deref(),
         scene.thumbnail_path.as_deref(),
+        scene.manifest_path.as_deref(),
     ]
     .into_iter()
     .flatten()
@@ -5147,7 +5314,10 @@ fn min_dimension(settings: &RenderSettings) -> u32 {
 }
 
 fn validate_project(root: &Path, doc: &ProjectDocument) -> Result<(), String> {
-    if doc.schema_version != 1 {
+    if !matches!(
+        (doc.schema_version, doc.default_scene_engine),
+        (1, None) | (2, Some(_))
+    ) {
         return Err("Unsupported project schema or engine.".into());
     }
     // Either supported engine opens. A project recorded against one engine while
@@ -5161,10 +5331,10 @@ fn validate_project(root: &Path, doc: &ProjectDocument) -> Result<(), String> {
         return Err("Project scene order is inconsistent.".into());
     }
     for scene in &doc.scenes {
-        let path = safe_join(root, &scene.code_path)?;
-        if !path.is_file() {
-            return Err(format!("Scene source is missing: {}", scene.code_path));
+        if doc.schema_version == 1 && scene.schema_version.is_some() {
+            return Err("Versioned scenes require a version 2 project.".into());
         }
+        scene_source_path(root, scene)?;
         if let Some(transition) = scene.transition_out.as_deref() {
             if !ALLOWED_TRANSITIONS.contains(&transition) {
                 return Err("Unknown sequence transition type.".into());
@@ -5175,6 +5345,50 @@ fn validate_project(root: &Path, doc: &ProjectDocument) -> Result<(), String> {
         verify_soundtrack(root, soundtrack)?;
     }
     Ok(())
+}
+
+fn scene_source_path(root: &Path, scene: &SceneRecord) -> Result<PathBuf, String> {
+    if !matches!(
+        (scene.schema_version, scene.engine_kind),
+        (None, None) | (Some(2), Some(_))
+    ) || scene.id.is_empty()
+        || !scene
+            .id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    {
+        return Err("Unsupported scene schema or invalid scene ID.".into());
+    }
+    let path = safe_join(root, &scene.code_path)?;
+    match scene.kind() {
+        SceneEngineKind::Manim => {
+            if !valid_identifier(&scene.class_name)
+                || !scene.code_path.starts_with("scenes/")
+                || !scene.code_path.ends_with(".py")
+                || scene.entry_point.is_some()
+                || scene.manifest_path.is_some()
+            {
+                return Err("Manim scenes require a Python source and class.".into());
+            }
+        }
+        SceneEngineKind::Html => {
+            let expected = format!("scenes/{}.html", scene.id);
+            let manifest = format!("scenes/{}.manifest.json", scene.id);
+            if !scene.class_name.is_empty()
+                || scene.entry_point.as_deref() != Some("BEATS")
+                || scene.manifest_path.as_deref() != Some(manifest.as_str())
+                || scene.code_path != expected
+                || path != root.join(expected)
+                || path.is_symlink()
+            {
+                return Err("HTML scenes require canonical HTML source and manifest paths without a Python class.".into());
+            }
+        }
+    }
+    if !path.is_file() {
+        return Err(format!("Scene source is missing: {}", scene.code_path));
+    }
+    Ok(path)
 }
 
 fn scene_transition(scene: &SceneRecord) -> &str {
@@ -5453,6 +5667,156 @@ mod tests {
                 let _ = fs::remove_dir_all(&self.0);
             }
         }
+    }
+
+    #[test]
+    fn h2_engine_default_only_changes_future_scenes() {
+        let parent = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let original = manager
+            .create(parent.0.to_str().unwrap(), "Mixed engines")
+            .unwrap();
+        let opening = original.project.scenes[0].clone();
+        let original_code = manager.read_scene_code(&opening.id).unwrap();
+        manager
+            .set_default_scene_engine(SceneEngineKind::Html)
+            .unwrap();
+        let after = manager.create_scene("Hand-authored animation").unwrap();
+        let html = after.project.scenes[1].clone();
+        assert_eq!(html.kind(), SceneEngineKind::Html);
+        assert_eq!(after.project.scenes[0].kind(), SceneEngineKind::Manim);
+        assert_eq!(manager.read_scene_code(&opening.id).unwrap(), original_code);
+        assert_eq!(html.code_path, format!("scenes/{}.html", html.id));
+        assert_eq!(
+            html.manifest_path,
+            Some(format!("scenes/{}.manifest.json", html.id))
+        );
+        assert!(serde_json::to_value(&html)
+            .unwrap()
+            .get("className")
+            .is_none());
+        assert!(manager
+            .update_scene(
+                &html.id,
+                SceneUpdate {
+                    title: Some("Must stay unchanged".into()),
+                    class_name: Some("GenScene".into()),
+                }
+            )
+            .is_err());
+        assert_eq!(
+            find_scene(manager.document().unwrap(), &html.id)
+                .unwrap()
+                .title,
+            html.title
+        );
+
+        manager
+            .set_default_scene_engine(SceneEngineKind::Manim)
+            .unwrap();
+        let duplicate = manager.duplicate_scene(&html.id).unwrap();
+        let copied = duplicate.project.scenes.last().unwrap();
+        assert_eq!(copied.kind(), SceneEngineKind::Html);
+        assert_eq!(
+            manager.read_scene_code(&copied.id).unwrap(),
+            manager.read_scene_code(&html.id).unwrap()
+        );
+        assert_ne!(copied.manifest_path, html.manifest_path);
+        let reopened = manager.open(&duplicate.root_path).unwrap();
+        assert_eq!(
+            reopened
+                .project
+                .scenes
+                .iter()
+                .map(SceneRecord::kind)
+                .collect::<Vec<_>>(),
+            vec![
+                SceneEngineKind::Manim,
+                SceneEngineKind::Html,
+                SceneEngineKind::Html
+            ]
+        );
+    }
+
+    #[test]
+    fn h2_legacy_inference_and_create_rollback_preserve_saved_project() {
+        let parent = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        let current = manager
+            .create(parent.0.to_str().unwrap(), "Legacy engines")
+            .unwrap();
+        let path = PathBuf::from(&current.root_path);
+        let mut legacy = serde_json::to_value(&current.project).unwrap();
+        legacy["schemaVersion"] = json!(1);
+        legacy.as_object_mut().unwrap().remove("defaultSceneEngine");
+        legacy["scenes"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("engineKind");
+        legacy["scenes"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("schemaVersion");
+        write_json_atomic(&path.join("project.json"), &legacy).unwrap();
+        let before = fs::read(path.join("project.json")).unwrap();
+        let reopened = manager.open(&current.root_path).unwrap();
+        assert_eq!(reopened.project.scenes[0].kind(), SceneEngineKind::Manim);
+        assert_eq!(fs::read(path.join("project.json")).unwrap(), before);
+        assert!(manager
+            .create_scene_with_engine("Opening Scene", SceneEngineKind::Html)
+            .is_err());
+        fs::create_dir(path.join("project.tmp")).unwrap();
+        assert!(manager
+            .create_scene_with_engine("Disk failure", SceneEngineKind::Html)
+            .is_err());
+        assert_eq!(fs::read(path.join("project.json")).unwrap(), before);
+        assert_eq!(fs::read_dir(path.join("scenes")).unwrap().count(), 1);
+        assert_eq!(manager.document().unwrap().scenes.len(), 1);
+    }
+
+    #[test]
+    fn h2_host_persists_only_a_current_manifest_on_the_html_scene() {
+        let parent = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        manager
+            .create(parent.0.to_str().unwrap(), "Manifest")
+            .unwrap();
+        let snapshot = manager
+            .create_scene_with_engine("HTML", SceneEngineKind::Html)
+            .unwrap();
+        let scene = &snapshot.project.scenes[1];
+        let mut manifest: Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../schemas/fixtures/html-scenes/manifest-valid-unbound.json"
+        )))
+        .unwrap();
+        manifest["sceneId"] = json!(scene.id);
+        manifest["sourceHash"] = json!(scene.current_code_hash);
+        manager
+            .record_html_manifest(&snapshot.root_path, &scene.id, &manifest)
+            .unwrap();
+        let stored = manager
+            .root()
+            .unwrap()
+            .join(scene.manifest_path.as_ref().unwrap());
+        assert!(stored.is_file());
+        let before = fs::read(stored).unwrap();
+        manager
+            .write_scene_code(&scene.id, "<!doctype html><title>Edited</title>")
+            .unwrap();
+        assert!(manager
+            .record_html_manifest(&snapshot.root_path, &scene.id, &manifest)
+            .is_err());
+        assert_eq!(
+            fs::read(
+                manager
+                    .root()
+                    .unwrap()
+                    .join(scene.manifest_path.as_ref().unwrap())
+            )
+            .unwrap(),
+            before
+        );
     }
 
     #[test]

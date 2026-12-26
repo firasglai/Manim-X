@@ -3,7 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { StartSuggestedSceneRequest } from "../types/agent";
 import type { AgentStatus, AppSettings, ApprovedLatexSourceRef, CodexDoctor, EngineDoctor, DependencyReport, PythonRuntimeStatus, RuntimeSetupEvent, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RejectedSceneCode, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, SequencePreviewEvent, StartSceneTaskRequest } from "../types/agent";
 import type { LicenseStatus } from "../types/license";
-import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, ProjectStyleContent, ProjectStyleState, RenderRecordRequest, RenderSettings, SceneUpdate, StyleExportAcknowledgement } from "../types/project";
+import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, ProjectStyleContent, ProjectStyleState, RenderRecordRequest, RenderSettings, SceneEngineKind, SceneUpdate, StyleExportAcknowledgement } from "../types/project";
 
 export function isDesktopRuntime(): boolean { return "__TAURI_INTERNALS__" in window; }
 
@@ -14,6 +14,7 @@ export async function activateLicense(token:string):Promise<LicenseStatus> { ret
 export async function refreshLicense():Promise<LicenseStatus> { return invoke("refresh_license"); }
 export async function startRenderAgent(): Promise<AgentStatus> { return invoke("start_render_agent"); }
 export async function getPythonRuntimeStatus(): Promise<PythonRuntimeStatus> { return invoke("get_python_runtime_status"); }
+export async function installHtmlRuntime(): Promise<PythonRuntimeStatus> { return invoke("install_html_runtime", {}); }
 export async function installPythonRuntime(): Promise<void> { await invoke("install_python_runtime"); }
 export async function repairPythonRuntime(): Promise<void> { await invoke("repair_python_runtime"); }
 /** Accepts Manim CE after ManimGX failed the device probe. A deliberate choice, never automatic. */
@@ -114,7 +115,8 @@ export async function inspectProjectFolder(folderPath: string): Promise<"project
 export async function openProject(projectPath: string): Promise<ProjectSnapshot> { return invoke("open_project", { projectPath }); }
 export async function saveProject(): Promise<ProjectSnapshot> { return invoke("save_project"); }
 export async function updateRenderSettings(settings: RenderSettings): Promise<ProjectSnapshot> { return invoke("update_render_settings", { settings }); }
-export async function createScene(title: string): Promise<ProjectSnapshot> { return invoke("create_scene", { title }); }
+export async function createScene(title: string, engineKind?: SceneEngineKind): Promise<ProjectSnapshot> { return invoke("create_scene", { title, ...(engineKind ? { engineKind } : {}) }); }
+export async function setDefaultSceneEngine(engineKind: SceneEngineKind): Promise<ProjectSnapshot> { return invoke("set_default_scene_engine", { engineKind }); }
 export async function updateScene(sceneId: string, update: SceneUpdate): Promise<ProjectSnapshot> { return invoke("update_scene", { sceneId, update }); }
 export async function duplicateScene(sceneId: string): Promise<ProjectSnapshot> { return invoke("duplicate_scene", { sceneId }); }
 export async function deleteScene(sceneId: string): Promise<ProjectSnapshot> { return invoke("delete_scene", { sceneId }); }

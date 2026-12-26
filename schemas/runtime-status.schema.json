@@ -25,95 +25,492 @@
       "description": "True only when a verified selection resolves to a runtime that passed every required check. Rendering stays disabled while this is false.",
       "type": "boolean"
     },
-    "installing": { "type": "boolean" },
+    "installing": {
+      "type": "boolean"
+    },
     "source": {
       "description": "Where the resolved interpreter came from. 'none' means nothing usable was found.",
-      "enum": ["override", "managed", "workspace", "system", "none"]
+      "enum": [
+        "override",
+        "managed",
+        "workspace",
+        "system",
+        "none"
+      ]
     },
     "activeEngineId": {
       "description": "The verified, activated engine. Null when no verified selection exists, which is not the same as a passed probe awaiting activation.",
-      "oneOf": [{ "$ref": "#/$defs/engineId" }, { "type": "null" }]
+      "oneOf": [
+        {
+          "$ref": "#/$defs/engineId"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "activeEngineVersion": {
-      "oneOf": [{ "$ref": "#/$defs/engineVersion" }, { "type": "null" }]
+      "oneOf": [
+        {
+          "$ref": "#/$defs/engineVersion"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "attemptedEngineId": {
       "description": "The engine setup was last working towards, so a failed ManimGX attempt stays visible beside an active ManimCE fallback.",
-      "oneOf": [{ "$ref": "#/$defs/engineId" }, { "type": "null" }]
+      "oneOf": [
+        {
+          "$ref": "#/$defs/engineId"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "deviceProbe": {
       "description": "The install-time device result for the attempted engine. 'notRun' is the honest state before a probe has happened and never reads as success.",
       "type": "object",
-      "required": ["outcome", "reason"],
+      "required": [
+        "outcome",
+        "reason"
+      ],
       "properties": {
-        "outcome": { "enum": ["passed", "failed", "notRun", "notApplicable"] },
-        "reason": { "type": ["string", "null"], "maxLength": 2000 }
+        "outcome": {
+          "enum": [
+            "passed",
+            "failed",
+            "notRun",
+            "notApplicable"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2000
+        }
       },
       "additionalProperties": false
     },
     "fallbackReason": {
       "description": "Retained across restarts and across dismissal of the setup gate, so the ordinary dependency view can still explain why ManimCE is active.",
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "maxLength": 2000
     },
     "version": {
       "description": "The resolved interpreter's version, reported even when unsupported so the UI can name what it found against what it needs.",
-      "type": ["string", "null"]
+      "type": [
+        "string",
+        "null"
+      ]
     },
-    "missingModules": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-    "message": { "type": "string", "minLength": 1 },
+    "missingModules": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1
+    },
     "components": {
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/$defs/component" }
+      "items": {
+        "$ref": "#/$defs/component"
+      }
     },
-    "checkedAt": { "type": "string", "format": "date-time" },
+    "checkedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
     "hasLog": {
       "description": "Whether a provisioning log exists for the bounded, parameterless Open log action. The path itself stays in the host.",
       "type": "boolean"
+    },
+    "html": {
+      "type": "object",
+      "properties": {
+        "ready": {
+          "type": "boolean"
+        },
+        "isolation": {
+          "enum": [
+            "passed",
+            "failed",
+            "unverified"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "identity": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "runtimeId": {
+                  "const": "papermorph"
+                },
+                "runtimeRevision": {
+                  "const": "d4b436b81f733fcae8f7adf9214fd1df7b20b771"
+                },
+                "runtimeHash": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "browserVersion": {
+                  "const": "161.0.8219.4"
+                },
+                "browserBuild": {
+                  "const": "1260"
+                },
+                "playwrightVersion": {
+                  "const": "1.66.1"
+                },
+                "policyVersion": {
+                  "const": "evs-html-policy-1"
+                },
+                "captureVersion": {
+                  "const": "evs-html-capture-1"
+                },
+                "clockVersion": {
+                  "const": "papermorph-seek-1"
+                },
+                "encoderVersion": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "browserHash": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "encoderHash": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "fontHash": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "adapterHash": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
+              },
+              "required": [
+                "runtimeId",
+                "runtimeRevision",
+                "runtimeHash",
+                "browserVersion",
+                "browserBuild",
+                "playwrightVersion",
+                "policyVersion",
+                "captureVersion",
+                "clockVersion",
+                "encoderVersion",
+                "browserHash",
+                "encoderHash",
+                "fontHash",
+                "adapterHash"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "ready",
+        "isolation",
+        "reason",
+        "identity"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "ready": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "isolation": {
+                "const": "passed"
+              },
+              "identity": {
+                "type": "object",
+                "properties": {
+                  "runtimeId": {
+                    "const": "papermorph"
+                  },
+                  "runtimeRevision": {
+                    "const": "d4b436b81f733fcae8f7adf9214fd1df7b20b771"
+                  },
+                  "runtimeHash": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "browserVersion": {
+                    "const": "161.0.8219.4"
+                  },
+                  "browserBuild": {
+                    "const": "1260"
+                  },
+                  "playwrightVersion": {
+                    "const": "1.66.1"
+                  },
+                  "policyVersion": {
+                    "const": "evs-html-policy-1"
+                  },
+                  "captureVersion": {
+                    "const": "evs-html-capture-1"
+                  },
+                  "clockVersion": {
+                    "const": "papermorph-seek-1"
+                  },
+                  "encoderVersion": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "browserHash": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "encoderHash": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "fontHash": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "adapterHash": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "runtimeId",
+                  "runtimeRevision",
+                  "runtimeHash",
+                  "browserVersion",
+                  "browserBuild",
+                  "playwrightVersion",
+                  "policyVersion",
+                  "captureVersion",
+                  "clockVersion",
+                  "encoderVersion",
+                  "browserHash",
+                  "encoderHash",
+                  "fontHash",
+                  "adapterHash"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "schemaVersion": {
+      "const": 2
     }
   },
   "additionalProperties": false,
   "allOf": [
     {
-      "if": { "properties": { "ready": { "const": true } }, "required": ["ready"] },
+      "if": {
+        "properties": {
+          "ready": {
+            "const": true
+          }
+        },
+        "required": [
+          "ready"
+        ]
+      },
       "then": {
         "description": "A ready runtime has an activated engine. Downloaded packages without verification are never ready.",
         "properties": {
-          "activeEngineId": { "$ref": "#/$defs/engineId" },
-          "activeEngineVersion": { "$ref": "#/$defs/engineVersion" }
+          "activeEngineId": {
+            "$ref": "#/$defs/engineId"
+          },
+          "activeEngineVersion": {
+            "$ref": "#/$defs/engineVersion"
+          }
         }
       }
     },
     {
       "if": {
-        "properties": { "activeEngineId": { "const": "manimgx" }, "ready": { "const": true } },
-        "required": ["activeEngineId", "ready"]
+        "properties": {
+          "activeEngineId": {
+            "const": "manimgx"
+          },
+          "ready": {
+            "const": true
+          }
+        },
+        "required": [
+          "activeEngineId",
+          "ready"
+        ]
       },
       "then": {
         "description": "An active, ready ManimGX selection implies its device probe passed.",
-        "properties": { "deviceProbe": { "properties": { "outcome": { "const": "passed" } } } }
+        "properties": {
+          "deviceProbe": {
+            "properties": {
+              "outcome": {
+                "const": "passed"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schemaVersion": {
+            "const": 2
+          }
+        },
+        "required": [
+          "schemaVersion"
+        ]
+      },
+      "then": {
+        "required": [
+          "html"
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "html"
+        ]
+      },
+      "then": {
+        "required": [
+          "schemaVersion"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "const": 2
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "not": {
+          "required": [
+            "schemaVersion"
+          ]
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "html"
+          ]
+        }
       }
     }
   ],
   "$defs": {
-    "engineId": { "enum": ["manimgx", "manim-ce"] },
-    "engineVersion": { "enum": ["0.1.1", "0.22.0"] },
+    "engineId": {
+      "enum": [
+        "manimgx",
+        "manim-ce"
+      ]
+    },
+    "engineVersion": {
+      "enum": [
+        "0.1.1",
+        "0.22.0"
+      ]
+    },
     "componentId": {
-      "enum": ["python", "engine", "support", "checker", "ffmpeg", "latex", "agentCli"]
+      "enum": [
+        "python",
+        "engine",
+        "support",
+        "checker",
+        "ffmpeg",
+        "latex",
+        "agentCli"
+      ]
     },
     "component": {
       "description": "One row of the setup stepper and of the ordinary dependency view. Identified by a bounded ID; it carries no filesystem path.",
       "type": "object",
-      "required": ["id", "label", "detail", "required", "state", "foundVersion", "requiredVersion"],
+      "required": [
+        "id",
+        "label",
+        "detail",
+        "required",
+        "state",
+        "foundVersion",
+        "requiredVersion"
+      ],
       "properties": {
-        "id": { "$ref": "#/$defs/componentId" },
-        "label": { "type": "string", "minLength": 1 },
-        "detail": { "type": "string", "minLength": 1 },
-        "required": { "type": "boolean" },
-        "state": { "enum": ["satisfied", "missing", "unsupported", "installing", "notApplicable"] },
-        "foundVersion": { "type": ["string", "null"] },
-        "requiredVersion": { "type": ["string", "null"] }
+        "id": {
+          "$ref": "#/$defs/componentId"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "state": {
+          "enum": [
+            "satisfied",
+            "missing",
+            "unsupported",
+            "installing",
+            "notApplicable"
+          ]
+        },
+        "foundVersion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requiredVersion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
       },
       "additionalProperties": false
     }

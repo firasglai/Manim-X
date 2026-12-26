@@ -48,13 +48,18 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
         Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager};
+
+#[path = "html_runtime.rs"]
+mod html_runtime;
+pub use html_runtime::HtmlStatus;
+pub(crate) use html_runtime::{browser_root, reconcile_html_report, BROWSER_ROOT_ENV};
 
 pub const RUNTIME_EVENT: &str = "runtime://setup-event";
 
@@ -493,6 +498,8 @@ pub struct DeviceProbeStatus {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeStatus {
+    pub schema_version: u8,
+    pub html: HtmlStatus,
     pub ready: bool,
     pub installing: bool,
     /// Where the interpreter came from: `override`, `managed`, `workspace`,
@@ -551,17 +558,31 @@ pub struct ResolvedRuntime {
     pub ffmpeg_dir: Option<PathBuf>,
     pub engine_id: &'static str,
     pub engine_version: &'static str,
+    needs_user_path: bool,
 }
+
+const SETUP_IDLE: u8 = 0;
+const SETUP_MANIM: u8 = 1;
+const SETUP_HTML: u8 = 2;
 
 #[derive(Default)]
 pub struct RuntimeInstaller {
-    running: Arc<AtomicBool>,
+    operation: Arc<AtomicU8>,
     cancel: Arc<AtomicBool>,
     /// The stage currently running, so a status call made mid-install can mark
     /// the right rows `Installing` instead of `Missing`.
     stage: Arc<Mutex<Option<String>>>,
     /// Which engine that stage belongs to.
     engine: Arc<Mutex<Option<&'static str>>>,
+}
+
+struct SetupPermit(Arc<AtomicU8>);
+
+impl Drop for SetupPermit {
+    fn drop(&mut self) {
+        self.0.store(SETUP_IDLE, Ordering::SeqCst);
+        invalidate_status_cache();
+    }
 }
 
 // ------------------------------------------------------------ selection record
@@ -1523,25 +1544,35 @@ pub fn resolve(app: &AppHandle) -> Option<ResolvedRuntime> {
         if spec.needs_device_probe && fingerprint(&probe, spec) != record.fingerprint {
             continue;
         }
-        let root = managed_root(app).ok();
-        let ffmpeg = probe
-            .ffmpeg
-            .as_deref()
-            .map(|source| agent_ffmpeg(root.as_deref(), source));
-        return Some(ResolvedRuntime {
-            program: candidate.program,
-            leading_args: candidate.leading_args,
-            ffmpeg_dir: ffmpeg
-                .as_deref()
-                .filter(|path| path.is_absolute())
-                .and_then(Path::parent)
-                .map(Path::to_path_buf),
-            ffmpeg,
-            engine_id: spec.id,
-            engine_version: spec.version,
-        });
+        return Some(resolved_runtime(app, &candidate, &probe, spec));
     }
     None
+}
+
+fn resolved_runtime(
+    app: &AppHandle,
+    candidate: &Candidate,
+    probe: &Probe,
+    spec: &'static EngineSpec,
+) -> ResolvedRuntime {
+    let root = managed_root(app).ok();
+    let ffmpeg = probe
+        .ffmpeg
+        .as_deref()
+        .map(|source| agent_ffmpeg(root.as_deref(), source));
+    ResolvedRuntime {
+        program: candidate.program.clone(),
+        leading_args: candidate.leading_args.clone(),
+        ffmpeg_dir: ffmpeg
+            .as_deref()
+            .filter(|path| path.is_absolute())
+            .and_then(Path::parent)
+            .map(Path::to_path_buf),
+        ffmpeg,
+        engine_id: spec.id,
+        engine_version: spec.version,
+        needs_user_path: candidate.needs_user_path(),
+    }
 }
 
 /// Probing spawns children, so a burst of status calls is a burst of processes.
@@ -1552,10 +1583,12 @@ struct StatusMemo {
 }
 
 static MEMO: Mutex<Option<StatusMemo>> = Mutex::new(None);
+static STATUS_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 pub fn invalidate_status_cache() {
     if let Ok(mut memo) = MEMO.lock() {
         *memo = None;
+        STATUS_EPOCH.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -1565,7 +1598,11 @@ pub fn status_with_stage(
     stage: Option<&str>,
     attempted: Option<&'static str>,
 ) -> RuntimeStatus {
-    if !installing {
+    let epoch = STATUS_EPOCH.load(Ordering::SeqCst);
+    let html_installing = app
+        .try_state::<RuntimeInstaller>()
+        .is_some_and(|installer| installer.operation.load(Ordering::SeqCst) == SETUP_HTML);
+    if !installing && !html_installing {
         if let Ok(memo) = MEMO.lock() {
             if let Some(memo) = memo.as_ref() {
                 if memo.taken.elapsed() < STATUS_TTL {
@@ -1575,11 +1612,17 @@ pub fn status_with_stage(
         }
     }
     let fresh = compute_status(app, installing, stage, attempted);
-    if let Ok(mut memo) = MEMO.lock() {
-        *memo = Some(StatusMemo {
-            status: fresh.clone(),
-            taken: Instant::now(),
-        });
+    if !installing && !html_installing {
+        if let Ok(mut memo) = MEMO.lock() {
+            // A check that began before setup may finish after setup has
+            // invalidated the cache. Don't publish its obsolete snapshot.
+            if STATUS_EPOCH.load(Ordering::SeqCst) == epoch {
+                *memo = Some(StatusMemo {
+                    status: fresh.clone(),
+                    taken: Instant::now(),
+                });
+            }
+        }
     }
     fresh
 }
@@ -1606,6 +1649,7 @@ fn compute_status(
     // Report the best candidate even when it is unusable, so the UI can say
     // "Python 3.12, needs 3.13" instead of a bare "not found".
     let mut best: Option<(Candidate, Probe, Verification)> = None;
+    let mut first_usable = None;
     for candidate in candidates(app, spec) {
         let Some(probe) = probe(&candidate, spec) else {
             continue;
@@ -1617,12 +1661,27 @@ fn compute_status(
             .map(|(_, current, _)| probe.missing.len() < current.missing.len())
             .unwrap_or(true);
         if usable {
-            best = Some((candidate, probe, verification));
-            break;
+            let matches_selection = recorded.as_ref().is_none_or(|(record, _)| {
+                !spec.needs_device_probe || fingerprint(&probe, spec) == record.fingerprint
+            });
+            if matches_selection {
+                best = Some((candidate, probe, verification));
+                break;
+            }
+            // Match `resolve`: keep looking for the verified interpreter.
+            // Retain the first viable candidate for diagnosis if none matches.
+            first_usable.get_or_insert((candidate, probe, verification));
+            continue;
         }
         if better {
             best = Some((candidate, probe, verification));
         }
+    }
+    if best
+        .as_ref()
+        .is_none_or(|(_, _, verification)| !verification.ok())
+    {
+        best = first_usable.or(best);
     }
 
     let checked_at = chrono::Utc::now().to_rfc3339();
@@ -1685,6 +1744,13 @@ fn compute_status(
                 verification.message.clone()
             };
             RuntimeStatus {
+                schema_version: 2,
+                html: html_runtime::status(
+                    app,
+                    (ready && !installing)
+                        .then(|| resolved_runtime(app, &candidate, &probe, spec))
+                        .as_ref(),
+                ),
                 ready,
                 installing,
                 source: candidate.source.into(),
@@ -1708,6 +1774,8 @@ fn compute_status(
                 .collect();
             missing.push(spec.module.to_owned());
             RuntimeStatus {
+                schema_version: 2,
+                html: html_runtime::status(app, None),
                 ready: false,
                 installing,
                 source: "none".into(),
@@ -1953,7 +2021,15 @@ pub fn suppress_hard_error_dialogs() {
 
 impl RuntimeInstaller {
     pub fn is_running(&self) -> bool {
-        self.running.load(Ordering::SeqCst)
+        self.operation.load(Ordering::SeqCst) == SETUP_MANIM
+    }
+
+    fn acquire(&self, operation: u8) -> Result<SetupPermit, String> {
+        self.operation
+            .compare_exchange(SETUP_IDLE, operation, Ordering::SeqCst, Ordering::SeqCst)
+            .map_err(|_| "A runtime installation is already in progress.".to_owned())?;
+        invalidate_status_cache();
+        Ok(SetupPermit(self.operation.clone()))
     }
 
     pub fn stage(&self) -> Option<String> {
@@ -1967,7 +2043,7 @@ impl RuntimeInstaller {
     }
 
     pub fn cancel(&self) {
-        if self.running.load(Ordering::SeqCst) {
+        if self.is_running() {
             self.cancel.store(true, Ordering::SeqCst);
         }
     }
@@ -1976,29 +2052,20 @@ impl RuntimeInstaller {
     /// `allow_fallback` is the user's explicit choice to accept Manim CE when
     /// ManimGX cannot use the device. Left false, a device failure fails setup.
     pub fn start(&self, app: AppHandle, repair: bool, allow_fallback: bool) -> Result<(), String> {
-        if self
-            .running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
-        {
-            return Err("A runtime installation is already in progress.".into());
-        }
+        let permit = self.acquire(SETUP_MANIM)?;
         self.cancel.store(false, Ordering::SeqCst);
-        invalidate_status_cache();
-        let running = self.running.clone();
         let cancel = self.cancel.clone();
         let stage = self.stage.clone();
         let engine_slot = self.engine.clone();
         thread::spawn(move || {
             let outcome = install(&app, &cancel, &stage, &engine_slot, repair, allow_fallback);
-            running.store(false, Ordering::SeqCst);
             if let Ok(mut stage) = stage.lock() {
                 *stage = None;
             }
             if let Ok(mut engine_slot) = engine_slot.lock() {
                 *engine_slot = None;
             }
-            invalidate_status_cache();
+            drop(permit);
             let roots: Vec<PathBuf> = [managed_root(&app).ok(), legacy_root(&app).ok()]
                 .into_iter()
                 .flatten()
@@ -2045,6 +2112,19 @@ impl RuntimeInstaller {
             let _ = app.emit(RUNTIME_EVENT, event);
         });
         Ok(())
+    }
+
+    /// Parameterless optional setup. Invoke on a blocking worker; ordinary
+    /// Manim status and agent startup do not depend on this operation.
+    pub fn install_html_runtime(&self, app: &AppHandle) -> Result<RuntimeStatus, String> {
+        let permit = self.acquire(SETUP_HTML)?;
+        let outcome = html_runtime::install(app);
+        drop(permit);
+        let mut status = status_with_stage(app, self.is_running(), None, None);
+        if let Err(html) = outcome {
+            status.html = html;
+        }
+        Ok(status)
     }
 }
 
@@ -2711,16 +2791,26 @@ fn capture_probe_output(command: &mut Command, timeout: Duration, cancel: &Atomi
         }
     };
 
-    // Joining after the child is gone is safe here: the engine spawns no
-    // grandchildren that outlive it, and a tree kill has already run.
+    // Chromium setup can start several descendants. A surviving holder of a
+    // pipe must not keep this call blocked after the child deadline.
+    let drain_deadline = Instant::now() + Duration::from_secs(2);
+    while readers.iter().any(|reader| !reader.is_finished()) && Instant::now() < drain_deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    let pipes_closed = readers.iter().all(|reader| reader.is_finished());
     for reader in readers {
-        let _ = reader.join();
+        if reader.is_finished() {
+            let _ = reader.join();
+        }
     }
     let output = collected
         .lock()
         .map(|lines| lines.join("\n"))
         .unwrap_or_default();
     match verdict {
+        ProbeRun::Exited { .. } if !pipes_closed => ProbeRun::TimedOut {
+            output: join_output(&output, "A descendant kept the probe output pipe open."),
+        },
         ProbeRun::Exited {
             success,
             output: extra,

@@ -37,6 +37,9 @@ class RenderRequest:
     width: int | None = None
     height: int | None = None
     frame_rate: int | None = None
+    engine_kind: str = "manim"
+    scene_id: str | None = None
+    html_manifest: dict[str, Any] | None = None
 
     @property
     def preset(self) -> RenderPreset:

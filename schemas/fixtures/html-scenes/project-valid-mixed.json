@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 2,
+  "id": "project_1",
+  "title": "Mixed lesson",
+  "createdAt": "2026-12-26T12:00:00Z",
+  "updatedAt": "2026-12-26T12:00:00Z",
+  "engine": {
+    "name": "manim-ce",
+    "version": "0.22.0"
+  },
+  "defaultSceneEngine": "html",
+  "renderSettings": {
+    "aspectRatio": "16:9",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "backgroundColor": "#000000"
+  },
+  "sceneOrder": [
+    "scene_html",
+    "scene_manim"
+  ],
+  "scenes": [
+    {
+      "schemaVersion": 2,
+      "engineKind": "html",
+      "id": "scene_html",
+      "title": "HTML scene",
+      "codePath": "scenes/scene_html.html",
+      "entryPoint": "BEATS",
+      "manifestPath": "scenes/scene_html.manifest.json",
+      "order": 0,
+      "currentCodeHash": "5cae06d4eeaab120f8bfb44e4037c16db7ea440cec77ba51e8ad2779d7a26344",
+      "status": "modified",
+      "createdAt": "2026-12-26T12:00:00Z",
+      "updatedAt": "2026-12-26T12:00:00Z"
+    },
+    {
+      "schemaVersion": 2,
+      "engineKind": "manim",
+      "id": "scene_manim",
+      "title": "HTML scene",
+      "codePath": "scenes/scene_manim.py",
+      "order": 1,
+      "currentCodeHash": "5cae06d4eeaab120f8bfb44e4037c16db7ea440cec77ba51e8ad2779d7a26344",
+      "status": "modified",
+      "createdAt": "2026-12-26T12:00:00Z",
+      "updatedAt": "2026-12-26T12:00:00Z",
+      "className": "Example"
+    }
+  ]
+}

@@ -37,10 +37,15 @@ export interface RenderSettings { aspectRatio: string; width: number; height: nu
 export type TransitionType = "cut" | "fade" | "crossfade";
 export type CoveragePolicy = "block" | "hold" | "silentTail";
 export interface ProjectSoundtrack { relativePath: string; contentHash: string; durationSeconds: number; offsetSeconds: number; originalFilename?: string | null; coveragePolicy?: CoveragePolicy | null; }
-export interface SceneRecord { id: string; title: string; className: string; codePath: string; order: number; durationSeconds: number | null; slotStartSeconds?: number | null; transitionOut?: TransitionType | null; previewPath: string | null; finalPath: string | null; thumbnailPath: string | null; styleCharterRef?: ArtifactRef | null; currentCodeHash: string; lastRenderHash: string | null; finalRenderHash?: string | null; status: "empty" | "modified" | "queued" | "rendering" | "ready" | "failed" | "cancelled"; createdAt: string; updatedAt: string; }
+export type SceneEngineKind = "manim" | "html";
+export const SCENE_ENGINE_LABELS: Record<SceneEngineKind, string> = { manim: "Manim", html: "HTML" };
+export type SceneEngineMetadata =
+  | { engineKind?: "manim"; className: string; entryPoint?: never; manifestPath?: never }
+  | { engineKind: "html"; className?: never; entryPoint: "BEATS"; manifestPath: string };
+export type SceneRecord = SceneEngineMetadata & { schemaVersion?: 1 | 2; id: string; title: string; codePath: string; order: number; durationSeconds: number | null; slotStartSeconds?: number | null; transitionOut?: TransitionType | null; previewPath: string | null; finalPath: string | null; thumbnailPath: string | null; styleCharterRef?: ArtifactRef | null; currentCodeHash: string; lastRenderHash: string | null; finalRenderHash?: string | null; status: "empty" | "modified" | "queued" | "rendering" | "ready" | "failed" | "cancelled"; createdAt: string; updatedAt: string; };
 /** Decision 0035: the approved project-wide educational plan (five project-scoped artifacts, frozen by revision and hash). */
 export interface EducationPackageRef { taskId: string; artifacts: ArtifactRef[]; }
-export interface ProjectDocument { schemaVersion: 1; id: string; title: string; createdAt: string; updatedAt: string; engine: { name: "manim-ce"; version: string }; renderSettings: RenderSettings; activeStyleCharter?: ArtifactRef | null; activeEducationPackage?: EducationPackageRef | null; soundtrack?: ProjectSoundtrack | null; sceneOrder: string[]; scenes: SceneRecord[]; }
+export interface ProjectDocument { schemaVersion: 1 | 2; defaultSceneEngine?: SceneEngineKind; id: string; title: string; createdAt: string; updatedAt: string; engine: { name: "manim-ce"; version: string }; renderSettings: RenderSettings; activeStyleCharter?: ArtifactRef | null; activeEducationPackage?: EducationPackageRef | null; soundtrack?: ProjectSoundtrack | null; sceneOrder: string[]; scenes: SceneRecord[]; }
 export interface ProjectSnapshot { rootPath: string; project: ProjectDocument; }
 export interface SceneUpdate { title?: string; className?: string; }
 export interface ArtifactRevisionRequest { artifactType: string; sceneId?: string; artifact: Record<string, unknown>; }

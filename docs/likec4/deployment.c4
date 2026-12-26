@@ -30,8 +30,16 @@ deployment {
       #isolated
       title "Isolated Manim child"
       description "One scene file, one class, one video. Filtered environment."
-      technology "ManimCE 0.22.0"
+      technology "ManimGX / ManimCE 0.22.0"
       instanceOf tools.manim
+    }
+
+    process html-job {
+      #isolated
+      title "Isolated HTML worker and browser tree"
+      description "The worker launches pinned Chromium in a fresh offline context. Only Chromium runs scene JavaScript."
+      technology "Python, Chromium"
+      instanceOf tools.html-worker
     }
 
     process ffmpeg-job {

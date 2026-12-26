@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 2,
+  "engineKind": "html",
+  "sceneId": "scene_html",
+  "scenePath": "/project/scenes/scene_html.html",
+  "entryPoint": "BEATS",
+  "manifest": {
+    "schemaVersion": 1,
+    "sceneId": "scene_html",
+    "sourceHash": "5cae06d4eeaab120f8bfb44e4037c16db7ea440cec77ba51e8ad2779d7a26344",
+    "entryPoint": "BEATS",
+    "renderer": {
+      "runtimeId": "papermorph",
+      "runtimeRevision": "d4b436b81f733fcae8f7adf9214fd1df7b20b771",
+      "runtimeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "browserVersion": "161.0.8219.4",
+      "browserBuild": "1260",
+      "playwrightVersion": "1.66.1",
+      "policyVersion": "evs-html-policy-1",
+      "captureVersion": "evs-html-capture-1",
+      "clockVersion": "papermorph-seek-1",
+      "encoderVersion": "ffmpeg-test",
+      "browserHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "encoderHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "fontHash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "adapterHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "styleBinding": {
+      "kind": "unbound"
+    },
+    "resources": [],
+    "beats": [
+      {
+        "id": "intro",
+        "preSeconds": 0,
+        "durationSeconds": 2,
+        "holdSeconds": 0.6,
+        "actions": [
+          {
+            "id": "reveal",
+            "startSeconds": 0,
+            "durationSeconds": 1
+          }
+        ]
+      }
+    ]
+  },
+  "outputRoot": "/project/logs/render-jobs",
+  "mode": "preview"
+}

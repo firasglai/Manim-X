@@ -153,6 +153,18 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                     if not isinstance(params, dict) or not isinstance(params.get("jobId"), str):
                         raise ValueError("cancelPlanningJob requires a jobId string.")
                     writer.emit(completed(request_id, planning.cancel(params["jobId"])))
+                elif method == "prepareHtmlScene":
+                    from renderer_agent.html_runtime import HtmlRuntimeError
+                    from renderer_agent.html_scene_input import prepare_html_scene
+
+                    try:
+                        writer.emit(completed(request_id, prepare_html_scene(params)))
+                    except HtmlRuntimeError as exc:
+                        writer.emit(failed(request_id, AgentError("MISSING_DEPENDENCY", str(exc))))
+                    except (OSError, KeyError, TypeError, RecursionError, OverflowError):
+                        writer.emit(failed(request_id, AgentError(
+                            "INVALID_REQUEST", "Could not read the saved HTML scene or its approved inputs.",
+                        )))
                 elif method == "renderScene":
                     jobs.submit(request_id, params)
                 elif method == "exportProject":

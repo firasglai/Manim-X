@@ -45,6 +45,7 @@
       "../../../renderer/renderer_agent/planning/*.py": "renderer/renderer_agent/planning",
       "../../../renderer/renderer_agent/rendering/*.py": "renderer/renderer_agent/rendering",
       "../../../renderer/pyproject.toml": "renderer/pyproject.toml",
+      "../../../renderer/html_runtime": "renderer/html_runtime",
       "../../../charters": "charters",
       "../../../schemas": "schemas",
       "../../../resources/engine-api": "engine-api",

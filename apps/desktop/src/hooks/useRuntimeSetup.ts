@@ -3,6 +3,7 @@ import {
   cancelPythonRuntimeInstall,
   getPythonRuntimeStatus,
   installFallbackEngine,
+  installHtmlRuntime,
   installPythonRuntime,
   isDesktopRuntime,
   listenToRuntimeSetupEvents,
@@ -24,6 +25,9 @@ export interface RuntimeSetupResult {
   install: () => Promise<void>;
   /** Installs Manim CE instead, after a ManimGX device failure. */
   installFallback: () => Promise<void>;
+  installHtml: () => Promise<void>;
+  installingHtml: boolean;
+  htmlSetupError: string | null;
   repair: () => Promise<void>;
   cancel: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -36,6 +40,9 @@ export function useRuntimeSetup(): RuntimeSetupResult {
   const [checked, setChecked] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [installingHtml, setInstallingHtml] = useState(false);
+  const [htmlSetupError, setHtmlSetupError] = useState<string | null>(null);
+  const htmlInFlight = useRef(false);
   const mounted = useRef(true);
   // Overlapping status calls would race their results into state out of order.
   const inFlight = useRef(false);
@@ -47,7 +54,7 @@ export function useRuntimeSetup(): RuntimeSetupResult {
 
   const refresh = useCallback(async () => {
     if (!isDesktopRuntime()) { setChecked(true); return; }
-    if (inFlight.current) return;
+    if (inFlight.current || htmlInFlight.current) return;
     inFlight.current = true;
     if (mounted.current) setChecking(true);
     try {
@@ -97,6 +104,21 @@ export function useRuntimeSetup(): RuntimeSetupResult {
   const install = useCallback(() => begin(installPythonRuntime, "downloadingTools"), [begin]);
   const installFallback = useCallback(() => begin(installFallbackEngine, "provisioningFallback"), [begin]);
   const repair = useCallback(() => begin(repairPythonRuntime, "downloadingTools"), [begin]);
+  const installHtml = useCallback(async () => {
+    if (!isDesktopRuntime() || htmlInFlight.current || inFlight.current) return;
+    htmlInFlight.current = true;
+    setInstallingHtml(true);
+    setHtmlSetupError(null);
+    try {
+      const next = await installHtmlRuntime();
+      if (mounted.current) setStatus(next);
+    } catch {
+      if (mounted.current) setHtmlSetupError("HTML setup could not finish. Check readiness and try again.");
+    } finally {
+      htmlInFlight.current = false;
+      if (mounted.current) setInstallingHtml(false);
+    }
+  }, []);
 
   const cancel = useCallback(async () => {
     try { await cancelPythonRuntimeInstall(); } catch { /* the installer already stopped */ }
@@ -109,5 +131,5 @@ export function useRuntimeSetup(): RuntimeSetupResult {
     }
   }, []);
 
-  return { supported: isDesktopRuntime(), status, progress, checked, checking, error, install, installFallback, repair, cancel, refresh, openLog };
+  return { supported: isDesktopRuntime(), status, progress, checked, checking, error, install, installFallback, installHtml, installingHtml, htmlSetupError, repair, cancel, refresh, openLog };
 }

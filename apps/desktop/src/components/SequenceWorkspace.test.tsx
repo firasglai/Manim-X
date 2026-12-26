@@ -30,7 +30,7 @@ function ready(video: HTMLVideoElement) {
   fireEvent.loadedData(video);
 }
 
-const scene = (id: string, title: string, order: number, extras: Partial<SceneRecord> = {}): SceneRecord => ({
+const scene = (id: string, title: string, order: number, extras: Partial<Extract<SceneRecord, { className: string }>> = {}): SceneRecord => ({
   id,
   title,
   className: "GenScene",

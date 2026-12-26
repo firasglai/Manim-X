@@ -674,11 +674,16 @@ describe("project-wide educational plan (Decision 0035)", () => {
     const projectTask:SceneTask = {...task,workflowMode:"project-education",artifacts:{curriculum}};
     const build = vi.fn(async () => {});
     const openChat = vi.fn();
+    const createManual = vi.fn();
     const view = render(<EditWorkspace {...baseProps} projectPlanMode activeTask={projectTask} onBuildSuggestedScene={build} onOpenSuggestedScene={openChat}/>);
     expect(screen.getByRole("button",{name:"Build scene 1: Understand the first definition"})).toBeDisabled();
     const approved:SceneTask = {...projectTask,status:"completed",approvalGates:{educational:"approved",production:"pending"},artifacts:{curriculum:{...curriculum,status:"approved"}}};
     const activeEducationPackage = {taskId:approved.taskId,artifacts:[{artifactId:curriculum.artifactId,revision:2,contentHash:curriculum.contentHash}]};
-    view.rerender(<EditWorkspace {...baseProps} projectPlanMode activeTask={approved} activeEducationPackage={activeEducationPackage} sceneTasks={[]} onBuildSuggestedScene={build} onOpenSuggestedScene={openChat}/>);
+    view.rerender(<EditWorkspace {...baseProps} projectPlanMode activeTask={approved} activeEducationPackage={activeEducationPackage} sceneTasks={[]} onBuildSuggestedScene={build} onOpenSuggestedScene={openChat} defaultSceneEngine="html" onCreateManualScene={createManual}/>);
+    fireEvent.click(screen.getByRole("button",{name:"Create manual HTML scene: Understand the first definition"}));
+    expect(createManual).toHaveBeenCalledWith("html", "Understand the first definition");
+    expect(build).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole("combobox",{name:"New scene engine"}),{target:{value:"manim"}});
     fireEvent.click(screen.getByRole("button",{name:"Build scene 1: Understand the first definition"}));
     const identifiers = {curriculumArtifactId:curriculum.artifactId,curriculumRevision:2,curriculumContentHash:curriculum.contentHash,suggestionId:"suggestion_intro"};
     await waitFor(() => expect(build).toHaveBeenCalledWith(identifiers));

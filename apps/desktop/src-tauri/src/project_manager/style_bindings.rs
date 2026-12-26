@@ -182,6 +182,7 @@ fn validators() -> Result<&'static HashMap<&'static str, jsonschema::Validator>,
             ("style-binding-manifest", schema!("style-binding-manifest")),
             ("style-binding-request", schema!("style-binding-request")),
             ("style-binding-result", schema!("style-binding-result")),
+            ("html-scene-manifest", schema!("html-scene-manifest")),
         ];
         fn localize(value: &mut Value, name: &str) {
             match value {
@@ -340,7 +341,7 @@ pub(super) fn verify_content_assets(root: &Path, content: &Value) -> Result<(), 
     verify_assets(root, &assets)
 }
 
-/// Independent of a scene-engine data model: H2 supplies that model later.
+/// Derive each frozen binding from its saved scene kind, not the render caller.
 pub(crate) fn verification_requests(params: &Value) -> Result<Vec<Value>, String> {
     let root = PathBuf::from(
         params["projectPath"]
@@ -376,7 +377,7 @@ pub(crate) fn verification_requests(params: &Value) -> Result<Vec<Value>, String
             return Err("Frozen style requires one saved scene.".into());
         }
         if let Some(reference) = &matches[0].style_charter_ref {
-            let request = json!({"projectPath":root.to_string_lossy(), "sceneId":id, "styleRef":reference,"engineKind":"manim"});
+            let request = json!({"projectPath":root.to_string_lossy(), "sceneId":id, "styleRef":reference,"engineKind":matches[0].kind()});
             validate_schema("style-binding-request", &request)?;
             read_frozen_style(&root, reference, &doc.id)?;
             requests.push(request);

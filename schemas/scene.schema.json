@@ -1,144 +1,260 @@
 {
-    "$schema":  "https://json-schema.org/draft/2020-12/schema",
-    "$id":  "https://educational-video-studio.local/schemas/scene.schema.json",
-    "title":  "Portable scene metadata",
-    "type":  "object",
-    "additionalProperties":  false,
-    "required":  [
-                     "id",
-                     "title",
-                     "className",
-                     "codePath",
-                     "order",
-                     "currentCodeHash",
-                     "status",
-                     "createdAt",
-                     "updatedAt"
-                 ],
-    "properties":  {
-                       "id":  {
-                                  "type":  "string",
-                                  "pattern":  "^[A-Za-z0-9_-]+$"
-                              },
-                       "title":  {
-                                     "type":  "string",
-                                     "minLength":  1
-                                 },
-                       "className":  {
-                                         "type":  "string",
-                                         "pattern":  "^[A-Za-z_][A-Za-z0-9_]*$"
-                                     },
-                       "codePath":  {
-                                        "type":  "string",
-                                        "pattern":  "^scenes/[A-Za-z0-9_-]+\\.py$"
-                                    },
-                       "order":  {
-                                     "type":  "integer",
-                                     "minimum":  0
-                                 },
-                       "durationSeconds":  {
-                                               "type":  [
-                                                            "number",
-                                                            "null"
-                                                        ],
-                                               "minimum":  0
-                                           },
-                       "slotStartSeconds":  {
-                                                "type":  [
-                                                             "number",
-                                                             "null"
-                                                         ],
-                                                "minimum":  0
-                                            },
-                       "transitionOut":  {
-                                             "enum":  [
-                                                          "cut",
-                                                          "fade",
-                                                          "crossfade"
-                                                      ]
-                                         },
-                       "previewPath":  {
-                                           "type":  [
-                                                        "string",
-                                                        "null"
-                                                    ]
-                                       },
-                       "finalPath":  {
-                                         "type":  [
-                                                      "string",
-                                                      "null"
-                                                  ]
-                                     },
-                       "thumbnailPath":  {
-                                             "type":  [
-                                                          "string",
-                                                          "null"
-                                                      ]
-                                         },
-                       "currentCodeHash":  {
-                                               "type":  "string",
-                                               "pattern":  "^[a-f0-9]{64}$"
-                                           },
-                       "lastRenderHash":  {
-                                              "type":  [
-                                                           "string",
-                                                           "null"
-                                                       ],
-                                              "pattern":  "^[a-f0-9]{64}$"
-                                          },
-                       "status":  {
-                                      "enum":  [
-                                                   "empty",
-                                                   "modified",
-                                                   "queued",
-                                                   "rendering",
-                                                   "ready",
-                                                   "failed",
-                                                   "cancelled"
-                                               ]
-                                  },
-                       "createdAt":  {
-                                         "type":  "string"
-                                     },
-                       "updatedAt":  {
-                                         "type":  "string"
-                                     },
-                       "templateOrigin":  {
-                                              "type":  [
-                                                           "object",
-                                                           "null"
-                                                       ],
-                                              "description":  "Deprecated tombstone. Ladder step C1 removed the template systems. A scene record written by an earlier build may carry this key, so it stays accepted on read with no inner constraints; the application never writes it again, so the first ordinary save drops it."
-                                          },
-                       "styleCharterRef":  {
-                                               "oneOf":  [
-                                                             {
-                                                                 "type":  "null"
-                                                             },
-                                                             {
-                                                                 "type":  "object",
-                                                                 "required":  [
-                                                                                  "artifactId",
-                                                                                  "revision",
-                                                                                  "contentHash"
-                                                                              ],
-                                                                 "properties":  {
-                                                                                    "artifactId":  {
-                                                                                                       "type":  "string",
-                                                                                                       "pattern":  "^[A-Za-z0-9_-]+$"
-                                                                                                   },
-                                                                                    "revision":  {
-                                                                                                     "type":  "integer",
-                                                                                                     "minimum":  1
-                                                                                                 },
-                                                                                    "contentHash":  {
-                                                                                                        "type":  "string",
-                                                                                                        "pattern":  "^[a-f0-9]{64}$"
-                                                                                                    }
-                                                                                },
-                                                                 "additionalProperties":  false
-                                                             }
-                                                         ]
-                                           }
-                   }
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/scene.schema.json",
+  "title": "Portable scene metadata",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "codePath",
+    "order",
+    "currentCodeHash",
+    "status",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "className": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "codePath": {
+      "type": "string"
+    },
+    "order": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "durationSeconds": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "slotStartSeconds": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "transitionOut": {
+      "enum": [
+        "cut",
+        "fade",
+        "crossfade"
+      ]
+    },
+    "previewPath": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "finalPath": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "thumbnailPath": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "currentCodeHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "lastRenderHash": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "status": {
+      "enum": [
+        "empty",
+        "modified",
+        "queued",
+        "rendering",
+        "ready",
+        "failed",
+        "cancelled"
+      ]
+    },
+    "createdAt": {
+      "type": "string"
+    },
+    "updatedAt": {
+      "type": "string"
+    },
+    "templateOrigin": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Deprecated tombstone. Ladder step C1 removed the template systems. A scene record written by an earlier build may carry this key, so it stays accepted on read with no inner constraints; the application never writes it again, so the first ordinary save drops it."
+    },
+    "styleCharterRef": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "artifactId",
+            "revision",
+            "contentHash"
+          ],
+          "properties": {
+            "artifactId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "contentHash": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "schemaVersion": {
+      "const": 2
+    },
+    "engineKind": {
+      "enum": [
+        "manim",
+        "html"
+      ]
+    },
+    "entryPoint": {
+      "const": "BEATS"
+    },
+    "manifestPath": {
+      "type": "string",
+      "pattern": "^scenes/[A-Za-z0-9_-]+\\.manifest\\.json$"
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "className"
+      ],
+      "properties": {
+        "codePath": {
+          "pattern": "^scenes/[A-Za-z0-9_-]+\\.py$"
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "schemaVersion"
+            ]
+          },
+          {
+            "required": [
+              "engineKind"
+            ]
+          },
+          {
+            "required": [
+              "entryPoint"
+            ]
+          },
+          {
+            "required": [
+              "manifestPath"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "required": [
+        "schemaVersion",
+        "engineKind"
+      ],
+      "properties": {
+        "engineKind": {
+          "const": "manim"
+        }
+      },
+      "allOf": [
+        {
+          "required": [
+            "className"
+          ],
+          "properties": {
+            "codePath": {
+              "pattern": "^scenes/[A-Za-z0-9_-]+\\.py$"
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "entryPoint"
+                ]
+              },
+              {
+                "required": [
+                  "manifestPath"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "required": [
+        "schemaVersion",
+        "engineKind"
+      ],
+      "properties": {
+        "engineKind": {
+          "const": "html"
+        }
+      },
+      "allOf": [
+        {
+          "required": [
+            "entryPoint",
+            "manifestPath"
+          ],
+          "properties": {
+            "codePath": {
+              "pattern": "^scenes/[A-Za-z0-9_-]+\\.html$"
+            }
+          },
+          "not": {
+            "required": [
+              "className"
+            ]
+          }
+        }
+      ]
+    }
+  ]
 }

@@ -99,6 +99,45 @@ def test_missing_browser_pid_is_rejected(process_query):
     run.assert_not_called()
 
 
+def test_macos_process_evidence_uses_only_launched_browser_tree(process_query, monkeypatch):
+    browser, cdp, run = process_query
+    monkeypatch.setattr(h0, 'os', SimpleNamespace(name='posix'))
+    monkeypatch.setattr(h0, 'sys', SimpleNamespace(platform='darwin'))
+    run.return_value = SimpleNamespace(stdout=(
+        ' 200  99 unrelated --no-sandbox\n'
+        ' 102 101 Chromium Helper --type=renderer\n'
+        ' 100  99 /path with spaces/Chromium --headless\n'
+        ' 101 100 Chromium Helper --type=gpu-process\n'
+    ))
+    assert asyncio.run(h0.chromium_processes(browser)) == [
+        'Chromium Helper --type=renderer',
+        '/path with spaces/Chromium --headless',
+        'Chromium Helper --type=gpu-process',
+    ]
+    assert run.call_args.args[0] == ['/bin/ps', '-axww', '-o', 'pid=', '-o', 'ppid=', '-o', 'command=']
+    assert run.call_args.kwargs['check'] is True
+    cdp.detach.assert_awaited_once()
+
+
+@pytest.mark.parametrize('stdout', ['', '200 99 unrelated\n', '100 99\n'])
+def test_macos_missing_process_evidence_is_rejected(process_query, monkeypatch, stdout):
+    browser, _, run = process_query
+    monkeypatch.setattr(h0, 'os', SimpleNamespace(name='posix'))
+    monkeypatch.setattr(h0, 'sys', SimpleNamespace(platform='darwin'))
+    run.return_value = SimpleNamespace(stdout=stdout)
+    with pytest.raises(RuntimeError):
+        asyncio.run(h0.chromium_processes(browser))
+
+
+def test_unsupported_platform_does_not_report_clean_evidence(process_query, monkeypatch):
+    browser, _, run = process_query
+    monkeypatch.setattr(h0, 'os', SimpleNamespace(name='posix'))
+    monkeypatch.setattr(h0, 'sys', SimpleNamespace(platform='linux'))
+    with pytest.raises(RuntimeError, match='unsupported'):
+        asyncio.run(h0.chromium_processes(browser))
+    run.assert_not_called()
+
+
 @pytest.fixture
 def frame_box(monkeypatch):
     image = io.BytesIO()

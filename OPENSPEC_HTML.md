@@ -1,14 +1,16 @@
 # HTML engine and interactive exercises — OpenSpec working plan
 
-Status: **H1 implemented and verified; H2-H8 remain specified, not implemented.**
+Status: **H1 is verified; H2 is implemented locally but not ready to archive;
+H3–H8 remain specified.**
 H1 `add-engine-neutral-project-style` establishes shared tokens, frozen bindings,
 cache identity and reviewed theme updates. Its evidence and acceptance limits are
-in `docs/implementation-ledger.md`. The remaining seven changes retain their own
-unchecked implementation tasks. `add-cursor-cli-agent-engine` remains on hold.
+in `docs/implementation-ledger.md`. Each subsequent change tracks its own
+implementation tasks. `add-cursor-cli-agent-engine` remains on hold.
 H0 ran on Windows on 2026-12-22 ([evidence](evals/spikes/papermorph-engine/README.md)):
 gates 1–6 pass, gates 7–8 are measured, and the Papermorph engine is recommended without the
-HyperFrames fallback. The owner approved that runtime on 2026-12-22; macOS containment and a
-ManimGX speed comparison are not measured and are H2 task 1.2. H1 application/schema integration was verified on 2026-12-26; HTML rendering remains H2.
+HyperFrames fallback. The owner approved that runtime on 2026-12-22. Windows
+ManimGX timings are recorded, with different durations from the earlier HTML
+runs. Native macOS measurements remain open in H2 task 1.2 by owner instruction.
 
 This file is the agreed shape of the work and the order to run it in. It is not a PRD and not a
 decision record. Canonical rules stay in [`docs/prd.md`](docs/prd.md); progress and evidence stay
@@ -226,8 +228,8 @@ model. Generated voices are a later, separate study.
 
 Completed on Windows on 2026-12-22 against §2.2: gates 1–6 pass, gates 7–8 are measured,
 and the owner approved Papermorph without the HyperFrames fallback. Evidence is in
-`evals/spikes/papermorph-engine/`. macOS containment and the ManimGX comparison remain
-H2 task 1.2; application integration and its acceptance checks remain unimplemented.
+`evals/spikes/papermorph-engine/`. See H2 task 1.2 for the remaining measurements
+and the ledger for the Windows application and queue acceptance evidence.
 
 ### H1 — One project style for every engine
 

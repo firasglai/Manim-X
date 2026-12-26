@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>New scene</title>
+  <link rel="stylesheet" href="runtime/engine.css">
+</head>
+<body>
+<script type="application/json" id="evs-scene">
+{
+  "beats": [
+    {"id": "intro", "preSeconds": 0, "durationSeconds": 1, "holdSeconds": 0.6, "actions": []}
+  ],
+  "resources": []
+}
+</script>
+<script src="runtime/engine.js"></script>
+<script>
+const CHAPTER = {number: 1, title: 'New scene', minutes: 1, language: 'en'};
+const BEATS = [
+  {id: 'intro', title: 'Intro', dur: 1, run: () => {
+    const p = panel(0);
+    T(p, 'New scene', {x: 800, y: 450, size: 64, anchor: 'middle'});
+  }}
+];
+boot();
+</script>
+</body>
+</html>

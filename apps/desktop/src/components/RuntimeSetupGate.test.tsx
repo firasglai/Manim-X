@@ -64,6 +64,20 @@ const handlers = { onInstall: noop, onInstallFallback: noop, onRepair: noop, onC
 const step = (label: string) => screen.getByText(label).closest("li") as HTMLElement;
 
 describe("runtime setup gate", () => {
+  it("reports failed Chromium isolation separately and defers optional setup until the baseline is ready", () => {
+    const onSetup = vi.fn();
+    render(<RuntimeSetupGate status={status({
+      schemaVersion: 2,
+      html: { ready: false, isolation: "failed", identity: null, reason: "Isolation could not be established." },
+    })} htmlRuntime={{ onSetup }} progress={null} error={null} checking={false} {...handlers}/>);
+    const html = within(screen.getByRole("region", { name: "HTML runtime readiness" }));
+    expect(html.getByText("Chromium for HTML scenes: Isolation verification failed")).toBeInTheDocument();
+    expect(html.getByText(/only needed for HTML scenes/)).toBeInTheDocument();
+    expect(html.getByRole("button", { name: "Set up HTML runtime" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Install the rendering runtime" })).toBeEnabled();
+    expect(onSetup).not.toHaveBeenCalled();
+  });
+
   it("shows every required step with its own state, not one undifferentiated message", () => {
     render(<RuntimeSetupGate status={status({
       components: components({

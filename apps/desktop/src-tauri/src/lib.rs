@@ -16,8 +16,8 @@ mod recent_projects;
 use agent_manager::{AgentManager, AgentStatus};
 use project_manager::{
     preview_timeout_seconds, ApiPreparation, ArtifactRevisionRequest, ExportRecordRequest,
-    ProjectManager, ProjectSnapshot, RenderRecordRequest, SceneUpdate, StartSceneTaskRequest,
-    StartSuggestedSceneRequest, StyleExportAcknowledgement,
+    ProjectManager, ProjectSnapshot, RenderRecordRequest, SceneEngineKind, SceneUpdate,
+    StartSceneTaskRequest, StartSuggestedSceneRequest, StyleExportAcknowledgement,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -44,11 +44,13 @@ where
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RenderSceneRequest {
     scene_id: String,
-    code_path: String,
-    class_name: String,
+    // Older clients supplied these fields. They can only confirm the saved target.
+    code_path: Option<String>,
+    class_name: Option<String>,
+    engine_kind: Option<SceneEngineKind>,
     mode: String,
     timeout_seconds: Option<f64>,
     job_id: Option<String>,
@@ -93,6 +95,15 @@ fn install_python_runtime(
     // ManimGX only. A machine whose graphics device cannot run it fails setup
     // here rather than being moved quietly onto a different engine.
     installer.start(app, false, false)
+}
+
+#[tauri::command]
+async fn install_html_runtime(app: AppHandle) -> Result<python_runtime::RuntimeStatus, String> {
+    run_native_operation(move || {
+        app.state::<RuntimeInstallerState>()
+            .install_html_runtime(&app)
+    })
+    .await
 }
 
 /// Installs the Manim CE fallback after a ManimGX device failure. Separate from
@@ -1066,41 +1077,75 @@ fn is_scene_plan_applied(state: State<'_, ProjectState>) -> Result<bool, String>
 }
 
 #[tauri::command]
-fn render_scene(
-    app: AppHandle,
-    agent: State<'_, AgentState>,
-    project: State<'_, ProjectState>,
-    request: RenderSceneRequest,
-) -> Result<Value, String> {
-    let (project_path, render_settings) = {
-        let project = project
+async fn render_scene(app: AppHandle, request: RenderSceneRequest) -> Result<Value, String> {
+    run_native_operation(move || {
+        let project = app.state::<ProjectState>();
+        let (project_path, scene, render_settings) = {
+            let project = project
+                .lock()
+                .map_err(|_| "Project state is unavailable.".to_owned())?;
+            let (path, scene) = project.render_target(&request.scene_id)?;
+            (path, scene, project.render_settings()?)
+        };
+        if request
+            .code_path
+            .as_ref()
+            .is_some_and(|path| path != &scene.code_path)
+            || request
+                .class_name
+                .as_ref()
+                .is_some_and(|class| class != &scene.class_name)
+            || request
+                .engine_kind
+                .is_some_and(|engine| engine != scene.kind())
+        {
+            return Err(
+                "Render target must match the saved scene and its immutable engine.".into(),
+            );
+        }
+        if !matches!(request.mode.as_str(), "preview" | "final")
+            || request
+                .timeout_seconds
+                .is_some_and(|value| !value.is_finite() || value <= 0.0)
+        {
+            return Err("Invalid render mode or timeout.".into());
+        }
+        let agent = app.state::<AgentState>();
+        let mut agent = agent
             .lock()
-            .map_err(|_| "Project state is unavailable.".to_owned())?;
-        (
-            project.validate_render_target(
-                &request.scene_id,
-                &request.code_path,
-                &request.class_name,
-            )?,
-            project.render_settings()?,
-        )
-    };
-    let mut agent = agent
-        .lock()
-        .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
-    if !agent.is_running() {
-        agent.start(app)?;
-    }
-    agent.render_scene(json!({
-        "projectPath": project_path,
-        "sceneId": request.scene_id,
-        "codePath": request.code_path,
-        "className": request.class_name,
-        "mode": request.mode,
-        "timeoutSeconds": request.timeout_seconds,
-        "jobId": request.job_id,
-        "renderSettings": render_settings,
-    }))
+            .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
+        if !agent.is_running() {
+            agent.start(app.clone())?;
+        }
+        let mut params = json!({
+            "projectPath": project_path,
+            "sceneId": scene.id,
+            "codePath": scene.code_path,
+            "mode": request.mode,
+            "renderSettings": render_settings,
+        });
+        if let Some(job_id) = request.job_id {
+            params["jobId"] = json!(job_id);
+        }
+        if let Some(timeout) = request.timeout_seconds {
+            params["timeoutSeconds"] = json!(timeout);
+        }
+        if scene.kind() == SceneEngineKind::Html {
+            let manifest = agent.prepare_html_scene(&project_path, &scene.id)?;
+            project
+                .lock()
+                .map_err(|_| "Project state is unavailable.".to_owned())?
+                .record_html_manifest(&project_path, &scene.id, &manifest)?;
+            params["schemaVersion"] = json!(2);
+            params["engineKind"] = json!(SceneEngineKind::Html);
+            params["entryPoint"] = json!(scene.entry_point);
+            params["manifest"] = manifest;
+        } else {
+            params["className"] = json!(scene.class_name);
+        }
+        agent.render_scene(params)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1151,38 +1196,51 @@ fn activate_project_style(
         .activate_project_style(content, base_revision)
 }
 #[tauri::command]
-fn export_project(
+async fn export_project(
     app: AppHandle,
-    agent: State<'_, AgentState>,
-    project: State<'_, ProjectState>,
     style_acknowledgement: Option<StyleExportAcknowledgement>,
 ) -> Result<Value, String> {
-    let request = project
-        .lock()
-        .map_err(|_| "Project state is unavailable.".to_owned())?
-        .export_request_with_style_ack(Some(300.0), style_acknowledgement.clone())?;
-    let mut agent = agent
-        .lock()
-        .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
-    if !agent.is_running() {
-        agent.start(app)?;
-    }
-    let params = serde_json::to_value(request).map_err(|error| error.to_string())?;
-    let submitted = params.clone();
-    agent.export_project(params, || {
-        // Binding verification can wait on the local agent. Check FR-088 again
-        // immediately before submission, along with the scene/source/settings snapshot.
-        let fresh = project
+    run_native_operation(move || {
+        let project = app.state::<ProjectState>();
+        let request = project
             .lock()
             .map_err(|_| "Project state is unavailable.".to_owned())?
-            .export_request_with_style_ack(Some(300.0), style_acknowledgement)?;
-        if serde_json::to_value(fresh).map_err(|error| error.to_string())? != submitted {
-            return Err(
-                "The project changed during export preparation. Start export again.".into(),
-            );
+            .export_request_with_style_ack(Some(300.0), style_acknowledgement.clone())?;
+        let agent = app.state::<AgentState>();
+        let mut agent = agent
+            .lock()
+            .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
+        if !agent.is_running() {
+            agent.start(app.clone())?;
         }
-        Ok(())
+        let submitted = serde_json::to_value(&request).map_err(|error| error.to_string())?;
+        let mut params = submitted.clone();
+        for (index, scene) in request.scenes.iter().enumerate() {
+            if scene.engine_kind == Some(SceneEngineKind::Html) {
+                let manifest = agent.prepare_html_scene(&request.project_path, &scene.scene_id)?;
+                project
+                    .lock()
+                    .map_err(|_| "Project state is unavailable.".to_owned())?
+                    .record_html_manifest(&request.project_path, &scene.scene_id, &manifest)?;
+                params["scenes"][index]["manifest"] = manifest;
+            }
+        }
+        agent.export_project(params, || {
+            // Preparation can wait on the local agent. Check FR-088 and the saved
+            // sources/settings again immediately before queue submission.
+            let fresh = project
+                .lock()
+                .map_err(|_| "Project state is unavailable.".to_owned())?
+                .export_request_with_style_ack(Some(300.0), style_acknowledgement)?;
+            if serde_json::to_value(fresh).map_err(|error| error.to_string())? != submitted {
+                return Err(
+                    "The project changed during export preparation. Start export again.".into(),
+                );
+            }
+            Ok(())
+        })
     })
+    .await
 }
 
 #[tauri::command]
@@ -1293,11 +1351,29 @@ fn update_render_settings(
 }
 
 #[tauri::command]
-fn create_scene(state: State<'_, ProjectState>, title: String) -> Result<ProjectSnapshot, String> {
+fn create_scene(
+    state: State<'_, ProjectState>,
+    title: String,
+    engine_kind: Option<SceneEngineKind>,
+) -> Result<ProjectSnapshot, String> {
+    let mut project = state
+        .lock()
+        .map_err(|_| "Project state is unavailable.".to_owned())?;
+    match engine_kind {
+        Some(kind) => project.create_scene_with_engine(&title, kind),
+        None => project.create_scene(&title),
+    }
+}
+
+#[tauri::command]
+fn set_default_scene_engine(
+    state: State<'_, ProjectState>,
+    engine_kind: SceneEngineKind,
+) -> Result<ProjectSnapshot, String> {
     state
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
-        .create_scene(&title)
+        .set_default_scene_engine(engine_kind)
 }
 
 #[tauri::command]
@@ -1780,6 +1856,7 @@ pub fn run() {
                 license::refresh_license,
                 get_python_runtime_status,
                 install_python_runtime,
+                install_html_runtime,
                 repair_python_runtime,
                 install_fallback_engine,
                 cancel_python_runtime_install,
@@ -1839,6 +1916,7 @@ pub fn run() {
                 open_project,
                 save_project,
                 update_render_settings,
+                set_default_scene_engine,
                 create_scene,
                 update_scene,
                 duplicate_scene,

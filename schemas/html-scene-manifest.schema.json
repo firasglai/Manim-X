@@ -1,0 +1,245 @@
+{
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "sceneId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "sourceHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "entryPoint": {
+      "const": "BEATS"
+    },
+    "renderer": {
+      "type": "object",
+      "properties": {
+        "runtimeId": {
+          "const": "papermorph"
+        },
+        "runtimeRevision": {
+          "const": "d4b436b81f733fcae8f7adf9214fd1df7b20b771"
+        },
+        "runtimeHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "browserVersion": {
+          "const": "161.0.8219.4"
+        },
+        "browserBuild": {
+          "const": "1260"
+        },
+        "playwrightVersion": {
+          "const": "1.66.1"
+        },
+        "policyVersion": {
+          "const": "evs-html-policy-1"
+        },
+        "captureVersion": {
+          "const": "evs-html-capture-1"
+        },
+        "clockVersion": {
+          "const": "papermorph-seek-1"
+        },
+        "encoderVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "browserHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "encoderHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "fontHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "adapterHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "runtimeId",
+        "runtimeRevision",
+        "runtimeHash",
+        "browserVersion",
+        "browserBuild",
+        "playwrightVersion",
+        "policyVersion",
+        "captureVersion",
+        "clockVersion",
+        "encoderVersion",
+        "browserHash",
+        "encoderHash",
+        "fontHash",
+        "adapterHash"
+      ],
+      "additionalProperties": false
+    },
+    "styleBinding": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "unbound"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "frozen"
+            },
+            "manifest": {
+              "allOf": [
+                {
+                  "$ref": "style-binding-manifest.schema.json"
+                },
+                {
+                  "properties": {
+                    "engineKind": {
+                      "const": "html"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "manifest"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "beats": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "preSeconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1.7976931348623157e+308
+          },
+          "durationSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1.7976931348623157e+308
+          },
+          "holdSeconds": {
+            "const": 0.6
+          },
+          "actions": {
+            "type": "array",
+            "maxItems": 4096,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                },
+                "startSeconds": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1.7976931348623157e+308
+                },
+                "durationSeconds": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1.7976931348623157e+308
+                }
+              },
+              "required": [
+                "id",
+                "startSeconds",
+                "durationSeconds"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "preSeconds",
+          "durationSeconds",
+          "holdSeconds",
+          "actions"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "resources": {
+      "type": "array",
+      "maxItems": 256,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^assets/(?!\\.{1,2}(?:/|$))[A-Za-z0-9_.-]+(?:/(?!\\.{1,2}(?:/|$))[A-Za-z0-9_.-]+)*$"
+          },
+          "contentHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "mediaType": {
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/svg+xml",
+              "font/woff2",
+              "text/css"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "contentHash",
+          "mediaType"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "sceneId",
+    "sourceHash",
+    "entryPoint",
+    "renderer",
+    "styleBinding",
+    "beats",
+    "resources"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/html-scene-manifest.schema.json",
+  "title": "HTML timing, resources and verified renderer manifest v1"
+}

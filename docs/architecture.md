@@ -11,13 +11,14 @@ React + TypeScript + Zustand + Monaco + video preview
                       -> offline schemas, chain validation and charter rehearsal
                       -> one isolated schema-bound Codex CLI child for planning or composition
                       -> FIFO render queue
-                           -> one isolated Manim subprocess at a time
+                           -> one isolated Manim or HTML render job at a time
+                                -> HTML worker: pinned Chromium + FFmpeg
                                 -> project-scoped logs, MP4 and FFmpeg thumbnail
 ```
 
 ## Implemented boundary
 
-The frontend uses IDs for projects, scenes and artifacts and cannot invoke a shell or choose an output root. Native dialogs provide user-mediated project and asset selection; Rust then owns the canonical active project root and copies selected assets into it. Portable `project.json`, Python scene sources, planning artifacts/revisions, approvals, assets, render caches, logs and media remain ordinary local files.
+The frontend uses IDs for projects, scenes and artifacts and cannot invoke a shell or choose an output root. Native dialogs provide user-mediated project and asset selection; Rust then owns the canonical active project root and copies selected assets into it. Portable `project.json`, Python or HTML scene sources, HTML timing manifests, planning artifacts/revisions, approvals, assets, render caches, logs and media remain ordinary local files.
 
 The managed Python runtime is provisioned per engine under a short host-owned root, `%USERPROFILE%\.mx\runtime`, with one environment per engine at `envs/<engineId>`: `manimgx` by default and `manim-ce` only when ManimGX turns out to be unusable on the machine. Provisioning installs the engine's exact pin set — all eighteen measured ManimGX distributions, both font packages included — plus the separately pinned static checker and an FFmpeg executable, which neither engine's package set contains and which export needs on both paths even though a ManimGX render encodes natively. It uses a 180-second HTTP timeout, checks the Windows path budget before downloading anything, and keeps uv's cache, interpreters and temporary workspace inside that same root while writing nothing outside it. A legacy single-environment `runtime/venv` under the app-data directory is read as a possible ManimCE candidate and never relabelled, migrated or deleted (ENG-01, ENG-02, ENG-06).
 
@@ -29,13 +30,33 @@ On the ManimGX path no LaTeX executable is probed and no LaTeX distribution is r
 
 The Rust agent manager keeps one Python process alive, correlates request IDs independently from render job IDs, reads stdout in the background, forwards normalized `render://job-event` payloads and performs bounded shutdown. It also drains the agent's stderr on its own thread into a bounded in-memory tail and `<app data>/runtime/logs/renderer-agent.log`, and quotes that tail into a failure the protocol could not carry, such as a request that timed out or an agent that died (Decision 0043). Draining is not optional once the stream is piped: a piped stream with no reader fills and blocks the agent. JSONL stdin/stdout is forced to strict UTF-8 at both process launch and agent startup so Windows code pages cannot corrupt Unicode scene source. The Python worker continues reading JSONL while a single FIFO render subprocess runs, so active and queued jobs can be cancelled. Scene code is statically checked and executes only in the isolated engine process; the persistent agent never imports the engine or runs scene code (Decision 0041). A later failure never replaces the last successful preview.
 
-Rendering dispatches on the engine the host selected, not on whatever is importable. `engine_selection.py` validates the host-supplied engine id and version against the interpreter and resolves the engine's executables from that interpreter's own environment; an unusable selection fails as `MISSING_DEPENDENCY` before any child starts, and nothing retries the other engine. ManimGX is invoked as `manimgx render <scene> <Class> -r WxH --fps N -o scene.mp4 --preset medium --crf 23` and its output is the one exact path requested; the ManimCE fallback keeps its own quality flags and output search. `PYTHONUTF8=1` is forced in the render child. The classifier reads both streams and understands ManimGX's `file:line: in function` frames, `TypstError` and unknown-scene errors (Decision 0044).
+Manim rendering dispatches on the runtime the host selected, not on whatever is importable. `engine_selection.py` validates the host-supplied engine id and version against the interpreter and resolves the engine's executables from that interpreter's own environment; an unusable selection fails as `MISSING_DEPENDENCY` before any child starts, and nothing retries the other engine. ManimGX is invoked as `manimgx render <scene> <Class> -r WxH --fps N -o scene.mp4 --preset medium --crf 23` and its output is the one exact path requested; the ManimCE fallback keeps its own quality flags and output search. `PYTHONUTF8=1` is forced in the render child. The classifier reads both streams and understands ManimGX's `file:line: in function` frames, `TypstError` and unknown-scene errors (Decision 0044).
 
 Before a render is queued, before the cache is consulted, and for every scene of an export, the static gate (RE-12) runs in the agent: the RE-07 AST checks, then the pinned `ty` checker against the selected engine's own shipped types. Nothing is imported or executed. The result is a v2 `scene-code-findings` document whose `stages` record whether each stage completed, was skipped or degraded; an incomplete stage never reads as a clean pass. On ManimGX an unknown constructor keyword is a warning and the render proceeds (Decision 0037), while unknown names, attributes and classes block. The ManimCE fallback types constructors with `**kwargs`, so it cannot detect unknown keywords statically and reports that stage as degraded. Layout diagnostics (RE-13) are specified but not yet implemented.
 
 Preview cache identity includes saved code, selected class, render mode/preset, width, height and frame rate, the engine id and version, effective project asset metadata and, for ManimGX, the frozen encoder settings. H1 also includes the verified frozen style-binding identity (generator/format/mapping versions and asset hashes), or an explicit unbound identity for manual/legacy scenes. Bound scenes retain their frozen asset inputs when another preset is activated; unrelated retained preset packages do not replace them. Entries written by different engines or versions never match, an unverified engine is a miss rather than a shared placeholder, and a recorded hash whose media is empty is not a hit. Exact hits reuse the installed project preview; effective code, settings or asset changes make the prior preview visibly outdated.
 
 Offline planning validation uses the eight Draft 2020-12 schemas plus cross-artifact checks for exact upstream revisions, source/citation integrity, status and stage ordering. Edits create immutable revisions, propagate staleness and revoke affected gates. Approval commands validate the full applicable chain before freezing exact revisions.
+
+## H2 manual HTML render boundary
+
+The saved scene kind selects Manim or HTML before the render cache is consulted.
+The project default affects new scenes only. For HTML Rust resolves the saved
+scene by ID and records the agent-prepared, source-bound timing/resource
+manifest. The persistent agent parses HTML, CSS and JavaScript without executing
+them, then the FIFO stages approved bytes for the isolated `html_worker`.
+Only the pinned Chromium child executes authored JavaScript. It uses a fresh
+offline context, sandboxed browser rendering and a synthetic allowlisted origin
+with CSP. No scene document is loaded in the desktop webview: it displays source
+in the editor and plays the validated MP4 through the existing media path.
+
+The worker seeks the declared clock and gives frames to FFmpeg. The controller
+validates the silent MP4 before installing media; the existing assembler
+normalizes Manim and HTML videos together. HTML cache identity includes the
+verified runtime, browser, encoder, capture settings, frozen style and approved
+asset contents. Setup is explicit and optional; readiness checks do not download
+anything. See the [H2 contracts and setup](html-scene-contracts.md) and
+[Decision 0061](decisions/0061-html-scene-engine.md) for the measured limits.
 
 ## Six-charter rehearsal boundary
 

@@ -1,7 +1,7 @@
 model {
   creator = actor "Educational content creator" {
     #user-owned
-    summary "Produces Manim explanatory videos on one local workstation."
+    summary "Produces Manim and HTML explanatory videos on one local workstation."
     description """
       Primary user in PRD section 4. Creates projects, edits scene code, reviews
       planning artifacts, approves educational and production gates, and exports
@@ -12,11 +12,11 @@ model {
   evs = system "Educational Video Studio" {
     #no-cloud #trusted-boundary
     title "Educational Video Studio"
-    summary "Local-first Tauri desktop that plans, renders and exports Manim scenes."
+    summary "Local-first Tauri desktop that renders Manim and HTML scenes."
     description """
       Canonical product in `docs/prd.md`. React talks only to approved Tauri
       commands. Rust owns the project root and one persistent Python agent.
-      Scene code executes only in an isolated Manim subprocess. Cloud,
+      Scene code executes only in isolated Manim or Chromium jobs. Cloud,
       authentication, billing and collaboration are out of scope.
     """
     technology "Tauri v2, React, Python, ManimGX (ManimCE 0.22.0 fallback)"
@@ -198,9 +198,8 @@ model {
       summary "JSONL worker for planning, retrieval, render and export."
       description """
         `renderer/renderer_agent`. Continues reading JSONL while one FIFO
-        render subprocess runs. Scene code is AST-checked here and executed
-        only in Manim. Model credentials are stripped from the Manim
-        environment and renderer logs.
+        render job runs. Scene code is parsed here and executed only in
+        an isolated child. Child environments strip model credentials.
       """
       technology "Python"
       icon tech:python
@@ -253,7 +252,7 @@ model {
       }
 
       render-queue = component "FIFO render queue" {
-        summary "One isolated Manim job at a time, with cancel and timeout."
+        summary "One isolated Manim or HTML job at a time, with cancel and timeout."
         description """
           Duration-aware preview timeout (Decision 0021). The static gate runs
           before the cache is consulted, on previews and on every export scene.
@@ -261,6 +260,8 @@ model {
           frame rate, the engine id and version, asset metadata and, for
           ManimGX, the frozen encoder settings (RE-11, Decision 0044). Exact
           hits reuse the installed preview; an unverified engine is a miss.
+          For HTML the key includes browser/runtime/capture identity, verified
+          frozen style and approved resource hashes.
         """
         technology "Python"
         link ../../renderer/renderer_agent/jobs.py
@@ -295,6 +296,13 @@ model {
         link ../../renderer/renderer_agent/static_gate.py
       }
 
+      html-gate = component "HTML policy and manifest preparation" {
+        #never-executes-code
+        summary "Parses saved HTML, CSS and JavaScript without executing it."
+        description "Checks mandatory policy, source identity and resource declarations before queue or cache access."
+        link ../../renderer/renderer_agent/html_gate.py
+      }
+
       exporter = component "Export assembler" {
         summary "Ordered scene concatenation into one final MP4."
         description """
@@ -307,7 +315,7 @@ model {
       }
 
       deps = component "Dependency checker" {
-        summary "Python, Manim, FFmpeg and optional LaTeX probe."
+        summary "Python, Manim, FFmpeg and optional LaTeX and Chromium readiness."
         description """
           Rendering-ready contract for the Settings screen. No third-party
           Manim plugin is probed or bundled.
@@ -365,8 +373,8 @@ model {
       summary "Portable project metadata, scene order and render settings."
     }
 
-    scenes = component "Scene Python sources" {
-      summary "One editable Manim file per scene under `scenes/`."
+    scenes = component "Scene sources" {
+      summary "One editable Python or HTML file per scene, with manifests for HTML."
     }
 
     planning-store = component "Task-scoped planning store" {
@@ -406,6 +414,14 @@ model {
       """
       technology "ManimGX / ManimCE 0.22.0"
       icon tech:python
+    }
+
+    html-worker = component "Isolated HTML worker and Chromium" {
+      #isolated
+      summary "Seeks declared frames in pinned headless Chromium and encodes a silent MP4."
+      description "The sandboxed browser receives only staged resources from a synthetic offline origin. No native bridge."
+      technology "Python, Playwright, Chromium headless shell"
+      link ../../renderer/renderer_agent/html_worker.py
     }
 
     ffmpeg = component "FFmpeg" {
@@ -471,15 +487,19 @@ model {
   evs.python.protocol -> evs.python.render-queue "renderScene / exportProject / cancelJob"
   evs.python.protocol -> evs.python.ast-check "detectSceneClasses / validateTemplateScene"
   evs.python.protocol -> evs.python.deps "checkDependencies"
+  evs.python.protocol -> evs.python.html-gate "prepareHtmlScene (data only)"
   evs.python.planning -> evs.python.composer "Phase 7 after production approval"
   evs.python.render-queue -> evs.python.static-gate "validate before cache lookup and spawn"
+  evs.python.render-queue -> evs.python.html-gate "validate HTML before cache lookup and spawn"
   evs.python.static-gate -> evs.python.ast-check "RE-07 AST checks"
   evs.python.render-queue -> evs.python.exporter "ordered final export"
 
   // Isolated children.
   evs.python.planning -[spawns]-> tools.codex "schema-bound planning child"
   evs.python.composer -[spawns]-> tools.codex "schema-bound composition child"
-  evs.python.render-queue -[spawns]-> tools.manim "one engine subprocess at a time"
+  evs.python.render-queue -[spawns]-> tools.manim "saved Manim scene"
+  evs.python.render-queue -[spawns]-> tools.html-worker "saved HTML scene"
+  tools.html-worker -[spawns]-> tools.ffmpeg "encode captured frames"
   evs.python.exporter -[spawns]-> tools.ffmpeg "concatenate final MP4"
   tools.codex -> tools.auth-cache "uses user-owned credentials"
 
@@ -498,6 +518,7 @@ model {
   evs.python.retrieval -[files]-> workspace.rag-cache "rebuildable BM25 arrays"
   evs.python.retrieval -[files]-> workspace.planning-store "returns evidence for Rust to persist"
   tools.manim -[files]-> workspace.media "writes preview or final MP4 and logs"
+  tools.html-worker -[files]-> workspace.media "produces validated scene frames and MP4"
   tools.ffmpeg -[files]-> workspace.media "writes concatenated export"
   evs.desktop.ui.preview -[files]-> workspace.media "plays allowlisted preview via convertFileSrc"
 }

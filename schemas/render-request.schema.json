@@ -3,14 +3,145 @@
   "$id": "https://educational-video-studio.local/schemas/render-request.schema.json",
   "title": "Terminal renderer request",
   "type": "object",
-  "required": ["scenePath", "className", "outputRoot", "mode"],
+  "required": [
+    "scenePath",
+    "outputRoot",
+    "mode"
+  ],
   "properties": {
-    "scenePath": { "type": "string", "minLength": 1 },
-    "className": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
-    "outputRoot": { "type": "string", "minLength": 1 },
-    "mode": { "enum": ["preview", "final"] },
-    "timeoutSeconds": { "type": "number", "exclusiveMinimum": 0 },
-    "jobId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" }
+    "scenePath": {
+      "type": "string",
+      "minLength": 1
+    },
+    "className": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "outputRoot": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mode": {
+      "enum": [
+        "preview",
+        "final"
+      ]
+    },
+    "timeoutSeconds": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "jobId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "schemaVersion": {
+      "const": 2
+    },
+    "engineKind": {
+      "enum": [
+        "manim",
+        "html"
+      ]
+    },
+    "sceneId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "entryPoint": {
+      "const": "BEATS"
+    },
+    "manifest": {
+      "$ref": "html-scene-manifest.schema.json"
+    }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "required": [
+        "className"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "schemaVersion"
+            ]
+          },
+          {
+            "required": [
+              "engineKind"
+            ]
+          },
+          {
+            "required": [
+              "sceneId"
+            ]
+          },
+          {
+            "required": [
+              "entryPoint"
+            ]
+          },
+          {
+            "required": [
+              "manifest"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "required": [
+        "schemaVersion",
+        "engineKind",
+        "sceneId",
+        "className"
+      ],
+      "properties": {
+        "engineKind": {
+          "const": "manim"
+        },
+        "scenePath": {
+          "pattern": "\\.py$"
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "entryPoint"
+            ]
+          },
+          {
+            "required": [
+              "manifest"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "required": [
+        "schemaVersion",
+        "engineKind",
+        "sceneId",
+        "entryPoint",
+        "manifest"
+      ],
+      "properties": {
+        "engineKind": {
+          "const": "html"
+        },
+        "scenePath": {
+          "pattern": "\\.html$"
+        }
+      },
+      "not": {
+        "required": [
+          "className"
+        ]
+      }
+    }
+  ]
 }

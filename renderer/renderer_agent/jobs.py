@@ -25,9 +25,12 @@ from renderer_agent.exporting import (
 )
 from renderer_agent.protocol import AgentError, completed, event, failed
 from renderer_agent.engine_selection import EngineSelectionError
+from renderer_agent.html_gate import run_html_gate
+from renderer_agent.html_runtime import HtmlRuntimeError
 from renderer_agent.rendering import RenderController, RenderMode, RenderRequest, compute_render_hash
 from renderer_agent.rendering.engine import build_render_environment, strip_windows_extended_prefix, build_render_evidence
 from renderer_agent.rendering.style_inputs import prepare_style, StyleBindingFailure
+from renderer_agent.scene_contracts import match_render_request, validate_html_manifest
 from renderer_agent.static_gate import GateResult, gate_summary, run_gate, warm as warm_static_gate
 from renderer_agent.tools import ffmpeg_executable, ffprobe_executable
 from renderer_agent.sequence import (
@@ -52,6 +55,23 @@ class QueuedRender:
     height: int
     frame_rate: int
     cancelled: bool = False
+    html_manifest: dict[str, Any] | None = None
+
+    def render_request(self) -> RenderRequest:
+        return RenderRequest(
+            scene_path=self.code_path,
+            class_name=self.class_name,
+            output_root=self.project_path / "logs" / "render-jobs",
+            mode=self.mode,
+            timeout_seconds=self.timeout_seconds,
+            job_id=self.job_id,
+            width=self.width,
+            height=self.height,
+            frame_rate=self.frame_rate,
+            engine_kind="html" if self.html_manifest is not None else "manim",
+            scene_id=self.scene_id,
+            html_manifest=self.html_manifest,
+        )
 
 
 @dataclass
@@ -63,6 +83,7 @@ class ExportScene:
     slot_duration: float = 0.0
     clip_duration: float = 0.0
     transition_out: str = "cut"
+    html_manifest: dict[str, Any] | None = None
 
 
 @dataclass
@@ -116,6 +137,12 @@ class RenderJobManager:
 
     def submit(self, request_id: str, params: Any) -> str:
         job = parse_job(request_id, params)
+        error = html_validation_error(job.code_path, job.scene_id, job.html_manifest)
+        if error is not None:
+            message = failed(request_id, error)
+            message["result"] = {"jobId": job.job_id, "sceneId": job.scene_id}
+            self._emit(message)
+            return job.job_id
         with self._lock:
             if self._closed:
                 raise ValueError("The render queue is shutting down.")
@@ -128,6 +155,11 @@ class RenderJobManager:
 
     def submit_export(self, request_id: str, params: Any) -> str:
         job = parse_export_job(request_id, params)
+        for scene in job.scenes:
+            error = html_validation_error(scene.code_path, scene.scene_id, scene.html_manifest)
+            if error is not None:
+                self._emit(export_failed(job, error))
+                return job.job_id
         with self._lock:
             if self._closed:
                 raise ValueError("The render queue is shutting down.")
@@ -181,6 +213,8 @@ class RenderJobManager:
             self._closed = True
             active = self._active
             controller = self._controller
+            if active is not None:
+                active.cancelled = True
             queued = [job for job in self._jobs.values() if job is not active and not job.cancelled]
             for job in queued:
                 job.cancelled = True
@@ -196,7 +230,11 @@ class RenderJobManager:
             job = self._queue.get()
             if job is None:
                 return
-            if job.cancelled:
+            with self._lock:
+                cancelled = job.cancelled
+                if not cancelled:
+                    self._active = job
+            if cancelled:
                 self._finish(job)
                 continue
             if isinstance(job, QueuedExport):
@@ -207,7 +245,6 @@ class RenderJobManager:
                 continue
             controller = RenderController()
             with self._lock:
-                self._active = job
                 self._controller = controller
             self._emit(event(job.request_id, "started", {"jobId": job.job_id, "sceneId": job.scene_id}))
             started = time.monotonic()
@@ -223,18 +260,14 @@ class RenderJobManager:
 
             ticker = threading.Thread(target=progress_loop, name=f"progress-{job.job_id}", daemon=True)
             ticker.start()
-            request = RenderRequest(
-                scene_path=job.code_path,
-                class_name=job.class_name,
-                output_root=job.project_path / "logs" / "render-jobs",
-                mode=job.mode,
-                timeout_seconds=job.timeout_seconds,
-                job_id=job.job_id,
-                width=job.width,
-                height=job.height,
-                frame_rate=job.frame_rate,
-            )
+            request = job.render_request()
             try:
+                html_error = html_validation_error(job.code_path, job.scene_id, job.html_manifest)
+                if html_error is not None:
+                    message = failed(job.request_id, html_error)
+                    message["result"] = {"jobId": job.job_id, "sceneId": job.scene_id}
+                    self._emit(message)
+                    continue
                 # RE-12 / FR-127: the gate runs before the RE-11 cache is
                 # consulted, so a blocking defect never reaches the renderer.
                 gate = static_validation(job)
@@ -251,11 +284,16 @@ class RenderJobManager:
                     self._emit(message)
                     continue
                 cache = cached_render(job, request)
+                if job.cancelled:
+                    self._emit(_cancelled_message(job, "Rendering was cancelled."))
+                    continue
                 if cache is not None:
                     self._emit(completed(job.request_id, cache))
                     continue
                 result = controller.render(request)
-                if result.status == "completed":
+                if job.cancelled:
+                    self._emit(_cancelled_message(job, "Rendering was cancelled."))
+                elif result.status == "completed":
                     payload = public_result(job, result.to_dict())
                     payload.update(install_successful_render(job, Path(result.video_path or "")))
                     self._emit(completed(job.request_id, payload))
@@ -315,18 +353,13 @@ class RenderJobManager:
                     job.width,
                     job.height,
                     job.frame_rate,
+                    html_manifest=scene.html_manifest,
                 )
-                request = RenderRequest(
-                    scene_path=scene.code_path,
-                    class_name=scene.class_name,
-                    output_root=job.project_path / "logs" / "render-jobs",
-                    mode=RenderMode.FINAL,
-                    timeout_seconds=job.timeout_seconds,
-                    job_id=render_job.job_id,
-                    width=job.width,
-                    height=job.height,
-                    frame_rate=job.frame_rate,
-                )
+                request = render_job.render_request()
+                html_error = html_validation_error(scene.code_path, scene.scene_id, scene.html_manifest)
+                if html_error is not None:
+                    self._emit(export_failed(job, html_error))
+                    return
                 # The gate runs here too, before the cache is consulted. The
                 # preview path has always validated; this loop reached its cache
                 # and its renderer without doing so, which meant a blocking
@@ -346,9 +379,22 @@ class RenderJobManager:
                     with self._lock:
                         self._active = job
                         self._controller = controller
+                    if job.cancelled:
+                        raise ExportCancelled("Export was cancelled.")
                     result = controller.render(request)
+                    if job.cancelled:
+                        raise ExportCancelled("Export was cancelled.")
                     if result.status != "completed":
                         error = result.error
+                        if scene.html_manifest is not None:
+                            self._emit(export_failed(job, AgentError(
+                                error.category if error else "UNKNOWN_ERROR",
+                                error.message if error else "HTML scene could not be rendered for export.",
+                                error.details if error else None,
+                                stdout=result.stdout_path, stderr=result.stderr_path,
+                                evidence=error.evidence if error else None,
+                            )))
+                            return
                         raise ExportFailure(
                             error.category if error else "MANIM_RUNTIME_ERROR",
                             error.message if error else "A scene could not be rendered for export.",
@@ -399,6 +445,8 @@ class RenderJobManager:
                 )
             else:
                 concatenate_videos(normalized, assembled, lambda: job.cancelled)
+            if job.cancelled:
+                raise ExportCancelled("Export was cancelled.")
             destination = install_export(
                 assembled, job.project_path / "exports", job.project_title, job.job_id
             )
@@ -504,22 +552,53 @@ class RenderJobManager:
                 self._controller = None
 
 
+def _render_inputs(project: Path, params: dict[str, Any]) -> tuple[Path, str, dict[str, Any] | None]:
+    kind = params.get("engineKind", "manim")
+    if kind not in ("html", "manim"):
+        raise ValueError("Unknown scene engine kind.")
+    project_file = project / "project.json"
+    saved = None
+    if project_file.is_file():
+        document = json.loads(project_file.read_text(encoding="utf-8-sig"))
+        saved = next((scene for scene in document.get("scenes", []) if scene["id"] == params["sceneId"]), None)
+    if kind == "html":
+        if saved is None:
+            raise ValueError("HTML renders require a saved scene.")
+        match_render_request(saved, params)
+        if params["codePath"] != f'scenes/{params["sceneId"]}.html':
+            raise ValueError("HTML source path must be canonical for its scene ID.")
+    elif (saved is not None and saved.get("engineKind", "manim") != "manim") or any(
+        key in params for key in ("entryPoint", "manifest")
+    ):
+        raise ValueError("The saved scene engine is immutable; create a separate scene.")
+
+    code = (project / params["codePath"]).resolve(strict=True)
+    suffix = ".html" if kind == "html" else ".py"
+    if not code.is_file() or not is_within(code, project):
+        raise ValueError("codePath must identify a file inside projectPath.")
+    if code.suffix.lower() != suffix:
+        raise ValueError("Render source extension must match the saved scene engine.")
+    if kind == "html":
+        if code != project / params["codePath"]:
+            raise ValueError("HTML renders require the scene's canonical source file.")
+        return code, "", params["manifest"]
+    class_name = params.get("className")
+    if not isinstance(class_name, str) or not class_name.strip():
+        raise ValueError("Missing render parameters: className")
+    return code, class_name, None
+
+
 def parse_job(request_id: str, params: Any) -> QueuedRender:
     if not isinstance(params, dict):
         raise ValueError("renderScene params must be an object.")
-    required = ("projectPath", "sceneId", "codePath", "className", "mode")
+    required = ("projectPath", "sceneId", "codePath", "mode")
     missing = [name for name in required if not isinstance(params.get(name), str) or not params[name].strip()]
     if missing:
         raise ValueError(f"Missing render parameters: {', '.join(missing)}")
     project = Path(params["projectPath"]).resolve(strict=True)
     if not project.is_dir():
         raise ValueError("projectPath must be a directory.")
-    code = Path(params["codePath"])
-    if not code.is_absolute():
-        code = project / code
-    code = code.resolve(strict=True)
-    if not code.is_file() or not is_within(code, project):
-        raise ValueError("codePath must identify a file inside projectPath.")
+    code, class_name, manifest = _render_inputs(project, params)
     mode = RenderMode(params["mode"])
     timeout = params.get("timeoutSeconds")
     if timeout is not None and (not isinstance(timeout, (int, float)) or timeout <= 0):
@@ -529,7 +608,11 @@ def parse_job(request_id: str, params: Any) -> QueuedRender:
     final_width = render_settings.get("width", 1920); final_height = render_settings.get("height", 1080); final_fps = render_settings.get("fps", 30)
     if not all(isinstance(value, int) and 2 <= value <= 8192 for value in (final_width, final_height)) or not isinstance(final_fps, int) or not 1 <= final_fps <= 120:
         raise ValueError("renderSettings dimensions or fps are invalid.")
-    if mode is RenderMode.PREVIEW:
+    if manifest is not None and mode is RenderMode.PREVIEW:
+        width, height, frame_rate = 854, 480, 15
+    elif manifest is not None and (final_width % 2 or final_height % 2 or final_fps not in (24, 30, 60)):
+        raise ValueError("HTML final renders require even dimensions and 24, 30 or 60 FPS.")
+    elif mode is RenderMode.PREVIEW:
         scale = min(854 / final_width, 480 / final_height)
         width = max(2, (int(final_width * scale) + 1) // 2 * 2); height = max(2, (int(final_height * scale) + 1) // 2 * 2); frame_rate = min(15, final_fps)
     else:
@@ -537,7 +620,10 @@ def parse_job(request_id: str, params: Any) -> QueuedRender:
     job_id = params.get("jobId") or f"job_{uuid4().hex}"
     if not isinstance(job_id, str):
         raise ValueError("jobId must be a string.")
-    return QueuedRender(request_id, job_id, project, params["sceneId"], code, params["className"], mode, float(timeout) if timeout is not None else None, width, height, frame_rate)
+    return QueuedRender(
+        request_id, job_id, project, params["sceneId"], code, class_name, mode,
+        float(timeout) if timeout is not None else None, width, height, frame_rate, html_manifest=manifest,
+    )
 
 
 def parse_export_job(request_id: str, params: Any) -> QueuedExport:
@@ -562,24 +648,27 @@ def parse_export_job(request_id: str, params: Any) -> QueuedExport:
             raise ValueError("Export scenes must be objects.")
         scene_id = value.get("sceneId")
         code_path = value.get("codePath")
-        class_name = value.get("className")
         if not all(
             isinstance(item, str) and item.strip()
-            for item in (scene_id, code_path, class_name)
+            for item in (scene_id, code_path)
         ):
             raise ValueError("Export scene metadata is incomplete.")
         if scene_id in seen:
             raise ValueError("Export scene IDs must be unique.")
         seen.add(scene_id)
-        source = (project / code_path).resolve(strict=True)
-        if not source.is_file() or not is_within(source, project):
-            raise ValueError("Export scene source escaped the project.")
+        scene_params = {key: value[key] for key in (
+            "sceneId", "codePath", "className", "engineKind", "schemaVersion", "entryPoint", "manifest"
+        ) if key in value}
+        source, class_name, manifest = _render_inputs(project, {
+            **scene_params, "mode": "final", "projectPath": str(project),
+        })
         scenes.append(ExportScene(
             scene_id, source, class_name,
             _optional_float(value.get("slotStartSeconds"), 0.0),
             _optional_float(value.get("slotDurationSeconds"), 0.0),
             _optional_float(value.get("clipDurationSeconds"), 0.0),
             parse_transition(value.get("transitionOut")),
+            manifest,
         ))
     settings = params.get("renderSettings")
     if not isinstance(settings, dict):
@@ -591,6 +680,8 @@ def parse_export_job(request_id: str, params: Any) -> QueuedExport:
         raise ValueError("Export settings are outside the supported presets.")
     if min(width, height) < 720:
         raise ValueError("Final export resolution must be at least 720 pixels on its short edge.")
+    if any(scene.html_manifest is not None for scene in scenes) and (width % 2 or height % 2):
+        raise ValueError("HTML final renders require even dimensions.")
     timeout = params.get("timeoutSeconds")
     if timeout is not None and (not isinstance(timeout, (int, float)) or timeout <= 0):
         raise ValueError("timeoutSeconds must be greater than zero.")
@@ -785,6 +876,8 @@ def static_validation(job: QueuedRender) -> GateResult | None:
     A gate that cannot run at all must not stop a render, so a failure to read
     or check the source is reported as no result rather than as a block.
     """
+    if job.html_manifest is not None:
+        return None  # HTML uses its mandatory, fail-closed gate below.
     try:
         code = job.code_path.read_text(encoding="utf-8-sig")
     except OSError:
@@ -795,10 +888,33 @@ def static_validation(job: QueuedRender) -> GateResult | None:
         return None
 
 
+def html_validation_error(path: Path, scene_id: str, manifest: dict[str, Any] | None) -> AgentError | None:
+    if manifest is None:
+        return None
+    try:
+        with path.open("rb") as source_file:
+            source = source_file.read(1024 * 1024 + 1)
+        validate_html_manifest(manifest, source, scene_id)
+        gate = run_html_gate(source.decode("utf-8"), scene_id, manifest["renderer"], manifest["resources"])
+    except (OSError, ValueError, RecursionError, OverflowError):
+        return AgentError(
+            "UNKNOWN_ERROR", "Could not verify the saved HTML source and timing manifest.",
+            evidence={"stage": "html-static-validation"},
+        )
+    if gate.blocked:
+        first = gate.document["findings"][0]
+        return AgentError(
+            "UNKNOWN_ERROR", first["message"], line=first.get("line"),
+            evidence={"stage": "html-static-validation", "findings": gate.document},
+        )
+    return None
+
+
 def cached_render(job: QueuedRender, request: RenderRequest) -> dict[str, Any] | None:
     # Verify even on a cache miss, and before consulting retained media. Only generated
     # data and approved assets are staged; no project module is imported here.
-    prepare_style(job.code_path, request.output_root / (request.job_id + "-style-inputs"))
+    if request.engine_kind != "html":
+        prepare_style(job.code_path, request.output_root / (request.job_id + "-style-inputs"))
     destination = job.project_path / "renders" / ("previews" if job.mode is RenderMode.PREVIEW else "final") / f"{job.scene_id}.mp4"
     project_file = job.project_path / "project.json"
     if not destination.is_file() or not project_file.is_file():
@@ -806,8 +922,11 @@ def cached_render(job: QueuedRender, request: RenderRequest) -> dict[str, Any] |
     try:
         project = json.loads(project_file.read_text(encoding="utf-8-sig"))
         scene = next(item for item in project["scenes"] if item["id"] == job.scene_id)
-        render_hash = compute_render_hash(job.code_path.read_text(encoding="utf-8-sig"), request)
-    except EngineSelectionError:
+        # Preserve the byte identity of saved HTML (including its line endings).
+        source = (job.code_path.read_bytes().decode("utf-8") if request.engine_kind == "html"
+                  else job.code_path.read_text(encoding="utf-8-sig"))
+        render_hash = compute_render_hash(source, request)
+    except (EngineSelectionError, HtmlRuntimeError):
         # No verified engine means no identity to compare against, so there is
         # no hit. The render that follows reports the dependency failure with a
         # category the host understands; raising here would take down the worker
@@ -828,12 +947,15 @@ def cached_render(job: QueuedRender, request: RenderRequest) -> dict[str, Any] |
             return None
     except OSError:
         return None
+    duration = probe_media_duration_ms(destination)
+    if request.engine_kind == "html" and (duration is None or destination.is_symlink()):
+        return None
     thumbnail = job.project_path / "thumbnails" / f"{job.scene_id}.png"
     return {
         "jobId": job.job_id, "sceneId": job.scene_id, "mode": job.mode.value,
         "durationMs": 0, "renderHash": render_hash, "videoPath": str(destination.resolve()),
         "thumbnailPath": str(thumbnail.resolve()) if thumbnail.is_file() else None,
-        "mediaDurationMs": probe_media_duration_ms(destination),
+        "mediaDurationMs": duration,
         "cached": True,
     }
 

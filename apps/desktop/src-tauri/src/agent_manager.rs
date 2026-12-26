@@ -54,6 +54,9 @@ pub struct AgentManager {
     /// its bootstrap once, at startup, so a selection that changes underneath a
     /// running agent leaves it answering for the previous engine.
     engine: Option<(String, String)>,
+    /// The native handle is used to reconcile optional HTML readiness against
+    /// the host's own verified runtime before returning dependency status.
+    app: Option<AppHandle>,
     next_request_id: u64,
 }
 
@@ -93,6 +96,7 @@ impl AgentManager {
             tail.clear();
         }
         let renderer_dir = renderer_directory(&app)?;
+        let browser_root = python_runtime::browser_root(&app);
         let mut failures = Vec::new();
         for candidate in python_candidates(&app, &renderer_dir) {
             let mut command = Command::new(&candidate.program);
@@ -111,6 +115,9 @@ impl AgentManager {
                 // rather than guessing an engine.
                 .env("EVS_RENDER_ENGINE_ID", candidate.engine_id)
                 .env("EVS_RENDER_ENGINE_VERSION", candidate.engine_version)
+                // Never let an inherited browser path choose what the agent
+                // verifies or launches, even on an unsupported platform.
+                .env_remove(python_runtime::BROWSER_ROOT_ENV)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 // Piped and drained, never discarded: stdout carries the JSONL
@@ -120,6 +127,9 @@ impl AgentManager {
                 // fills its buffer and blocks the agent, so the drain thread
                 // below is what makes piping it safe.
                 .stderr(Stdio::piped());
+            if let Some(root) = &browser_root {
+                command.env(python_runtime::BROWSER_ROOT_ENV, root);
+            }
             // Export shells out to FFmpeg. When the runtime was provisioned by
             // this app, FFmpeg came from the `imageio-ffmpeg` wheel and is not on
             // the machine's PATH, so hand it down: as the executable the agent
@@ -154,8 +164,9 @@ impl AgentManager {
                         stdout,
                         self.pending.clone(),
                         self.active_render_jobs.clone(),
-                        app,
+                        app.clone(),
                     );
+                    self.app = Some(app);
                     self.stdin = Some(stdin);
                     self.child = Some(child);
                     self.engine = Some((
@@ -192,7 +203,7 @@ impl AgentManager {
     /// installed is itself the failure.
     pub fn check_dependencies(&mut self, expected: Option<(&str, &str)>) -> Result<Value, String> {
         let response = self.request("checkDependencies", json!({}), Duration::from_secs(30))?;
-        let report = completed_result(response)?;
+        let mut report = completed_result(response)?;
         if let Some((engine_id, engine_version)) = expected {
             let reported_id = report.get("engineId").and_then(Value::as_str);
             let reported_version = report.get("engineVersion").and_then(Value::as_str);
@@ -209,6 +220,17 @@ impl AgentManager {
                         .to_owned(),
                 );
             }
+        }
+        if let Some(app) = &self.app {
+            let installer = app.try_state::<python_runtime::RuntimeInstaller>();
+            let installing = installer
+                .as_ref()
+                .is_some_and(|installer| installer.is_running());
+            let stage = installer.as_ref().and_then(|installer| installer.stage());
+            let attempted = installer.as_ref().and_then(|installer| installer.engine());
+            let host =
+                python_runtime::status_with_stage(app, installing, stage.as_deref(), attempted);
+            python_runtime::reconcile_html_report(&mut report, &host.html);
         }
         Ok(report)
     }
@@ -337,6 +359,18 @@ impl AgentManager {
             style_bindings::verify_result(&request, &result)?;
         }
         Ok(())
+    }
+
+    pub fn prepare_html_scene(
+        &mut self,
+        project_path: &str,
+        scene_id: &str,
+    ) -> Result<Value, String> {
+        completed_result(self.request(
+            "prepareHtmlScene",
+            json!({"projectPath": project_path, "sceneId": scene_id}),
+            Duration::from_secs(60),
+        )?)
     }
 
     pub fn render_scene(&mut self, params: Value) -> Result<Value, String> {
@@ -506,6 +540,7 @@ impl AgentManager {
         self.stdin = None;
         self.child = None;
         self.engine = None;
+        self.app = None;
         // Old stdout readers must never cancel a restarted process's requests.
         let pending = std::mem::take(&mut self.pending);
         fail_pending_requests(&pending);
@@ -914,7 +949,7 @@ fn python_candidates(app: &AppHandle, renderer_dir: &Path) -> Vec<PythonCandidat
         .collect()
 }
 
-fn renderer_directory(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn renderer_directory(app: &AppHandle) -> Result<PathBuf, String> {
     // Release bundles prefer their own resources even on the build machine, so
     // a locally built installer exercises the same paths the client will.
     resolve_renderer_directory(

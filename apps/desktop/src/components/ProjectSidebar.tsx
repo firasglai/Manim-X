@@ -3,6 +3,7 @@ import { ClipboardCheck, ClipboardList, Folder, FolderOpen, FolderSearch, Loader
 import type { SceneSummary } from "../state/studioStore";
 import { shortcutLabel } from "../lib/platform";
 import type { SceneTask } from "../types/agent";
+import { SCENE_ENGINE_LABELS } from "../types/project";
 
 interface Props {
   activeProject: string;
@@ -27,6 +28,8 @@ interface Props {
   rendererBusy?: boolean;
   onOpenRecent: (path: string) => void;
   onNewChat: () => void;
+  onCreateScene?: () => void;
+  onEditScene?: (sceneId: string) => void;
   onSelectScene: (sceneId: string, taskId: string | null) => void;
   onDeleteScene: (sceneId: string) => void;
   onDeleteTask: (taskId: string) => void;
@@ -120,6 +123,7 @@ export function ProjectSidebar(props: Props) {
               <button type="button" className={`scene-chat-row new-scene-chat ${props.activeTaskId === null ? "is-active" : ""}`} onClick={props.onNewChat}>
                 <Plus size={14}/><span><strong>New scene chat</strong></span>
               </button>
+              {props.onCreateScene && <button type="button" className="scene-chat-row" onClick={props.onCreateScene}><Plus size={14}/><span><strong>Add scene</strong></span></button>}
               {chatItems.map((item) => {
                 if (item.kind === "draft") {
                   const { task } = item;
@@ -144,8 +148,9 @@ export function ProjectSidebar(props: Props) {
                     onClick={() => props.onSelectScene(scene.id, task?.taskId ?? null)}
                   >
                     {working ? <LoaderCircle className="is-spinning" size={14}/> : <MessageSquareText size={14}/>}
-                    <span><strong className="scene-chat-title">{scene.title}</strong></span>
+                    <span><strong className="scene-chat-title">{scene.title}</strong><small>{SCENE_ENGINE_LABELS[scene.engineKind ?? "manim"]}</small></span>
                   </button>
+                  {scene.engineKind !== "html" && props.onEditScene && <button type="button" className="scene-delete-button" aria-label={`Edit source for ${scene.title}`} onClick={() => props.onEditScene?.(scene.id)}>Edit</button>}
                   <button type="button" className="scene-delete-button" aria-label={`Delete ${scene.title}`} title={`Delete ${scene.title}`} onClick={() => props.onDeleteScene(scene.id)}><Trash2 size={12}/></button>
                 </div>;
               })}

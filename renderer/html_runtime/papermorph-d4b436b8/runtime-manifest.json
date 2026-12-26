@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "runtimeId": "papermorph",
+  "revision": "d4b436b81f733fcae8f7adf9214fd1df7b20b771",
+  "source": "https://github.com/DozenTwelve/Papermorph",
+  "files": {
+    "engine/book.css": "247baef310baaaf7cadaa1d1a96f7c82caaa6451c470955e1e3ff1858f1ebdfd",
+    "engine/check_find.py": "71c247e7724d195beec3ff6bfa5cc7b42e18288f7be0172a9f14096025ca6fa8",
+    "engine/check_i18n.py": "1ecea5b766ff158210a2a833ee4606225355efcc3ab9a0f3670dc68d8e20aa32",
+    "engine/check_latex.py": "f54435773962278f2026b12700f3e8f643031da60efab28aa6a3d4088cfba82b",
+    "engine/check_volume.py": "ec2b8bcd3762a94f9bbd35e64b1a2abdc751d175c78552d9bc236688daabd438",
+    "engine/contents.css": "5cac449566033451cd0c3fc5c55205a507a3c4163f2a0997d3baff452540618e",
+    "engine/contents.js": "7ba784bd51fe96a3b12ffc07dd29f6e104ce17c09b84e9cb973537756515bcf8",
+    "engine/engine.css": "f65c17d09bfc2dd5b40fbe3ee2ca891e76e4e67d0a3a16bfb9e80ab2e21fc5bd",
+    "engine/engine.js": "c4bc10463f17dda14469e7b80d59a03f4ee18d9f40715c75549a65ddb7c593a0",
+    "engine/math.js": "9751857fccdf99d193f68176c4a21232ce06973424f88dca4add23a67b2d172c",
+    "engine/units.css": "06a3a5854286dc11cff506c7add62595d160e9d36ac7eb406060a1745887b9de",
+    "engine/units.js": "c87ef18cdb4fc76e66fee2ba725076679c1e2c89c00db69af6d685d487cb7dcb",
+    "engine/vendor/mathjax/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "engine/vendor/mathjax/README.md": "f4fc46ade70bd7aa3592a13f4484411e5ec978ba934c03f7b09780aeee822750",
+    "engine/vendor/mathjax/tex-svg-full.js": "a4354ff94fd868aea0cc6eaaa79a57fda0588646fc46ee3700a349ee0a11cbe6",
+    "engine/volume.css": "66dc57ea1fff3c08e648254934a3b9c6f62b2ef1e9a4db952f150414fbf09d11",
+    "engine/volume.js": "fb50bc768fa9ad211bab1ccc2df09bb31fee188e0a380b51be376dd293890149",
+    "LICENSE": "41857092247a8ad84a53859ffe7abfae3209a4ba209547e4fc3f17ccd0892b8f"
+  },
+  "patches": [],
+  "pins": {
+    "playwright": "1.66.1",
+    "browserVersion": "161.0.8219.4",
+    "browserBuild": "1260",
+    "mathjax": "3.2.2",
+    "html5lib": "1.1",
+    "tinycss2": "1.4.0",
+    "esprima": "4.0.1"
+  }
+}

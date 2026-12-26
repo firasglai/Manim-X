@@ -12,6 +12,8 @@ import { primaryModifierLabel } from "@/lib/platform";
 import { ENGINES, MODELS, ROLES, ROLE_MODELS, engineOfModel, modelLabel, normalizeSettings, setRoleModel, settingsEqual } from "../settings/modelCatalog";
 import { useSettingsTheme } from "../settings/useSettingsTheme";
 import type { ThemePreference } from "../settings/useSettingsTheme";
+import { SCENE_ENGINE_LABELS, type SceneEngineKind } from "../types/project";
+import { HtmlRuntimeStatus, type HtmlRuntimeStatusProps } from "./HtmlRuntimeStatus";
 import "../settings/settings.css";
 
 interface Props {
@@ -22,6 +24,10 @@ interface Props {
   onAspectRatioChange: (value: AspectRatio) => void;
   onExportQualityChange: (quality: "720p" | "1080p") => void; onExportFpsChange: (fps: 24 | 30 | 60) => void;
   onProbeModel?: (model: AiModel) => Promise<ModelHealthResult>;
+  defaultSceneEngine?: SceneEngineKind;
+  onDefaultSceneEngineChange?: (engineKind: SceneEngineKind) => void;
+  htmlRuntime?: HtmlRuntimeStatusProps;
+  initialSection?: "models" | "video";
   /** Pinned action row (scene save / export) supplied by the host dialog. */
   footer?: ReactNode;
   onClose?: () => void;
@@ -31,7 +37,7 @@ type SectionId = "models" | "engine" | "video" | "usage" | "appearance";
 const SECTIONS: Array<{ id: SectionId; label: string; icon: typeof Cpu; keywords: string }> = [
   { id: "models", label: "Models", icon: Cpu, keywords: "planning composition model provider haiku sonnet opus gpt effort reasoning" },
   { id: "engine", label: "Engine & health", icon: Terminal, keywords: "codex claude cli login check health probe test doctor" },
-  { id: "video", label: "Video", icon: Film, keywords: "aspect ratio export quality fps frame rate resolution" },
+  { id: "video", label: "Video", icon: Film, keywords: "aspect ratio export quality fps frame rate resolution scene engine manim html chromium setup readiness" },
   { id: "usage", label: "Usage", icon: Gauge, keywords: "tokens cached input output planning usage" },
   { id: "appearance", label: "Appearance", icon: Palette, keywords: "theme dark light system" },
 ];
@@ -103,11 +109,12 @@ function StatusLine({ ok, children, label }: { ok: boolean; children: ReactNode;
   );
 }
 
-export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, exportFps, doctor, claudeDoctor, appSettings, execution, footer, onClose, onCheckCodex, onCheckClaudeCode, onSaveAppSettings, onProbeModel, onAspectRatioChange, onExportQualityChange, onExportFpsChange }: Props) {
+export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, exportFps, doctor, claudeDoctor, appSettings, execution, footer, onClose, onCheckCodex, onCheckClaudeCode, onSaveAppSettings, onProbeModel, onAspectRatioChange, onExportQualityChange, onExportFpsChange, defaultSceneEngine, onDefaultSceneEngineChange, htmlRuntime, initialSection = "models" }: Props) {
   const usage = execution?.usage;
   const saved = useMemo(() => normalizeSettings(appSettings), [appSettings]);
   const [draft, setDraft] = useState<AppSettings>(saved);
-  const [section, setSection] = useState<SectionId>("models");
+  const [section, setSection] = useState<SectionId>(initialSection);
+  useEffect(() => { setSection(initialSection); }, [initialSection]);
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -265,6 +272,12 @@ export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, expo
 
             {section === "video" && (
               <div role="tabpanel" aria-label="Video">
+                {defaultSceneEngine && <Row title="Default scene engine" description="Applies only to new scenes. Saved scenes keep their engine.">
+                  <select aria-label="Default scene engine" value={defaultSceneEngine} disabled={!onDefaultSceneEngineChange} onChange={(event) => onDefaultSceneEngineChange?.(event.target.value === "html" ? "html" : "manim")}>
+                    <option value="manim">{SCENE_ENGINE_LABELS.manim}</option><option value="html">{SCENE_ENGINE_LABELS.html}</option>
+                  </select>
+                </Row>}
+                {htmlRuntime && <Row stack title="HTML scenes"><HtmlRuntimeStatus {...htmlRuntime}/></Row>}
                 <Row title="Aspect ratio" description="Planning and render constraint for this project.">
                   <Segmented label="Aspect ratio" value={aspectRatio} options={ratios.map((item) => ({ value: item.value, label: `${item.title} ${item.subtitle}` }))} onChange={onAspectRatioChange} />
                 </Row>

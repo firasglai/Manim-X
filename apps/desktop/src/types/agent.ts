@@ -14,7 +14,19 @@ export type DependencyName = Exclude<RuntimeComponentId, "agentCli"> | "ffprobe"
  */
 export interface DependencyStatus { name: DependencyName; displayName: string; available: boolean; applicable: boolean; version: string | null; expectedVersion: string; requiredForRendering: boolean; guidance: string; }
 /** `schemas/dependency-report.schema.json`. Keyed by the engine the host selected; `hostAgreement` is the host/agent agreement, and only `agreed` can be ready. */
-export interface DependencyReport { schemaVersion: 1; platform: string; architecture: string; checkedAt: string; engineId: EngineId | null; engineVersion: EngineVersion | null; detectedEngineVersion: string | null; hostAgreement: "agreed" | "mismatch" | "unknown"; readyForRendering: boolean; dependencies: DependencyStatus[]; }
+export interface DependencyReport { schemaVersion: 1 | 2; platform: string; architecture: string; checkedAt: string; engineId: EngineId | null; engineVersion: EngineVersion | null; detectedEngineVersion: string | null; hostAgreement: "agreed" | "mismatch" | "unknown"; readyForRendering: boolean; dependencies: DependencyStatus[]; html?: HtmlRuntimeReadiness; }
+export interface HtmlRendererIdentity {
+  runtimeId: "papermorph"; runtimeRevision: string; runtimeHash: string;
+  browserVersion: string; browserBuild: string; browserHash: string; playwrightVersion: string;
+  policyVersion: string; captureVersion: string; clockVersion: string;
+  encoderVersion: string; encoderHash: string; fontHash: string; adapterHash: string;
+}
+export interface HtmlRuntimeReadiness {
+  ready: boolean; isolation: "passed" | "failed" | "unverified"; reason: string; identity: HtmlRendererIdentity | null;
+}
+export function isHtmlReady(status: HtmlRuntimeReadiness | undefined): boolean {
+  return Boolean(status?.ready && status.isolation === "passed" && status.identity);
+}
 export interface AgentStatus { running: boolean; processId: number | null; message: string; }
 export type DependencyCheckState = "idle" | "checking" | "ready" | "error";
 export type RuntimeSource = "override" | "managed" | "workspace" | "system" | "none";
@@ -33,20 +45,26 @@ export interface DeviceProbeStatus { outcome: "passed" | "failed" | "notRun" | "
  * working towards, so a failed ManimGX attempt stays visible beside an active ManimCE
  * fallback, whose reason is kept in `fallbackReason` across restarts.
  */
-export interface PythonRuntimeStatus { ready: boolean; installing: boolean; source: RuntimeSource; activeEngineId: EngineId | null; activeEngineVersion: EngineVersion | null; attemptedEngineId: EngineId | null; deviceProbe: DeviceProbeStatus; fallbackReason: string | null; version: string | null; missingModules: string[]; message: string; components: RuntimeComponent[]; checkedAt: string; hasLog: boolean; }
+export interface PythonRuntimeStatus { schemaVersion?: 1 | 2; ready: boolean; installing: boolean; source: RuntimeSource; activeEngineId: EngineId | null; activeEngineVersion: EngineVersion | null; attemptedEngineId: EngineId | null; deviceProbe: DeviceProbeStatus; fallbackReason: string | null; version: string | null; missingModules: string[]; message: string; components: RuntimeComponent[]; checkedAt: string; hasLog: boolean; html?: HtmlRuntimeReadiness; }
 /** `probingDevice` runs the install-time one-frame render; `provisioningFallback` is entered only after a device-probe failure. `completed` means a verified selection was persisted, not that packages downloaded. */
 export type RuntimeSetupStage = "downloadingTools" | "installingPython" | "creatingEnvironment" | "installingPackages" | "verifying" | "probingDevice" | "provisioningFallback" | "completed" | "failed" | "cancelled";
 export interface RuntimeSetupEvent { stage: RuntimeSetupStage; percentage: number; message: string; error: string | null; engineId?: EngineId | null; components: RuntimeComponentId[]; }
 /** Display names for the engines, so the UI never prints a bare identifier. */
 export const ENGINE_LABELS: Record<EngineId, string> = { manimgx: "ManimGX", "manim-ce": "Manim CE" };
-export interface RenderRequest { sceneId: string; codePath: string; className: string; mode: "preview" | "final"; timeoutSeconds?: number; jobId?: string; }
+export interface RenderRequest { sceneId: string; mode: "preview" | "final"; timeoutSeconds?: number; jobId?: string; }
 /**
  * `error.evidence` has two producers. A render failure carries bounded render evidence
- * (`phase` + `fingerprint`). A pre-render gate block carries the whole
- * `scene-code-findings` document (v1 or v2: `checkRunId`, `status`, `findings`), which
- * has neither field. Consumers must not assume `fingerprint` or `phase` exist.
+ * (`phase` + `fingerprint`). Manim pre-render blocks carry a v1/v2 findings
+ * document; the HTML static-validation stage wraps its v3 document in `findings`.
  */
-export interface RenderEvidence { schemaVersion: number; phase?: string; fingerprint?: string; exceptionType?: string; exceptionMessage?: string; sourceLine?: number; sourceExcerpt?: string; timeoutSeconds?: number; checkRunId?: string; status?: string; findings?: Array<{ ruleId?: string; severity?: string; line?: number | null }>; }
+export interface RenderFinding { ruleId?: string; severity?: string; line?: number | null; }
+export interface HtmlSceneFindings {
+  schemaVersion: 3; engineKind: "html"; entryPoint: "BEATS"; checkRunId: string; codeHash: string; sceneId: string; createdAt: string;
+  renderer: HtmlRendererIdentity; status: "passed" | "blocked";
+  analysis: { state: "complete" | "incomplete"; parserName: string; parserVersion: string; reason: string | null };
+  findings: Array<{ ruleId: string; severity: "blocking"; message: string; line: number; column: number; objectId?: string }>;
+}
+export interface RenderEvidence { schemaVersion?: number; phase?: string; stage?: string; engineKind?: "html"; diagnostic?: string; fingerprint?: string; exceptionType?: string; exceptionMessage?: string; sourceLine?: number; sourceExcerpt?: string; timeoutSeconds?: number; checkRunId?: string; status?: string; findings?: RenderFinding[] | HtmlSceneFindings; }
 export interface RenderError { category: string; message: string; details?: string | null; file?: string | null; line?: number | null; stdout?: string | null; stderr?: string | null; evidence?: RenderEvidence | null; }
 export interface RenderEvent { id: string; event: "queued" | "started" | "progress" | "completed" | "failed"; result?: { jobId?: string; sceneId?: string; elapsedMs?: number; animationIndex?: number; percentage?: number; videoPath?: string; thumbnailPath?: string | null; renderHash?: string; stdoutPath?: string; stderrPath?: string; durationMs?: number; mediaDurationMs?: number | null; }; error?: RenderError; }
 export type ExportStage = "queued" | "validating" | "renderingScene" | "normalizingScene" | "concatenating" | "completed";

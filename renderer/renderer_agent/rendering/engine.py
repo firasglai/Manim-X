@@ -74,6 +74,11 @@ class RenderController:
         return True
 
     def render(self, request: RenderRequest) -> RenderResult:
+        if request.engine_kind == "html":
+            from renderer_agent.rendering.chromium import render_html
+            return render_html(self, request)
+        if request.engine_kind != "manim":
+            raise ValueError("Unknown saved scene engine kind")
         started_at = time.monotonic()
         job_root = _create_job_directory(request)
         stdout_path = job_root / "stdout.log"
@@ -787,6 +792,9 @@ def _render_hash(code: str, request: RenderRequest, engine: Engine | None = None
     key, and a cache entry written under it would be reused for something it never
     rendered.
     """
+    if request.engine_kind == "html":
+        from renderer_agent.rendering.chromium import compute_html_hash
+        return compute_html_hash(code, request)
     engine = engine or require_engine()
     if binding is _UNRESOLVED_BINDING:
         binding = prepare_style(request.scene_path)

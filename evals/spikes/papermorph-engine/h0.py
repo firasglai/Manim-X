@@ -67,9 +67,10 @@ class Contained:
 
 
 async def chromium_processes(browser):
-    """Command lines for this browser's Windows process tree; failed queries are not evidence."""
-    if os.name != 'nt':
-        return []
+    """Command lines for this browser's process tree; failed queries are not evidence."""
+    windows = os.name == 'nt'
+    if not windows and sys.platform != 'darwin':
+        raise RuntimeError('Browser process evidence is unsupported on this platform')
     cdp = await browser.new_browser_cdp_session()
     try:
         info = await cdp.send('SystemInfo.getProcessInfo')
@@ -78,13 +79,23 @@ async def chromium_processes(browser):
     roots = [p['id'] for p in info['processInfo'] if p['type'] == 'browser']
     if len(roots) != 1:
         raise RuntimeError('Cannot identify the launched browser process for sandbox evidence')
-    ps = ("$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process | "
-          "Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress")
-    result = subprocess.run(['powershell', '-NoProfile', '-Command', ps],
-                            capture_output=True, text=True, check=True, timeout=30)
-    records = json.loads(result.stdout)
-    if isinstance(records, dict):
-        records = [records]
+    if windows:
+        ps = ("$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process | "
+              "Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress")
+        result = subprocess.run(['powershell', '-NoProfile', '-Command', ps],
+                                capture_output=True, text=True, check=True, timeout=30)
+        records = json.loads(result.stdout)
+        if isinstance(records, dict):
+            records = [records]
+    else:
+        result = subprocess.run(['/bin/ps', '-axww', '-o', 'pid=', '-o', 'ppid=', '-o', 'command='],
+                                capture_output=True, text=True, check=True, timeout=30)
+        records = []
+        for line in result.stdout.splitlines():
+            if line.strip():
+                pid, parent, *command = line.split(maxsplit=2)
+                records.append({'ProcessId': int(pid), 'ParentProcessId': int(parent),
+                                'CommandLine': command[0] if command else None})
     if not isinstance(records, list) or not any(p['ProcessId'] == roots[0] for p in records):
         raise RuntimeError('Launched browser is missing from the process query')
     owned = set(roots)
@@ -297,7 +308,8 @@ async def main(a):
         async with Contained(p, [book], a.channel) as box:
             report['browser_version'] = box.browser.version
             procs = await chromium_processes(box.browser)
-            report['sandbox'] = {'any_no_sandbox_flag': any('--no-sandbox' in c for c in procs), 'process_count': len(procs),
+            report['sandbox'] = {'process_query': 'windows-cim' if os.name == 'nt' else 'macos-ps',
+                                 'any_no_sandbox_flag': any('--no-sandbox' in c for c in procs), 'process_count': len(procs),
                                  'renderer_flags': sorted({f for c in procs if '--type=renderer' in c
                                                            for f in c.split() if f.startswith('--') and 'sandbox' in f})}
             report['containment'] = await containment(box, book)

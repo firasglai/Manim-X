@@ -1,0 +1,136 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import App from "./App";
+import * as commands from "./services/tauriCommands";
+import { usePlaybackStore } from "./state/playbackStore";
+import { useRenderStore } from "./state/renderStore";
+import { useStudioStore } from "./state/studioStore";
+import type { ProjectSnapshot, SceneRecord } from "./types/project";
+import type { HtmlRendererIdentity, HtmlRuntimeReadiness } from "./types/agent";
+
+const mocks = vi.hoisted(() => ({ install: vi.fn(), check: vi.fn(), status: { html: undefined as HtmlRuntimeReadiness | undefined } }));
+vi.mock("./hooks/useRuntimeSetup", () => ({
+  useRuntimeSetup: () => ({ supported: true, checked: true, status: { ready: true, html: mocks.status.html }, installHtml: mocks.install }),
+}));
+vi.mock("./hooks/useDependencyCheck", () => ({
+  useDependencyCheck: () => ({ report: { readyForRendering: true, html: mocks.status.html }, recheck: mocks.check }),
+}));
+vi.mock("./services/tauriCommands", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./services/tauriCommands")>(),
+  isDesktopRuntime: () => false,
+  openProject: vi.fn(), createScene: vi.fn(), setDefaultSceneEngine: vi.fn(), readSceneCode: vi.fn(),
+  writeSceneCode: vi.fn(), updateScene: vi.fn(), renderScene: vi.fn(), saveProject: vi.fn(),
+  getProjectStyle: vi.fn(async () => null), getPlanningExecution: vi.fn(async () => null),
+  listSceneTasks: vi.fn(async () => []), listExportHistory: vi.fn(async () => ({ exports: [] })),
+}));
+vi.mock("@monaco-editor/react", () => ({
+  default: ({ value, language, options, onChange }: { value: string; language: string; options: { readOnly?: boolean }; onChange?: (code: string) => void }) =>
+    <textarea aria-label={`${language} ${options.readOnly ? "source view" : "source editor"}`} value={value} readOnly={options.readOnly} onChange={(event) => onChange?.(event.target.value)}/>,
+}));
+vi.mock("./settings/settings.css", () => ({}));
+
+const base = {
+  order: 0, durationSeconds: 4, previewPath: null, finalPath: null, thumbnailPath: null,
+  currentCodeHash: "", lastRenderHash: null, status: "empty" as const, createdAt: "", updatedAt: "",
+};
+const manim: SceneRecord = { ...base, id: "scene-intro", title: "Intro", className: "GenScene", codePath: "scenes/intro.py" };
+const html: SceneRecord = {
+  ...base, id: "scene-demo", title: "Demo", order: 1, schemaVersion: 2, engineKind: "html", entryPoint: "BEATS",
+  codePath: "scenes/demo/scene.html", manifestPath: "scenes/demo/manifest.json",
+};
+const snapshot: ProjectSnapshot = { rootPath: "/projects/Mixed", project: {
+  schemaVersion: 1, id: "project_mixed", title: "Mixed", createdAt: "", updatedAt: "", engine: { name: "manim-ce", version: "0.22.0" },
+  renderSettings: { aspectRatio: "16:9", width: 1920, height: 1080, fps: 30, backgroundColor: "#000000" },
+  sceneOrder: [manim.id], scenes: [manim],
+} };
+const mixedWith = (kind: "manim" | "html", scenes = [manim, html]): ProjectSnapshot => ({
+  ...snapshot, project: { ...snapshot.project, schemaVersion: 2, defaultSceneEngine: kind, scenes, sceneOrder: scenes.map((scene) => scene.id) },
+});
+const identity: HtmlRendererIdentity = {
+  runtimeId: "papermorph", runtimeRevision: "d4b436b8", runtimeHash: "runtime", browserVersion: "161.0.8219.4", browserBuild: "1260",
+  browserHash: "browser", playwrightVersion: "1.66.1", policyVersion: "evs-html-policy-1", captureVersion: "evs-html-capture-1",
+  clockVersion: "papermorph-seek-1", encoderVersion: "1", encoderHash: "encoder", fontHash: "font", adapterHash: "adapter",
+};
+
+async function openProject(project = snapshot) {
+  vi.mocked(commands.openProject).mockResolvedValue(project);
+  localStorage.setItem("evs.recent-projects.v1", JSON.stringify([project.rootPath]));
+  render(<App/>);
+  fireEvent.click(screen.getByRole("button", { name: "Mixed" }));
+  await screen.findByRole("button", { name: "Open Intro" });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  mocks.status.html = undefined;
+  usePlaybackStore.getState().reset();
+  useRenderStore.getState().reset();
+  useStudioStore.setState({ scenes: [], activeSceneId: "", activeTab: "chat", codeDetailOpen: false, dirtySceneIds: [] });
+  vi.mocked(commands.readSceneCode).mockImplementation(async (id) => id === html.id ? "<main>Demo</main>" : "class GenScene(Scene): pass");
+});
+
+describe("HTML scene frontend", () => {
+  it("creates HTML next to legacy Manim and applies a new project default only to future scenes", async () => {
+    vi.mocked(commands.createScene).mockResolvedValue(mixedWith("manim"));
+    vi.mocked(commands.setDefaultSceneEngine).mockResolvedValue(mixedWith("html"));
+    await openProject();
+    fireEvent.click(screen.getByRole("button", { name: "Add scene" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Create scene" }));
+    expect(dialog.getByRole("combobox", { name: "New scene engine" })).toHaveValue("manim");
+    fireEvent.change(dialog.getByLabelText("Scene title"), { target: { value: "Demo" } });
+    fireEvent.change(dialog.getByRole("combobox", { name: "New scene engine" }), { target: { value: "html" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Create scene" }));
+    expect(await screen.findByRole("textbox", { name: "html source editor" })).toHaveValue("<main>Demo</main>");
+    expect(commands.createScene).toHaveBeenCalledWith("Demo", "html");
+    expect(screen.getByText("Entry point: BEATS")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Rendered class")).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Scene task prompt" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /engine/i })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("button", { name: "Open Intro" })).getByText("Manim")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Parameters" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Video" }), { button: 0 });
+    fireEvent.change(screen.getByLabelText("Default scene engine"), { target: { value: "html" } });
+    await waitFor(() => expect(screen.getByLabelText("Default scene engine")).toHaveValue("html"));
+    expect(commands.setDefaultSceneEngine).toHaveBeenCalledWith("html");
+    fireEvent.click(screen.getByRole("button", { name: "Close Parameters" }));
+    fireEvent.click(screen.getByRole("button", { name: "New scene chat" }));
+    expect(screen.getByLabelText("New scene engine")).toHaveValue("html");
+    expect(screen.queryByRole("textbox", { name: "Scene task prompt" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("New scene engine"), { target: { value: "manim" } });
+    expect(screen.getByRole("textbox", { name: "Scene task prompt" })).toBeInTheDocument();
+    expect(useStudioStore.getState().scenes.map((scene) => scene.engineKind ?? "manim")).toEqual(["manim", "html"]);
+  });
+
+  it("keeps Manim previews available when Chromium is missing and installs only from explicit Settings action", async () => {
+    mocks.status.html = { ready: false, isolation: "unverified", reason: "Pinned Chromium is missing.", identity: null };
+    await openProject(mixedWith("html"));
+    fireEvent.click(screen.getByRole("button", { name: "Open Demo" }));
+    expect(screen.getByRole("button", { name: "Render preview" })).toBeDisabled();
+    expect(mocks.install).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Open runtime settings" }));
+    expect(screen.getByText(/Pinned Chromium is missing/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Set up HTML runtime" }));
+    await waitFor(() => expect(mocks.check).toHaveBeenCalledOnce());
+    expect(mocks.install).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Close Parameters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit source for Intro" }));
+    expect(screen.getByRole("button", { name: "Render preview" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Render preview" }));
+    await waitFor(() => expect(commands.renderScene).toHaveBeenCalledWith({ sceneId: manim.id, mode: "preview", timeoutSeconds: 60 }));
+  });
+
+  it("saves HTML source without class metadata and renders by ID", async () => {
+    mocks.status.html = { ready: true, isolation: "passed", reason: "Verified", identity };
+    const project = mixedWith("manim");
+    vi.mocked(commands.writeSceneCode).mockResolvedValue(project);
+    await openProject(project);
+    fireEvent.click(screen.getByRole("button", { name: "Open Demo" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "html source editor" }), { target: { value: "<main>Edited</main>" } });
+    fireEvent.click(screen.getByRole("button", { name: "Render preview" }));
+    await waitFor(() => expect(commands.renderScene).toHaveBeenCalledWith({ sceneId: html.id, mode: "preview", timeoutSeconds: 60 }));
+    expect(commands.writeSceneCode).toHaveBeenCalledWith(html.id, "<main>Edited</main>");
+    expect(commands.updateScene).not.toHaveBeenCalled();
+  });
+});

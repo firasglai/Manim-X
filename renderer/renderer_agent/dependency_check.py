@@ -52,8 +52,9 @@ from renderer_agent.engine_selection import (
     selected_engine,
 )
 from renderer_agent.tools import ffprobe_guidance, locate_ffmpeg, locate_ffprobe
+from renderer_agent.html_readiness import check_html_readiness
 
-REPORT_SCHEMA_VERSION = 1
+REPORT_SCHEMA_VERSION = 2
 
 #: The managed Python baseline. Decision 0040 keeps this at 3.13: ManimGX requires
 #: ``>=3.13`` and recommends 3.14, but raising it is the application owner's decision and
@@ -321,6 +322,7 @@ def _unknown_selection_report(raw_id: str | None, raw_version: str | None) -> di
         "detectedEngineVersion": None,
         "hostAgreement": "unknown",
         "readyForRendering": False,
+        "html": check_html_readiness(),
         "dependencies": [
             _python_dependency(),
             _dependency(
@@ -408,5 +410,6 @@ def check_dependencies() -> dict[str, object]:
         "detectedEngineVersion": detected,
         "hostAgreement": agreement,
         "readyForRendering": ready,
+        "html": check_html_readiness(),
         "dependencies": dependencies,
     }

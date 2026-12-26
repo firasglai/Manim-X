@@ -6,12 +6,13 @@ import { BrainCircuit, Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardL
 import { ROLE_MODELS, engineOfModel, modelLabel as catalogModelLabel, modelShortLabel as catalogModelShort } from "../settings/modelCatalog";
 import { MAX_MANUAL_FIX_ATTEMPTS, type AiModel, type ApprovedLatexSourceRef, type LatexAttachmentInspection, type OutputLanguage, type PlanningInterviewTopic, type ReasoningEffort, type RejectedSceneCode, type RetrievalEvidence, type SceneTask, type StartSceneTaskRequest, type StartSuggestedSceneRequest } from "../types/agent";
 import type { SceneSummary } from "../state/studioStore";
-import type { EducationPackageRef, ProjectSoundtrack, SceneRecord, VideoCategory } from "../types/project";
+import type { EducationPackageRef, ProjectSoundtrack, SceneEngineKind, SceneRecord, VideoCategory } from "../types/project";
 import { CoverageRing } from "./CoverageRing";
 import { EducationalReviewCard, ProductionReviewCard } from "./PlanReviewCards";
 import { PlanningArtifactDetails } from "./PlanningArtifactDetails";
 import { ProjectPresetPicker } from "./ProjectPresetPicker";
 import { ProjectSceneSuggestions } from "./ProjectSceneSuggestions";
+import { SceneEnginePicker } from "./CreateSceneDialog";
 import { InterviewQuestionCard, InterviewTranscript } from "./PlanningInterview";
 import { isSuggestedScenePrompt, SuggestedScenePrompt, suggestedScenePromptLabel } from "./SuggestedScenePrompt";
 import type { FixWithAiPayload } from "./RejectedCodeView";
@@ -86,6 +87,8 @@ interface Props {
   activeEducationPackage?: EducationPackageRef | null;
   onBuildSuggestedScene?: (request: StartSuggestedSceneRequest) => Promise<void>;
   onOpenSuggestedScene?: (taskId: string) => void;
+  defaultSceneEngine?: SceneEngineKind;
+  onCreateManualScene?: (engineKind: SceneEngineKind, title?: string) => void;
   onRegenerate: (taskId: string, from: string) => Promise<void>; onCancelPlanning: () => Promise<void>; onCancelRender: () => Promise<void>;
 }
 
@@ -93,6 +96,7 @@ export function EditWorkspace(props: Props) {
   const sidebarOpen = props.sidebarOpen ?? true;
   const previewOpen = props.previewOpen ?? true;
   const [prompt, setPrompt] = useState("");
+  const [chosenEngine, setChosenEngine] = useState<SceneEngineKind>();
   const [suggestionPage, setSuggestionPage] = useState(0);
   const [duration, setDuration] = useState<(typeof durations)[number]>(30);
   const [projectDuration, setProjectDuration] = useState<number>(120);
@@ -127,6 +131,9 @@ export function EditWorkspace(props: Props) {
   const codeFollowUp = task?.workflowMode === "code-follow-up";
   const isProjectPlanTask = task?.workflowMode === "project-education";
   const projectPlanMode = Boolean(props.projectPlanMode || isProjectPlanTask);
+  const showEnginePicker = Boolean(props.onCreateManualScene && props.projectOpen && !task && !projectPlanMode && operation === "create");
+  const initialEngine = chosenEngine ?? props.defaultSceneEngine ?? "manim";
+  const manualHtml = showEnginePicker && initialEngine === "html";
   const selectedPreset = task?.presetSelectionApplied === false ? task.presetSelection : props.projectVisualPreset;
   const inheritedPreset = task ? task.artifacts["style-charter"]?.content?.visualPreset as VisualPreset | undefined : props.projectVisualPreset;
   const needsPreset = Boolean(task?.presetSelectionRequired && !task.presetSelection && !props.projectVisualPreset);
@@ -213,6 +220,7 @@ export function EditWorkspace(props: Props) {
     setPrompt("");
   });
   const submit = () => run(async () => {
+    if (manualHtml || targetScene?.engineKind === "html") return;
     if (fixMode && fixPayload && props.onFixRejected) {
       await props.onFixRejected(fixPayload, promptForTask || undefined);
       setPrompt("");
@@ -263,7 +271,11 @@ export function EditWorkspace(props: Props) {
         <button type="button" aria-label={previewOpen ? "Hide Preview" : "Show Preview"} title={`${previewOpen ? "Hide" : "Show"} Preview (${shortcutLabel("t")})`} onClick={props.onTogglePreview}>{previewOpen ? <PanelRightClose size={15}/> : <PanelRightOpen size={15}/>}</button>
       </div>
     </div>
-    <div className="conversation-body evs-portal" data-evs-theme="dark">
+    {showEnginePicker && <div className="conversation-empty"><SceneEnginePicker value={initialEngine} onChange={setChosenEngine}/></div>}
+    {manualHtml ? <div className="conversation-body"><div className="conversation-empty">
+      <p>HTML scenes are edited by hand. AI composition is available for Manim scenes.</p>
+      <Button onClick={() => props.onCreateManualScene?.("html")}>Create HTML scene</Button>
+    </div></div> : <div className="conversation-body evs-portal" data-evs-theme="dark">
       {!projectPlanMode && inheritedPreset && <p className="inherited-project-preset">Project style: <strong>{inheritedPreset.id === "fractions-dark" ? "Dark grid" : "Light graph paper"}</strong> · inherited from Project plan</p>}
       {!projectPlanMode && targetSceneId && props.themeOutdated && <StatusCard tone="warn" icon={<CircleAlert size={14}/>} title="Theme outdated" actions={
         <Button size="sm" variant="outline" disabled={Boolean(props.runningTaskId) || props.renderActive || Boolean(task && !taskTerminal)} onClick={() => void run(() => props.onStart({operation:"modify",targetSceneId,updateProjectStyle:true,prompt:"Update this scene to the current project style while preserving its educational content and timing. Present a reviewed proposal.",videoCategory,outputLanguage,model,compositionModel:props.defaultCompositionModel ?? model,reasoningEffort,planMode:false}))}>Update this scene to project style</Button>
@@ -364,6 +376,8 @@ export function EditWorkspace(props: Props) {
           activeEducationPackage={props.activeEducationPackage}
           busy={Boolean(props.runningTaskId)}
           onBuild={props.onBuildSuggestedScene}
+          defaultSceneEngine={props.defaultSceneEngine}
+          onCreateManualScene={props.onCreateManualScene}
           onOpenTask={props.onOpenSuggestedScene}
         />}
         {storyboard && <ProductionReviewCard
@@ -386,7 +400,8 @@ export function EditWorkspace(props: Props) {
           <details open={Boolean(checkpointCommitFailure)}><summary className="cursor-pointer text-[12px] text-muted hover:text-foreground">Technical diagnostics</summary>{task.diagnostics.map((item,index) => <pre className="mt-1.5 overflow-auto whitespace-pre-wrap rounded-md border border-solid border-line bg-background/60 p-2 font-mono text-[11px] text-muted" key={`${item.createdAt}-${index}`}>{item.code}: {item.message}</pre>)}</details></StatusCard>}
       </div>}
     </div>
-    {composerVisible && <Composer className="evs-portal" data-evs-theme="dark">
+    }
+    {composerVisible && !manualHtml && <Composer className="evs-portal" data-evs-theme="dark">
       {(latexSourceRef || (pinEligible && pinnedTimestampsMs.length > 0)) && <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3">
         {latexSourceRef && <ComposerChip icon={<FileText size={13}/>} removeLabel="Remove LaTeX attachment" onRemove={()=>setLatexSourceRef(null)} title="Approved LaTeX source">{latexSourceRef.title} / {latexSourceRef.lineCount} lines</ComposerChip>}
         {pinEligible && pinnedTimestampsMs.map((timestampMs)=><ComposerChip key={timestampMs} icon={<Crosshair size={13}/>} removeLabel={`Remove pinned frame ${timestampLabel(timestampMs)}`} onRemove={()=>unpinFrame(timestampMs)} className="font-mono"><strong className="font-medium">{timestampLabel(timestampMs)}</strong></ComposerChip>)}
@@ -438,6 +453,6 @@ export function EditWorkspace(props: Props) {
       </ComposerToolbar>
       {error && <div role="alert" className="border-0 border-t border-solid border-danger/30 px-4 py-2 text-[12px] text-danger">{error}</div>}
     </Composer>}
-    {composerVisible && props.projectRootPath && <div className="evs-portal" data-evs-theme="dark"><ComposerFooter path={props.projectRootPath}/></div>}
+    {composerVisible && !manualHtml && props.projectRootPath && <div className="evs-portal" data-evs-theme="dark"><ComposerFooter path={props.projectRootPath}/></div>}
   </section>;
 }

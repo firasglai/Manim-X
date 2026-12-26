@@ -7,6 +7,9 @@ import "./App.css";
 import { ExportPanel } from "./components/ExportPanel";
 import { SequencePreviewPanel } from "./components/SequencePreviewPanel";
 import { EditWorkspace } from "./components/EditWorkspace";
+import { CodeWorkspace } from "./components/CodeWorkspace";
+import { CreateSceneDialog } from "./components/CreateSceneDialog";
+import { HtmlRenderDiagnostics } from "./components/HtmlRenderDiagnostics";
 import { FinalVideoPreview } from "./components/FinalVideoPreview";
 import { ManimCodePanel } from "./components/ManimCodePanel";
 import { useRejectedSceneCode } from "./hooks/useRejectedSceneCode";
@@ -33,17 +36,18 @@ import { useStudioStore } from "./state/studioStore";
 import { resolveSceneConversation } from "./sceneConversation";
 import { confirmStyleExport } from "./styleExportConfirmation";
 import { onlyPrimaryModifier } from "./lib/platform";
-import type { ProjectSnapshot, ProjectStyleState } from "./types/project";
+import type { ProjectSnapshot, ProjectStyleState, SceneEngineKind } from "./types/project";
+import { isHtmlRenderError, withoutRuntimePaths } from "./state/failureEvidence";
 import { normalizeSettings } from "./settings/modelCatalog";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
-import { MAX_MANUAL_FIX_ATTEMPTS, type AiModel, type AppSettings, type CodexDoctor, type EngineDoctor, type PlanningExecution, type SceneTask, type StartSceneTaskRequest, type StartSuggestedSceneRequest } from "./types/agent";
+import { isHtmlReady, MAX_MANUAL_FIX_ATTEMPTS, type AiModel, type AppSettings, type CodexDoctor, type EngineDoctor, type PlanningExecution, type RenderError, type SceneTask, type StartSceneTaskRequest, type StartSuggestedSceneRequest } from "./types/agent";
 import type { FixWithAiPayload } from "./components/RejectedCodeView";
 import {
-  acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, attachProjectSoundtrack, cancelExport, cancelPlanningJob, cancelRender, checkClaudeCode, checkCodex, getAppSettings, updateAppSettings, clearProjectSoundtrack, createProject, deleteScene, exportScenePreviewToProject, exportProject, getPlanningExecution, inspectProjectFolder, probeModelHealth, projectMediaPath, revealProjectPath,
+  acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, attachProjectSoundtrack, cancelExport, cancelPlanningJob, cancelRender, checkClaudeCode, checkCodex, getAppSettings, updateAppSettings, clearProjectSoundtrack, createProject, createScene, deleteScene, exportScenePreviewToProject, exportProject, getPlanningExecution, inspectProjectFolder, probeModelHealth, projectMediaPath, revealProjectPath,
   getProjectStyle, selectProjectPlanPreset, applyProjectPlanPreset, isDesktopRuntime, listenToExportEvents, listenToRenderEvents, listenToSequencePreviewEvents, listExportHistory, listRecentProjects, removeProjectFromRecents, renderScene, renderSequencePreview,
   deleteSceneTask, listSceneTasks, listenToPlanningEvents, localMediaUrl, openProject, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, repairSceneCode, fixRejectedSceneCode, retrySceneCodeGeneration, retrySceneTaskRender,
-  reorderScenes, saveProject, setCoveragePolicy, setSceneSlotStart, setSceneTransition, setSoundtrackOffset, startSceneTask, startSuggestedScene, answerSceneTaskInterview, finishSceneTaskInterview, reviseSceneTaskPlan, updateRenderSettings, updateScene, writeSceneCode, revealExport,
+  reorderScenes, saveProject, setCoveragePolicy, setDefaultSceneEngine, setSceneSlotStart, setSceneTransition, setSoundtrackOffset, startSceneTask, startSuggestedScene, answerSceneTaskInterview, finishSceneTaskInterview, reviseSceneTaskPlan, updateRenderSettings, updateScene, writeSceneCode, revealExport,
 } from "./services/tauriCommands";
 
 const RECENT_KEY = "evs.recent-projects.v1";
@@ -90,11 +94,16 @@ export default function App() {
   const licence = useLicense();
   const { request: askRequest, confirm, promptText, settle: settleAsk } = useAsk();
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
+  const [creatingScene, setCreatingScene] = useState<{ engine: SceneEngineKind; title?: string } | null>(null);
+  const [savingDefaultEngine, setSavingDefaultEngine] = useState(false);
+  const [submittingPreview, setSubmittingPreview] = useState(false);
+  const [htmlProjectError, setHtmlProjectError] = useState<RenderError | null>(null);
   const [projectStyle, setProjectStyle] = useState<ProjectStyleState | null>(null);
   const [sidebarOpen,setSidebarOpen] = useState(true);
   const [finalVideoOpen, setFinalVideoOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(true);
   const [parametersOpen, setParametersOpen] = useState(false);
+  const [parametersSection, setParametersSection] = useState<"models" | "video">("models");
   const [sequenceOpen, setSequenceOpen] = useState(false);
   const [sequencePlayRequest, setSequencePlayRequest] = useState(0);
   const [sequencePreviewUrl, setSequencePreviewUrl] = useState<string | null>(null);
@@ -130,9 +139,15 @@ export default function App() {
     try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as string[]; } catch { return []; }
   });
   const active = studio.scenes.find((scene) => scene.id === studio.activeSceneId) ?? studio.scenes[0];
+  const defaultSceneEngine = project?.project.defaultSceneEngine ?? "manim";
+  const hostHtml = runtime.status?.html;
+  const agentHtml = dependencies.report?.html;
+  const htmlReadiness = hostHtml && !isHtmlReady(hostHtml) ? hostHtml : agentHtml ?? hostHtml;
+  const htmlRenderReady = isHtmlReady(htmlReadiness);
+  const openRuntimeSettings = () => { setParametersSection("video"); setParametersOpen(true); };
   const activeTask = sceneTasks.find((task) => task.taskId === activeTaskId) ?? null;
   // The task whose failure explains the scene code on screen: the open chat task when it targets this scene, otherwise the scene's latest.
-  const codeTask = active ? (activeTask?.targetSceneId === active.id ? activeTask : sceneTasks.filter((task) => task.targetSceneId === active.id).sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0] ?? null) : null;
+  const codeTask = active && active.engineKind !== "html" ? (activeTask?.targetSceneId === active.id ? activeTask : sceneTasks.filter((task) => task.targetSceneId === active.id).sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0] ?? null) : null;
   const rejectedCode = useRejectedSceneCode(codeTask);
   // Manual "Fix with AI" (Decision 0050): offered only while the scene has rejected-code evidence, no AI job is running and the per-task limit is not spent.
   const fixesLeft = Math.max(0, MAX_MANUAL_FIX_ATTEMPTS - (codeTask?.manualFixAttempts ?? 0));
@@ -176,7 +191,7 @@ export default function App() {
               sceneId: result.sceneId!,
               path: projectMediaPath(snapshot.rootPath, record?.previewPath),
               renderHash: record?.lastRenderHash ?? result.renderHash!,
-              outdated: false,
+              outdated: useStudioStore.getState().dirtySceneIds.includes(result.sceneId!),
             }, segment?.startSeconds ?? 0);
           }
           // Recording the preview also marks its scene task completed. Reload only
@@ -248,7 +263,8 @@ export default function App() {
           setNotice("All scenes were exported successfully.", "success");
         }).catch((error) => setNotice(`MP4 created, but export history could not be saved: ${String(error)}`, "error"));
       } else if (event.event === "failed") {
-        setNotice(event.error?.category === "CANCELLED" ? "Export cancelled. Previous exports were preserved." : jobFailureNotice("Export failed", event.error), event.error?.category === "CANCELLED" ? "info" : "error");
+        if (event.error && event.error.category !== "CANCELLED" && isHtmlRenderError(event.error)) setHtmlProjectError(event.error);
+        else setNotice(event.error?.category === "CANCELLED" ? "Export cancelled. Previous exports were preserved." : jobFailureNotice("Export failed", event.error), event.error?.category === "CANCELLED" ? "info" : "error");
       }
     }).then((unlisten) => { dispose = unlisten; });
     return () => dispose?.();
@@ -274,7 +290,8 @@ export default function App() {
         setSequencePreviewUrl(localMediaUrl(event.result.videoPath, event.result.jobId ?? String(Date.now())));
         setNotice("Sequence preview is ready.", "success");
       } else if (event.event === "failed") {
-        setNotice(event.error?.category === "CANCELLED" ? "Sequence preview cancelled." : jobFailureNotice("Sequence preview failed", event.error), event.error?.category === "CANCELLED" ? "info" : "error");
+        if (event.error && event.error.category !== "CANCELLED" && isHtmlRenderError(event.error)) setHtmlProjectError(event.error);
+        else setNotice(event.error?.category === "CANCELLED" ? "Sequence preview cancelled." : jobFailureNotice("Sequence preview failed", event.error), event.error?.category === "CANCELLED" ? "info" : "error");
       }
     }).then((unlisten) => { dispose = unlisten; });
     return () => dispose?.();
@@ -336,9 +353,10 @@ export default function App() {
   const loadSnapshot = async (snapshot: ProjectSnapshot, preferredSceneId?: string, resetRender = true) => {
     sequenceRevision.current += 1;
     const entries = await Promise.all(snapshot.project.scenes.map(async (scene) => [scene.id, await readSceneCode(scene.id)] as const));
-    if (resetRender) useRenderStore.getState().reset();
+    if (resetRender) { useRenderStore.getState().reset(); setHtmlProjectError(null); }
     usePlaybackStore.getState().reset();
     studio.replaceScenes(snapshot.project.scenes, Object.fromEntries(entries), preferredSceneId);
+    if (resetRender) studio.setActiveTab("chat");
     if (["16:9", "9:16", "1:1"].includes(snapshot.project.renderSettings.aspectRatio)) studio.setAspectRatio(snapshot.project.renderSettings.aspectRatio as "16:9" | "9:16" | "1:1");
     setProject(snapshot);
     setProjectStyle(null);
@@ -432,13 +450,19 @@ export default function App() {
       outdated: Boolean(record?.previewPath) && summary?.status !== "ready",
     }, (segment?.startSeconds ?? 0) + sceneTime, sceneTime);
   };
+  const saveScene = async (scene: NonNullable<typeof active>) => {
+    let snapshot = await writeSceneCode(scene.id, scene.code);
+    if (scene.engineKind !== "html") snapshot = await updateScene(scene.id, { className: scene.className, title: scene.title });
+    const current = useStudioStore.getState().scenes.find((item) => item.id === scene.id);
+    if (current?.code === scene.code && current.className === scene.className) studio.markSceneSaved(scene.id);
+    return snapshot;
+  };
   const saveActive = async () => {
     if (!project || !active) return;
     try {
-      await writeSceneCode(active.id, active.code);
-      await updateScene(active.id, { className: active.className, title: active.title });
+      await saveScene(active);
       const snapshot = await saveProject();
-      setProject(snapshot); studio.markSceneSaved(active.id); studio.syncSceneRecords(snapshot.project.scenes);
+      setProject(snapshot); studio.syncSceneRecords(snapshot.project.scenes);
       setNotice("Scene code and metadata saved locally.", "success");
     } catch (error) { setNotice(String(error), "error"); }
   };
@@ -450,9 +474,7 @@ export default function App() {
       for (const sceneId of dirtyIds) {
         const scene = useStudioStore.getState().scenes.find((item) => item.id === sceneId);
         if (!scene) throw new Error(`Scene ${sceneId} is no longer available.`);
-        await writeSceneCode(scene.id, scene.code);
-        await updateScene(scene.id, { className: scene.className, title: scene.title });
-        useStudioStore.getState().markSceneSaved(scene.id);
+        await saveScene(scene);
       }
       let snapshot = await saveProject();
       const settings = snapshot.project.renderSettings;
@@ -468,6 +490,7 @@ export default function App() {
       useExportStore.getState().reset();
       const acknowledgement = await confirmStyleExport(getProjectStyle, confirm, snapshot.project.scenes);
       if (acknowledgement === null) return;
+      setHtmlProjectError(null);
       await exportProject(acknowledgement);
       setNotice(`Final export started at ${snapshot.project.renderSettings.width}x${snapshot.project.renderSettings.height} and ${snapshot.project.renderSettings.fps} FPS.`);
     } catch (error) {
@@ -544,6 +567,9 @@ export default function App() {
   };
   const beginPlanning = async (request: StartSceneTaskRequest) => {
     if (!project) throw new Error("Open or create a project first.");
+    if (request.targetSceneId && studio.scenes.some((scene) => scene.id === request.targetSceneId && scene.engineKind === "html")) {
+      throw new Error("HTML scenes are edited by hand.");
+    }
     const result = await startSceneTask(request);
     setSceneTasks((tasks) => [result.task, ...tasks.filter((task) => task.taskId !== result.task.taskId)]);
     setActiveTaskId(result.task.taskId); setProjectPlanOpen(result.task.workflowMode === "project-education");
@@ -773,14 +799,54 @@ export default function App() {
   const openSceneChat = (sceneId: string, taskId: string | null) => {
     setProjectPlanOpen(false);
     if (active?.id !== sceneId) setSceneSwitching(true);
-    selectScene(sceneId);
-    setActiveTaskId(taskId); setSceneSessionId(sceneId); setSequenceOpen(false); studio.setActiveTab("chat");
+    const html = studio.scenes.some((scene) => scene.id === sceneId && scene.engineKind === "html");
+    if (!html) studio.setActiveTab("chat");
+    selectScene(sceneId, html);
+    if (html) setPreviewOpen(true);
+    setActiveTaskId(html ? null : taskId); setSceneSessionId(sceneId); setSequenceOpen(false);
+  };
+  const openSceneSource = (sceneId: string) => {
+    setPreviewOpen(true);
+    selectScene(sceneId, true);
+  };
+  const closeSceneSource = () => {
+    if (active?.engineKind === "html") openNewChat();
+    else if (active) openSceneChat(active.id, sceneTasks.find((task) => task.targetSceneId === active.id)?.taskId ?? null);
   };
   const applyProjectSnapshot = (snapshot: ProjectSnapshot) => {
     sequenceRevision.current += 1;
     setSequencePreviewUrl(null);
     setProject(snapshot);
     studio.syncSceneRecords(snapshot.project.scenes);
+  };
+  const createManualScene = async (title: string, kind: SceneEngineKind) => {
+    if (!project) throw new Error("Open a project first.");
+    const snapshot = await createScene(title, kind);
+    const created = snapshot.project.scenes.find((scene) => !project.project.scenes.some((existing) => existing.id === scene.id));
+    applyProjectSnapshot(snapshot);
+    if (!created) return;
+    try {
+      const code = await readSceneCode(created.id);
+      studio.appendScene(created, code);
+      openNewChat();
+      openSceneSource(created.id);
+      const next = buildTimelineSegments(useStudioStore.getState().scenes, usePlaybackStore.getState().mediaDurations);
+      playback.selectScene({ sceneId: created.id, path: null, renderHash: null, outdated: false }, next.find((item) => item.sceneId === created.id)?.startSeconds ?? 0);
+    } catch (error) {
+      setNotice(`Scene created, but its source could not be opened. Reopen the project to load it: ${String(error)}`, "error");
+    }
+  };
+  const changeDefaultSceneEngine = async (kind: SceneEngineKind) => {
+    if (kind === defaultSceneEngine || savingDefaultEngine) return;
+    setSavingDefaultEngine(true);
+    try { setProject(await setDefaultSceneEngine(kind)); }
+    catch (error) { setNotice(String(error), "error"); }
+    finally { setSavingDefaultEngine(false); }
+  };
+  const beginManualCreation = (kind = defaultSceneEngine, title?: string) => setCreatingScene({ engine: kind, title });
+  const setupHtml = async () => {
+    await runtime.installHtml();
+    await dependencies.recheck();
   };
   const attachSoundtrack = async () => {
     if (!isDesktopRuntime()) { setNotice("Soundtrack import is available in the Tauri desktop window."); return; }
@@ -829,6 +895,7 @@ export default function App() {
   };
   const startSequencePreview = async () => {
     if (!project) return;
+    setHtmlProjectError(null);
     previewRequestRevision.current = sequenceRevision.current;
     try {
       setSequencePreviewUrl(null);
@@ -846,14 +913,24 @@ export default function App() {
       setNotice(String(error), "error");
     }
   };
-  const renderGapScene = async (sceneId: string) => {
+  const renderPreview = async (sceneId: string, saveEdits = false) => {
     const record = project?.project.scenes.find((scene) => scene.id === sceneId);
-    if (!record) return;
+    if (!record || submittingPreview) return;
+    if (record.engineKind === "html" && !htmlRenderReady) {
+      setNotice("Set up the HTML runtime in Settings before rendering this scene.", "info");
+      openRuntimeSettings();
+      return;
+    }
     const timeoutSeconds = Math.min(300, Math.max(60, (record.durationSeconds ?? 10) * 6));
+    setSubmittingPreview(true);
+    setHtmlProjectError(null);
     try {
-      await renderScene({ sceneId: record.id, codePath: record.codePath, className: record.className, mode: "preview", timeoutSeconds });
+      const edited = useStudioStore.getState().scenes.find((scene) => scene.id === sceneId);
+      if (saveEdits && edited && useStudioStore.getState().dirtySceneIds.includes(sceneId)) applyProjectSnapshot(await saveScene(edited));
+      await renderScene({ sceneId: record.id, mode: "preview", timeoutSeconds });
       setNotice(`Preview render started for ${record.title}.`);
-    } catch (error) { setNotice(String(error), "error"); }
+    } catch (error) { setNotice(record.engineKind === "html" ? withoutRuntimePaths(String(error)) : String(error), "error"); }
+    finally { setSubmittingPreview(false); }
   };
   const removeStudioProject = async (path: string, moveToOsTrash: boolean) => {
     const name = path.split(/[\\/]/).filter(Boolean).slice(-1)[0] || path;
@@ -879,7 +956,12 @@ export default function App() {
       setNotice(moveToOsTrash ? `"${name}" was moved to the Recycle Bin.` : `"${name}" was removed from Studio. The folder is still on disk.`, "success");
     } catch (error) { setNotice(String(error), "error"); }
   };
-  const rendererBusy = exportActive || render.status === "rendering" || render.status === "queued" || Boolean(sequencePreviewJob);
+  const rendererBusy = submittingPreview || exportActive || render.status === "rendering" || render.status === "queued" || Boolean(sequencePreviewJob);
+  const htmlRuntime = {
+    status: htmlReadiness, installing: runtime.installingHtml, error: runtime.htmlSetupError,
+    setupDisabled: !runtime.status?.ready || runtime.checking || rendererBusy,
+    onSetup: runtime.supported ? () => void setupHtml() : undefined,
+  };
   const renderTaskId = render.activeJobId ? sceneTasks.find((task) => task.renderJobId === render.activeJobId
     || (task.status === "rendering" && task.targetSceneId === render.sceneId))?.taskId ?? null : null;
   const activeWorkTaskIds = [activePlanningTaskId, renderTaskId].filter((value): value is string => Boolean(value));
@@ -916,6 +998,7 @@ export default function App() {
       onCancel={() => void runtime.cancel()}
       onRecheck={() => { void runtime.refresh(); void dependencies.recheck(); }}
       onOpenLog={() => void runtime.openLog()}
+      htmlRuntime={htmlRuntime}
     />;
   }
 
@@ -942,6 +1025,8 @@ export default function App() {
       onOpenProject={() => void openLocal()}
       onOpenRecent={(path) => void openLocalPath(path)}
       onNewChat={() => openNewChat()}
+      onCreateScene={() => beginManualCreation()}
+      onEditScene={openSceneSource}
       onSelectScene={openSceneChat}
       onDeleteScene={(id) => setPendingDelete({ kind: "scene", id, title: studio.scenes.find((scene) => scene.id === id)?.title ?? "Scene" })}
       onDeleteTask={(id) => void removeTask(id)}
@@ -954,7 +1039,7 @@ export default function App() {
         if (!sequencePreviewUrl && !sequencePreviewJob && !rendererBusy && dependencies.report?.readyForRendering && project?.project.scenes.length) void startSequencePreview();
       }}
       onRemoveProject={(path) => setPendingDelete({ kind: "project", path, name: path.split(/[\\/]/).filter(Boolean).slice(-1)[0] || path })}
-      onOpenSettings={() => { setSequenceOpen(false); setParametersOpen(true); }}
+      onOpenSettings={() => { setSequenceOpen(false); setParametersSection("models"); setParametersOpen(true); }}
     />}
 
     <section className="studio-shell">
@@ -982,13 +1067,30 @@ export default function App() {
         onCoveragePolicy={(policy) => void changeCoveragePolicy(policy)}
         onRenderPreview={startSequencePreview}
         onExport={() => void requestExport()}
-        onRenderScene={(sceneId) => void renderGapScene(sceneId)}
+        onRenderScene={(sceneId) => void renderPreview(sceneId)}
         onClose={() => setSequenceOpen(false)}
       /> : <><div className={`studio-top${finalVideoOpen ? " final-video-open" : ""}${!previewOpen ? " preview-hidden" : ""}`}>
         <div className="workbench-panel">
-          <EditWorkspace
+          {studio.activeTab === "code" ? <CodeWorkspace
+            scenes={studio.scenes}
+            activeSceneId={studio.activeSceneId}
+            detailOpen={studio.codeDetailOpen}
+            dirtySceneIds={studio.dirtySceneIds}
+            onSelectScene={openSceneSource}
+            onBack={closeSceneSource}
+            onCodeChange={(id, code) => { studio.setSceneCode(id, code); playback.markOutdated(); }}
+            onClassChange={studio.setSceneClass}
+            onRequestRender={() => { if (active) void renderPreview(active.id, true); }}
+            onCreateScene={() => beginManualCreation()}
+            onSave={() => void saveActive()}
+            renderDisabled={!dependencies.report?.readyForRendering || rendererBusy || (active?.engineKind === "html" && !htmlRenderReady)}
+            htmlReadinessMessage={htmlRenderReady ? undefined : "Chromium is not ready. Set up the HTML runtime in Settings to render HTML scenes."}
+            onOpenRuntimeSettings={openRuntimeSettings}
+          /> : <EditWorkspace
             key={activeTaskId ?? (projectPlanOpen ? `project-plan-${newChatKey}` : sceneSessionId ? `scene-${sceneSessionId}-${newChatKey}` : `new-${newChatKey}`)}
             projectPlanMode={projectPlanOpen}
+            defaultSceneEngine={defaultSceneEngine}
+            onCreateManualScene={beginManualCreation}
             projectVisualPreset={projectStyle?.active?.content.visualPreset ?? null}
             themeOutdated={Boolean(activeSceneConversation.sceneId && projectStyle?.mismatchedSceneIds.includes(activeSceneConversation.sceneId))}
             onSelectProjectPreset={async (taskId,presetId)=>{
@@ -1046,7 +1148,7 @@ export default function App() {
             onRegenerate={regenerateStage}
             onCancelPlanning={cancelPlanning}
             onCancelRender={() => render.activeJobId ? cancelRender(render.activeJobId).then(() => undefined) : Promise.resolve()}
-          />
+          />}
         </div>
 
         {previewOpen && active && <aside className="media-code-column" aria-label="Scene output">
@@ -1108,18 +1210,19 @@ export default function App() {
         </>}
       </section>
     </div>}
+    {creatingScene && <CreateSceneDialog initialEngine={creatingScene.engine} initialTitle={creatingScene.title} onClose={() => setCreatingScene(null)} onCreate={createManualScene}/>}
     {askRequest && <AskDialog request={askRequest} onSettle={settleAsk}/>}
     <Dialog open={parametersOpen} onOpenChange={setParametersOpen}>
       <DialogContent aria-describedby={undefined}>
         <DialogTitle className="sr-only">Parameters</DialogTitle>
-        <SettingsWorkspace aspectRatio={studio.settings.aspectRatio} doctor={codexDoctor} claudeDoctor={claudeDoctor} appSettings={appSettings} onCheckClaudeCode={refreshClaudeCode} onSaveAppSettings={saveAppSettings} execution={planningExecution} exportWidth={project?.project.renderSettings.width ?? 1920} exportHeight={project?.project.renderSettings.height ?? 1080} exportFps={project?.project.renderSettings.fps ?? 30} onCheckCodex={refreshCodex} onProbeModel={probeSelectedModel} onAspectRatioChange={(value) => void changeAspect(value)} onExportQualityChange={(value) => void changeExportQuality(value)} onExportFpsChange={(value) => void changeExportFps(value)} onClose={() => setParametersOpen(false)} footer={<>
+        <SettingsWorkspace initialSection={parametersSection} defaultSceneEngine={project ? defaultSceneEngine : undefined} onDefaultSceneEngineChange={savingDefaultEngine ? undefined : (kind) => void changeDefaultSceneEngine(kind)} htmlRuntime={htmlRuntime} aspectRatio={studio.settings.aspectRatio} doctor={codexDoctor} claudeDoctor={claudeDoctor} appSettings={appSettings} onCheckClaudeCode={refreshClaudeCode} onSaveAppSettings={saveAppSettings} execution={planningExecution} exportWidth={project?.project.renderSettings.width ?? 1920} exportHeight={project?.project.renderSettings.height ?? 1080} exportFps={project?.project.renderSettings.fps ?? 30} onCheckCodex={refreshCodex} onProbeModel={probeSelectedModel} onAspectRatioChange={(value) => void changeAspect(value)} onExportQualityChange={(value) => void changeExportQuality(value)} onExportFpsChange={(value) => void changeExportFps(value)} onClose={() => setParametersOpen(false)} footer={<>
           <Button disabled={!project || !studio.dirtySceneIds.length} onClick={() => void saveActive()}><Save size={13}/>Save scene</Button>
           {exportVideoUrl && exporting.result && <button type="button" onClick={toggleFinalVideo}><MonitorPlay size={15}/>Final video</button>}
           <button type="button" disabled={!project || !dependencies.report?.readyForRendering || rendererBusy} onClick={() => void requestExport()}><Download size={15}/>{exportActive ? "Exporting…" : "Export final video"}</button>
         </>}/>
       </DialogContent>
     </Dialog>
-    {render.error && <aside className="render-error-panel"><h3>{render.error.category}</h3><p>{render.error.message}</p>{render.error.file && <p>{render.error.file}{render.error.line ? `:${render.error.line}` : ""}</p>}{render.error.details && <pre>{render.error.details}</pre>}{(render.stdoutPath || render.stderrPath) && <details><summary>Preserved render logs</summary>{render.stdoutPath && <p>stdout: {render.stdoutPath}</p>}{render.stderrPath && <p>stderr: {render.stderrPath}</p>}</details>}<div><button onClick={() => void navigator.clipboard?.writeText(JSON.stringify(render.error, null, 2))}>Copy error</button><button onClick={render.clearError}>Clear error</button></div></aside>}
+    {htmlProjectError ? <HtmlRenderDiagnostics error={htmlProjectError} onClear={() => setHtmlProjectError(null)} onOpenSettings={openRuntimeSettings}/> : render.error && (isHtmlRenderError(render.error) ? <HtmlRenderDiagnostics error={render.error} onClear={render.clearError} onOpenSettings={openRuntimeSettings}/> : <aside className="render-error-panel"><h3>{render.error.category}</h3><p>{render.error.message}</p>{render.error.file && <p>{render.error.file}{render.error.line ? `:${render.error.line}` : ""}</p>}{render.error.details && <pre>{render.error.details}</pre>}{(render.stdoutPath || render.stderrPath) && <details><summary>Preserved render logs</summary>{render.stdoutPath && <p>stdout: {render.stdoutPath}</p>}{render.stderrPath && <p>stderr: {render.stderrPath}</p>}</details>}<div><button onClick={() => void navigator.clipboard?.writeText(JSON.stringify(render.error, null, 2))}>Copy error</button><button onClick={render.clearError}>Clear error</button></div></aside>)}
   </main>
     <Toaster theme="dark" position="bottom-right" closeButton duration={4200} offset={18} toastOptions={{ className: "studio-toast" }} />
   </>;

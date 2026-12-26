@@ -19,12 +19,14 @@ interface Props {
 export function ManimCodePanel({ scene, proposedCode = null, switching = false, rejectedCode = null, onFixWithAi, fixesLeft, fixUnavailableReason }: Props) {
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const displayedCode = proposedCode ?? scene.code;
-  const reviewingProposal = Boolean(proposedCode);
+  const html = scene.engineKind === "html";
+  const label = html ? "HTML code" : "Manim code";
+  const displayedCode = (html ? null : proposedCode) ?? scene.code;
+  const reviewingProposal = !html && Boolean(proposedCode);
   const [showAccepted, setShowAccepted] = useState(false);
   const rejectedJobId = rejectedCode?.jobId ?? null;
   useEffect(() => { setShowAccepted(false); }, [rejectedJobId, scene.id]);
-  const showingRejected = Boolean(rejectedCode) && !reviewingProposal && !showAccepted;
+  const showingRejected = !html && Boolean(rejectedCode) && !reviewingProposal && !showAccepted;
 
   const copyCode = async () => {
     await navigator.clipboard?.writeText(displayedCode);
@@ -32,26 +34,26 @@ export function ManimCodePanel({ scene, proposedCode = null, switching = false, 
     window.setTimeout(() => setCopied(false), 1200);
   };
 
-  return <section className={`manim-code-panel${expanded ? " is-expanded" : ""}${showingRejected ? " is-rejected" : ""}`} aria-label="Manim code">
+  return <section className={`manim-code-panel${expanded ? " is-expanded" : ""}${showingRejected ? " is-rejected" : ""}`} aria-label={label}>
     <header className="panel-heading">
-      <div><Braces size={15}/><strong>{showingRejected ? "Rejected Manim code" : reviewingProposal ? "Proposed Manim code" : "Manim code"}</strong><span>{scene.title}</span></div>
+      <div><Braces size={15}/><strong>{showingRejected ? "Rejected Manim code" : reviewingProposal ? "Proposed Manim code" : label}</strong><span>{scene.title}</span></div>
       <div className="panel-heading-actions">
-        {rejectedCode && !reviewingProposal && <div className="rejected-code-toggle" role="group" aria-label="Code shown">
+        {!html && rejectedCode && !reviewingProposal && <div className="rejected-code-toggle" role="group" aria-label="Code shown">
           <button type="button" aria-pressed={!showAccepted} onClick={() => setShowAccepted(false)}>Rejected</button>
           <button type="button" aria-pressed={showAccepted} onClick={() => setShowAccepted(true)}>Scene code</button>
         </div>}
-        {!showingRejected && <button type="button" aria-label="Copy Manim code" onClick={() => void copyCode()}>{copied ? <Check size={14}/> : <Copy size={14}/>}</button>}
-        <button type="button" aria-label={expanded ? "Exit expanded code view" : "Expand Manim code"} onClick={() => setExpanded((value) => !value)}>{expanded ? <Minimize2 size={14}/> : <Maximize2 size={14}/>}</button>
+        {!showingRejected && <button type="button" aria-label={`Copy ${label}`} onClick={() => void copyCode()}>{copied ? <Check size={14}/> : <Copy size={14}/>}</button>}
+        <button type="button" aria-label={expanded ? "Exit expanded code view" : `Expand ${label}`} onClick={() => setExpanded((value) => !value)}>{expanded ? <Minimize2 size={14}/> : <Maximize2 size={14}/>}</button>
       </div>
     </header>
     {showingRejected && rejectedCode ? <RejectedCodeView rejected={rejectedCode} onFixWithAi={onFixWithAi} fixesLeft={fixesLeft} fixUnavailableReason={fixUnavailableReason}/> : <div className="manim-editor-frame">
       <Editor
         key={`${scene.id}-${reviewingProposal ? "proposed" : "accepted"}`}
         height="100%"
-        language="python"
+        language={html ? "html" : "python"}
         theme="vs-dark"
         value={displayedCode}
-        loading={<div className="panel-loader">Loading Manim code…</div>}
+        loading={<div className="panel-loader">Loading {label}…</div>}
         options={{
           readOnly: true,
           automaticLayout: true,
