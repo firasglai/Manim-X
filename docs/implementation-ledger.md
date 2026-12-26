@@ -2816,3 +2816,30 @@ native macOS checks. H2 is not ready to archive.
 - Native queue evidence does not exercise a packaged installer, a full
   WebView2 desktop render/export interaction, macOS, or additional Windows
   devices. No H3 or later feature is claimed.
+
+## 2026-12-26 - Windows CI fixture line endings
+
+Status: **Hashed H1/H2 fixtures pinned against Windows CRLF checkout.**
+Scope: FR-083/086, RE-11 and H2 HTML source-hash identity. No product
+behavior changed.
+
+- GitHub `Checks (windows-latest)` on `b5d5b06` failed Python tests:
+  **36 failed, 875 passed, 29 skipped**. The same H1 style-binding set had
+  already failed on `f6dab7c` (**35 failed**). H2 added
+  `test_manifest_matches_exact_saved_bytes`.
+- Cause: hosted Windows checkout converted LF fixtures to CRLF. The HTML
+  fixture `schemas/fixtures/html-scenes/scene.html` then no longer matched
+  its stored source hash. Generated style bindings stayed LF while checked-in
+  `.py`/`.css` fixtures became CRLF. `fixture.ttf` is 54 bytes of text with
+  one LF, so Git treated it as text and `bodyFont` failed its content hash.
+- `.gitattributes` now marks `schemas/fixtures/html-scenes/**` and
+  `schemas/fixtures/style-bindings/**` as `-text`, matching the existing
+  charter, engine-API and Papermorph byte-exactness rules. Local CRLF
+  conversion reproduced the CI errors; after the pin, a simulated rewrite
+  plus `git checkout` restored the original LF bytes.
+- Local verification after the pin: the six previously failing fixture
+  tests passed; `renderer/tests/test_html_scene_contracts.py` and
+  `renderer/tests/test_style_bindings.py` passed; full
+  `.\.venv\Scripts\python.exe -m pytest renderer/tests` exited 0; and
+  `git diff --check` passed. Hosted Windows CI still needs a new run after
+  this change is committed. H2 task 1.2 remains open.

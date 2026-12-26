@@ -11,6 +11,13 @@ renderer/tests/fixtures/engine_api/** -text
 # H2's pinned Papermorph/MathJax bytes are verified before every HTML job.
 renderer/html_runtime/** -text
 
+# H1 style-binding fixtures and H2 HTML contract fixtures are hashed or
+# compared byte-for-byte. Git must not rewrite their line endings on Windows
+# checkout: CRLF changes the digest, the generated binding bytes, and the
+# fixture.ttf content hash.
+schemas/fixtures/html-scenes/** -text
+schemas/fixtures/style-bindings/** -text
+
 # Shell scripts run under bash on macOS and CI runners; a CRLF checkout breaks
 # them (`set -o pipefail\r`), so they are always checked out with LF.
 *.sh text eol=lf
