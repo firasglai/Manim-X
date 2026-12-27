@@ -128,6 +128,8 @@ impl ProjectManager {
             project_plan: Some(false),
             update_project_style: false,
             engine_kind: request.engine_kind,
+            html_selection: None,
+            html_preview_capability: None,
         };
         let params = self.begin_scene_task_inner(scene_request, true)?;
         let task_id = params["taskId"]

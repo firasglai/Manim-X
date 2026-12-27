@@ -14,6 +14,8 @@ import { FinalVideoPreview } from "./components/FinalVideoPreview";
 import { ManimCodePanel } from "./components/ManimCodePanel";
 import { useRejectedSceneCode } from "./hooks/useRejectedSceneCode";
 import { PreviewPanel } from "./components/PreviewPanel";
+import { HtmlLayoutPreview } from "./components/HtmlLayoutPreview";
+import { revokeHtmlLayoutPreview, useHtmlLayoutStore } from "./state/htmlLayoutStore";
 import { AskDialog } from "./components/AskDialog";
 import { useAsk } from "./hooks/useAsk";
 import { ProjectWelcome } from "./components/ProjectWelcome";
@@ -83,6 +85,26 @@ const planningStageLabel = (stage: string | undefined, result?: { attempt?: numb
   production: "Building visual production plan",
   code: "Generating Manim proposal",
 }[stage ?? ""] ?? "Preparing AI task");
+function approvedHtmlNames(tasks: SceneTask[], sceneId: string): Record<string, string> {
+  const names: Record<string, string> = Object.create(null) as Record<string, string>;
+  const ordered = [...tasks].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  for (const task of ordered) {
+    if (task.targetSceneId !== sceneId) continue;
+    const artifact = task.artifacts["scene-spec"];
+    if (!artifact || artifact.status !== "approved") continue;
+    const objects = artifact.content?.objects;
+    if (!Array.isArray(objects)) continue;
+    for (const object of objects) {
+      if (!object || typeof object !== "object") continue;
+      const entry = object as Record<string, unknown>;
+      const specification = entry.specification as Record<string, unknown> | undefined;
+      const name = specification && typeof specification === "object" ? specification.name ?? specification.label : undefined;
+      if (typeof entry.id === "string" && typeof name === "string" && name.length > 0 && name.length <= 256) names[entry.id] = name;
+    }
+  }
+  return names;
+}
+
 export default function App() {
   const studio = useStudioStore();
   const render = useRenderStore();
@@ -351,6 +373,7 @@ export default function App() {
     return !studio.dirtySceneIds.length || await confirm({ title: "Discard unsaved edits?", message: "Your unsaved scene edits will be lost when you change projects.", confirmLabel: "Discard edits", danger: true });
   };
   const loadSnapshot = async (snapshot: ProjectSnapshot, preferredSceneId?: string, resetRender = true) => {
+    revokeHtmlLayoutPreview();
     sequenceRevision.current += 1;
     const entries = await Promise.all(snapshot.project.scenes.map(async (scene) => [scene.id, await readSceneCode(scene.id)] as const));
     if (resetRender) { useRenderStore.getState().reset(); setHtmlProjectError(null); }
@@ -510,6 +533,7 @@ export default function App() {
     try { await cancelExport(jobId); } catch (error) { setNotice(String(error), "error"); }
   };
   const releaseProjectMedia = async (closeProject = false) => {
+    revokeHtmlLayoutPreview();
     sequenceRevision.current += 1;
     playback.reset();
     flushSync(() => {
@@ -567,7 +591,31 @@ export default function App() {
   };
   const beginPlanning = async (request: StartSceneTaskRequest) => {
     if (!project) throw new Error("Open or create a project first.");
+    if (request.htmlSelection !== undefined || request.htmlPreviewCapability !== undefined) {
+      const state = useHtmlLayoutStore.getState();
+      const draft = state.draft;
+      const selection = request.htmlSelection;
+      const record = project.project.scenes.find((scene) => scene.id === request.targetSceneId);
+      const studioState = useStudioStore.getState();
+      if (!draft || !selection || request.operation !== "modify" || request.projectPlan || request.updateProjectStyle
+        || !request.htmlPreviewCapability || state.activeCapability !== request.htmlPreviewCapability
+        || draft.capability !== request.htmlPreviewCapability
+        || record?.engineKind !== "html" || record.id !== selection.sceneId || active?.id !== selection.sceneId
+        || record.currentCodeHash !== selection.sourceHash || studioState.dirtySceneIds.includes(record.id)
+        || draft.selection.sceneId !== selection.sceneId || draft.selection.sourceHash !== selection.sourceHash
+        || draft.selection.objectId !== selection.objectId || draft.selection.kind !== selection.kind
+        || draft.selection.timeSeconds !== selection.timeSeconds) {
+        throw new Error("The HTML selection is no longer current. Open the live HTML preview and select the object again.");
+      }
+    }
     const result = await startSceneTask(request);
+    if (request.htmlSelection && request.htmlPreviewCapability) {
+      const state = useHtmlLayoutStore.getState();
+      if (state.activeCapability === request.htmlPreviewCapability) {
+        state.revoke?.();
+        useHtmlLayoutStore.setState({ notice: "The selected object was sent with your follow-up. Open the live HTML preview again to select another object." });
+      }
+    }
     setSceneTasks((tasks) => [result.task, ...tasks.filter((task) => task.taskId !== result.task.taskId)]);
     setActiveTaskId(result.task.taskId); setProjectPlanOpen(result.task.workflowMode === "project-education");
     if (result.job) {
@@ -1171,6 +1219,22 @@ export default function App() {
               onCancel={() => render.activeJobId && void cancelRender(render.activeJobId)}
               onPlaybackError={(message) => setNotice(message, "error")}
             />}
+          {active.engineKind === "html" && !(finalVideoOpen && exporting.result && exportVideoUrl) && <HtmlLayoutPreview
+            scene={active}
+            projectKey={`${project.project.id}:${project.rootPath}`}
+            sourceHash={project.project.scenes.find((scene) => scene.id === active.id)?.currentCodeHash ?? ""}
+            previewIdentity={JSON.stringify([previewUrl, playback.selectedPreview?.sceneId ?? null, playback.selectedPreview?.renderHash ?? null])}
+            dirty={studio.dirtySceneIds.includes(active.id)}
+            aspectRatio={studio.settings.aspectRatio}
+            names={approvedHtmlNames(sceneTasks, active.id)}
+            onOpen={() => playback.setPlaying(false)}
+            onOpenChat={() => {
+              if (activeSceneConversation.sceneId === active.id && !projectPlanOpen) studio.setActiveTab("chat");
+              else openSceneChat(active.id, codeTask?.taskId ?? null);
+            }}
+            onExport={() => void requestExport()}
+            exportDisabled={exportActive}
+          />}
           <ManimCodePanel scene={active} proposedCode={activeTask?.status === "waitingCodeReview" ? activeTask.latestProposal?.sourceCode : null} switching={sceneSwitching} rejectedCode={rejectedCode} fixesLeft={fixesLeft}
             onFixWithAi={canFixRejected ? (payload) => { void fixRejectedCode(payload).catch((error) => setNotice(error instanceof Error ? error.message : String(error), "error")); } : undefined}
             fixUnavailableReason={rejectedCode && fixesLeft === 0 ? `AI fix limit reached (${MAX_MANUAL_FIX_ATTEMPTS} of ${MAX_MANUAL_FIX_ATTEMPTS}). Edit the code yourself or start a new request.` : undefined}/>

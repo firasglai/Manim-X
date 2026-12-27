@@ -7,6 +7,7 @@ mod app_settings;
 mod desktop_e2e;
 mod engine_api;
 mod html_api;
+mod html_preview;
 mod latex_source;
 mod launch_path;
 mod license;
@@ -291,7 +292,7 @@ fn html_preview_request(
     render_settings: Value,
 ) -> Result<Value, String> {
     let manifest = ensure_agent(app.clone(), agent)?.prepare_html_scene(project_path, &scene.id)?;
-    project
+    let manifest = project
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
         .record_html_manifest(project_path, &scene.id, &manifest)?;
@@ -1225,7 +1226,7 @@ async fn render_scene(app: AppHandle, request: RenderSceneRequest) -> Result<Val
         }
         if scene.kind() == SceneEngineKind::Html {
             let manifest = agent.prepare_html_scene(&project_path, &scene.id)?;
-            project
+            let manifest = project
                 .lock()
                 .map_err(|_| "Project state is unavailable.".to_owned())?
                 .record_html_manifest(&project_path, &scene.id, &manifest)?;
@@ -1311,7 +1312,7 @@ async fn export_project(
         for (index, scene) in request.scenes.iter().enumerate() {
             if scene.engine_kind == Some(SceneEngineKind::Html) {
                 let manifest = agent.prepare_html_scene(&request.project_path, &scene.scene_id)?;
-                project
+                let manifest = project
                     .lock()
                     .map_err(|_| "Project state is unavailable.".to_owned())?
                     .record_html_manifest(&request.project_path, &scene.scene_id, &manifest)?;
@@ -1930,6 +1931,11 @@ pub fn run() {
             .plugin(tauri_plugin_process::init());
     }
     builder
+        .plugin(html_preview::plugin())
+        .register_asynchronous_uri_scheme_protocol(
+            project_manager::html_layout::SCHEME,
+            html_preview::protocol,
+        )
         .manage(license::LicenseGate::default())
         .manage(python_runtime::RuntimeInstaller::default())
         .manage(Mutex::new(AgentManager::default()))
@@ -1938,6 +1944,7 @@ pub fn run() {
             // Evaluate the licence once at startup so the first gated command
             // does not pay for it, then refresh in the background.
             let handle = app.handle().clone();
+            html_preview::initialize(&handle);
             let _ = license::status(&handle);
             license::spawn_refresh(handle);
             Ok(())
@@ -1968,6 +1975,9 @@ pub fn run() {
                 approve_latex_attachment,
                 read_task_retrieval_evidence,
                 start_scene_task,
+                html_preview::open_html_layout_preview,
+                html_preview::close_html_layout_preview,
+                html_preview::validate_html_layout_selection,
                 start_suggested_scene,
                 answer_scene_task_interview,
                 finish_scene_task_interview,
@@ -2051,6 +2061,14 @@ pub fn run() {
             }
         })
         .on_window_event(|window, event| {
+            if matches!(
+                event,
+                WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+            ) {
+                if let Ok(mut project) = window.state::<ProjectState>().lock() {
+                    project.revoke_all_html_previews("closed");
+                }
+            }
             if matches!(event, WindowEvent::CloseRequested { .. }) {
                 if let Ok(mut agent) = window.state::<AgentState>().lock() {
                     let _ = agent.stop();

@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "sceneId": "scene_example",
+  "sourceHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "sceneSpecHash": null,
+  "runtimeHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "policyVersion": "evs-html-policy-1",
+  "styleIdentity": "unbound-v1",
+  "viewport": { "width": 1920, "height": 1080 },
+  "coordinates": "normalized-y-up",
+  "thresholds": {
+    "version": "html-layout-1",
+    "overflowPixels": 1,
+    "overlapRatio": 0.01,
+    "minTextPixels1080p": 24,
+    "maxFocalObjects": 1,
+    "maxComparisonFocalObjects": 2
+  },
+  "coverage": {
+    "samplingVersion": "html-samples-1",
+    "state": "partial",
+    "reasons": ["missing-registry"],
+    "requestedSampleCount": 0
+  },
+  "samples": [],
+  "findings": []
+}

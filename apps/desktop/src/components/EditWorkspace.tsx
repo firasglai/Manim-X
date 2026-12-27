@@ -25,6 +25,7 @@ import { Composer, ComposerChip, ComposerIconButton, ComposerPill, ComposerPopov
 import "../settings/settings.css";
 import type { VisualPreset } from "../types/project";
 import { approveLatexAttachment, inspectLatexAttachment, readTaskRetrievalEvidence } from "../services/tauriCommands";
+import { clearHtmlSelection, useHtmlLayoutStore } from "../state/htmlLayoutStore";
 
 const durations = [5, 10, 15, 30, 45, 60] as const;
 // A project plan covers the whole video, so its runtime is not bounded by the 5-60s scene limit.
@@ -107,6 +108,7 @@ export function EditWorkspace(props: Props) {
   const engineModels = ROLE_MODELS[engineOfModel(props.defaultModel ?? "gpt-6.1-sol")].planning;
   const [model,setModel] = useState<ComposerModel>(props.defaultModel ?? "gpt-6.1-sol");
   const [pinnedTimestampsMs,setPinnedTimestampsMs] = useState<number[]>([]);
+  const htmlDraft = useHtmlLayoutStore((state) => state.draft);
   const [reasoningEffort,setReasoningEffort] = useState<ReasoningEffort>(props.defaultReasoningEffort ?? "medium");
   useEffect(() => { if (props.defaultModel) setModel(props.defaultModel); }, [props.defaultModel]);
   useEffect(() => { if (props.defaultReasoningEffort) setReasoningEffort(props.defaultReasoningEffort); }, [props.defaultReasoningEffort]);
@@ -220,7 +222,15 @@ export function EditWorkspace(props: Props) {
     await props.onFixRejected(fixPayload, note?.trim() || undefined);
     setPrompt("");
   });
+  const htmlSelectionEligible = Boolean(codeOnlyComposer && !projectPlanMode && !fixMode && !interviewWaiting && !planRevisionWaiting
+    && operation === "modify" && frozenEngine === "html" && targetScene?.engineKind === "html"
+    && targetScene.id === targetSceneId && (!task || task.targetSceneId === targetSceneId));
   const submit = () => run(async () => {
+    const selectedHtml = useHtmlLayoutStore.getState().draft;
+    if (selectedHtml && (!htmlSelectionEligible || selectedHtml.selection.sceneId !== targetSceneId
+      || useHtmlLayoutStore.getState().activeCapability !== selectedHtml.capability)) {
+      throw new Error("The selected HTML object can only be sent in a code-only follow-up for its scene. Open that scene chat or clear the selection.");
+    }
     if (fixMode && fixPayload && props.onFixRejected) {
       await props.onFixRejected(fixPayload, promptForTask || undefined);
       setPrompt("");
@@ -235,8 +245,9 @@ export function EditWorkspace(props: Props) {
       setPrompt("");
       return;
     }
-    await props.onStart(operation === "create" ? {operation,prompt:promptForTask,durationSeconds:projectPlanMode?projectDuration:duration,...(projectPlanMode?{projectPlan:true}:{engineKind:initialEngine}),videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,model,...(props.defaultCompositionModel&&engineOfModel(props.defaultCompositionModel)===engineOfModel(model)?{compositionModel:props.defaultCompositionModel}:{}),reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{})} : {operation,prompt:promptForTask,targetSceneId,videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,model,...(props.defaultCompositionModel&&engineOfModel(props.defaultCompositionModel)===engineOfModel(model)?{compositionModel:props.defaultCompositionModel}:{}),reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{}),...(pinnedTimestampsMs.length?{visualFocusTimestampsMs:pinnedTimestampsMs}:{})});
+    await props.onStart(operation === "create" ? {operation,prompt:promptForTask,durationSeconds:projectPlanMode?projectDuration:duration,...(projectPlanMode?{projectPlan:true}:{engineKind:initialEngine}),videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,model,...(props.defaultCompositionModel&&engineOfModel(props.defaultCompositionModel)===engineOfModel(model)?{compositionModel:props.defaultCompositionModel}:{}),reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{})} : {operation,prompt:promptForTask,targetSceneId,videoCategory:effectiveVideoCategory,outputLanguage:effectiveOutputLanguage,model,...(props.defaultCompositionModel&&engineOfModel(props.defaultCompositionModel)===engineOfModel(model)?{compositionModel:props.defaultCompositionModel}:{}),reasoningEffort,planMode:codeOnlyComposer?false:planMode,...(latexSourceRef?{latexSourceRef}:{}),...(pinnedTimestampsMs.length?{visualFocusTimestampsMs:pinnedTimestampsMs}:{}),...(selectedHtml?{htmlSelection:{...selectedHtml.selection},htmlPreviewCapability:selectedHtml.capability}:{})});
     setPrompt(""); setLatexSourceRef(null); setPendingLatex(null); setPinnedTimestampsMs([]);
+    if (selectedHtml) clearHtmlSelection(selectedHtml);
   });
   const pinCurrentFrame = () => {
     if (!targetScene?.durationSeconds) return;
@@ -414,6 +425,12 @@ export function EditWorkspace(props: Props) {
       {codeOnlyComposer && !fixMode && <p className="m-0 px-4 pt-3 text-[12px] text-muted">Updates the accepted {frozenEngine === "html" ? "HTML" : "Manim"} source for {targetScene?.title ?? "this scene"}; the approved educational and visual plan stays unchanged.</p>}
       {interviewWaiting && <div className="grid gap-2 px-4 pt-3"><p className="m-0 text-[12px] leading-[1.5] text-muted">Select an answer above, type a custom reply, then submit. You can also generate the typed plan from what you already said.</p><div className="flex gap-2"><Button size="sm" disabled={Boolean(props.runningTaskId)} onClick={() => void run(async () => { await flushInterviewAnswers(); await onFinishInterview(task!.taskId, false); })}>Generate plan</Button><Button size="sm" variant="ghost" disabled={Boolean(props.runningTaskId)} onClick={() => void run(async () => { await flushInterviewAnswers(); await onFinishInterview(task!.taskId, true); })}>Skip questions</Button></div></div>}
       {planRevisionWaiting && <p className="m-0 px-4 pt-3 text-[12px] text-muted">{isProjectPlanTask ? "Chat to update the project plan. Approve the new revision to apply it to scenes created afterwards." : "Plan mode can revise this draft before you approve it."}</p>}
+      {htmlDraft && <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3" aria-label="Selected HTML object attachment">
+        <ComposerChip icon={<Crosshair size={12}/>} removeLabel="Remove HTML selection" onRemove={() => clearHtmlSelection()}>
+          {htmlDraft.name} · {htmlDraft.selection.kind} · {htmlDraft.selection.timeSeconds.toFixed(2)} s
+        </ComposerChip>
+        {(!htmlSelectionEligible || htmlDraft.selection.sceneId !== targetSceneId) && <span className="text-[12px] text-muted">Open the code-only follow-up chat for this HTML scene, or remove the selection.</span>}
+      </div>}
       <ComposerTextarea value={prompt} onChange={(event) => setPrompt(event.target.value)} onSubmit={() => { if (canSubmit) void submit(); }} placeholder={fixMode ? "Tell the AI how to fix the rejected code…" : interviewWaiting ? "Or type a custom answer…" : planRevisionWaiting && isProjectPlanTask ? "Tell the assistant what to change in the plan…" : operation === "modify" ? `Message ${targetScene?.title ?? "this scene"}…` : projectPlanMode ? "Describe the whole video to plan…" : "Message the assistant…"} aria-label="Scene task prompt"/>
       <ComposerToolbar>
         <div className="flex min-w-0 items-center gap-1">

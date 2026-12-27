@@ -276,6 +276,49 @@ def decoded_frames(video):
     )
 
 
+def test_native_html_layout_findings_are_retained_with_successful_preview(tmp_path, native_html_renderer):
+    source = HTML.replace(
+        '<script src="runtime/engine.js"></script>',
+        '<script type="application/json" id="evs-scene">'
+        '{"beats":[{"id":"intro","preSeconds":0,"durationSeconds":2,"holdSeconds":0.6,'
+        '"actions":[{"id":"reveal","startSeconds":0,"durationSeconds":1}]}],'
+        '"resources":[],"objects":[{"id":"label"}]}</script>'
+        '<script src="runtime/engine.js"></script>',
+    ).replace("x:800,y:450,size:64,anchor:'middle'", "x:1580,y:450,size:14,anchor:'start'").replace(
+        "show(label,0,1);", "label.setAttribute('data-evs-id','label'); show(label,0,1);"
+    )
+    params = project_with_scene(tmp_path, source)
+    content = {
+        "engineKind": "html", "entryPoint": "BEATS",
+        "objects": [{"id": "label", "kind": "text", "specification": {}, "styleRole": "focal"}],
+        "timeline": [{"step": 1, "action": "Show the label", "targetIds": ["label"], "seconds": 2}],
+        "constraints": ["Keep labels in view"], "acceptanceChecks": ["The label is legible"],
+    }
+    params["manifest"]["renderer"] = native_html_renderer
+    params["manifest"]["layoutSceneSpec"] = {
+        "schemaVersion": 3, "scope": "task", "taskId": "task_layout_test",
+        "artifactId": "artifact_layout_test", "artifactType": "scene-spec",
+        "projectId": "project_test", "sceneId": params["sceneId"], "revision": 1, "status": "approved",
+        "producer": {"kind": "human"}, "createdAt": "2026-12-27T00:00:00Z",
+        "contentHash": hashlib.sha256(style_bindings.canonical(content)).hexdigest(),
+        "upstreamArtifacts": [], "sourceReferences": [], "content": content,
+    }
+    events = queue.Queue()
+    manager = jobs.RenderJobManager(events.put)
+    try:
+        manager.submit("h4-layout", {**params, "jobId": "h4-layout"})
+        result = terminal(events, "h4-layout")
+        assert result["event"] == "completed", result
+        assert Path(result["result"]["videoPath"]).is_file()
+        report = json.loads((tmp_path / "logs/render-jobs/h4-layout/layout-report.json").read_text(encoding="utf-8"))
+        assert report["coverage"]["state"] == "sampled"
+        assert report["sourceHash"] == params["manifest"]["sourceHash"]
+        findings = {item["ruleId"] for item in report["findings"]}
+        assert {"HTML_LAYOUT_SAFE_FRAME", "HTML_LAYOUT_SMALL_TEXT"} <= findings
+    finally:
+        manager.shutdown()
+
+
 def test_native_desktop_starter_prepares_and_renders_over_jsonl(tmp_path, native_html_renderer):
     repo = FIXTURES.parents[2]
     source = repo / "apps/desktop/src-tauri/src/project_manager/html_starter.html"

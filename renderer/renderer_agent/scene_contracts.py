@@ -48,6 +48,8 @@ def validate_html_manifest(manifest: dict[str, Any], source: bytes, scene_id: st
         raise ValueError(f"Invalid HTML manifest: {result['errors']}")
     if manifest["sceneId"] != scene_id or manifest["sourceHash"] != hashlib.sha256(source).hexdigest():
         raise ValueError("HTML manifest belongs to different or stale source")
+    if "layoutSceneSpec" in manifest and manifest["layoutSceneSpec"]["sceneId"] != scene_id:
+        raise ValueError("HTML layout specification belongs to a different scene")
     beat_ids: set[str] = set()
     total = 0.0
     for beat in manifest["beats"]:

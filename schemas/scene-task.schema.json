@@ -97,8 +97,9 @@
                                                   "claude-opus-5-5"
                                               ]
                                  },
-                       "compositionModel":  {
-                                     "enum":  [
+"compositionModel":  {
+                                         "enum":  [
+                                                  "gpt-6.1-sol",
                                                   "gpt-5.6-sol",
                                                   "gpt-5.6-terra",
                                                   "gpt-6.1",
@@ -348,6 +349,10 @@
                            "items": { "$ref": "planning-artifact.schema.json#/$defs/retrievalEvidenceReference" },
                            "uniqueItems": true
                        },
+                       "htmlSelection": {
+                           "description": "H4: frozen semantic selection on a user-submitted HTML follow-up. The host verifies the accepted source hash and registry membership before freezing it.",
+                           "$ref": "html-selection.schema.json"
+                       },
                        "engineKind": {
                            "description": "H3: frozen initial scene engine. Required on schemaVersion 6 scene tasks. Historical tasks omit it and remain Manim.",
                            "enum": ["manim", "html"]
@@ -355,6 +360,18 @@
                    },
     "additionalProperties":  false,
     "allOf":  [
+                  {
+                    "if": { "required": ["htmlSelection"] },
+                    "then": {
+                        "required": ["workflowMode", "engineKind"],
+                        "properties": {
+                            "schemaVersion": { "const": 6 },
+                            "workflowMode": { "const": "code-follow-up" },
+                            "engineKind": { "const": "html" },
+                            "targetSceneId": { "type": "string" }
+                        }
+                    }
+                  },
                   {
                     "if": { "properties":{"workflowMode":{"const":"project-education"}}, "required":["workflowMode"] },
                     "then": { "properties":{"durationSeconds":{"minimum":30,"maximum":1800}} },

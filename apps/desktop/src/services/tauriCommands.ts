@@ -52,6 +52,11 @@ export async function listenToPlanningEvents(handler:(event:PlanningEvent)=>void
 export async function getPlanningExecution():Promise<PlanningExecution|null> { return invoke("get_planning_execution"); }
 export async function getPlanningRun():Promise<Record<string,unknown>> { return invoke("get_planning_run"); }
 export async function isScenePlanApplied():Promise<boolean> { return invoke("is_scene_plan_applied"); }
+export async function openHtmlLayoutPreview(sceneId: string): Promise<unknown> { return invoke("open_html_layout_preview", { sceneId }); }
+export async function closeHtmlLayoutPreview(capability: string): Promise<void> { await invoke("close_html_layout_preview", { capability }); }
+export async function listenToHtmlLayoutPreviewRevoked(handler: (event: { capability: string; sceneId: string; reason: string }) => void): Promise<UnlistenFn> {
+  return listen("html-layout://revoked", ({ payload }) => handler(payload as { capability: string; sceneId: string; reason: string }));
+}
 export async function startSceneTask(request: StartSceneTaskRequest): Promise<SceneTaskJobResult> { return invoke("start_scene_task", {request}); }
 export async function startSuggestedScene(request: StartSuggestedSceneRequest): Promise<SceneTaskJobResult> { return invoke("start_suggested_scene", {request}); }
 export async function answerSceneTaskInterview(taskId: string, text: string, questionId?: string): Promise<SceneTaskJobResult> { return invoke("answer_scene_task_interview", {taskId, text, questionId}); }

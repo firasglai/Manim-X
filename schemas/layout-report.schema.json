@@ -1,0 +1,413 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/layout-report.schema.json",
+  "title": "Sampled HTML layout evidence",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "sceneId",
+    "sourceHash",
+    "sceneSpecHash",
+    "runtimeHash",
+    "policyVersion",
+    "styleIdentity",
+    "viewport",
+    "coordinates",
+    "thresholds",
+    "coverage",
+    "samples",
+    "findings"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "sceneId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "sourceHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "sceneSpecHash": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "runtimeHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "policyVersion": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "styleIdentity": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        {
+          "const": "unbound-v1"
+        }
+      ]
+    },
+    "viewport": {
+      "type": "object",
+      "required": [
+        "width",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8192
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8192
+        }
+      },
+      "additionalProperties": false
+    },
+    "coordinates": {
+      "const": "normalized-y-up"
+    },
+    "thresholds": {
+      "type": "object",
+      "required": [
+        "version",
+        "overflowPixels",
+        "overlapRatio",
+        "minTextPixels1080p",
+        "maxFocalObjects",
+        "maxComparisonFocalObjects"
+      ],
+      "properties": {
+        "version": {
+          "const": "html-layout-1"
+        },
+        "overflowPixels": {
+          "const": 1
+        },
+        "overlapRatio": {
+          "const": 0.01
+        },
+        "minTextPixels1080p": {
+          "const": 24
+        },
+        "maxFocalObjects": {
+          "const": 1
+        },
+        "maxComparisonFocalObjects": {
+          "const": 2
+        }
+      },
+      "additionalProperties": false
+    },
+    "coverage": {
+      "type": "object",
+      "required": [
+        "samplingVersion",
+        "state",
+        "reasons",
+        "requestedSampleCount"
+      ],
+      "properties": {
+        "samplingVersion": {
+          "const": "html-samples-1"
+        },
+        "state": {
+          "enum": [
+            "sampled",
+            "partial"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "missing-registry",
+              "missing-approved-spec",
+              "unmapped-object",
+              "ambiguous-mapping",
+              "unmeasured-object",
+              "sample-limit",
+              "probe-unavailable",
+              "finding-limit"
+            ]
+          },
+          "maxItems": 8,
+          "uniqueItems": true
+        },
+        "requestedSampleCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        }
+      },
+      "additionalProperties": false
+    },
+    "samples": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "phaseId",
+          "timeSeconds",
+          "objects"
+        ],
+        "properties": {
+          "phaseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "timeSeconds": {
+            "$ref": "#/$defs/time"
+          },
+          "objects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/measurement"
+            },
+            "maxItems": 256
+          }
+        },
+        "additionalProperties": false
+      },
+      "maxItems": 256
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      },
+      "maxItems": 4096
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "coverage": {
+            "properties": {
+              "state": {
+                "const": "partial"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "coverage": {
+            "properties": {
+              "reasons": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "sceneSpecHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "coverage": {
+            "properties": {
+              "reasons": {
+                "maxItems": 0
+              },
+              "requestedSampleCount": {
+                "minimum": 1,
+                "maximum": 256
+              }
+            }
+          },
+          "samples": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "time": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 600
+    },
+    "measurement": {
+      "type": "object",
+      "required": [
+        "kind",
+        "objectId",
+        "visibility"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "object",
+            "group"
+          ]
+        },
+        "objectId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "areaId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "visibility": {
+          "enum": [
+            "visible",
+            "hidden",
+            "removed",
+            "unresolved"
+          ]
+        },
+        "bounds": {
+          "type": "object",
+          "required": [
+            "left",
+            "bottom",
+            "right",
+            "top"
+          ],
+          "properties": {
+            "left": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "bottom": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "right": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "top": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            }
+          },
+          "additionalProperties": false
+        },
+        "textSize1080p": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000000
+        }
+      },
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "visibility": {
+            "const": "visible"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "bounds"
+        ]
+      },
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "bounds"
+              ]
+            },
+            {
+              "required": [
+                "textSize1080p"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": [
+        "ruleId",
+        "severity",
+        "phaseId",
+        "timeSeconds",
+        "objectIds",
+        "measuredValue",
+        "unit"
+      ],
+      "properties": {
+        "ruleId": {
+          "enum": [
+            "HTML_LAYOUT_SAFE_FRAME",
+            "HTML_LAYOUT_WRONG_AREA",
+            "HTML_LAYOUT_OVERLAP",
+            "HTML_LAYOUT_SMALL_TEXT",
+            "HTML_LAYOUT_FOCUS",
+            "HTML_LAYOUT_LIFECYCLE"
+          ]
+        },
+        "severity": {
+          "const": "advisory"
+        },
+        "phaseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "timeSeconds": {
+          "$ref": "#/$defs/time"
+        },
+        "objectIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "areaId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "measuredValue": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "unit": {
+          "enum": [
+            "px",
+            "ratio",
+            "objects"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

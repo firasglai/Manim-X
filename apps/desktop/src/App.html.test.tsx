@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import * as commands from "./services/tauriCommands";
@@ -20,6 +20,7 @@ vi.mock("./services/tauriCommands", async (importOriginal) => ({
   isDesktopRuntime: () => false,
   openProject: vi.fn(), createScene: vi.fn(), setDefaultSceneEngine: vi.fn(), readSceneCode: vi.fn(),
   writeSceneCode: vi.fn(), updateScene: vi.fn(), renderScene: vi.fn(), saveProject: vi.fn(),
+  openHtmlLayoutPreview: vi.fn(), closeHtmlLayoutPreview: vi.fn(),
   getProjectStyle: vi.fn(async () => null), getPlanningExecution: vi.fn(async () => null),
   listSceneTasks: vi.fn(async () => []), listExportHistory: vi.fn(async () => ({ exports: [] })),
 }));
@@ -138,5 +139,46 @@ describe("HTML scene frontend", () => {
     await waitFor(() => expect(commands.renderScene).toHaveBeenCalledWith({ sceneId: html.id, mode: "preview", timeoutSeconds: 60 }));
     expect(commands.writeSceneCode).toHaveBeenCalledWith(html.id, "<main>Edited</main>");
     expect(commands.updateScene).not.toHaveBeenCalled();
+  });
+
+  it("opens a separate live preview only for HTML and revokes it when the source changes or the scene switches", async () => {
+    const sourceHash = "a".repeat(64);
+    const capability = "1".repeat(64);
+    const source = '<main>Demo</main><script type="application/json" id="evs-scene">{"beats":[],"resources":[],"objects":[{"id":"title"}]}</script>';
+    vi.mocked(commands.readSceneCode).mockImplementation(async (id) => id === html.id ? source : "class GenScene(Scene): pass");
+    vi.mocked(commands.openHtmlLayoutPreview).mockResolvedValue({ url: `http://evs-preview.localhost/${capability}/scene.html`, capability, sceneId: html.id, sourceHash, areas: [], objects: [{ objectId: "title", kind: "object" }], durationSeconds: 12, expiresInSeconds: 900 });
+    vi.mocked(commands.closeHtmlLayoutPreview).mockResolvedValue(undefined);
+    await openProject(mixedWith("manim", [manim, { ...html, currentCodeHash: sourceHash }]));
+    fireEvent.click(screen.getByRole("button", { name: "Open Intro" }));
+    expect(screen.queryByRole("button", { name: "Open live HTML preview" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open Demo" }));
+
+    const openLive = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Open live HTML preview" }));
+      return await screen.findByTitle("Live HTML preview of Demo") as HTMLIFrameElement;
+    };
+    const iframe = await openLive();
+    expect(commands.openHtmlLayoutPreview).toHaveBeenCalledWith(html.id);
+    expect(screen.getByRole("region", { name: "Scene preview" })).toBeInTheDocument();
+    fireEvent(window, new MessageEvent("message", {
+      source: iframe.contentWindow, origin: "null",
+      data: { type: "evs:html-selection", capability, selection: { schemaVersion: 1, sceneId: html.id, sourceHash, kind: "object", objectId: "title", timeSeconds: 0 } },
+    }));
+    expect(await screen.findByLabelText("Selected HTML object attachment")).toHaveTextContent("title");
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit source for Demo" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "html source editor" }), { target: { value: `${source} ` } });
+    await waitFor(() => expect(commands.closeHtmlLayoutPreview).toHaveBeenCalledWith(capability));
+    expect(screen.queryByTitle("Live HTML preview of Demo")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open live HTML preview" })).toBeDisabled();
+
+    act(() => useStudioStore.setState((state) => ({
+      scenes: state.scenes.map((scene) => scene.id === html.id ? { ...scene, code: source } : scene), dirtySceneIds: [],
+    })));
+    await openLive();
+    fireEvent.click(screen.getByRole("button", { name: "Open Intro" }));
+    await waitFor(() => expect(commands.closeHtmlLayoutPreview).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("button", { name: "Open live HTML preview" })).not.toBeInTheDocument();
+    expect(commands.writeSceneCode).not.toHaveBeenCalled();
   });
 });

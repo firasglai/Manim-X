@@ -56,6 +56,34 @@ remote visual inspection or any visual finding becoming a safety-policy override
 - Global helper names may change during follow-up -> stable semantic IDs plus explicit
   removal make stale selections visible.
 
+## Measurement contract
+
+Use the rendered stage rectangle in browser viewport coordinates. Normalize horizontal
+edges by subtracting the stage's left edge and dividing by its width. For vertical edges,
+subtract the browser edge from the stage's bottom edge and divide by its height.
+Preserve coordinates outside the unit frame so overflow stays measurable. Scale distances
+to the intended final viewport and text sizes to a 1080-pixel-tall viewport.
+
+Compare only mapped, effectively visible objects. A declared group containing its members
+and overlaps allowed by the approved scene specification are exempt from unwanted-overlap
+checks. Bounding boxes approximate the painted shapes.
+
+The sampling identity records approved phase ends and timeline boundaries together with
+authored beat ends and action boundaries. Intentional overlap can be declared on an approved
+object as `specification.intentionalOverlapWith`, an array of approved object IDs. The first
+approved area listing an object supplies its placement bounds. The frozen style supplies
+safe margins and the permitted focal-object count.
+The report carries actual scene-local sample times. A `sampled` report covers those
+scheduled times. Missing mappings, omitted measurements and sample limits produce
+`partial` coverage with reasons. An empty findings list describes only the observations
+in that report. See `schemas/fixtures/html-scenes/layout-report-partial.json` for a manual
+scene without a registry.
+
+All numbers on the wire are finite JSON numbers. The hash in a selection identifies the
+exact accepted source bytes. A well-formed hash can describe an older revision, so consumers
+must compare it to the current accepted hash and check the scene, object and time against
+host-owned state before using the selection.
+
 ## Migration Plan
 
 No existing source is rewritten to add IDs automatically. New generated HTML follows H3's

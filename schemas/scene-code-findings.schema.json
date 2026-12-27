@@ -12,9 +12,23 @@
     },
     {
       "$ref": "#/$defs/v3"
+    },
+    {
+      "$ref": "#/$defs/v4"
     }
   ],
   "$defs": {
+    "v4": {
+      "title": "Post-render HTML layout findings",
+      "type": "object",
+      "required": ["schemaVersion", "domain", "report"],
+      "properties": {
+        "schemaVersion": { "const": 4 },
+        "domain": { "const": "html-layout" },
+        "report": { "$ref": "layout-report.schema.json" }
+      },
+      "additionalProperties": false
+    },
     "v1": {
       "title": "Historical result, from the AST and a probed keyword surface",
       "type": "object",

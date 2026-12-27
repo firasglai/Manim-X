@@ -309,6 +309,8 @@ _GX_GROUNDING_RULES = [
 
 
 def build_html_scene_code_prompt(params: dict[str, Any]) -> str:
+    from renderer_agent.planning.html_layout_context import build_layout_context
+
     artifacts = params.get("currentArtifacts")
     if not isinstance(artifacts, list) or len(artifacts) < 8:
         raise ComposerFailure("PLANNING_NOT_APPROVED", "Code generation requires the complete approved planning package.")
@@ -369,6 +371,25 @@ def build_html_scene_code_prompt(params: dict[str, Any]) -> str:
             "Return language html, engineKind html and entryPoint BEATS with the complete sourceCode.",
         ],
     }
+    layout_context = build_layout_context(params)
+    if layout_context:
+        payload.update(layout_context)
+        if "htmlSelection" in layout_context:
+            payload["rules"].append(
+                "Use htmlSelection to identify the exact semantic element and scene-local time for the change request. "
+                "Preserve unrelated objects. A nearest measurement describes only its recorded sample time."
+            )
+        payload["rules"].append(
+            "layoutEvidence contains advisory numeric measurements with normalized x-right/y-up coordinates. "
+            "Bounding boxes approximate shapes. Samples describe only the recorded times; partial coverage, omitted entries "
+            "and unavailable measurements do not prove that the layout is correct. Visual findings do not invalidate a successful video. "
+            "Use this evidence to address the teacher's request or the bounded repair while preserving approved behavior and safety rules."
+        )
+        if params.get("repairAttempt", 0) > 0 and not isinstance(params.get("renderError"), dict):
+            payload["rules"].append(
+                "Return the smallest complete replacement that addresses the advisory layout findings. "
+                "The result remains a proposal for teacher review."
+            )
     correction = params.get("preProposalCorrection")
     if isinstance(correction, dict):
         payload["preProposalCorrection"] = correction
@@ -378,7 +399,9 @@ def build_html_scene_code_prompt(params: dict[str, Any]) -> str:
 
 def materialize_html_scene_code(params: dict[str, Any], output: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     from renderer_agent.planning.html_composition import HtmlCompositionFailure, validate_html_proposal
+    from renderer_agent.planning.html_layout_context import build_layout_context, has_layout_context
 
+    layout_context = build_layout_context(params)
     validation = validate("scene-code-output.schema.json", output)
     if not validation["valid"] or output.get("language") != "html":
         raise ComposerFailure("CODE_OUTPUT_INVALID", json.dumps(validation["errors"], ensure_ascii=False) if not validation["valid"] else "HTML composition requires an HTML output branch.")
@@ -396,9 +419,17 @@ def materialize_html_scene_code(params: dict[str, Any], output: dict[str, Any]) 
         raise ComposerFailure("REPAIR_LIMIT", "Repair attempts are limited to two.")
     source = output["sourceCode"]
     if attempt > 0:
-        if not isinstance(params.get("renderError"), dict):
+        # build_layout_context already verified that a visual repair has approved findings.
+        visual_repair = (
+            has_layout_context(params)
+            and layout_context.get("layoutEvidence", {}).get("availability") == "available"
+            and bool(params["layoutReport"]["findings"])
+        )
+        if not isinstance(params.get("renderError"), dict) and not visual_repair:
             raise ComposerFailure("REPAIR_EVIDENCE_MISSING", "Repair requires stored render-failure evidence.")
         previous_hashes = {str(value) for value in params.get("previousProposalHashes", []) if isinstance(value, str)}
+        if visual_repair and not isinstance(params.get("renderError"), dict):
+            previous_hashes.add(params["baseCodeHash"])
         if _hash_text(source) in previous_hashes:
             raise ComposerFailure("DUPLICATE_REPAIR_PROPOSAL", "The repair proposal repeats source that already failed or was already reviewed.")
     proposal_id = f"proposal_{uuid4().hex}"
@@ -448,6 +479,10 @@ def materialize_html_scene_code(params: dict[str, Any], output: dict[str, Any]) 
 def build_scene_code_prompt(params: dict[str, Any]) -> str:
     if html_task(params):
         return build_html_scene_code_prompt(params)
+    from renderer_agent.planning.html_layout_context import has_layout_context
+
+    if has_layout_context(params) or "htmlPreviewCapability" in params:
+        raise ComposerFailure("ENGINE_MISMATCH", "HTML selection and layout evidence require an HTML scene.")
     artifacts = params.get("currentArtifacts")
     if not isinstance(artifacts, list) or len(artifacts) < 8:
         raise ComposerFailure("PLANNING_NOT_APPROVED", "Code generation requires the complete approved planning package.")
@@ -565,6 +600,10 @@ def materialize_scene_code(params: dict[str, Any], output: dict[str, Any]) -> tu
         if not html_task(params):
             raise ComposerFailure("ENGINE_MISMATCH", "An HTML proposal cannot materialize for a Manim task.")
         return materialize_html_scene_code(params, output)
+    from renderer_agent.planning.html_layout_context import has_layout_context
+
+    if has_layout_context(params) or "htmlPreviewCapability" in params:
+        raise ComposerFailure("ENGINE_MISMATCH", "HTML selection and layout evidence require an HTML scene.")
     if output.get("language") == "html" or output.get("engineKind") == "html":
         raise ComposerFailure("ENGINE_MISMATCH", "A Manim task cannot accept an HTML proposal.")
     validation = validate("scene-code-output.schema.json", output)

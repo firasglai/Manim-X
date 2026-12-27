@@ -14,6 +14,7 @@ use crate::python_runtime;
 use crate::recent_projects;
 
 mod api_evidence;
+pub(crate) mod html_layout;
 mod scene_suggestions;
 pub(crate) mod style_bindings;
 mod visual_presets;
@@ -251,6 +252,10 @@ pub struct StartSceneTaskRequest {
     /// Teacher-confirmed initial engine for a new scene. Ignored on modify; the saved scene wins.
     #[serde(default)]
     pub engine_kind: Option<SceneEngineKind>,
+    #[serde(default, deserialize_with = "html_layout::deserialize_present")]
+    pub html_selection: Option<Value>,
+    #[serde(default, deserialize_with = "html_layout::deserialize_present")]
+    pub html_preview_capability: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -423,6 +428,7 @@ pub struct ProjectManager {
     engine_api_root: Option<PathBuf>,
     /// Host-resolved HTML runtime API corpus root (H3). Never set from a request.
     html_api_root: Option<PathBuf>,
+    html_previews: html_layout::HtmlPreviews,
 }
 
 impl ProjectManager {
@@ -545,6 +551,7 @@ impl ProjectManager {
             &root.join("project.json"),
             &serde_json::to_value(&document).map_err(io_error)?,
         )?;
+        self.revoke_all_html_previews("project-changed");
         self.active_root = Some(root);
         self.project = Some(document);
         self.snapshot()
@@ -567,6 +574,7 @@ impl ProjectManager {
                 scene.updated_at = timestamp();
             }
         }
+        self.revoke_all_html_previews("project-changed");
         self.active_root = Some(root);
         self.project = Some(value);
         self.snapshot()
@@ -660,6 +668,7 @@ impl ProjectManager {
             &serde_json::to_value(&next).map_err(io_error)?,
         )?;
         self.project = Some(next);
+        self.refresh_html_previews();
         Ok(())
     }
 
@@ -957,7 +966,7 @@ impl ProjectManager {
         project_path: &str,
         scene_id: &str,
         manifest: &Value,
-    ) -> Result<(), String> {
+    ) -> Result<Value, String> {
         let (active_path, scene) = self.render_target(scene_id)?;
         if active_path != project_path
             || scene.kind() != SceneEngineKind::Html
@@ -977,7 +986,24 @@ impl ProjectManager {
                     .into(),
             );
         }
-        style_bindings::validate_schema("html-scene-manifest", manifest)?;
+        let mut manifest = manifest.clone();
+        if let Some(spec) = self.approved_html_layout_spec(&scene) {
+            manifest["layoutSceneSpec"] = spec;
+            if let Some(limit) = scene
+                .style_charter_ref
+                .as_ref()
+                .and_then(|reference| self.read_project_style(reference).ok())
+                .and_then(|style| {
+                    style
+                        .pointer("/content/composition/maxDominantObjects")
+                        .and_then(Value::as_u64)
+                })
+                .filter(|limit| matches!(limit, 1 | 2))
+            {
+                manifest["layoutFocalLimit"] = json!(limit);
+            }
+        }
+        style_bindings::validate_schema("html-scene-manifest", &manifest)?;
         let relative = scene
             .manifest_path
             .ok_or("HTML scene manifest path is missing.")?;
@@ -985,7 +1011,52 @@ impl ProjectManager {
         if target != self.root()?.join(relative) || target.is_symlink() {
             return Err("Scene manifest is outside its canonical location.".into());
         }
-        write_json_atomic(&target, manifest)
+        write_json_atomic(&target, &manifest)?;
+        Ok(manifest)
+    }
+
+    fn approved_html_layout_spec(&self, scene: &SceneRecord) -> Option<Value> {
+        let tasks = self.list_scene_tasks().ok()?;
+        for task in tasks {
+            let proposal = &task["latestProposal"];
+            if task["targetSceneId"].as_str() != Some(scene.id.as_str())
+                || task["projectId"].as_str() != Some(self.document().ok()?.id.as_str())
+                || proposal["status"] != "accepted"
+                || proposal["language"] != "html"
+                || proposal["sceneId"].as_str() != Some(scene.id.as_str())
+                || proposal["proposedCodeHash"].as_str() != Some(scene.current_code_hash.as_str())
+            {
+                continue;
+            }
+            let source_task = if task["workflowMode"] == "code-follow-up" {
+                self.read_scene_task(task["planningSourceTaskId"].as_str()?)
+                    .ok()?
+            } else {
+                task.clone()
+            };
+            let spec = source_task.pointer("/artifacts/scene-spec")?;
+            let reference = artifact_ref(spec).ok()?;
+            let reference = serde_json::to_value(reference).ok()?;
+            if spec["status"] == "approved"
+                && spec["projectId"] == task["projectId"]
+                && spec["sceneId"].as_str() == Some(scene.id.as_str())
+                && spec["content"]["engineKind"] == "html"
+                && proposal["approvedArtifactRevisions"]
+                    .as_array()?
+                    .contains(&reference)
+                && validate_task_artifact_contract(
+                    spec,
+                    source_task["taskId"].as_str()?,
+                    "scene-spec",
+                )
+                .is_ok()
+                && style_bindings::validate_schema("scene-spec", spec).is_ok()
+                && serde_json::to_vec(spec).ok()?.len() <= 128 * 1024
+            {
+                return Some(spec.clone());
+            }
+        }
+        None
     }
     pub fn read_scene_code(&self, scene_id: &str) -> Result<String, String> {
         let scene = find_scene(self.document()?, scene_id)?;
@@ -1294,6 +1365,7 @@ impl ProjectManager {
             }
         };
         if same {
+            self.revoke_all_html_previews("project-changed");
             self.active_root = None;
             self.project = None;
         }
@@ -1642,6 +1714,7 @@ impl ProjectManager {
         request: StartSceneTaskRequest,
         suggested_duration: bool,
     ) -> Result<Value, String> {
+        let html_follow_up = self.prepare_html_follow_up(&request)?;
         let latex_source_ref = request.latex_source_ref.clone();
         if let Some(reference) = latex_source_ref.as_ref() {
             latex_source::verify(self.root()?, reference)?;
@@ -1868,6 +1941,9 @@ impl ProjectManager {
                 if !visual_focus.is_empty() {
                     task["visualFocus"] = Value::Array(visual_focus);
                 }
+                if let Some(follow_up) = &html_follow_up {
+                    self.freeze_html_follow_up(follow_up, &mut task)?;
+                }
                 let root = self.root()?.to_owned();
                 let directory = root.join("planning/tasks").join(&task_id);
                 for child in [
@@ -1882,12 +1958,18 @@ impl ProjectManager {
                     fs::create_dir_all(directory.join(child)).map_err(io_error)?;
                 }
                 write_json_atomic(&directory.join("task.json"), &task)?;
+                if let Some(follow_up) = &html_follow_up {
+                    self.consume_html_follow_up(follow_up);
+                }
                 write_json_atomic(
                     &root.join("planning/tasks/latest.json"),
                     &json!({"taskId": task_id}),
                 )?;
                 return self.scene_code_request(task["taskId"].as_str().unwrap(), None);
             }
+        }
+        if html_follow_up.is_some() {
+            return Err("HTML selections can only attach to a code-only scene follow-up.".into());
         }
         if !visual_focus.is_empty() {
             return Err(
@@ -3085,7 +3167,7 @@ impl ProjectManager {
             .iter()
             .filter_map(|proposal| proposal["proposedCodeHash"].as_str())
             .collect();
-        let params = json!({
+        let mut params = json!({
             "projectPath": self.root()?.to_string_lossy(),
             "projectId": self.document()?.id,
             "runId": task_id,
@@ -3117,6 +3199,7 @@ impl ProjectManager {
             "rootProposalId": task.pointer("/latestProposal/rootProposalId").cloned().unwrap_or(Value::Null),
             "sessionId": Value::Null,
         });
+        self.attach_html_layout_context(&task, &planning_source, attempt, &mut params)?;
         self.with_api_context(task_id, params)
     }
 
@@ -4337,10 +4420,11 @@ impl ProjectManager {
         let root = self.root()?.to_owned();
         let doc = self.document_mut()?;
         doc.updated_at = timestamp();
-        write_json_atomic(
-            &root.join("project.json"),
-            &serde_json::to_value(doc).map_err(io_error)?,
-        )
+        let result = serde_json::to_value(&*doc)
+            .map_err(io_error)
+            .and_then(|value| write_json_atomic(&root.join("project.json"), &value));
+        self.refresh_html_previews();
+        result
     }
 }
 
@@ -4879,6 +4963,17 @@ fn validate_task_id(task_id: &str) -> Result<(), String> {
 fn write_scene_task(root: &Path, task: &Value) -> Result<(), String> {
     let task_id = task["taskId"].as_str().ok_or("Scene task ID is missing.")?;
     validate_task_id(task_id)?;
+    if task.get("htmlSelection").is_some() {
+        style_bindings::validate_schema("scene-task", task)?;
+    }
+    let existing_path = root.join("planning/tasks").join(task_id).join("task.json");
+    if existing_path.is_file() {
+        let existing: Value = serde_json::from_slice(&fs::read(&existing_path).map_err(io_error)?)
+            .map_err(io_error)?;
+        if existing.get("htmlSelection") != task.get("htmlSelection") {
+            return Err("The frozen HTML selection of a scene task cannot change.".into());
+        }
+    }
     write_json_atomic(
         &root.join("planning/tasks").join(task_id).join("task.json"),
         task,
@@ -6075,6 +6170,8 @@ mod tests {
             project_plan: None,
             update_project_style: false,
             engine_kind: None,
+            html_selection: None,
+            html_preview_capability: None,
         }
     }
 
@@ -6504,6 +6601,8 @@ mod tests {
                 project_plan: None,
                 update_project_style: false,
                 engine_kind: None,
+                html_selection: None,
+                html_preview_capability: None,
             })
             .unwrap();
         assert_eq!(referenced_params["videoCategory"], "Math");
@@ -9302,6 +9401,57 @@ class GenScene(Scene):
             .read_scene_task(modify["taskId"].as_str().unwrap())
             .unwrap();
         assert_eq!(modify_task["engineKind"], "html");
+    }
+
+    #[test]
+    fn html_layout_spec_requires_accepted_source_and_exact_approved_revision() {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        manager
+            .create(temp.0.to_str().unwrap(), "HTML layout")
+            .unwrap();
+        let created = manager
+            .create_scene_with_engine("Layout scene", SceneEngineKind::Html)
+            .unwrap();
+        let scene = created.project.scenes.last().unwrap();
+        let started = manager
+            .begin_scene_task(scene_task_request(
+                "modify",
+                "Check the layout",
+                None,
+                Some(scene.id.clone()),
+            ))
+            .unwrap();
+        let task_id = started["taskId"].as_str().unwrap();
+        let mut task = manager.read_scene_task(task_id).unwrap();
+        let content = json!({
+            "engineKind": "html", "entryPoint": "BEATS",
+            "objects": [{"id":"label","kind":"text","specification":{}}],
+            "timeline": [{"step":1,"action":"Show label","targetIds":["label"],"seconds":2}],
+            "constraints":["Keep the label visible"], "acceptanceChecks":["The label is legible"]
+        });
+        let spec = json!({
+            "schemaVersion":3,"scope":"task","artifactId":"artifact_layout","artifactType":"scene-spec",
+            "taskId":task_id,"projectId":task["projectId"],"sceneId":scene.id,"revision":1,
+            "status":"approved","producer":{"kind":"human"},"createdAt":"2026-12-27T00:00:00Z",
+            "contentHash":sha256(&serde_json::to_vec(&content).unwrap()),
+            "upstreamArtifacts":[],"sourceReferences":[],"content":content
+        });
+        task["artifacts"]["scene-spec"] = spec.clone();
+        task["latestProposal"] = json!({
+            "status":"accepted","language":"html","sceneId":scene.id,
+            "proposedCodeHash":scene.current_code_hash,
+            "approvedArtifactRevisions":[artifact_ref(&spec).unwrap()]
+        });
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        assert_eq!(manager.approved_html_layout_spec(scene), Some(spec));
+        task["latestProposal"]["proposedCodeHash"] = json!("0".repeat(64));
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        assert_eq!(manager.approved_html_layout_spec(scene), None);
+        task["latestProposal"]["proposedCodeHash"] = json!(scene.current_code_hash);
+        task["artifacts"]["scene-spec"]["content"]["constraints"] = json!(["Changed"]);
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        assert_eq!(manager.approved_html_layout_spec(scene), None);
     }
 
     #[test]

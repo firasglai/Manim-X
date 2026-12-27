@@ -193,6 +193,25 @@
         "additionalProperties": false
       }
     },
+    "layoutSceneSpec": {
+      "description": "Exact approved HTML scene specification referenced by the accepted source proposal. The native host attaches it after verifying the proposal and revision.",
+      "allOf": [
+        { "$ref": "scene-spec.schema.json" },
+        {
+          "properties": {
+            "status": { "const": "approved" },
+            "content": {
+              "required": ["engineKind"],
+              "properties": { "engineKind": { "const": "html" } }
+            }
+          }
+        }
+      ]
+    },
+    "layoutFocalLimit": {
+      "description": "Maximum simultaneous focal objects from the accepted scene's frozen approved style.",
+      "enum": [1, 2]
+    },
     "resources": {
       "type": "array",
       "maxItems": 256,

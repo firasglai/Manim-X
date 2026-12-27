@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from typing import Any
 
 from renderer_agent.html_gate import SCENE_DATA_ATTRIBUTES, run_html_gate
 from renderer_agent.html_runtime import BROWSER_BUILD, BROWSER_VERSION, MANIFEST_HASH, PACKAGE_PINS, REVISION
 from renderer_agent.html_readiness import check_html_readiness
+from renderer_agent.planning.validation import validate
 
 ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 FORBIDDEN_IDENTITY = (
@@ -73,6 +75,22 @@ def parse_authored_scene(source: str) -> dict[str, Any]:
     if not isinstance(data, dict) or not {"beats", "resources"} <= set(data) or set(data) - AUTHORED_KEYS:
         raise HtmlCompositionFailure("HTML_MANIFEST_INVALID", "evs-scene JSON must declare beats, resources and optional objects/groups.")
     return data
+
+
+def verify_html_selection(selection: Any, scene_id: str, source: str, duration_seconds: float) -> None:
+    """Recheck frozen selection against the exact source supplied for composition."""
+    if not validate("html-selection.schema.json", selection)["valid"] or not math.isfinite(selection["timeSeconds"]):
+        raise HtmlCompositionFailure("HTML_SELECTION_INVALID", "The HTML selection is invalid. Select the element again.")
+    source_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    if (selection["sceneId"] != scene_id or selection["sourceHash"] != source_hash
+            or selection["timeSeconds"] > duration_seconds):
+        raise HtmlCompositionFailure("HTML_SELECTION_STALE", "The HTML selection no longer matches the scene. Select the element again.")
+    registry = parse_authored_scene(source)
+    entries = registry.get("groups" if selection["kind"] == "group" else "objects")
+    if not isinstance(entries, list) or sum(
+        isinstance(entry, dict) and entry.get("id") == selection["objectId"] for entry in entries
+    ) != 1:
+        raise HtmlCompositionFailure("HTML_SELECTION_STALE", "The HTML element is missing or ambiguous. Select the element again.")
 
 
 def validate_html_proposal(source: str, scene_id: str, scene_spec: dict[str, Any] | None = None) -> dict[str, Any]:

@@ -1670,6 +1670,10 @@ class PlanningJobManager:
             }))
             if checkpoint == "code":
                 html = html_task(params)
+                if html:
+                    from renderer_agent.planning.html_layout_context import build_layout_context
+
+                    build_layout_context(params)
                 gx_selected = (not html) and (selected_engine()[0] is not None and selected_engine()[0].identifier == "manimgx")
                 if html:
                     if "apiGrounding" not in params:
@@ -1879,7 +1883,14 @@ class PlanningJobManager:
                     raise
                 issues = pre_proposal_repair.normalize_issues(failure)
                 rejections.record(source, failure.code, issues)
-                if rejections.corrections_requested >= pre_proposal_repair.MAX_AUTO_REPAIRS:
+                correction_limit = pre_proposal_repair.MAX_AUTO_REPAIRS
+                if (html_task(params) and params.get("layoutReport") is not None
+                        and not isinstance(params.get("renderError"), dict)):
+                    repair_attempt = params.get("repairAttempt", 0)
+                    if type(repair_attempt) is int and repair_attempt > 0:
+                        # Visual corrections and their source corrections share one bounded run.
+                        correction_limit = max(0, correction_limit - repair_attempt)
+                if rejections.corrections_requested >= correction_limit:
                     raise
                 if job.cancelled.is_set():
                     raise SolFailure("CANCELLED", "Planning was cancelled.") from failure

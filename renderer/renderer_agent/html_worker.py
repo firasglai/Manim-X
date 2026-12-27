@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import subprocess
 from fractions import Fraction
 from html.parser import HTMLParser
@@ -21,6 +22,8 @@ from urllib.parse import urlsplit
 from renderer_agent.html_browser import verify_browser
 from renderer_agent.html_gate import run_html_gate
 from renderer_agent.html_runtime import ROOT, verify_runtime
+from renderer_agent.planning.style_bindings import canonical, digest
+from renderer_agent.rendering.layout_checks import MAX_SAMPLES, LayoutProbe
 from renderer_agent.scene_contracts import validate_html_manifest
 from renderer_agent.tools import ffmpeg_executable
 
@@ -123,8 +126,22 @@ def with_frozen_stylesheet(source: str) -> bytes:
     return (source[:offset] + '<link rel="stylesheet" href="/evs_style.css">' + source[offset:]).encode("utf-8")
 
 
+def layout_safe_frame(style_files: dict[str, tuple[bytes, str]]) -> dict | None:
+    stylesheet = style_files.get("/evs_style.css")
+    if stylesheet is None:
+        return None
+    margins = {
+        edge.decode("ascii"): float(value) / 100
+        for edge, value in re.findall(rb"--evs-margin-(left|right|top|bottom):\s*(\d+(?:\.\d+)?)%;", stylesheet[0])
+    }
+    if set(margins) != {"left", "right", "top", "bottom"}:
+        return None
+    return {"left": margins["left"], "right": 1 - margins["right"],
+            "bottom": margins["bottom"], "top": 1 - margins["top"]}
+
+
 async def execute(request: dict, root: Path) -> dict:
-    from playwright.async_api import async_playwright
+    from playwright.async_api import Error as BrowserError, async_playwright
     executable, browser_hash = verify_browser(Path(request["browserRoot"]))
     files = runtime_files()
     probe = request.get("probe") is True
@@ -227,6 +244,9 @@ async def execute(request: dict, root: Path) -> dict:
             fps, width, height = request["fps"], request["width"], request["height"]
             if type(fps) is not int or fps not in {15, 24, 30, 60} or not all(type(n) is int and 2 <= n <= 8192 and n % 2 == 0 for n in (width, height)):
                 raise ValueError("Invalid HTML capture dimensions or FPS")
+            binding = manifest["styleBinding"]
+            style_identity = digest(canonical(binding["manifest"])) if binding["kind"] == "frozen" else "unbound-v1"
+            layout = LayoutProbe(manifest, text, width, height, style_identity, layout_safe_frame(style))
             bounds = await page.locator("#stage").bounding_box()
             if bounds is None or min(bounds["width"], bounds["height"]) <= 0:
                 raise ValueError("HTML stage is missing")
@@ -271,6 +291,14 @@ async def execute(request: dict, root: Path) -> dict:
                         capture_digest.update(pixels)
                         encoder.stdin.write(pixels)
                         frames += 1
+                    try:
+                        # The runtime's tween cursor advances only forwards.
+                        # Replay from the beginning without changing encoded frames.
+                        if layout.registry and len(layout.samples) < MAX_SAMPLES:
+                            await page.evaluate("index => seek(index, false)", index)
+                        await layout.observe(page, declared, index, offset)
+                    except (BrowserError, KeyError, TypeError, ValueError):
+                        layout.reasons.add("probe-unavailable")
                     offset += duration
                 encoder.stdin.close()
                 if encoder.wait(timeout=30) != 0:
@@ -282,6 +310,10 @@ async def execute(request: dict, root: Path) -> dict:
             if not frames or errors or denied:
                 raise ValueError("HTML produced no valid frames")
             output.replace(root / "scene.mp4")
+            try:
+                (root / "layout-report.json").write_text(layout.finish(), encoding="utf-8")
+            except (OSError, ValueError) as exc:
+                print(f"HTML layout evidence unavailable: {exc}", file=__import__("sys").stderr)
             return {"frames": frames, "durationSeconds": float(offset), "fps": fps, "width": width, "height": height,
                     "browserHash": browser_hash, "browserVersion": browser.version,
                     "captureHash": capture_digest.hexdigest()}

@@ -183,6 +183,12 @@ fn validators() -> Result<&'static HashMap<&'static str, jsonschema::Validator>,
             ("style-binding-request", schema!("style-binding-request")),
             ("style-binding-result", schema!("style-binding-result")),
             ("html-scene-manifest", schema!("html-scene-manifest")),
+            ("scene-spec", schema!("scene-spec")),
+            ("html-selection", schema!("html-selection")),
+            ("layout-report", schema!("layout-report")),
+            ("scene-task", schema!("scene-task")),
+            ("project", schema!("project")),
+            ("scene", schema!("scene")),
         ];
         fn localize(value: &mut Value, name: &str) {
             match value {

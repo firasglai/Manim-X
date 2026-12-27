@@ -30,7 +30,10 @@ def _inputs(root: Path) -> dict:
         raise HtmlRuntimeError("Required HTML policy/browser packages are unavailable; repair HTML setup")
     _, browser_hash = verify_browser(root)
     here = Path(__file__).resolve().parent
-    adapter = {name: _hash(here / name) for name in ("html_worker.py", "html_gate.py", "html_browser.py", "html_readiness.py", "scene_contracts.py")}
+    adapter = {name: _hash(here / name) for name in (
+        "html_worker.py", "html_gate.py", "html_browser.py", "html_readiness.py",
+        "scene_contracts.py", "rendering/layout_checks.py",
+    )}
     encoder = Path(ffmpeg_executable()).resolve(strict=True)
     fonts = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
     font_hashes = {p.name: _hash(p) for p in sorted(fonts.iterdir()) if p.is_file() and p.suffix.lower() in {".ttf", ".ttc", ".otf"}}

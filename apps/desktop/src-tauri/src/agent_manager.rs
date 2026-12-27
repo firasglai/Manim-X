@@ -361,6 +361,30 @@ impl AgentManager {
         Ok(())
     }
 
+    pub(crate) fn html_preview_style(
+        &mut self,
+        project_path: &str,
+        scene_id: &str,
+    ) -> Result<Option<Value>, String> {
+        use crate::project_manager::style_bindings;
+        let requests = style_bindings::verification_requests(
+            &json!({"projectPath": project_path, "sceneId": scene_id}),
+        )?;
+        match requests.as_slice() {
+            [] => Ok(None),
+            [request] => {
+                let result = completed_result(self.request(
+                    "verifyStyleBinding",
+                    request.clone(),
+                    Duration::from_secs(15),
+                )?)?;
+                style_bindings::verify_result(request, &result)?;
+                Ok(Some(result))
+            }
+            _ => Err("Frozen style requires one saved scene.".into()),
+        }
+    }
+
     pub fn prepare_html_scene(
         &mut self,
         project_path: &str,

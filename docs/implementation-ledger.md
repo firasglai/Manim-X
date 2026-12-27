@@ -2893,3 +2893,103 @@ Status: **H2 task 1.2 verified; 16 of 16 archived tasks complete.**
   Pinned FFmpeg and FFprobe binaries replaced the slow Homebrew setup in
   the H0 workflow. Packaged desktop and Apple Silicon acceptance remain
   unverified by this measurement.
+
+## 2026-12-27 - H3 HTML scene composition archive
+
+Status: **Archived with 11 of 12 tasks verified.** The owner waived task 5.2
+for archive. The Windows development app launched. No live HTML model
+request was submitted. Native generation, review, preview, follow-up and
+cancellation remain unverified as a live sequence.
+
+Scope: FR-070–081, FR-085/086, FR-099, FR-107 and section 22. Decisions 0050,
+0056 and 0061. The HTML composition and planning-input deltas are synced to
+the main specs and absorbed into the PRD. The Dec 26 implementation entry
+records the automated suites and exact producer, charter, runtime and corpus
+identities.
+
+Both real ManimGX control cases stopped before rendering. Their approved
+style fixture lacks required revision and visual-preset metadata. A temporary
+fixture adjustment was reverted. The archive adds no runtime changes.
+
+## 2026-12-27 - H4 layout evidence and selection contracts
+
+Status: **Apply started, tasks 1.1 and 1.2 complete.**
+
+Scope: `add-layout-probe`, RE-13, FR-073/074/085/086/097/107 and NFR-07–10.
+Decision 0064 governs advisory findings and selected-element follow-ups.
+The report contract records source, spec, runtime, policy, style, viewport,
+threshold and sample identity. Partial coverage carries explicit reasons.
+The HTML composer rechecks a supplied selection against the exact accepted
+source, scene ID, time range and declared object or group before including it
+in a follow-up prompt. Native selection and report production are pending.
+
+Verification: 11 focused pytest cases passed (eight H4 and three existing
+task/execution schema checks), using the repository .venv with
+--noconftest -p no:cacheprovider. The default pytest temp directory failed
+with Windows access denied. A broader rerun with a longer scratch path
+encountered four setup errors creating ManimGX retrieval index directories.
+Strict H4 OpenSpec validation passed. Browser, native and repository-wide
+acceptance remain open.
+
+## 2026-12-27 - H4 isolated Chromium layout probe
+
+Status: **Task 2.1 complete, three of thirteen H4 tasks complete.**
+
+Scope: RE-13, FR-073/074/085/086/097/107 and NFR-07–10 under Decision 0064.
+The native host attaches the approved scene specification only when its revision
+and content hash match the accepted HTML proposal and saved source hash.
+The isolated worker samples declared semantic IDs at authored action and beat
+boundaries and approved timeline and phase boundaries. It retains normalized
+geometry and advisory findings in each render job's layout-report.json. Manual
+scenes without an approved registry or specification receive partial coverage.
+The html-samples-1 policy limits collection to 128 samples and 128 declared
+objects. The html-layout-1 thresholds are recorded on every report.
+
+Verification: 73 focused Python contract and geometry cases passed. Two native
+Windows queue cases passed with pinned Chromium 161.0.8219.4 and Playwright
+1.66.1, covering seeded overflow and small text with a successful preview and
+the existing desktop starter through JSONL. The native setup proof was refreshed
+for the changed adapter identity. The targeted Rust provenance test passed for
+matching, stale-source and changed-spec cases. Cargo check, cargo fmt --check,
+strict H4 OpenSpec validation and git diff --check passed. Follow-up measurement
+context, the live-selection UI and full acceptance remain open.
+
+## 2026-12-27 - H4 native live HTML preview
+
+Status: **Rust host implementation and automated verification complete; native desktop acceptance remains open.**
+
+Scope: `add-layout-probe` tasks 3.1 and 3.2 and the Rust wiring for 2.2.
+RE-13, FR-073/074/085/086/097/107 and NFR-07–10 under Decision 0064.
+The host serves verified, snapshotted scene resources through an expiring
+capability to an opaque sandboxed preview. Closing, expiry, project changes and
+stale sources revoke access. Code-only follow-ups receive a validated frozen
+selection and a bounded current layout report, without the preview capability.
+
+Verification: all 222 Rust library tests passed, including six focused H4 tests.
+`cargo fmt --check` and `cargo clippy --offline --all-targets --all-features -- -D warnings`
+passed. 35 frontend tests and 54 Python layout context and contract tests passed.
+A Chrome check loaded a sample scene in a sandboxed iframe and verified readiness,
+seeking, selection, highlighting, playback, pausing and denied storage access.
+The preview policy blocked the runtime's embedded audio as intended.
+The full flow has not been run in the native Tauri application.
+
+## 2026-12-27 - H4 frontend live HTML preview
+
+Status: **Frontend implementation aligned with the Rust host and verified with automated tests and a mocked-host browser; native desktop acceptance remains open.**
+
+Scope: `add-layout-probe` tasks 4.1 and 4.2.
+RE-13, FR-073/074/085/086/097/107 and NFR-07–10 under Decision 0064.
+The editor accepts the host preview session and only the host's preview URLs bound
+to the returned capability. Playback, seeking and highlighting use the host's
+canonical messages; child-owned area and findings overlays remain independent.
+The editor subscribes to host revocation before opening a preview and closes the
+preview after a successful selected follow-up.
+
+Verification: 36 focused frontend tests passed across the final runs (the App and
+service tests, followed by all 24 live-preview component tests after correcting one
+assertion). TypeScript checking and ESLint on the changed frontend files passed.
+A Chromium check with a mocked host and the actual child-frame adapter verified
+object and group selection at a chosen time, seeking, playback, pausing, overlays,
+export availability, closing, host revocation and closing after a source edit.
+It also exposed and confirmed the fix for a playback-state synchronization bug.
+The full flow has not been run in the native Tauri application.

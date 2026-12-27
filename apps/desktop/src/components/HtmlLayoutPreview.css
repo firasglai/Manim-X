@@ -1,0 +1,34 @@
+.media-code-column:has(.html-layout-launcher) {
+  grid-template-rows: minmax(290px, 1fr) auto minmax(270px, 1fr);
+}
+.media-code-column:has(.html-layout-preview) {
+  grid-template-rows: minmax(290px, 1fr) minmax(480px, 2fr) minmax(270px, 1fr);
+  overflow-y: auto;
+}
+.html-layout-launcher, .html-layout-heading, .html-layout-controls, .html-layout-selection {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  font-size: 12px;
+}
+.html-layout-launcher { padding: 4px 8px; }
+.html-layout-preview {
+  min-width: 0; min-height: 0; overflow-y: auto; padding: 10px;
+  border: 1px solid var(--academia-border, #2e2f32);
+  background: #07111f; color: inherit; font-size: 12px;
+}
+.html-layout-heading { position: sticky; top: -10px; z-index: 1; margin: -10px -10px 8px; padding: 10px; background: #07111f; }
+.html-layout-heading > button { margin-left: auto; }
+.html-layout-stage { display: flex; justify-content: center; background: #000; margin-bottom: 8px; }
+.html-layout-stage iframe { display: block; width: 100%; max-height: 520px; border: 0; background: #000; }
+.html-layout-controls, .html-layout-selection { margin: 8px 0; }
+.html-layout-controls label { display: inline-flex; align-items: center; gap: 5px; }
+.html-layout-controls .html-layout-seek { flex: 1; min-width: 140px; }
+.html-layout-seek input { flex: 1; min-width: 60px; }
+.html-layout-selection strong { outline: 2px solid #2dd4bf; outline-offset: 2px; padding: 2px 5px; overflow-wrap: anywhere; }
+.html-layout-details { margin-top: 8px; overflow-wrap: anywhere; }
+.html-layout-details p, .html-layout-preview > p { margin: 5px 0; }
+.html-layout-details ul { margin: 5px 0; padding-left: 20px; }
+.html-layout-preview button, .html-layout-launcher button {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px;
+  border: 1px solid #3b4656; border-radius: 4px; background: #142238; color: inherit; cursor: pointer;
+}
+.html-layout-preview button:disabled, .html-layout-launcher button:disabled { opacity: .5; cursor: default; }

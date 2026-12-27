@@ -1,7 +1,7 @@
 # Tasks
 
-These are future implementation tasks; all remain unchecked. Honor the prerequisites in
-proposal.md and OPENSPEC_HTML.md. Planning completion is not implementation evidence.
+The checklist records H3 implementation and acceptance. See proposal.md and
+OPENSPEC_HTML.md for the prerequisites.
 
 ## 1. Schemas
 
@@ -27,5 +27,8 @@ proposal.md and OPENSPEC_HTML.md. Planning completion is not implementation evid
 
 - [x] 5.1 Document HTML charter/API provenance and engine-aware planning without changing approval gates; verify references match implemented schema/prompt versions.
 - [ ] 5.2 Run a disposable native HTML generation/review/preview/follow-up/cancellation smoke using the user's explicitly invoked AI action, plus existing GX controls; record actual results and distinguish offline rehearsal from live model evidence.
+  The owner waived this acceptance task for archival on 2026-12-27. Live HTML AI
+  generation was not invoked. The GX controls stopped before render because
+  their approved style fixture lacks required metadata.
 - [x] 5.3 Run `pnpm check` with the repository `.venv` on PATH and `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test` in `apps/desktop/src-tauri`; run `openspec validate add-html-scene-composition --strict --no-interactive` and record actual results.
 - [x] 5.4 Update `docs/implementation-ledger.md` with FR-070..081/085/086/099/107, Decisions 0050/0056/0061, exact runtime/API hashes and actual native/live verification.

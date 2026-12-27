@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/html-selection.schema.json",
+  "title": "Frozen HTML follow-up selection",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "sceneId",
+    "sourceHash",
+    "kind",
+    "objectId",
+    "timeSeconds"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "sceneId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "sourceHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "kind": {
+      "enum": [
+        "object",
+        "group"
+      ]
+    },
+    "objectId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "timeSeconds": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 600
+    }
+  },
+  "additionalProperties": false
+}
