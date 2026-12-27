@@ -1671,8 +1671,11 @@ class PlanningJobManager:
             if checkpoint == "code":
                 html = html_task(params)
                 if html:
-                    from renderer_agent.planning.html_layout_context import build_layout_context
+                    from renderer_agent.planning.html_layout_context import MAX_REPAIRS, build_layout_context
 
+                    attempt = params.get("repairAttempt", 0)
+                    if type(attempt) is not int or not 0 <= attempt <= MAX_REPAIRS:
+                        raise ComposerFailure("REPAIR_LIMIT", "Repair attempts are limited to two per requested run.")
                     build_layout_context(params)
                 gx_selected = (not html) and (selected_engine()[0] is not None and selected_engine()[0].identifier == "manimgx")
                 if html:

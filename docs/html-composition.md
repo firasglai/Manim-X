@@ -20,6 +20,8 @@ Generated HTML declares `objects` and optional `groups` in the `evs-scene` JSON 
 
 H4 later uses these stable IDs for selection and measurement. H3 does not add element selection.
 
+See [HTML layout checks and bounded repairs](html-layout-checks.md) for H4 thresholds, coverage and repair limits.
+
 ## Producer identity
 
 HTML proposals use `scene-code-proposal` schema version 3, `language: html`, `engineKind: html`, `entryPoint: BEATS` and prompt version `phase7-v24-html-runtime`. Manim CE remains v1 / `phase7-v22-neutral-style`; ManimGX remains v2 / `phase7-v23-gx-neutral-style`. Codex-native and Claude transports keep their existing Manim planning branches. The native storyboard schema does not gain `engineSuggestion`; the canonical storyboard schema may carry that optional suggestion for a not-yet-created scene, and the teacher still confirms the initial engine.

@@ -1265,11 +1265,14 @@ impl ProjectManager {
         }
         candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         let authored = authored(&source).ok()?;
+        // Mirror the isolated probe registry: the first declaration of an id wins and a later
+        // duplicate (e.g. an id declared as both object and group) is ambiguous coverage that
+        // the report records itself; it must not discard an otherwise verified report.
         let mut declared = BTreeMap::new();
         for (kind, key) in [("object", "objects"), ("group", "groups")] {
             for entry in authored[key].as_array().into_iter().flatten() {
                 if let Some(id) = entry["id"].as_str() {
-                    declared.insert(id.to_owned(), kind);
+                    declared.entry(id.to_owned()).or_insert(kind);
                 }
             }
         }

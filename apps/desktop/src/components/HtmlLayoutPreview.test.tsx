@@ -16,6 +16,12 @@ vi.mock("../services/tauriCommands", async (importOriginal) => ({
   readTaskRetrievalEvidence: vi.fn(),
 }));
 vi.mock("@monaco-editor/react", () => ({ default: () => null }));
+// Records every native IPC attempt. Like the real API outside Tauri, it never succeeds.
+const ipc = vi.hoisted(() => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@tauri-apps/api/core")>(),
+  invoke: ipc.invoke,
+}));
 
 const hash = "a".repeat(64);
 const capability = "1".repeat(64);
@@ -59,6 +65,7 @@ let post: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  ipc.invoke.mockRejectedValue(new Error("Native IPC is unavailable in this test"));
   useHtmlLayoutStore.setState({ activeCapability: null, draft: null, notice: null, revoke: null });
   vi.mocked(commands.openHtmlLayoutPreview).mockResolvedValue(session);
   vi.mocked(commands.closeHtmlLayoutPreview).mockResolvedValue(undefined);
@@ -74,6 +81,8 @@ async function openPreview() {
   post = vi.fn();
   Object.defineProperty(iframe.contentWindow!, "postMessage", { configurable: true, value: post });
   fireEvent.load(iframe);
+  // Under load the frame can appear before the passive effect that listens for its messages has run.
+  await act(async () => {});
   return iframe;
 }
 
@@ -488,5 +497,113 @@ describe("live HTML authoring preview", () => {
     expect(chat.onStart).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Remove HTML selection" }));
     expect(useHtmlLayoutStore.getState().draft).toBeNull();
+  });
+
+  it("pauses, seeks and selects objects and groups with no native IPC, model call or source edit", async () => {
+    const chat = chatProps();
+    render(<><HtmlLayoutPreview {...props}/><EditWorkspace {...chat}/></>);
+    await openPreview();
+    expect(commands.openHtmlLayoutPreview).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    send({ type: "evs:html-time", capability, timeSeconds: 1.5, playing: true });
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(lastControl()).toEqual({ type: "evs:html-control", capability, action: "pause" });
+    send({ type: "evs:html-time", capability, timeSeconds: 1.75, playing: false });
+    expect(screen.getByLabelText("Live HTML time")).toHaveValue("1.75");
+    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+
+    // A click inside the paused frame resolves to the paused scene-local time.
+    select({ ...selection, timeSeconds: 1.75 });
+    expect(useHtmlLayoutStore.getState().draft?.selection).toEqual({ ...selection, timeSeconds: 1.75 });
+    expect(screen.getByText("Selected object: Opening title (title)")).toBeInTheDocument();
+    expect(screen.getByText(/at 1\.75 s/)).toBeInTheDocument();
+    expect(lastControl("highlight")).toEqual({ type: "evs:html-control", capability, action: "highlight", objectId: "title" });
+    expect(lastControl("seek")).toEqual({ type: "evs:html-control", capability, action: "seek", timeSeconds: 1.75 });
+
+    // Seeking clears the selection and its highlight because it belonged to another moment.
+    fireEvent.change(screen.getByLabelText("Live HTML time"), { target: { value: "6.5" } });
+    expect(lastControl("seek")).toEqual({ type: "evs:html-control", capability, action: "seek", timeSeconds: 6.5 });
+    expect(lastControl("highlight")).toEqual({ type: "evs:html-control", capability, action: "highlight", objectId: null });
+    expect(useHtmlLayoutStore.getState().draft).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("HTML selection type"), { target: { value: "group" } });
+    select({ ...selection, kind: "group", objectId: "diagram", timeSeconds: 6.5 });
+    expect(useHtmlLayoutStore.getState().draft?.selection).toEqual({ ...selection, kind: "group", objectId: "diagram", timeSeconds: 6.5 });
+    expect(lastControl("highlight")).toEqual({ type: "evs:html-control", capability, action: "highlight", objectId: "diagram" });
+    expect(lastControl("update")).toMatchObject({ selectionMode: "group", selection: { kind: "group", objectId: "diagram", timeSeconds: 6.5 } });
+    fireEvent.click(screen.getByLabelText("Show areas"));
+    fireEvent.click(screen.getByLabelText("Show findings"));
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(useHtmlLayoutStore.getState().draft).toBeNull();
+    expect(lastControl("highlight")).toEqual({ type: "evs:html-control", capability, action: "highlight", objectId: null });
+
+    expect(ipc.invoke).not.toHaveBeenCalled();
+    expect(chat.onStart).not.toHaveBeenCalled();
+    expect(commands.startSceneTask).not.toHaveBeenCalled();
+    expect(commands.writeSceneCode).not.toHaveBeenCalled();
+    expect(commands.openHtmlLayoutPreview).toHaveBeenCalledTimes(1);
+    expect(commands.closeHtmlLayoutPreview).not.toHaveBeenCalled();
+    // The frame only ever receives bounded playback, highlight and overlay controls.
+    for (const [message, target] of post.mock.calls as Array<[Record<string, unknown>, string]>) {
+      expect(target).toBe("*");
+      expect(["pause", "play", "seek", "highlight", "update"]).toContain(message.action);
+      expect(message.capability).toBe(capability);
+    }
+  });
+
+  it("presents layout warnings and areas from the report and offers no drag or resize controls", async () => {
+    vi.mocked(commands.openHtmlLayoutPreview).mockResolvedValueOnce({
+      ...session,
+      objects: [...session.objects, { objectId: "label", kind: "object", name: "Axis label" }],
+      layoutReport: {
+        ...report,
+        samples: [...report.samples, { phaseId: "phase_2", timeSeconds: 7, objects: [
+          { kind: "object", objectId: "label", visibility: "visible", bounds: { left: 0.92, bottom: 0.1, right: 1.08, top: 0.2 } },
+          { kind: "object", objectId: "curve", visibility: "hidden" },
+        ] }],
+        findings: [...report.findings,
+          { ruleId: "HTML_LAYOUT_SAFE_FRAME", severity: "advisory", phaseId: "phase_2", timeSeconds: 7, objectIds: ["label"], measuredValue: 153.6, unit: "px" },
+          { ruleId: "HTML_LAYOUT_WRONG_AREA", severity: "advisory", phaseId: "phase_2", timeSeconds: 7, objectIds: ["label"], areaId: "top", measuredValue: 0.4, unit: "ratio" },
+          { ruleId: "HTML_LAYOUT_SMALL_TEXT", severity: "advisory", phaseId: "phase_2", timeSeconds: 7, objectIds: ["label"], measuredValue: 14.25, unit: "px" },
+        ],
+      },
+    });
+    render(<HtmlLayoutPreview {...props}/>);
+    await openPreview();
+    expect(screen.getByText(/Layout checked at 2 sampled moments\. Moments between samples were not checked\./)).toBeInTheDocument();
+    expect(screen.getByText(/4 advisory layout warnings\. Layout warnings are advisory and do not prevent export\./)).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Layout findings" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("Show findings"));
+    const findings = within(screen.getByRole("list", { name: "Layout findings" })).getAllByRole("listitem");
+    expect(findings.map((item) => item.textContent)).toEqual([
+      "2.00 s Overlapping objects · Opening title (title), curve · phase_1 · 0.5 ratio",
+      "7.00 s Outside safe frame · Axis label (label) · phase_2 · 153.6 px",
+      "7.00 s Outside assigned area · Axis label (label) · phase_2 · Top area · 0.4 ratio",
+      "7.00 s Small text · Axis label (label) · phase_2 · 14.25 px",
+    ]);
+    expect(screen.getByText("Measurement thresholds").closest("details")).toHaveTextContent("html-layout-1: overflow above 1 px; overlap above 1%; text below 24 px at 1080p");
+    // Overlays follow the nearest sampled moment, and hidden objects receive no finding box.
+    expect(screen.getByText("Overlay shows the nearest sampled moment: 2.00 s.")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("list", { name: "Layout findings" })).getAllByRole("button", { name: "7.00 s" })[0]);
+    expect(screen.getByText("Overlay shows the nearest sampled moment: 7.00 s.")).toBeInTheDocument();
+    const overlay = lastControl("update") as { overlays: { areas: unknown[]; findings: Array<{ ruleId: string; bounds: unknown[] }> } };
+    expect(overlay.overlays.findings.map((finding) => [finding.ruleId, finding.bounds.length])).toEqual([
+      ["HTML_LAYOUT_SAFE_FRAME", 1], ["HTML_LAYOUT_WRONG_AREA", 1], ["HTML_LAYOUT_SMALL_TEXT", 1],
+    ]);
+    fireEvent.click(screen.getByLabelText("Show areas"));
+    expect(screen.getByRole("list", { name: "Approved areas" })).toHaveTextContent("Top area");
+    expect(screen.getByRole("button", { name: "Export project" })).toBeEnabled();
+
+    const preview = screen.getByRole("region", { name: "Live HTML authoring preview" });
+    expect(preview.querySelectorAll("[draggable='true'], [data-resize], [class*='resize'], [class*='drag']")).toHaveLength(0);
+    expect(within(preview).queryAllByRole("button", { name: /drag|resize|move|width|height|position/i })).toHaveLength(0);
+    expect(within(preview).getAllByRole("slider").map((slider) => slider.getAttribute("aria-label"))).toEqual(["Live HTML time"]);
+    expect(within(preview).queryAllByRole("spinbutton")).toHaveLength(0);
+    expect(within(preview).queryAllByRole("textbox")).toHaveLength(0);
+    for (const [message] of post.mock.calls as Array<[Record<string, unknown>]>) {
+      for (const key of ["bounds", "x", "y", "width", "height", "style", "source", "html"]) expect(message).not.toHaveProperty(key);
+    }
   });
 });

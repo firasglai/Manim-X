@@ -25,7 +25,7 @@ from renderer_agent.planning.html_api_retrieval import (
     prepare_html_api_retrieval,
     verify_html_api_evidence,
 )
-from renderer_agent.planning.html_composition import validate_html_proposal
+from renderer_agent.planning.html_composition import HtmlCompositionFailure, validate_html_proposal
 from renderer_agent.planning.pre_proposal_repair import REPAIRABLE_CODES
 from renderer_agent.planning.validation import validate
 
@@ -264,6 +264,33 @@ def test_generated_html_rejects_duplicate_unresolved_ids_and_runtime_identity():
     with pytest.raises(Exception) as caught:
         validate_html_proposal(identity, "scene_html1", SCENE_SPEC)
     assert getattr(caught.value, "code", "") == "HTML_RUNTIME_IDENTITY_FORBIDDEN"
+
+
+def test_approved_spec_group_id_is_satisfied_by_one_group_declaration():
+    # H4 native acceptance defect #2: spec ids such as triangle_group may be declared as groups.
+    spec = copy.deepcopy(SCENE_SPEC)
+    spec["objects"].append({"id": "title_group", "kind": "group", "specification": {}})
+    registry = '"objects": [{"id": "title"}]'
+    grouped = GENERATED_HTML.replace(
+        registry, '"objects": [{"id": "title", "group": "title_group"}], "groups": [{"id": "title_group", "objectIds": ["title"]}]'
+    )
+    checked = validate_html_proposal(grouped, "scene_html1", spec)
+    assert checked["authored"]["groups"] == [{"id": "title_group", "objectIds": ["title"]}]
+
+    both = GENERATED_HTML.replace(
+        registry,
+        '"objects": [{"id": "title"}, {"id": "title_group"}], "groups": [{"id": "title_group", "objectIds": ["title"]}]',
+    )
+    with pytest.raises(HtmlCompositionFailure) as caught:
+        validate_html_proposal(both, "scene_html1", spec)
+    assert caught.value.code == "HTML_OBJECT_IDS_DUPLICATE"
+    assert caught.value.code in REPAIRABLE_CODES
+    assert "both an object and a group" in str(caught.value)
+
+    with pytest.raises(HtmlCompositionFailure) as caught:
+        validate_html_proposal(GENERATED_HTML, "scene_html1", spec)
+    assert caught.value.code == "HTML_OBJECT_IDS_MISMATCH"
+    assert "title_group" in str(caught.value)
 
 
 def test_html_follow_up_prompt_keeps_visual_focus_and_source_defects_are_repairable(tmp_path):

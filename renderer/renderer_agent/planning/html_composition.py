@@ -125,6 +125,12 @@ def validate_html_proposal(source: str, scene_id: str, scene_spec: dict[str, Any
             raise HtmlCompositionFailure("HTML_GROUP_IDS_INVALID", "Each HTML group must declare an id and objectIds.")
         if group["id"] in group_ids:
             raise HtmlCompositionFailure("HTML_GROUP_IDS_DUPLICATE", f"Duplicate HTML group id {group['id']}.")
+        if group["id"] in object_ids:
+            raise HtmlCompositionFailure(
+                "HTML_OBJECT_IDS_DUPLICATE",
+                f"HTML id {group['id']} is declared as both an object and a group. Declare each semantic id exactly once: "
+                "as a group when it contains other declared objects, otherwise as an object.",
+            )
         unknown = [item for item in group.get("objectIds", []) if item not in object_ids]
         if unknown:
             raise HtmlCompositionFailure("HTML_OBJECT_IDS_UNRESOLVED", f"Group {group['id']} references unknown objects: {unknown}.")
@@ -135,12 +141,14 @@ def validate_html_proposal(source: str, scene_id: str, scene_spec: dict[str, Any
             raise HtmlCompositionFailure("HTML_OBJECT_IDS_UNRESOLVED", f"Object {item['id']} references unknown group {group}.")
     approved = {item.get("id") for item in (scene_spec or {}).get("objects", []) if isinstance(item, dict)}
     if approved:
+        # An approved scene-spec id is satisfied by exactly one declaration: an object or a group (Decision 0064).
         unresolved = [item for item in object_ids if item not in approved]
-        missing = [item for item in approved if item not in object_ids]
+        missing = sorted(item for item in approved if item not in object_ids and item not in group_ids)
         if unresolved or missing:
             raise HtmlCompositionFailure(
                 "HTML_OBJECT_IDS_MISMATCH",
-                f"HTML object IDs must match the approved scene specification. Unresolved: {unresolved or 'none'}; missing: {missing or 'none'}.",
+                "HTML object and group IDs must match the approved scene specification. "
+                f"Unresolved: {unresolved or 'none'}; missing: {missing or 'none'}.",
             )
     beat_ids = []
     action_ids = []

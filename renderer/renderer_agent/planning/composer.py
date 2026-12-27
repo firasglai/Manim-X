@@ -309,7 +309,12 @@ _GX_GROUNDING_RULES = [
 
 
 def build_html_scene_code_prompt(params: dict[str, Any]) -> str:
-    from renderer_agent.planning.html_layout_context import build_layout_context
+    from renderer_agent.planning.html_layout_context import MAX_REPAIRS, build_layout_context
+
+    # RE-13, FR-074: every HTML run is bounded, including runs without layout measurements.
+    attempt = params.get("repairAttempt", 0)
+    if type(attempt) is not int or not 0 <= attempt <= MAX_REPAIRS:
+        raise ComposerFailure("REPAIR_LIMIT", "Repair attempts are limited to two per requested run.")
 
     artifacts = params.get("currentArtifacts")
     if not isinstance(artifacts, list) or len(artifacts) < 8:
@@ -363,6 +368,7 @@ def build_html_scene_code_prompt(params: dict[str, Any]) -> str:
             "Write one HTML document with the runtime stylesheet, runtime engine script, one evs-scene JSON block and one authored script.",
             "Define CHAPTER and BEATS, then call boot(). Use silent beats with dur. Do not add questions or narration players.",
             "Declare objects and groups in evs-scene JSON. Every object ID must match the approved scene specification. Mark elements with data-evs-id.",
+            "Declare each approved scene-specification object ID exactly once: as a group (with objectIds) when it contains other declared objects, otherwise as an object. Never declare the same ID as both an object and a group.",
             "Use only APIs documented in apiContext. Cite those excerpts in apiCitations with the exact supplied identifiers.",
             "Do not invent renderer identity fields, runtime hashes or a Python scene class. The application owns the HTML manifest.",
             "Use outputLanguage for every learner-visible string. Preserve mathematical notation and API names.",
@@ -414,8 +420,8 @@ def materialize_html_scene_code(params: dict[str, Any], output: dict[str, Any]) 
         checked = validate_html_proposal(output["sourceCode"], str(params["targetSceneId"]), scene_spec if isinstance(scene_spec, dict) else {})
     except HtmlCompositionFailure as exc:
         raise ComposerFailure(exc.code, str(exc), findings=exc.findings, issues=exc.issues) from exc
-    attempt = int(params.get("repairAttempt", 0))
-    if attempt < 0 or attempt > 2:
+    attempt = params.get("repairAttempt", 0)
+    if type(attempt) is not int or not 0 <= attempt <= 2:
         raise ComposerFailure("REPAIR_LIMIT", "Repair attempts are limited to two.")
     source = output["sourceCode"]
     if attempt > 0:

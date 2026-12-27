@@ -23,6 +23,14 @@ fn runtime() -> PathBuf {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_registry(
+            json!([{"id":"label","group":"group"},{"id":"hidden"}]),
+            json!([{"id":"group","objectIds":["label"]}]),
+            &["label", "hidden"],
+        )
+    }
+
+    fn with_registry(objects: Value, groups: Value, spec_ids: &[&str]) -> Self {
         let temp = std::env::temp_dir().join(format!("evs-h4-{}", Uuid::new_v4().simple()));
         fs::create_dir_all(&temp).unwrap();
         let mut manager = ProjectManager::default();
@@ -34,8 +42,8 @@ impl Fixture {
         let data = json!({
             "beats":[{"id":"intro","preSeconds":0,"durationSeconds":1,"holdSeconds":0.6,"actions":[]}],
             "resources":[{"path":"assets/images/dot.png","mediaType":"image/png"}],
-            "objects":[{"id":"label","group":"group"},{"id":"hidden"}],
-            "groups":[{"id":"group","objectIds":["label"]}]
+            "objects":objects,
+            "groups":groups
         });
         let source = format!(
             "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Layout</title>\
@@ -57,10 +65,10 @@ impl Fixture {
         let mut task = manager.read_scene_task(&task_id).unwrap();
         let content = json!({
             "engineKind":"html","entryPoint":"BEATS",
-            "objects":[
-                {"id":"label","kind":"text","specification":{}},
-                {"id":"hidden","kind":"text","specification":{}}
-            ],
+            "objects":spec_ids
+                .iter()
+                .map(|id| json!({"id":id,"kind":"text","specification":{}}))
+                .collect::<Vec<_>>(),
             "areas":[{"id":"main","name":"Main","bounds":{"xMin":0.1,"xMax":0.9,"yMin":0.1,"yMax":0.9},
                       "content":"Labels","objectIds":["label"]}],
             "timeline":[{"step":1,"action":"Show label","targetIds":["label"],"seconds":1}],
@@ -466,6 +474,70 @@ fn h4_reports_ignore_stale_incomplete_and_mismatched_evidence() {
     assert_eq!(reduced["coverage"]["state"], "partial");
 }
 
+fn sampled(report: &Value, objects: Value) -> Value {
+    let mut report = report.clone();
+    report["coverage"]["requestedSampleCount"] = json!(1);
+    report["samples"] = json!([{"phaseId":"phase_1","timeSeconds":0.5,"objects":objects}]);
+    report
+}
+
+#[test]
+fn h4_report_keeps_spec_group_sampled_as_declared_group() {
+    // Native acceptance defect #2: an approved scene-spec id may be declared as a group.
+    let f = Fixture::with_registry(
+        json!([{"id":"label","group":"group"},{"id":"hidden"}]),
+        json!([{"id":"group","objectIds":["label"]}]),
+        &["label", "hidden", "group"],
+    );
+    let bounds = json!({"left":0.4,"bottom":0.4,"right":0.6,"top":0.6});
+    let report = sampled(
+        &f.report(),
+        json!([
+            {"kind":"group","objectId":"group","visibility":"visible","bounds":bounds},
+            {"kind":"object","objectId":"label","visibility":"visible","bounds":bounds,"textSize1080p":64},
+            {"kind":"object","objectId":"hidden","visibility":"hidden"}
+        ]),
+    );
+    f.store_report("job_group", &report);
+    assert_eq!(
+        f.manager.current_html_layout_report(&f.scene, None),
+        Some(report)
+    );
+}
+
+#[test]
+fn h4_report_survives_legacy_object_and_group_duplicate() {
+    // Sources accepted before the fix declared spec group ids as both object and group. The
+    // probe keeps the first (object) declaration and records ambiguous coverage; the host must
+    // agree with that registry instead of discarding the whole verified report.
+    let f = Fixture::with_registry(
+        json!([{"id":"label","group":"group"},{"id":"hidden"},{"id":"group"}]),
+        json!([{"id":"group","objectIds":["label"]}]),
+        &["label", "hidden", "group"],
+    );
+    let bounds = json!({"left":0.4,"bottom":0.4,"right":0.6,"top":0.6});
+    let mut base = f.report();
+    base["coverage"]["reasons"] = json!(["ambiguous-mapping"]);
+    let report = sampled(
+        &base,
+        json!([{"kind":"object","objectId":"group","visibility":"visible","bounds":bounds}]),
+    );
+    let forged = sampled(
+        &base,
+        json!([{"kind":"group","objectId":"group","visibility":"visible","bounds":bounds}]),
+    );
+    f.store_report("job_forged_kind", &forged);
+    assert!(f
+        .manager
+        .current_html_layout_report(&f.scene, None)
+        .is_none());
+    f.store_report("job_legacy", &report);
+    assert_eq!(
+        f.manager.current_html_layout_report(&f.scene, None),
+        Some(report)
+    );
+}
+
 #[test]
 fn h4_preview_document_cannot_be_reloaded_or_opened_as_top_level() {
     let mut f = Fixture::new();
@@ -504,4 +576,228 @@ fn h4_preview_document_cannot_be_reloaded_or_opened_as_top_level() {
     assert_eq!(capability["windows"], json!(["main"]));
     assert_eq!(capability["local"], true);
     assert!(capability.get("remote").is_none());
+}
+
+/// Parse a CSP into directive name -> source list.
+fn directives(policy: &str) -> BTreeMap<String, Vec<String>> {
+    policy
+        .split(';')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut tokens = part.split_whitespace().map(str::to_owned);
+            (tokens.next().unwrap(), tokens.collect())
+        })
+        .collect()
+}
+
+#[test]
+fn h4_audit_child_policy_denies_network_frames_workers_and_native_authority() {
+    let mut f = Fixture::new();
+    let preview = f.open();
+    let capability = cap(&preview);
+    let url = preview["url"].as_str().unwrap();
+    let scope = format!("{}/{}/", origin(), capability);
+    let document = f.manager.serve_html_preview("GET", url, Some("iframe"));
+    assert_eq!(document.status, 200);
+    let policy = directives(&document.csp);
+    assert_eq!(document.csp, content_policy(&capability));
+
+    // No directive may name an external, wildcard or IPC source.
+    for (name, sources) in &policy {
+        for source in sources {
+            let lower = source.to_ascii_lowercase();
+            assert!(
+                !lower.contains('*')
+                    && !lower.starts_with("ipc:")
+                    && !lower.contains("ipc.localhost")
+                    && !lower.contains("unsafe-eval")
+                    && !matches!(
+                        lower.as_str(),
+                        "http:" | "https:" | "ws:" | "wss:" | "blob:"
+                    ),
+                "{name} allows {source}"
+            );
+            if lower.starts_with("http") || lower.starts_with("evs-preview") {
+                assert!(
+                    source == &scope || name == "frame-ancestors",
+                    "{name} allows {source}"
+                );
+            }
+        }
+    }
+    for name in [
+        "default-src",
+        "connect-src",
+        "media-src",
+        "frame-src",
+        "child-src",
+        "worker-src",
+        "object-src",
+        "manifest-src",
+        "base-uri",
+        "form-action",
+    ] {
+        assert_eq!(policy[name], ["'none'"], "{name}");
+    }
+    for name in ["script-src", "style-src"] {
+        assert_eq!(policy[name], [scope.as_str(), "'unsafe-inline'"], "{name}");
+    }
+    for name in ["img-src", "font-src"] {
+        assert_eq!(policy[name], [scope.as_str(), "data:"], "{name}");
+    }
+    // Opaque origin: scripts only — no same-origin, top navigation, popups, forms or modals.
+    assert_eq!(policy["sandbox"], ["allow-scripts"]);
+    assert_eq!(policy["frame-ancestors"], parent_origins());
+    assert!(!parent_origins().contains(&origin()));
+
+    // Every subresource carries the same policy, and the injected adapter withholds
+    // Tauri globals and refuses messages that are not from an editor origin.
+    let adapter = f.manager.serve_html_preview(
+        "GET",
+        &format!("{scope}evs-preview-adapter.js"),
+        Some("script"),
+    );
+    assert_eq!(adapter.status, 200);
+    assert_eq!(adapter.csp, document.csp);
+    let adapter = String::from_utf8(adapter.body).unwrap();
+    for name in [
+        "\"__TAURI__\"",
+        "\"__TAURI_INTERNALS__\"",
+        "\"__TAURI_IPC__\"",
+        "\"ipc\"",
+        "\"webkit\"",
+    ] {
+        assert!(adapter.contains(name), "{name}");
+    }
+    assert!(adapter.contains("event.source !== parentWindow"));
+    assert!(adapter.contains("config.parentOrigins.includes(event.origin)"));
+    assert!(adapter.contains("data.capability !== config.capability"));
+    assert!(!adapter.contains("__EVS_PREVIEW_CONFIG__"));
+
+    // Denied responses are themselves sandboxed and unframeable.
+    let denied = directives(&PreviewResponse::denied(403).csp);
+    assert_eq!(denied["default-src"], ["'none'"]);
+    assert_eq!(denied["frame-ancestors"], ["'none'"]);
+    assert!(denied["sandbox"].is_empty());
+}
+
+#[test]
+fn h4_audit_preview_refuses_wrong_destinations_origins_and_request_floods() {
+    let mut f = Fixture::new();
+    let preview = f.open();
+    let capability = cap(&preview);
+    let base = format!("{}/{}/", origin(), capability);
+    // A subresource can never become a document, frame or plugin.
+    for destination in ["document", "iframe", "frame", "embed", "object"] {
+        assert_eq!(
+            f.manager
+                .serve_html_preview(
+                    "GET",
+                    &format!("{base}runtime/engine.js"),
+                    Some(destination)
+                )
+                .status,
+            403,
+            "{destination}"
+        );
+    }
+    // The document loads only as the editor's iframe.
+    for destination in ["script", "style", "image", "font", "empty", "document"] {
+        assert_eq!(
+            f.manager
+                .serve_html_preview("GET", &format!("{base}scene.html"), Some(destination))
+                .status,
+            403,
+            "{destination}"
+        );
+    }
+    for method in ["HEAD", "PUT", "DELETE", "OPTIONS", "POST"] {
+        assert_eq!(
+            f.manager
+                .serve_html_preview(method, &format!("{base}runtime/engine.js"), None)
+                .status,
+            405
+        );
+    }
+    // Only the issued origin is honoured: other schemes, hosts, ports and userinfo fail.
+    for url in [
+        format!("evs-preview://other/{capability}/runtime/engine.js"),
+        format!("http://evs-preview.localhost:8080/{capability}/runtime/engine.js"),
+        format!("https://evs-preview.localhost/{capability}/runtime/engine.js"),
+        format!("http://user@evs-preview.localhost/{capability}/runtime/engine.js"),
+        format!("http://tauri.localhost/{capability}/runtime/engine.js"),
+        format!(
+            "{}/{}/runtime/engine.js",
+            origin(),
+            capability.to_uppercase()
+        ),
+    ] {
+        assert_eq!(
+            f.manager.serve_html_preview("GET", &url, None).status,
+            403,
+            "{url}"
+        );
+    }
+    assert!(f.manager.has_html_previews());
+    // A request flood revokes the capability.
+    for _ in 0..MAX_REQUESTS {
+        f.manager
+            .serve_html_preview("GET", &format!("{base}runtime/engine.css"), None);
+    }
+    assert!(!f.manager.has_html_previews());
+    assert_eq!(
+        f.manager
+            .serve_html_preview("GET", &format!("{base}runtime/engine.css"), None)
+            .status,
+        403
+    );
+}
+
+#[test]
+fn h4_audit_navigation_never_makes_the_editor_a_preview_or_leaves_the_editor() {
+    use crate::html_preview::navigation_allowed;
+    let parse = |url: &str| tauri::Url::parse(url).unwrap();
+    let mut f = Fixture::new();
+    let external = parse("https://example.com/");
+    let editor = parse("http://tauri.localhost/index.html");
+    assert!(navigation_allowed(&f.manager, &external, true));
+
+    let preview = f.open();
+    let capability = cap(&preview);
+    let document = parse(preview["url"].as_str().unwrap());
+    let resource = parse(&format!("{}/{}/runtime/engine.js", origin(), capability));
+    let other = parse(&format!("{}/{}/scene.html", origin(), "0".repeat(64)));
+    // Hosts that report only top-level navigations never let the editor become a preview.
+    assert!(!navigation_allowed(&f.manager, &document, true));
+    // Elsewhere the frame may load its one unserved document, nothing else.
+    assert!(navigation_allowed(&f.manager, &document, false));
+    for url in [&resource, &other] {
+        assert!(!navigation_allowed(&f.manager, url, false), "{url}");
+        assert!(!navigation_allowed(&f.manager, url, true), "{url}");
+    }
+    // While a preview is live, no navigation may leave the editor.
+    for url in [
+        "https://example.com/",
+        "http://localhost:8080/",
+        "file:///C:/Windows/win.ini",
+        "data:text/html,x",
+        "javascript:alert(1)",
+        "http://ipc.localhost/plugin%3Aprocess%7Crestart",
+    ] {
+        assert!(!navigation_allowed(&f.manager, &parse(url), false), "{url}");
+        assert!(!navigation_allowed(&f.manager, &parse(url), true), "{url}");
+    }
+    assert!(navigation_allowed(&f.manager, &editor, true));
+    assert!(navigation_allowed(&f.manager, &parse("about:blank"), false));
+
+    // After the document is served, reloading or navigating to it is refused.
+    let url = preview["url"].as_str().unwrap();
+    assert_eq!(
+        f.manager
+            .serve_html_preview("GET", url, Some("iframe"))
+            .status,
+        200
+    );
+    assert!(!navigation_allowed(&f.manager, &document, false));
 }

@@ -564,3 +564,120 @@ def test_export_completes_with_retained_visual_warnings(tmp_path, monkeypatch):
     exported = Path(messages[-1]["result"]["export"]["path"])
     assert exported.read_bytes() == b"successful video"
     assert json.loads(report_path.read_text(encoding="utf-8")) == report
+
+@pytest.mark.parametrize("kind,object_id,time", [
+    ("object", "title", 1),
+    ("group", "heading", 1.4),
+])
+def test_probe_report_reaches_model_with_selected_object(followup, tmp_path, monkeypatch, kind, object_id, time):
+    import asyncio
+    from fractions import Fraction
+    from renderer_agent.rendering.layout_checks import LayoutProbe
+
+    spec = next(item for item in followup["currentArtifacts"] if item["artifactType"] == "scene-spec")
+    manifest = {
+        "sceneId": followup["targetSceneId"], "sourceHash": followup["baseCodeHash"],
+        "layoutSceneSpec": spec,
+        "renderer": {"runtimeHash": MANIFEST_HASH, "policyVersion": context.POLICY_VERSION},
+    }
+    probe = LayoutProbe(manifest, followup["currentSource"], 1920, 1080, "unbound-v1")
+
+    class Page:
+        async def evaluate(self, script, args):
+            return {"unknown": False, "objects": [
+                {"visibility": "visible", "bounds": box(), "textSize1080p": 20}
+                if object_id == "title" else {"visibility": "hidden"}
+                for object_id in args["ids"]
+            ]}
+
+    async def collect():
+        offset = Fraction()
+        for index, beat in enumerate(parse_authored_scene(followup["currentSource"])["beats"]):
+            await probe.observe(Page(), beat, index, offset)
+            offset += sum(Fraction(str(beat[key])) for key in ("preSeconds", "durationSeconds", "holdSeconds"))
+
+    asyncio.run(collect())
+    followup["layoutReport"] = json.loads(probe.finish())
+    followup["htmlSelection"].update(kind=kind, objectId=object_id, timeSeconds=time)
+    followup.update(screenshot="data:image/png;base64,PRIVATE_SCREENSHOT", nativeCapability="PRIVATE_NATIVE_CAPABILITY")
+    harness = make_harness(followup, tmp_path, monkeypatch)
+    outcome = run_job(harness, followup, "probe", changed_output(followup))
+    assert outcome["proposal"] is not None, harness.events
+    assert outcome["proposal"]["status"] == "needs_review"
+    assert len(harness.calls) == 1
+    sent = harness.calls[0]["prompt"]
+    result = json.loads(sent)
+    assert result["htmlSelection"] == followup["htmlSelection"]
+    assert result["acceptedSource"] == followup["currentSource"]
+    assert result["approvedArtifacts"] == followup["currentArtifacts"]
+    assert result["engine"]["runtimeHash"] == MANIFEST_HASH
+    assert result["apiContext"]["chunks"]
+    assert result["styleBindingContract"]["styleRef"]
+    assert result["layoutEvidence"]["coverage"] == followup["layoutReport"]["coverage"]
+    measurement = result["selectedObject"]["measurement"]
+    assert measurement["objectId"] == object_id
+    assert measurement["timeSeconds"] == 1
+    assert measurement["state"] == ("exact" if time == 1 else "nearest")
+    assert "PRIVATE_SCREENSHOT" not in sent
+    assert "PRIVATE_NATIVE_CAPABILITY" not in sent
+    assert followup["projectPath"] not in sent
+    assert json.dumps(followup["projectPath"])[1:-1] not in sent
+    assert not {"projectPath", "htmlPreviewCapability", "layoutReport", "screenshot"} & set(result)
+
+
+@pytest.mark.parametrize("attempt", [-1, 3, 2.5, "1", True, None])
+def test_html_repair_without_layout_context_is_bounded_before_model(followup, tmp_path, monkeypatch, attempt):
+    followup.pop("htmlSelection")
+    followup.pop("layoutReport")
+    followup["repairAttempt"] = 1
+    ground(followup, "repair")
+    followup["renderError"] = {"category": "HTML_CAPTURE_ERROR", "message": "Capture failed."}
+    followup["repairAttempt"] = attempt
+    harness = make_harness(followup, tmp_path, monkeypatch)
+    outcome = run_job(harness, followup, "invalid_attempt")
+    assert outcome["proposal"] is None
+    assert harness.calls == []
+    assert harness.terminal()["error"]["category"] == "REPAIR_LIMIT"
+
+
+@pytest.mark.parametrize("attempt,expected_calls", [(1, 2), (2, 1)])
+def test_visual_repair_and_source_corrections_share_limit(followup, tmp_path, monkeypatch, attempt, expected_calls):
+    followup.pop("htmlSelection")
+    followup["repairAttempt"] = attempt
+    ground(followup, "repair")
+    before = copy.deepcopy(followup)
+    harness = make_harness(followup, tmp_path, monkeypatch)
+    for index in range(3):
+        unsafe = changed_output(followup, f"Unsafe {index}")
+        unsafe["sourceCode"] = unsafe["sourceCode"].replace("boot();", "boot(); fetch('https://example.invalid');")
+        harness.replies.append(unsafe)
+    outcome = run_job(harness, followup, "bounded_correction")
+    assert outcome["proposal"] is None
+    assert len(harness.calls) == expected_calls
+    assert harness.terminal()["error"]["category"] == "CODE_STATIC_VALIDATION_BLOCKED"
+    assert followup == before
+    saved = Path(followup["projectPath"]) / "scenes" / f"{followup['targetSceneId']}.html"
+    assert saved.read_bytes() == before["currentSource"].encode("utf-8")
+
+
+def test_html_render_repair_without_layout_context_allows_later_followups(followup, tmp_path, monkeypatch):
+    followup.pop("htmlSelection")
+    followup.pop("layoutReport")
+    harness = make_harness(followup, tmp_path, monkeypatch)
+    repair = copy.deepcopy(followup)
+    repair.update(repairAttempt=2, renderError={"category": "HTML_CAPTURE_ERROR", "message": "Capture failed."})
+    ground(repair, "repair")
+    harness.replies.append(changed_output(repair, "Repaired"))
+    outcome = run_job(harness, repair, "second_repair")
+    assert outcome["proposal"] is not None, harness.events
+    assert outcome["proposal"]["attempt"] == 2
+
+    for index in range(3):
+        later = copy.deepcopy(followup)
+        later.update(taskId=f"task_later_{index}", repairAttempt=0)
+        harness.replies.append(changed_output(later, f"Later {index}"))
+        outcome = run_job(harness, later, f"later_{index}")
+        assert outcome["proposal"] is not None, harness.events
+        assert outcome["proposal"]["attempt"] == 0
+        assert outcome["proposal"]["status"] == "needs_review"
+    assert len(harness.calls) == 4

@@ -60,6 +60,18 @@ specification {
     line dashed
   }
 
+  relationship preview-protocol {
+    technology "evs-preview custom scheme"
+    color red
+    line dashed
+  }
+
+  relationship postmessage {
+    technology "window.postMessage"
+    color amber
+    line dotted
+  }
+
   tag isolated
   tag trusted-boundary
   tag never-executes-code

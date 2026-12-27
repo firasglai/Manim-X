@@ -1,0 +1,180 @@
+# HTML live preview security
+
+Scope: H4 `add-layout-probe` (live authoring preview and object selection); FR-073,
+FR-107, NFR-07–10; [Decision 0064](decisions/0064-html-layout-evidence-and-selected-element-chat.md).
+Companion to [HTML layout checks and bounded repairs](html-layout-checks.md).
+
+The live preview is the only place where generated HTML runs inside the desktop
+webview. The MP4 render path is unchanged: it still runs in the isolated headless
+Chromium worker (see [architecture](architecture.md#h2-manual-html-render-boundary)).
+This page records the preview's isolation controls, the evidence behind them and
+the risks that remain. It reflects the H4 task 3.2 audit. That audit added tests only
+and found no defect.
+
+## Trust model
+
+| Party | Trust | Authority |
+|---|---|---|
+| Rust host (`html_preview.rs`, `project_manager/html_layout.rs`) | Trusted | Owns the active project, preview capabilities, served bytes and selection revalidation |
+| Editor (`main` webview, `HtmlLayoutPreview.tsx`) | Trusted | Opens or closes a preview by scene ID and forwards a selection to the host |
+| Adapter (`html_preview_adapter.js`, injected by the host) | Trusted code in an untrusted frame | Controls playback, draws overlays in the frame and reports clicks |
+| Scene HTML/JS | Untrusted | Runs only in an opaque sandboxed child frame |
+
+Every message from the frame is treated as untrusted. The host revalidates the
+selection when the editor submits it and again when the follow-up task freezes it.
+
+## Preview protocol
+
+- Custom scheme `evs-preview` (`evs-preview://localhost/<capability>/<path>`). On Windows
+  it is `http://evs-preview.localhost/...`. Requests are parsed only in the exact issued
+  form: no `%`, `\`, `?`, `#` or `@`, at most 1,024 bytes, a valid capability and a
+  relative resource path (`html_layout.rs` `parse_request_url`).
+- `open_html_layout_preview` issues one 64-hex capability for one saved scene. It
+  serves only that scene's accepted source, approved resources, the frozen style and the
+  pinned runtime. Limits: 1 MiB source, 32 MiB per asset, 160 MiB per session,
+  2,048 requests and a 900-second TTL (`html_layout.rs:10-18`). A request flood
+  revokes the capability.
+- The scene document is served once. A reload revokes the preview. Replacing the
+  preview, changing the project, saving or replacing the source, closing the window or
+  expiry revokes it too. A revoked capability cannot attach a selection.
+- Only the `main` webview may reach the protocol (`html_preview.rs:282`). The preview
+  commands call `require_main`, which checks the webview label, window label and
+  editor URL (`html_preview.rs:139`).
+- Response headers: per-capability CSP, `X-Content-Type-Options: nosniff`,
+  `Cache-Control: no-store`, `Referrer-Policy: no-referrer`,
+  `X-DNS-Prefetch-Control: off` and a deny-all `Permissions-Policy`
+  (`html_preview.rs:254-275`). Wrong destinations, methods, hosts, ports and userinfo
+  return 403 or 405.
+
+Opening the preview or closing it never changes the accepted scene source.
+
+## Child-frame CSP and sandbox
+
+`content_policy` (`html_layout.rs:548`) gives each capability this policy:
+
+```text
+default-src 'none'; script-src <scope> 'unsafe-inline'; style-src <scope> 'unsafe-inline';
+img-src <scope> data:; font-src <scope> data:; connect-src 'none'; media-src 'none';
+frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none';
+manifest-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors <editor origins>;
+sandbox allow-scripts
+```
+
+`<scope>` is `evs-preview://localhost/<capability>/`. The editor renders the frame
+as `<iframe sandbox="allow-scripts" referrerPolicy="no-referrer">` with no `allow`
+attribute (`HtmlLayoutPreview.tsx:417`). Without `allow-same-origin` the frame has
+an opaque (`null`) origin. It has no top navigation, popups, forms or persistent storage.
+
+Before scene code runs, the adapter makes these globals throw on access:
+`localStorage`, `sessionStorage`, `indexedDB`, `caches`, `cookieStore`, `document.cookie`,
+`__TAURI__`, `__TAURI_INTERNALS__`, `__TAURI_IPC__`, `ipc` and `webkit`. It makes
+`window.open` return `null` and leaves `Worker`, `SharedWorker` and
+`RTCPeerConnection` undefined (`html_preview_adapter.js:6-14`). These defenses add to
+the CSP and the sandbox and do not replace them.
+
+## Tauri IPC and capability scoping
+
+The frame gets no native authority. Four independent layers enforce this:
+
+1. Tauri 2.11.5 injects the IPC bridge and its invoke key into the main frame only
+   (`for_main_frame_only: true`). The app's plugins (dialog, updater, process) add
+   no all-frames scripts, and Tauri drops an invoke that lacks the key.
+2. Tauri's fetch IPC reads the `Origin` header. The opaque frame sends `null`, which
+   is rejected.
+3. The child CSP has `connect-src 'none'` and no `ipc:` source.
+4. The preview commands and the protocol handler accept only the `main` editor.
+
+The main webview's policy stays scoped. The main CSP adds only
+`frame-src evs-preview://localhost http://evs-preview.localhost`. It has no
+`script-src`, so scripts fall back to `default-src 'self'`, and `connect-src` allows
+IPC only. `withGlobalTauri` is off, there is one `main` window and the asset scope is
+`[]`. `capabilities/default.json` is the only capability file: it is local, applies to
+`windows: ["main"]` and grants exactly `core:default`, `dialog:allow-open`,
+`updater:default` and `process:allow-restart`. H4 added only `"local": true`. The test
+`h4_audit_main_webview_policy_and_capabilities_stay_scoped` pins this whole configuration.
+
+## Message validation
+
+Editor side (`HtmlLayoutPreview.tsx:308`): the editor accepts a message only when
+`event.source` is the current iframe window and `event.origin === "null"`. The preview
+lease must be live, the capability must be the current one and the message must have
+exactly the expected keys. The editor then checks the selection against the scene,
+source hash, registry and time. It forwards the selection to the host, which validates
+it (`validate_html_layout_selection`). The host checks it again when it freezes the
+follow-up task. A selection never writes to the scene directly.
+
+Frame side (`html_preview_adapter.js:166`): the adapter acts on a control message only
+after boot and before expiry. The message must come from `window.parent`, its origin
+must be in the host-issued `parentOrigins` and its capability must match. It must also
+have exactly the expected keys and a valid time and object. Clicks count only when
+`event.isTrusted` is set (`:223`), so a synthetic click cannot create a selection.
+
+The Python agent rechecks a frozen selection against the exact source supplied for
+composition (`html_composition.py` `verify_html_selection`). The composer refuses a
+Manim task that carries a selection, layout evidence or a preview capability, with
+`ENGINE_MISMATCH`. Rust refuses a selection for a non-HTML scene.
+
+## Navigation guard
+
+The `html-preview-isolation` plugin's `on_navigation` hook calls `navigation_allowed`
+(`html_preview.rs:313`):
+
+- Windows reports only top-level navigations to this hook, so it never allows a
+  top-level navigation to a preview URL. The editor can never become a preview document.
+- On macOS and Linux the hook allows a preview URL only for the one not-yet-served
+  `scene.html` of a live capability.
+- Editor URLs and `about:blank` are always allowed. While any preview is live,
+  navigation to anything else is refused.
+- If the project lock is busy, the hook does not wait for it. In that case it refuses
+  every navigation except to editor URLs and `about:blank`.
+
+When the editor sees the frame's `onLoad` fire more than once, it releases the preview.
+
+## Overlays and export
+
+The adapter draws areas, findings and selection highlights inside the child frame
+(`data-evs-editor-overlay`). Render and export never serve the adapter. The capture
+page in `html_worker` receives only the pinned runtime, the validated scene, approved
+resources and the frozen style. So the MP4 cannot contain editor overlays and the
+flattened player does not offer DOM selection
+(`renderer/tests/test_html_export_overlays.py`).
+
+## Evidence
+
+Recorded by the task 3.2 audit on Windows in this working tree. Unit and jsdom level only.
+
+| Threat | Tests |
+|---|---|
+| Forged or misaddressed messages to the editor | `src/security/htmlPreviewMessages.security.test.tsx`; `HtmlLayoutPreview.test.tsx`; Rust `h4_selection_rejects_malformed_mismatched_and_unknown_inputs` |
+| Forged control messages into the frame | `src/security/htmlPreviewAdapter.security.test.ts` (19 forged variants ignored, expiry, untrusted click, no boot) |
+| Frame reaching Tauri IPC or native commands | `h4_audit_child_policy_denies_network_frames_workers_and_native_authority`, `h4_audit_only_the_editor_origin_may_issue_preview_commands`, adapter test "withholds Tauri IPC" |
+| External network resources | `h4_audit_child_policy_…`, `h4_audit_preview_refuses_wrong_destinations_origins_and_request_floods`, `h4_audit_preview_responses_are_locked_down`, `h4_preview_serves_only_approved_resources_and_preserves_source` |
+| Frame or editor navigation | `h4_audit_navigation_never_makes_the_editor_a_preview_or_leaves_the_editor`, `h4_preview_document_cannot_be_reloaded_or_opened_as_top_level` |
+| Main webview policy widening | `h4_audit_main_webview_policy_and_capabilities_stay_scoped` |
+
+Audit results: `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings`
+passed. `cargo test` passed 228 lib tests, with 0 failures. The audit's Vitest run passed
+34 of 34 tests in 3 files. Current pass counts for the whole tree are recorded in the
+[implementation ledger](implementation-ledger.md).
+
+## Residual risks
+
+- **Isolation depends on the invoke key reaching the main frame only.** Tauri treats the
+  registered `evs-preview` protocol as a local URL. The app has no app ACL manifest, so
+  any context holding the invoke key could call app commands. Isolation therefore rests
+  on three things: the key is injected into the main frame only, `Origin: null` is
+  rejected and the child CSP denies connections. Any of these future changes would break
+  isolation: an all-frames initialization script (`initialization_script_for_all_frames`
+  or `js_init_script_on_all_frames`), `withGlobalTauri` or a `remote` capability. The
+  scoped-config test catches only the last two. Review any all-frames script by hand.
+- **On macOS and Linux the navigation hook cannot tell a top-level load from a frame
+  load.** It therefore allows the unserved `scene.html`. The server then relies on
+  `Sec-Fetch-Dest: iframe` when the header is present and skips that check when it is
+  absent. The frame lacks `allow-top-navigation`, so only the trusted editor could
+  trigger a top-level navigation, and that gives no escalation. Whether WKWebView sends
+  `Sec-Fetch-Dest` for custom schemes has not been verified.
+- **Preview resources other than the document send `Access-Control-Allow-Origin: *`.**
+  The opaque frame needs this to load fonts. Exposure is bounded by the unguessable
+  capability and by `connect-src` in both webviews.
+- **No live browser has verified enforcement.** jsdom enforces neither CSP nor sandbox.
+  Real WebView2 and WKWebView frame-selection and isolation runs are H4 task 5.2.

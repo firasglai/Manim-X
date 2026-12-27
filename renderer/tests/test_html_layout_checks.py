@@ -103,3 +103,41 @@ def test_probe_applies_approved_area_overlap_and_removal_at_the_phase_end():
     assert {item["ruleId"] for item in report["findings"]} == {
         "HTML_LAYOUT_WRONG_AREA", "HTML_LAYOUT_LIFECYCLE",
     }
+
+
+def _group_probe(spec_ids, registry):
+    beat = {"preSeconds": 0, "durationSeconds": 1, "holdSeconds": 0, "actions": []}
+    manifest = {"sceneId": "scene_x", "sourceHash": "a" * 64,
+                "renderer": {"runtimeHash": "b" * 64, "policyVersion": "evs-html-policy-1"},
+                "layoutSceneSpec": {"contentHash": "c" * 64, "content": {
+                    "phases": [{"phaseNumber": 1, "durationSeconds": 1}],
+                    "objects": [{"id": item, "specification": {}} for item in spec_ids],
+                    "timeline": [{"phaseNumber": 1, "step": 1, "seconds": 1, "targetIds": [spec_ids[0]]}],
+                }}}
+    source = f'<script type="application/json" id="evs-scene">{json.dumps({"beats": [], "resources": [], **registry})}</script>'
+
+    class BrowserPage:
+        async def evaluate(self, _script, args):
+            return {"unknown": False, "objects": [
+                {"visibility": "visible", "bounds": _box(0.4, 0.4, 0.6, 0.6)} for _ in args["ids"]
+            ]}
+
+    probe = LayoutProbe(manifest, source, 1920, 1080, "unbound-v1")
+    asyncio.run(probe.observe(BrowserPage(), beat, 0, Fraction()))
+    return json.loads(probe.finish())
+
+
+def test_probe_maps_approved_spec_group_ids_without_spurious_partial_coverage():
+    # H4 native acceptance defect #2: an approved id may be satisfied by a declared group.
+    grouped = {"objects": [{"id": "label", "group": "label_group"}],
+               "groups": [{"id": "label_group", "objectIds": ["label"]}]}
+    report = _group_probe(["label", "label_group"], grouped)
+    assert report["coverage"]["state"] == "sampled"
+    assert report["coverage"]["reasons"] == []
+    assert {item["kind"] for item in report["samples"][0]["objects"]} == {"object", "group"}
+    assert not [item for item in report["findings"] if item["ruleId"] == "HTML_LAYOUT_OVERLAP"]
+
+    missing = _group_probe(["label", "label_group"], {"objects": [{"id": "label"}]})
+    assert "unmapped-object" in missing["coverage"]["reasons"]
+    unapproved = _group_probe(["label"], {"objects": [{"id": "label"}, {"id": "extra"}]})
+    assert "unmapped-object" in unapproved["coverage"]["reasons"]

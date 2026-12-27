@@ -2993,3 +2993,65 @@ object and group selection at a chosen time, seeking, playback, pausing, overlay
 export availability, closing, host revocation and closing after a source edit.
 It also exposed and confirmed the fix for a playback-state synchronization bug.
 The full flow has not been run in the native Tauri application.
+
+## 2026-12-27 - H4 selected-object follow-up context
+
+Status: **Task 2.2 complete, five of thirteen H4 tasks complete.**
+
+Scope: `add-layout-probe`, RE-13, FR-073/074/085/086/097/107 and NFR-07-10
+under Decision 0064. The existing host and Python implementation supplies HTML
+code-only follow-ups with the accepted source, approved specification, frozen
+style and runtime API evidence, bounded layout measurements and the selected
+object or group at the selected time. Stale or invalid mappings are rejected.
+The model receives a projected context without screenshots, project paths or
+preview capabilities.
+
+Verification: 57 focused Python tests across layout context, contracts and
+checks passed before adding coverage. Two new parametrized cases pass a
+`LayoutProbe` report, using simulated browser measurements, through the planning
+manager to a mocked model and inspect the actual prompt for object and group
+selections. All 48 layout context tests passed after that addition. Six focused
+Rust `h4_` tests passed. Native desktop acceptance remains open.
+
+## 2026-12-27 - H4 bounded repairs and layout documentation
+
+Status: **Task 2.3 complete, six of thirteen H4 tasks complete.**
+
+Scope: `add-layout-probe`, RE-13, FR-073/074/085/086/097/107, EX-01 and
+NFR-07-10 under Decision 0064. HTML repair attempts are now checked before the
+model starts even when no layout report is available. Previously, an HTML
+request without layout context could invoke the model for a third repair and
+was rejected only when materializing the result. Later teacher follow-ups start
+new runs. `docs/html-layout-checks.md` documents html-layout-1 thresholds,
+html-samples-1 sampling, partial coverage, repairs and advisory export behavior.
+
+Verification: before the fix, the new test showed that an out-of-range HTML
+repair without layout context reached the mocked model. After the fix, 75
+focused Python tests passed across HTML layout context, contracts, checks and
+composition, including export with retained visual warnings. All 255 frontend
+tests in 30 files passed. Native desktop acceptance remains open.
+
+## 2026-12-27 - H4 repository-wide checks
+
+Status: **Task 5.3 complete. Tasks 4.1, 5.2 and 5.4 remain open.**
+
+Scope: `add-layout-probe`, RE-13, FR-073/074/085/086/097/107 and NFR-07–10
+under Decision 0064.
+
+Verification on Windows with the repository `.venv` (Python 3.13.15) on PATH:
+
+- The four `pnpm check` steps, run one after another: ESLint had 0 errors and
+  4 warnings (`react-refresh/only-export-components`); TypeScript
+  passed; Vitest passed 266 tests in 32 files; pytest passed 1014 tests with
+  13 skipped.
+- `cargo fmt --check` and `cargo clippy --all-targets --all-features -- -D warnings`
+  passed; `cargo test` passed 230 tests.
+- `openspec validate add-layout-probe --strict --no-interactive` passed.
+- Nine of the 13 skips were native HTML browser tests. With
+  `EVS_HTML_BROWSER_ROOT` pointing at copies of the pinned Chromium build 1260,
+  all nine passed, including retained layout findings with a successful preview,
+  repeatable previews, 30/60 fps finals, cancellation/timeout and mixed export.
+- The other four skips need a ManimGX environment and were not run.
+
+These checks do not exercise a real click in the native Tauri preview or the
+selection-to-follow-up-to-diff flow, which tasks 4.1 and 5.2 still require.

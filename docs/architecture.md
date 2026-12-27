@@ -47,8 +47,9 @@ manifest. The persistent agent parses HTML, CSS and JavaScript without executing
 them, then the FIFO stages approved bytes for the isolated `html_worker`.
 Only the pinned Chromium child executes authored JavaScript. It uses a fresh
 offline context, sandboxed browser rendering and a synthetic allowlisted origin
-with CSP. No scene document is loaded in the desktop webview: it displays source
-in the editor and plays the validated MP4 through the existing media path.
+with CSP. The render path loads no scene document in the desktop webview: the
+editor displays the source and plays the validated MP4 through the existing media
+path. The H4 live authoring preview below is the only exception.
 
 The worker seeks the declared clock and gives frames to FFmpeg. The controller
 validates the silent MP4 before installing media; the existing assembler
@@ -70,6 +71,25 @@ and never executes scene JavaScript. Accepted HTML proposals write `.html` sourc
 and the H2 manifest atomically. Follow-ups, timestamp focus, two automatic
 repairs per run and later teacher prompts reuse the existing review loop.
 See [HTML composition contracts](html-composition.md).
+
+## H4 HTML layout evidence and live preview boundary
+
+During capture the isolated `html_worker` measures the declared semantic objects
+and writes an advisory `layout-report.json`, with thresholds `html-layout-1` and
+sampling `html-samples-1`. Rust attaches only current reports, bounded to 256 KiB,
+to HTML code-only follow-ups and repairs. Layout findings never fail a render or
+disable Export.
+
+The live authoring preview is the only place where scene HTML runs inside the
+desktop webview. Rust serves a host-issued `evs-preview` capability with a strict
+per-capability CSP to an opaque `sandbox="allow-scripts"` child frame of the `main`
+editor. Tauri injects IPC into the main frame only, and preview commands and the
+protocol accept only `main`. Selection messages are validated in the editor and
+again by the host. A selection attaches to an ordinary reviewed follow-up and has
+no direct write authority. Manim scenes keep RE-13's advisory diagnostics
+unchanged. See [HTML layout checks](html-layout-checks.md),
+[HTML live preview security](html-preview-security.md) and
+[Decision 0064](decisions/0064-html-layout-evidence-and-selected-element-chat.md).
 
 ## Six-charter rehearsal boundary
 

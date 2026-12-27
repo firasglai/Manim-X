@@ -181,4 +181,44 @@ describe("HTML scene frontend", () => {
     expect(screen.queryByRole("button", { name: "Open live HTML preview" })).not.toBeInTheDocument();
     expect(commands.writeSceneCode).not.toHaveBeenCalled();
   });
+
+  it("keeps the flattened MP4 preview free of DOM selection and editor overlays", async () => {
+    const sourceHash = "a".repeat(64);
+    const capability = "1".repeat(64);
+    const source = '<main><div data-evs-id="title">Title</div></main><script type="application/json" id="evs-scene">{"beats":[],"resources":[],"objects":[{"id":"title"}]}</script>';
+    vi.mocked(commands.readSceneCode).mockImplementation(async (id) => id === html.id ? source : "class GenScene(Scene): pass");
+    vi.mocked(commands.openHtmlLayoutPreview).mockResolvedValue({
+      url: `http://evs-preview.localhost/${capability}/scene.html`, capability, sceneId: html.id, sourceHash,
+      areas: [{ id: "top", name: "Top area", bounds: { xMin: 0.1, xMax: 0.9, yMin: 0.6, yMax: 0.95 }, content: "Title", objectIds: ["title"] }],
+      objects: [{ objectId: "title", kind: "object" }], durationSeconds: 12, expiresInSeconds: 900,
+    });
+    vi.mocked(commands.closeHtmlLayoutPreview).mockResolvedValue(undefined);
+    await openProject(mixedWith("manim", [manim, { ...html, currentCodeHash: sourceHash }]));
+    fireEvent.click(screen.getByRole("button", { name: "Open Demo" }));
+
+    const mp4 = screen.getByRole("region", { name: "Scene preview" });
+    const claimsSelection = (element: HTMLElement) => {
+      expect(within(element).queryByText(/select(ed)? (an )?(object|group)|attach|highlight/i)).not.toBeInTheDocument();
+      expect(within(element).queryByRole("combobox", { name: /selection/i })).not.toBeInTheDocument();
+      expect(within(element).queryByLabelText(/show areas|show findings/i)).not.toBeInTheDocument();
+      expect(element.querySelector("iframe, [data-evs-id], [data-evs-editor-overlay]")).toBeNull();
+    };
+    claimsSelection(mp4);
+    fireEvent.click(mp4);
+    expect(screen.queryByLabelText("Selected HTML object attachment")).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open live HTML preview" }));
+    const iframe = await screen.findByTitle("Live HTML preview of Demo") as HTMLIFrameElement;
+    fireEvent.click(screen.getByLabelText("Show areas"));
+    fireEvent(window, new MessageEvent("message", {
+      source: iframe.contentWindow, origin: "null",
+      data: { type: "evs:html-selection", capability, selection: { schemaVersion: 1, sceneId: html.id, sourceHash, kind: "object", objectId: "title", timeSeconds: 0 } },
+    }));
+    expect(await screen.findByLabelText("Selected HTML object attachment")).toHaveTextContent("title");
+    // The selection and area overlays belong to the separate live frame, never the MP4 player.
+    expect(mp4.contains(iframe)).toBe(false);
+    claimsSelection(screen.getByRole("region", { name: "Scene preview" }));
+    expect(commands.renderScene).not.toHaveBeenCalled();
+    expect(commands.writeSceneCode).not.toHaveBeenCalled();
+  });
 });

@@ -117,6 +117,30 @@ views {
     style tools.manim, tools.codex { color red }
   }
 
+  view html-live-preview {
+    title "Live HTML preview boundary (H4)"
+    description """
+      Scene HTML runs in the desktop webview only inside an opaque sandboxed
+      child frame. Rust serves it through the capability-scoped `evs-preview`
+      protocol; the frame and editor talk only through validated postMessage;
+      IPC and native commands stay with the main editor (Decision 0064,
+      `html-preview-security.md`).
+    """
+    include creator
+    include evs.desktop.ui.html-preview
+    include evs.desktop.ui.preview-frame
+    include evs.desktop.ui.ipc
+    include evs.desktop.rust.commands
+    include evs.desktop.rust.html-preview-host
+    include evs.desktop.rust.projects
+    include workspace.scenes
+    include -> evs.desktop.ui.preview-frame ->
+    include -> evs.desktop.rust.html-preview-host ->
+    autoLayout LeftRight
+    style evs.desktop.ui.preview-frame { color red }
+    style evs.desktop.ui.ipc, evs.desktop.rust.commands, evs.desktop.rust.html-preview-host { color primary }
+  }
+
   deployment view local-machine {
     title "Local workstation"
     description """

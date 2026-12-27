@@ -367,3 +367,191 @@ pub(crate) fn initialize(app: &AppHandle) {
         manager.refresh_html_previews();
     });
 }
+
+#[cfg(test)]
+mod tests {
+    //! H4 task 3.2 preview security audit: host-side controls.
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn directives(policy: &str) -> BTreeMap<String, Vec<String>> {
+        policy
+            .split(';')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+            .map(|part| {
+                let mut tokens = part.split_whitespace().map(str::to_owned);
+                (tokens.next().unwrap(), tokens.collect())
+            })
+            .collect()
+    }
+
+    fn parse(url: &str) -> tauri::Url {
+        tauri::Url::parse(url).unwrap()
+    }
+
+    #[test]
+    fn h4_audit_only_the_editor_origin_may_issue_preview_commands() {
+        for url in [
+            "tauri://localhost/",
+            "http://tauri.localhost/index.html",
+            "https://tauri.localhost/",
+        ] {
+            assert!(is_editor_url(&parse(url)), "{url}");
+        }
+        assert_eq!(
+            is_editor_url(&parse("http://localhost:1420/")),
+            cfg!(debug_assertions)
+        );
+        for url in [
+            "evs-preview://localhost/scene.html",
+            "http://evs-preview.localhost/scene.html",
+            "http://user:pw@tauri.localhost/",
+            "http://user@tauri.localhost/",
+            "http://tauri.localhost:8080/",
+            "http://tauri.localhost.example.com/",
+            "http://localhost:1421/",
+            "http://localhost/",
+            "https://example.com/",
+            "tauri://other/",
+            "about:blank",
+            "null",
+        ]
+        .into_iter()
+        .filter_map(|url| tauri::Url::parse(url).ok())
+        {
+            assert!(!is_editor_url(&url), "{url}");
+        }
+        assert!(is_preview_url(&parse("evs-preview://localhost/x")));
+        assert!(is_preview_url(&parse("http://EVS-PREVIEW.localhost/x")));
+        assert!(!is_preview_url(&parse(
+            "http://evs-preview.localhost.example.com/x"
+        )));
+    }
+
+    #[test]
+    fn h4_audit_preview_responses_are_locked_down() {
+        let document = response(PreviewResponse {
+            status: 200,
+            body: b"<html></html>".to_vec(),
+            mime: "text/html; charset=utf-8".into(),
+            csp: "default-src 'none'; sandbox allow-scripts".into(),
+            document: true,
+        });
+        let headers = document.headers();
+        assert_eq!(
+            headers["Content-Security-Policy"],
+            "default-src 'none'; sandbox allow-scripts"
+        );
+        assert_eq!(headers["X-Content-Type-Options"], "nosniff");
+        assert_eq!(headers["Cache-Control"], "no-store");
+        assert_eq!(headers["Referrer-Policy"], "no-referrer");
+        assert_eq!(headers["X-DNS-Prefetch-Control"], "off");
+        let permissions = headers["Permissions-Policy"].to_str().unwrap();
+        for feature in [
+            "camera",
+            "microphone",
+            "geolocation",
+            "clipboard-read",
+            "usb",
+        ] {
+            assert!(permissions.contains(&format!("{feature}=()")), "{feature}");
+        }
+        // The document itself is never readable cross-origin.
+        assert!(headers.get("Access-Control-Allow-Origin").is_none());
+
+        let denied = response(PreviewResponse::denied(403));
+        assert_eq!(denied.status(), 403);
+        assert!(denied.body().is_empty());
+        assert!(denied
+            .headers()
+            .get("Access-Control-Allow-Origin")
+            .is_none());
+        let policy = directives(
+            denied.headers()["Content-Security-Policy"]
+                .to_str()
+                .unwrap(),
+        );
+        assert_eq!(policy["default-src"], ["'none'"]);
+        assert!(policy.contains_key("sandbox"));
+    }
+
+    #[test]
+    fn h4_audit_main_webview_policy_and_capabilities_stay_scoped() {
+        let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let app = &config["app"];
+        // No global API object, no isolation bypass, one main window.
+        assert!(app.get("withGlobalTauri").is_none() || app["withGlobalTauri"] == false);
+        assert_eq!(app["windows"].as_array().unwrap().len(), 1);
+        assert_eq!(app["windows"][0]["label"], "main");
+        assert!(app["windows"][0].get("url").is_none());
+        let security = &app["security"];
+        assert!(security
+            .get("dangerousDisableAssetCspModification")
+            .is_none());
+        assert!(security.get("freezePrototype").is_none() || security["freezePrototype"] != false);
+        assert_eq!(security["assetProtocol"]["scope"], json!([]));
+
+        let policy = directives(security["csp"].as_str().unwrap());
+        let expected: BTreeMap<&str, &[&str]> = BTreeMap::from([
+            ("default-src", &["'self'"][..]),
+            ("img-src", &["'self'", "asset:", "data:"][..]),
+            (
+                "media-src",
+                &["'self'", "asset:", "http://asset.localhost"][..],
+            ),
+            ("style-src", &["'self'", "'unsafe-inline'"][..]),
+            ("font-src", &["'self'", "data:"][..]),
+            ("connect-src", &["ipc:", "http://ipc.localhost"][..]),
+            ("worker-src", &["'self'", "blob:"][..]),
+            (
+                "frame-src",
+                &["evs-preview://localhost", "http://evs-preview.localhost"][..],
+            ),
+            ("object-src", &["'none'"][..]),
+            ("base-uri", &["'none'"][..]),
+            ("form-action", &["'none'"][..]),
+        ]);
+        assert_eq!(
+            policy.keys().map(String::as_str).collect::<Vec<_>>(),
+            expected.keys().copied().collect::<Vec<_>>(),
+            "main CSP directives changed; re-audit before widening"
+        );
+        for (name, sources) in expected {
+            assert_eq!(policy[name], sources, "{name}");
+        }
+        // Scripts fall back to 'self': no inline, eval or remote script in the editor.
+        assert!(!policy.contains_key("script-src"));
+        // The preview origin only appears as a frame source.
+        for (name, sources) in &policy {
+            if name != "frame-src" {
+                assert!(
+                    sources.iter().all(|source| !source.contains("evs-preview")),
+                    "{name}"
+                );
+            }
+        }
+
+        // One local capability, for the main window, with the reviewed permissions only.
+        let files: Vec<_> = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/capabilities"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(files, ["default.json"]);
+        let capability: Value =
+            serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        assert_eq!(capability["windows"], json!(["main"]));
+        assert_eq!(capability["local"], true);
+        assert!(capability.get("remote").is_none());
+        assert!(capability.get("webviews").is_none());
+        assert_eq!(
+            capability["permissions"],
+            json!([
+                "core:default",
+                "dialog:allow-open",
+                "updater:default",
+                "process:allow-restart"
+            ])
+        );
+    }
+}

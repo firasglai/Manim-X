@@ -131,6 +131,38 @@ model {
           technology "Tauri JS API"
           link ../../apps/desktop/src/services/tauriCommands.ts
         }
+
+        html-preview = component "Live HTML layout preview" {
+          #trusted-boundary
+          summary "Editor host for the sandboxed HTML authoring frame (H4)."
+          description """
+            Opens a capability-scoped preview by scene ID, controls play, pause,
+            seek and overlays, and lists advisory layout findings. Accepts a
+            frame message only from the current iframe window with origin
+            `null`, a live lease, the current capability and exact keys, then
+            forwards the selection to Rust for revalidation. A selection only
+            attaches to an ordinary code-only follow-up (Decision 0064).
+          """
+          technology "React, iframe sandbox=allow-scripts"
+          link ../../apps/desktop/src/components/HtmlLayoutPreview.tsx
+          link ../html-preview-security.md "Preview security"
+        }
+
+        preview-frame = component "Sandboxed preview frame" {
+          #isolated
+          summary "Opaque-origin child frame: the only webview context that runs scene HTML."
+          description """
+            `sandbox="allow-scripts"` without same-origin, top navigation, popups
+            or forms. A per-capability CSP denies network, frames, workers,
+            objects and forms, and limits scripts, styles, images and fonts to the
+            capability scope. Tauri injects IPC into the main frame only. The
+            host-injected adapter withholds Tauri globals, storage, `window.open`
+            and workers, draws editor overlays and reports trusted clicks as
+            bounded object/group selections. Render and export never load it.
+          """
+          technology "Opaque iframe, host adapter"
+          link ../../apps/desktop/src-tauri/src/html_preview_adapter.js
+        }
       }
 
       rust = container "Tauri backend" {
@@ -189,6 +221,27 @@ model {
           """
           technology "Rust"
           link ../../apps/desktop/src-tauri/src/latex_source.rs
+        }
+
+        html-preview-host = component "HTML preview host" {
+          #trusted-boundary
+          summary "Capability-scoped `evs-preview` protocol and selection validation."
+          description """
+            Issues one 64-hex capability per saved HTML scene with a 900-second
+            TTL and request, byte and source limits. Serves only accepted source,
+            approved resources, the frozen style and the pinned runtime, with a
+            locked-down CSP and headers. The scene document is served once.
+            Serves only the `main` webview; preview commands require the main
+            editor. The navigation guard keeps the editor from becoming or
+            leaving for a preview document. Revokes on reload, replacement,
+            expiry, source or project change and window close. Revalidates
+            selections against the current source hash and registry, and again
+            when a follow-up freezes `htmlSelection`. Main capability stays
+            local, `windows: ["main"]` and minimal.
+          """
+          technology "Rust, Tauri URI scheme"
+          link ../../apps/desktop/src-tauri/src/html_preview.rs
+          link ../../apps/desktop/src-tauri/src/project_manager/html_layout.rs
         }
       }
     }
@@ -456,6 +509,7 @@ model {
   creator -> evs.desktop.ui.shell "creates projects, reviews plans, edits code and exports"
   creator -> workspace "owns the portable project folder"
   creator -> tools.auth-cache "signs in to Codex locally when needed"
+  creator -> evs.desktop.ui.html-preview "seeks, selects an HTML object and submits a follow-up prompt"
 
   // Frontend composition.
   evs.desktop.ui.shell -> evs.desktop.ui.sidebar "navigates projects, scenes and chats"
@@ -521,4 +575,14 @@ model {
   tools.html-worker -[files]-> workspace.media "produces validated scene frames and MP4"
   tools.ffmpeg -[files]-> workspace.media "writes concatenated export"
   evs.desktop.ui.preview -[files]-> workspace.media "plays allowlisted preview via convertFileSrc"
+  tools.html-worker -[files]-> workspace.media "writes advisory layout-report.json"
+
+  // H4 live HTML preview boundary (Decision 0064).
+  evs.desktop.ui.html-preview -> evs.desktop.ui.ipc "open/close preview, validate selection, attach to follow-up"
+  evs.desktop.rust.commands -> evs.desktop.rust.html-preview-host "main-editor-only preview commands"
+  evs.desktop.rust.html-preview-host -> evs.desktop.rust.projects "accepted source, approved spec, current layout report"
+  evs.desktop.rust.html-preview-host -[files]-> workspace.scenes "reads accepted source and approved resources"
+  evs.desktop.rust.html-preview-host -[preview-protocol]-> evs.desktop.ui.preview-frame "capability-scoped bytes with child CSP"
+  evs.desktop.ui.html-preview -[postmessage]-> evs.desktop.ui.preview-frame "capability-bound play, pause, seek and overlays"
+  evs.desktop.ui.preview-frame -[postmessage]-> evs.desktop.ui.html-preview "ready, time and selection (untrusted, revalidated)"
 }

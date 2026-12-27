@@ -219,7 +219,9 @@ class LayoutProbe:
         self.lifecycle.sort(key=lambda event: event[0])
         self.allowed_overlaps = set()
         approved_ids = {item["id"] for item in content["objects"]}
-        if approved_ids != {item for item, kind in self.registry.items() if kind == "object"}:
+        # An approved id may be mapped by one declared object or one declared group (Decision 0064).
+        authored_objects = {item for item, kind in self.registry.items() if kind == "object"}
+        if approved_ids - set(self.registry) or authored_objects - approved_ids:
             self.reasons.add("unmapped-object")
         for item in content["objects"]:
             if item.get("styleRole") == "focal":

@@ -4,7 +4,7 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 
 ## Accepted records
 
-- [0064: HTML layout evidence and selected-element chat](0064-html-layout-evidence-and-selected-element-chat.md) — Programme H4 specification; not implemented.
+- [0064: HTML layout evidence and selected-element chat](0064-html-layout-evidence-and-selected-element-chat.md) — Programme H4; implemented, native live-frame acceptance pending.
 - [0065: Chapters, lessons and reviewed source updates](0065-chapters-lessons-and-reviewed-source-updates.md) — Programme H6 specification; not implemented.
 - [0066: Reviewed proportional scene retiming](0066-reviewed-proportional-scene-retiming.md) — Programme H7 specification; not implemented.
 - [0067: Local script timing and AI generation](0067-local-script-timing-and-ai-generation.md) — Programme H8 specification; not implemented.
