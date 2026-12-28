@@ -48,8 +48,9 @@ model {
           summary "Page routing, sidebar toggle and Preview visibility."
           description """
             `App.tsx` coordinates Chat, Code, Settings, Preview and the project
-            sidebar. Ctrl+B toggles the sidebar independently from
-            Preview.
+            sidebar. Ctrl+B collapses the sidebar to a rail independently
+            from Preview. One Light or Dark theme covers the whole app
+            (Decision 0068).
           """
           technology "React"
           link ../../apps/desktop/src/App.tsx
@@ -60,7 +61,7 @@ model {
           description """
             Selects only application-known project roots. AI Chat groups task
             histories by frozen `targetSceneId` for navigation and never merges
-            independent task manifests.
+            independent task manifests. Search filters data already loaded.
           """
           technology "React"
           link ../../apps/desktop/src/components/ProjectSidebar.tsx
@@ -72,10 +73,11 @@ model {
             Starts Create/Modify tasks, answers interview questions, approves
             educational then production gates, and accept/rejects one code
             proposal. Chat hides Manim source (Decision 0020); the code panel
-            shows proposed source during review.
+            shows proposed source during review. Its empty state is the home
+            screen, which keeps a prompt while the user chooses a project.
           """
           technology "React"
-          link ../../apps/desktop/src/components/PlanningWorkspace.tsx
+          link ../../apps/desktop/src/components/EditWorkspace.tsx
         }
 
         editor = component "Manim code panel" {

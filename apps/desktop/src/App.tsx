@@ -1109,6 +1109,7 @@ export default function App() {
       activePath={project?.rootPath ?? null}
       activeSceneId={studio.activeSceneId}
       activeTaskId={activeTaskId}
+      openSceneId={studio.activeTab === "code" ? studio.activeSceneId : sceneSessionId}
       rendererReady={Boolean(dependencies.report?.readyForRendering)}
       rendererBusy={rendererBusy}
       projectOpen={Boolean(project)}

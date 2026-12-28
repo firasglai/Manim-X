@@ -55,10 +55,10 @@ Each step ends with `pnpm lint`, `pnpm typecheck` and the affected Vitest files,
 
 ## 6. Acceptance and docs
 
-- [ ] 6.1 Check every row of the action table in proposal.md; record how each was checked.
-- [ ] 6.2 Check Light and Dark at 1024x680 and 1440x900 (and 980x660 if it is still allowed), sidebar expanded and collapsed, with a 16:9 and a 9:16 project; check for clipped content.
-- [ ] 6.3 Check keyboard-only use, focus return, accessible names and reduced motion.
-- [ ] 6.4 Run `pnpm desktop` and check the main flows in the real app, including startup flash; state what could not be checked.
-- [ ] 6.5 With the repository `.venv` on PATH, run `pnpm check` and `pnpm build`; run `openspec validate redesign-studio-shell --strict --no-interactive`.
-- [ ] 6.6 Update PRD 8.8 and 9, FR-082, FR-092 to FR-095, FR-113 and FR-120; add FR-130 to FR-132 and NFR-12; update Decision 0068, `docs/architecture.md` and LikeC4, and validate LikeC4.
-- [ ] 6.7 Update `docs/implementation-ledger.md` with actual results, each changed test and its reason, and anything not verified.
+- [x] 6.1 Check every row of the action table in proposal.md; record how each was checked.
+- [x] 6.2 Check Light and Dark at 1024x680 and 1440x900 (and 980x660 if it is still allowed), sidebar expanded and collapsed, with a 16:9 and a 9:16 project; check for clipped content.
+- [x] 6.3 Check keyboard-only use, focus return, accessible names and reduced motion.
+- [x] 6.4 Run `pnpm desktop` and check the main flows in the real app, including startup flash; state what could not be checked.
+- [x] 6.5 With the repository `.venv` on PATH, run `pnpm check` and `pnpm build`; run `openspec validate redesign-studio-shell --strict --no-interactive`.
+- [x] 6.6 Update PRD 8.8 and 9, FR-082, FR-092 to FR-095, FR-113 and FR-120; add FR-130 to FR-132 and NFR-12; update Decision 0068, `docs/architecture.md` and LikeC4, and validate LikeC4.
+- [x] 6.7 Update `docs/implementation-ledger.md` with actual results, each changed test and its reason, and anything not verified.

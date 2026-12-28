@@ -2,7 +2,7 @@
 
 Date: 2026-12-28
 
-Status: Accepted. The owner started implementation on 2026-12-28; the theme model and sidebar are implemented.
+Status: Accepted and implemented on 2026-12-28.
 
 Affected requirements: PRD 8.8 and 9.1-9.7; FR-082, FR-092 to FR-095, FR-113, FR-120;
 new FR-130, FR-131, FR-132 and NFR-12.
@@ -30,6 +30,9 @@ versions of everything.
   (owner, 2026-12-28). AI work on scenes stays in the chat screen, beside its Preview.
 - **Styles.** The existing two presets can also be chosen from the editor. The rules of Decision
   0049 stand: a choice belongs to the Project plan, and an approved plan needs an explicit Apply.
+- **Keyboard moves.** Scene order, scene start and soundtrack start, which needed a mouse before, can
+  also be changed with the arrow keys (0.1 s steps, 1 s with Shift).
+- **Banners.** Licence and update banners take their own row instead of covering controls.
 - **No placeholders.** Controls in the mockup without working behaviour are not shown.
 
 ## Changed by the owner on 2026-12-28

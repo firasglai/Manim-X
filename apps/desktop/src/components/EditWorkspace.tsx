@@ -437,7 +437,7 @@ export function EditWorkspace(props: Props) {
               {(props.reasoningTrace?.length ? props.reasoningTrace : [planningActive ? props.status : renderingActive ? `Isolated preview / ${(props.renderElapsedMs / 1000).toFixed(1)}s` : "This task is not currently running."]).map((item, index) => <p key={`${index}-${item}`}>{item}</p>)}
             </div>
           </details>
-          {renderingActive && props.renderPercentage !== null && <progress max="100" value={props.renderPercentage} className="h-1 w-full accent-[var(--evs-accent)]">{props.renderPercentage}%</progress>}
+          {renderingActive && props.renderPercentage !== null && <progress max="100" value={props.renderPercentage} className="h-1 w-full accent-[var(--evs-accent-text)]">{props.renderPercentage}%</progress>}
           {planningActive && <Button size="sm" className="w-fit" onClick={() => void run(props.onCancelPlanning)}><Square size={12}/> Stop generation</Button>}
           {renderingActive && <Button size="sm" className="w-fit" onClick={() => void run(props.onCancelRender)}><Square size={12}/> Cancel preview render</Button>}
         </ChatMessage>}

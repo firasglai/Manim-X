@@ -27,7 +27,7 @@ export function SequencePreviewLoading({ progress, loadingVideo = false }: Props
         <div className="flex items-center justify-between text-xs text-muted">
           <span>{stage}</span><span>{percentage}%</span>
         </div>
-        <progress className="h-1.5 w-full accent-accent" aria-label="Sequence preview rendering" max={100} value={percentage} />
+        <progress className="h-1.5 w-full accent-[var(--evs-accent-text)]" aria-label="Sequence preview rendering" max={100} value={percentage} />
         {!loadingVideo && progress && progress.totalScenes > 0 && <span className="text-xs text-muted">
           Scene {Math.max(1, Math.min(progress.sceneIndex, progress.totalScenes))} of {progress.totalScenes}
         </span>}

@@ -3245,3 +3245,55 @@ Changed tests: the stylesheet colour check moved from `sidebar.test.tsx` to `the
 every source file. No behaviour assertion changed. New: `components/ui/dialog.test.tsx`.
 
 Known: at 980x660 a message can cover Save defaults in Settings for about four seconds.
+
+## 2026-12-28 - Studio shell redesign, step 6: acceptance and docs
+
+Status: **Tasks 6.1-6.7 of `redesign-studio-shell` complete (39 of 39).**
+
+Scope: PRD 8.8 and 9, FR-082, FR-092 to FR-095, FR-113, FR-120, FR-125, new FR-130 to FR-132 and NFR-12, under
+Decision 0068. Frontend and documents only: no Rust, Python, schema, CSP, sandbox or dependency change.
+
+Changed:
+
+- Scene order, scene start and soundtrack start can be changed with the arrow keys (0.1 s, 1 s with Shift). The new
+  value is announced and focus stays on the moved item.
+- "New scene chat" is no longer marked as current while a scene without an AI chat, or its source, is open.
+- Progress bars and sliders in Dark have a dark track. The white track made an export at 0% look finished.
+- Model names in Settings reach 4.5:1 contrast in Light (they were 4.44).
+
+How the action table was checked (task 6.1):
+
+| Area | Real app, own renderer | Browser with mocked host data, or Vitest only |
+| --- | --- | --- |
+| Sidebar | Open and switch scenes, Add scene, Sequence, scene and project menus, delete dialog, remove from Studio, collapse in the editor, theme switch | Draft chats, Project plan states, search, shortcut, Recycle Bin |
+| Home and chat | Prompt kept per scene, coverage ring | Sending, options, LaTeX, pins, interview, approvals, code review, repair, stop, suggestions |
+| Preview and code | Scene render, render error with details | Download, rejected code, Fix with AI |
+| HTML preview | - | All |
+| Editor and jobs | Render a missing scene, preview, play, pause, step, zoom, fullscreen, scene order, scene start, crossfade, soundtrack offset, hold, export to MP4, cancel export, final video, Back to chat | 9:16 project, choosing a style, clear soundtrack, silent tail |
+| Settings | Opens; Light and Dark | Each section, save, discard |
+| Gates, updates | - | All |
+
+Screens (tasks 6.2, 6.3): headless Chrome with mocked host data checked names, clipping, contrast and reduced motion.
+Light at 980x660, 1024x680 and 1440x900, Dark at 1024x680 and 1440x900, sidebar open and collapsed, 16:9, and 9:16
+for the editor. No problem left. Not every screen was run at every size.
+
+Real app (task 6.4): `pnpm desktop` on Windows with a temporary three-scene ManimGX project. Arrow-key changes were
+saved in `project.json`. Reloading the page in Light and in Dark showed no frame of the other theme.
+
+Verification on Windows: ESLint 0 errors (7 warnings); TypeScript passed; Vitest 367 tests; production build passed;
+`openspec validate --strict` passed; LikeC4 valid. Python 1014 passed, 12 skipped, 0 failed; in
+an earlier run beside a release build, `test_persistent_agent_e2e.py` had hit its 90-second limit.
+`tests/desktop/project-plan.spec.mjs` passed 4 of 4 in the native window.
+
+Not verified: any real AI task, live HTML preview in the real app, a real install, licence activation or update, the
+native file dialogs (the soundtrack was attached through the command), the window colour before the page loads, and macOS.
+
+Changed tests: none. New: two in `SequenceWorkspace.test.tsx` (arrow keys) and one in `sidebar.test.tsx` (highlight).
+
+Found, not changed because they are older or outside this frontend change:
+
+- Attaching a soundtrack before scenes are rendered stores start 0 for all of them. Their blocks then overlap, also
+  after rendering, and "Render this scene" is hidden. Moving a scene's start or reordering repairs it.
+- New ManimGX projects start with `from manim import *`, which the ManimGX render check rejects until it is edited.
+- In `pnpm desktop` only, a finished export also shows "export history could not be saved": React's development mode
+  registers the listener twice. The MP4 and its history entry are saved.

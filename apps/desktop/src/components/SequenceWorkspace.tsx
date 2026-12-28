@@ -51,6 +51,14 @@ const REORDER_THRESHOLD_PX = 4;
 /** Left plus right padding of .sequence-timeline, which clientWidth includes. */
 const TIMELINE_PADDING_PX = 28;
 
+/** Seconds to move for an arrow key: a tenth, or one second with Shift. Null for any other key. */
+function arrowStep(event: React.KeyboardEvent): number | null {
+  if (event.ctrlKey || event.metaKey || event.altKey) return null;
+  const direction = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+  return direction ? direction * (event.shiftKey ? 1 : 0.1) : null;
+}
+const toHundredths = (seconds: number) => Math.round(Math.max(0, seconds) * 100) / 100;
+
 /** Width divided by height, from the project's "16:9", "9:16" or "1:1". */
 function frameRatio(aspectRatio = "16:9"): number {
   const [width, height] = aspectRatio.split(":").map(Number);
@@ -112,6 +120,7 @@ export function SequenceWorkspace(props: Props) {
   const drag = useRef<{ originX: number; originOffset: number } | null>(null);
   const reorder = useRef<{ sceneId: string; index: number; originX: number; moved: boolean } | null>(null);
   const suppressSeekClick = useRef(false);
+  const [moveMessage, setMoveMessage] = useState("");
   const [dragBlock, setDragBlock] = useState<{ sceneId: string; dx: number; targetIndex: number } | null>(null);
   const finalVideoReady = Boolean(props.finalVideoUrl && props.finalVideoResult);
   const showingFinal = Boolean(showFinalVideo && finalVideoReady);
@@ -367,6 +376,36 @@ export function SequenceWorkspace(props: Props) {
     window.addEventListener("pointerup", onUp);
   };
 
+  // The same moves as dragging, one scene or one time step per key press (NFR-12).
+  const onBlockKeyDown = (event: React.KeyboardEvent, index: number) => {
+    const step = arrowStep(event);
+    if (step === null || !props.onReorderScenes) return;
+    event.preventDefault();
+    const target = index + Math.sign(step);
+    if (target < 0 || target >= layout.blocks.length) return;
+    const ids = layout.blocks.map((block) => block.sceneId);
+    [ids[index], ids[target]] = [ids[target], ids[index]];
+    props.onReorderScenes(ids);
+    setMoveMessage(`${layout.blocks[index].title}: position ${target + 1} of ${ids.length}`);
+  };
+  const onSlotKeyDown = (event: React.KeyboardEvent, block: SequenceLayout["blocks"][number]) => {
+    const step = arrowStep(event);
+    if (step === null) return;
+    event.preventDefault();
+    const start = toHundredths(block.startSeconds + step);
+    props.onSlotStartChange(block.sceneId, start);
+    setMoveMessage(`${block.title}: starts at ${start} seconds`);
+  };
+  const onClipKeyDown = (event: React.KeyboardEvent) => {
+    if (!props.soundtrack) return;
+    const step = event.key === "Home" ? -props.soundtrack.offsetSeconds : arrowStep(event);
+    if (step === null) return;
+    event.preventDefault();
+    // No snapping here: it would pull a single small step straight back.
+    const offset = toHundredths(props.soundtrack.offsetSeconds + step);
+    if (offset !== props.soundtrack.offsetSeconds) props.onOffsetChange(offset);
+  };
+
   // React attaches wheel listeners passively at the root, where preventDefault is a no-op, so the
   // zoom gesture needs its own non-passive listener to stop the browser page zoom (FR-123).
   useEffect(() => {
@@ -479,6 +518,7 @@ export function SequenceWorkspace(props: Props) {
       </div>
     </div>
 
+    <div className="sr-only" aria-live="polite">{moveMessage}</div>
     <div className="sequence-timeline" ref={timelineRef}>
       <div className="sequence-timeline-scroll" ref={scrollRef} style={{ width: `${timelineWidthPx}px` }}>
         <div className="sequence-ruler" onPointerDown={beginScrub}>
@@ -498,7 +538,7 @@ export function SequenceWorkspace(props: Props) {
               className={`sequence-block ${block.hasPreview ? "" : "is-gap"} ${block.overrun ? "is-overrun" : ""} ${dragging ? "is-dragging" : ""}`}
               style={{ left: `${left}px`, width: `${width}px`, transform: dragging ? `translateX(${dragBlock.dx}px)` : undefined }}
             >
-              {index > 0 && <button type="button" className="sequence-marker" aria-label={`Move ${block.title} slot`} onPointerDown={(event) => {
+              {index > 0 && <button type="button" className="sequence-marker" aria-label={`Move ${block.title} slot`} title="Drag, or use the left and right arrow keys" aria-keyshortcuts="ArrowLeft ArrowRight" onKeyDown={(event) => onSlotKeyDown(event, block)} onPointerDown={(event) => {
                 const track = event.currentTarget.closest(".sequence-track");
                 if (!track) return;
                 const rect = track.getBoundingClientRect();
@@ -519,6 +559,9 @@ export function SequenceWorkspace(props: Props) {
                 type="button"
                 className="sequence-block-body"
                 aria-label={`Scene ${block.title}`}
+                title={props.onReorderScenes && layout.blocks.length > 1 ? "Drag to reorder, or use the left and right arrow keys" : undefined}
+                aria-keyshortcuts={props.onReorderScenes && layout.blocks.length > 1 ? "ArrowLeft ArrowRight" : undefined}
+                onKeyDown={(event) => onBlockKeyDown(event, index)}
                 onPointerDown={(event) => onBlockPointerDown(event, block.sceneId, index)}
                 onClick={() => {
                   if (suppressSeekClick.current) { suppressSeekClick.current = false; return; }
@@ -540,6 +583,15 @@ export function SequenceWorkspace(props: Props) {
           {props.soundtrack
             ? <div
                 className="sequence-audio-clip"
+                role="slider"
+                tabIndex={0}
+                aria-label="Soundtrack start"
+                aria-valuemin={0}
+                aria-valuemax={Math.max(layout.durationSeconds, props.soundtrack.offsetSeconds)}
+                aria-valuenow={props.soundtrack.offsetSeconds}
+                aria-valuetext={`${props.soundtrack.offsetSeconds.toFixed(1)} seconds`}
+                title="Drag, or use the left and right arrow keys"
+                onKeyDown={onClipKeyDown}
                 style={{
                   left: `${secondsToPx(props.soundtrack.offsetSeconds, pxPerSecond)}px`,
                   width: `${Math.max(secondsToPx(props.soundtrack.durationSeconds, pxPerSecond), 12)}px`,
@@ -555,7 +607,7 @@ export function SequenceWorkspace(props: Props) {
         </div>
 
         <div className="sequence-playhead" style={{ left: `${secondsToPx(playhead, pxPerSecond)}px` }}>
-          <button type="button" className="sequence-playhead-handle" aria-label="Playhead" onPointerDown={beginScrub} />
+          <button type="button" className="sequence-playhead-handle" aria-label="Playhead" tabIndex={-1} onPointerDown={beginScrub} />
         </div>
       </div>
 

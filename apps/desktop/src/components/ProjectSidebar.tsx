@@ -14,6 +14,8 @@ interface Props {
   activePath: string | null;
   activeSceneId: string;
   activeTaskId: string | null;
+  /** Scene whose chat or source is open, also when it has no AI chat yet. */
+  openSceneId?: string | null;
   rendererReady?: boolean;
   projectOpen?: boolean;
   recentPaths: string[];
@@ -94,7 +96,7 @@ export function ProjectSidebar(props: Props) {
       </button>
     </li>;
     const taskId = node.kind === "scene" ? node.taskId : node.id;
-    const active = !props.projectPlanActive && taskId !== null && props.activeTaskId === taskId;
+    const active = !props.projectPlanActive && (props.openSceneId ? node.id === props.openSceneId : taskId !== null && props.activeTaskId === taskId);
     const selected = node.kind === "scene" && props.activeSceneId === node.id;
     const statusId = `${descriptionId}-${node.id}`;
     return <li key={node.id} className={`sidebar-item${active ? " is-active" : selected ? " is-selected" : ""}`}>
@@ -121,7 +123,7 @@ export function ProjectSidebar(props: Props) {
     const chats = project.children.filter((node) => node.kind !== "plan");
     // filterSidebarTree returns the original node unless it kept only matching scenes; then hide the add rows.
     const whole = tree.includes(project);
-    const newChatActive = props.activeTaskId === null && !props.projectPlanActive;
+    const newChatActive = props.activeTaskId === null && !props.openSceneId && !props.projectPlanActive;
     return <li key={project.path}>
       <div className={`sidebar-item project-folder-row${project.active ? " is-open" : ""}`}>
         <button type="button" className="sidebar-row" aria-label={project.title} aria-expanded={expanded} title={project.path} onClick={() => toggleProject(project)}>

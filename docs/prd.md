@@ -4,7 +4,7 @@
 
 **Document status:** Living canonical MVP specification
 **Implementation tracking:** See [`implementation-ledger.md`](implementation-ledger.md) for verified status, remaining acceptance work and deferred scope.
-**Last reconciled with the repository:** 2026-12-26
+**Last reconciled with the repository:** 2026-12-28
 **Platform:** Desktop application
 **Desktop framework:** Tauri v2
 **Frontend:** React and TypeScript
@@ -309,45 +309,49 @@ Phase 6 remains the silent ordered concat. Soundtrack mux and sequence audition 
 ### 8.8 Sequence layout
 
 1. The user activates Play on the active project row, or attaches audio later from the sequence page if create-project was skipped.
-2. The sequence page replaces the chat and scene-Preview columns. The main sidebar stays. The stage uses the full remaining width.
+2. The sequence page replaces the chat and scene-Preview columns. The main sidebar collapses to its rail and can be expanded again; leaving the page restores it as it was. The stage has the project's aspect ratio and shares the width with a Styles panel on the right (Decision 0068).
 3. Existing 854 × 480, 15 FPS scene previews play in `sceneOrder` under the soundtrack. A missing preview is a gap, not a final-quality render.
 4. A transport bar sits directly under the stage: play/pause, step, elapsed and total time, a scrub control, volume and fullscreen. It drives the sequence playhead across every scene, not one clip.
 5. Under the transport, one time ruler governs the whole timeline. Scene blocks form a single video track; the soundtrack is a positioned audio clip below it. One playhead crosses both tracks. Visible hold tails show last-frame padding used to fill a slot.
 6. Dragging the audio clip sideways sets one project offset and the clip moves with the pointer. The offset never goes below zero, and the timeline scale does not change while the drag is in progress.
-7. Dragging a scene block sideways past its neighbours changes the picture order. The drop position follows block midpoints, and a press that does not travel stays a seek.
+7. Dragging a scene block sideways past its neighbours changes the picture order. The drop position follows block midpoints, and a press that does not travel stays a seek. Scene order, a scene's start and the soundtrack offset can also be changed with the left and right arrow keys.
 8. The user reveals a gutter between two scene blocks and selects Cut, Fade or Crossfade. Default is Cut. There is no side inspector for transition type.
 9. Opening the sequence prepares a retained-preview stitch immediately; the project-row Play action starts it when ready. Render preview encodes a 480p/15 stitch with transitions and audio so fades can be judged. Export remains the 720p or 1080p final path.
-10. Selecting a scene chat leaves the sequence page and restores that scene’s Preview, playhead and code.
+10. Selecting a scene chat leaves the sequence page and restores that scene’s Preview, playhead and code. Back to chat returns to the chat that was open, with its unsent prompt.
+11. Editing on this page is manual. It has no chat input and starts no AI task.
 
 ---
 
 ## 9. Product interface
 
-The desktop interface contains a project navigator, a project-scoped AI workspace, the code workspace, a toggleable scene Preview, the sequence layout for whole-project audition, and the project controls. The Academia edit shell does not render the historical bottom `TimelinePanel`; whole-project playback lives on the sequence page.
+The desktop interface contains a project navigator, a project-scoped AI workspace, the code workspace, a toggleable scene Preview, the sequence layout for whole-project audition, and the project controls. The edit shell does not render the historical bottom `TimelinePanel`; whole-project playback lives on the sequence page.
+
+The whole interface is Light or Dark at any time (FR-130, Decision 0068). Before a project is open, and in an empty chat, it shows a prompt-first home screen (FR-132).
 
 ### 9.1 Application header
 
-The header includes:
+There is no global header bar (Decision 0068). Its functions live next to what they act on:
 
-* Project title.
-* Save status.
-* Render status.
-* Project settings button.
-* Export button.
-* Application settings button.
+* Project title: the project tree and the sequence page heading.
+* Save and render status: scene rows, the chat and the Preview.
+* Settings, for the project and the application: the bottom of the sidebar.
+* Export: the sequence page and Settings.
+* Licence and update notices: their own row above the workspace, so they never cover a control.
 
 ### 9.2 Project and scene sidebar
 
 The main sidebar includes:
 
-* Collapsible project rows showing the active project and bounded recent local projects. Each project row reserves compact Play and Trash actions distinct from scene and draft trash.
+* Collapsible project rows showing the active project and bounded recent local projects. Each project row has a compact Play action and a "..." menu whose removal action is distinct from scene and draft deletion.
 * A closed-folder icon for a collapsed project and an open-folder icon for an expanded project.
 * Project switching that replaces, rather than merges, scene and AI history context.
-* For the expanded active project, one navigation row per project scene plus its latest task state, New scene chat, draft tasks and read-only legacy planning when available. Scene and draft chat rows are ordered by creation time from newest to oldest; long titles truncate with an ellipsis before row actions while their full accessible names remain available. Every saved scene or draft chat row displays a compact trash action; active task deletion remains visible but disabled until work finishes or is cancelled.
+* For the expanded active project, one navigation row per project scene plus its latest task state, New scene chat, draft tasks and read-only legacy planning when available. Scene and draft chat rows are ordered by creation time from newest to oldest; long titles truncate with an ellipsis before row actions while their full accessible names remain available. Scene rows show their engine and their status in words. Edit source and delete are in each row's "..." menu, which is always reachable by keyboard; deletion of an active task stays visible but disabled, with the reason, until work finishes or is cancelled.
 * Scene selection that opens the matching scene chat and restores that scene’s Preview and playhead. It leaves the sequence page when that page is open. The edit shell does not show a bottom whole-project timeline; Play on the project row opens the sequence layout instead.
-* One visible toolbar toggle and `Ctrl+B` to hide or restore the complete main sidebar.
+* A search field that filters recent projects and the open project's scenes and drafts (FR-131).
+* Settings and a Light/Dark switch at the bottom.
+* One visible toggle and `Ctrl+B` to collapse the sidebar to a 40px rail and restore it.
 
-Scene creation, rename, duplicate and ordered source editing remain in the Code workspace. Scene deletion is available both there and through a compact trash action beside each materialized scene in the main sidebar; both entry points use the same confirmed path that sends scene-owned files to the operating-system trash. Draft chat deletion uses a separate confirmed, ID-bounded task command that moves the complete immutable task directory into project trash. New scene chat is an action rather than saved history and has no delete control. Project-row Trash never uses the scene Recycle Bin or draft `.trash` paths: it confirms either removal from the Studio recents list or moving the project folder to the operating-system trash.
+Scene creation, rename, duplicate and ordered source editing remain in the Code workspace. Scene deletion is available both there and through the "..." menu of each materialized scene in the main sidebar; both entry points use the same confirmed path that sends scene-owned files to the operating-system trash. Draft chat deletion uses a separate confirmed, ID-bounded task command that moves the complete immutable task directory into project trash. New scene chat is an action rather than saved history and has no delete control. Removing a project never uses the scene Recycle Bin or draft `.trash` paths: it confirms either removal from the Studio recents list or moving the project folder to the operating-system trash.
 
 ### 9.3 AI chat workspace
 
@@ -355,6 +359,7 @@ The AI chat workspace includes:
 
 * Project-scoped scene histories reached from the expanded project tree in the main sidebar; each scene row resolves its newest independent task while preserving all immutable task records.
 * A New chat action that opens the existing Create/Modify composer without mutating prior tasks.
+* One input for every state: a "+" panel for attachments and planning options, a Models selector with reasoning effort, and visible chips for what is switched on.
 * When a project soundtrack is attached, the Create composer shows a coverage ring of fitted scene-slot time versus soundtrack duration. The ring is not an AI-job percentage.
 * User prompts, real stage-based planning or generation activity, both approval checkpoints, code-proposal review and render outcomes in one conversation.
 * Circular indeterminate progress for AI work, because the provider does not expose a trustworthy percentage, and percentage only for render events that supply one.
@@ -394,7 +399,7 @@ The preview panel includes:
 * Outdated-preview indicator.
 * A visible Show/Hide Preview control and `Ctrl+T` shortcut.
 
-Preview starts open for each application session. Hiding it pauses media and expands the active AI Chat or Code workspace without changing the selected scene, synchronized playhead, retained preview identity or selected final video. Completing a render does not override the user's hidden state. The sequence layout’s concatenated player is not this panel; it is a dedicated full-width page.
+Preview starts open for each application session. Hiding it pauses media and expands the active AI Chat or Code workspace without changing the selected scene, synchronized playhead, retained preview identity or selected final video. Completing a render does not override the user's hidden state. The sequence layout’s concatenated player is not this panel; it is a dedicated page.
 
 ### 9.6 Error and logs panel
 
@@ -406,19 +411,19 @@ The panel includes:
 * Full standard output.
 * Full standard error.
 * Copy error button.
-* Clear logs button.
+* Clear error button.
 
 ### 9.7 Sequence layout
 
 The sequence layout is a dedicated project page, not a panel inside AI Chat and not a restoration of `TimelinePanel` under the edit shell.
 
-The page is four stacked regions: header, stage, transport, timeline.
+The main area has four stacked regions: header, stage, transport, timeline. A Styles panel sits to their right.
 
 ```
 ┌───────────────────────────────────────────────────────┐
-│ header: title · Render preview · Final video · Export · ✕
+│ ← Back to chat      title               Export  ···   │  header
 ├───────────────────────────────────────────────────────┤
-│                      stage                            │  16:9, object-fit contain
+│                      stage                            │  project ratio, never cropped
 ├───────────────────────────────────────────────────────┤
 │ ▶ ⏮ ⏭   00:12.4 / 01:38.0  ────────●──────────  🔊 ⛶   │  transport
 ├───────────────────────────────────────────────────────┤
@@ -431,15 +436,17 @@ The page is four stacked regions: header, stage, transport, timeline.
 
 It includes:
 
-* A stage that uses the full width remaining beside the main sidebar and plays retained 854 × 480, 15 FPS scene previews in `sceneOrder`, with the project soundtrack overlaid at the stored offset when present.
+* A stage in the project's 16:9, 9:16 or 1:1 shape that plays retained 854 × 480, 15 FPS scene previews in `sceneOrder`, with the project soundtrack overlaid at the stored offset when present.
 * A transport bar under the stage, bound to the virtual sequence clock rather than to one `<video>` element: play/pause, step, `mm:ss.s` elapsed and total, a scrub control, volume and fullscreen. Native media controls are not used for the live sequence player because it swaps source per scene.
 * One time ruler and one `pxPerSecond` scale shared by every track, with click-to-seek on the ruler and a draggable playhead that spans all tracks.
 * A single video track of scene blocks and hold tails above a positioned audio clip. Scene order and slot boundaries are edited here; the video track is not a general trim surface.
 * Sideways drag of a scene block to change the picture order, with the drop position decided against block midpoints and previewed by an insertion indicator. A press that does not travel remains a seek, so one gesture serves both.
 * Sideways drag of the audio clip to set one project offset. The clip moves with the pointer, the offset is clamped at or above zero, and the timeline scale is frozen for the duration of the gesture. An empty audio track is the attach target when no soundtrack exists yet.
 * Gutters between scene blocks, revealed on hover or block selection. Activating a gutter lets the user choose Cut, Fade or Crossfade for that join. Transition controls do not live in a side column.
+* A Styles panel with the existing project presets, under the rules of Decision 0049. Applying a style never changes an existing scene.
+* Arrow keys for scene order, a scene's start and the soundtrack offset: a tenth of a second, or one second with Shift, for the two times.
 * Timeline zoom: a `pxPerSecond` control with modifier-wheel adjustment and a fit-to-width action.
-* Render preview, Final video and Export actions in the header. Render preview encodes a 480p/15 sequence with transitions and audio. Export uses the project 720p or 1080p preset, the same joins and the muxed soundtrack. Playback controls stay in the transport and are not mixed into the header.
+* Export in the header, with Render preview, Final video and Show in folder in its "..." menu. Render preview encodes a 480p/15 sequence with transitions and audio. Export uses the project 720p or 1080p preset, the same joins and the muxed soundtrack. Playback controls stay in the transport and are not mixed into the header.
 
 Selecting any scene chat or Code leaves this page.
 
@@ -1464,7 +1471,7 @@ TPL-01 to TPL-09 defined the project-local copy-on-creation template library. Th
 **FR-081** After submission, the active task immediately displays cancellable, stage-based activity appropriate to its workflow. Plan mode prepends an interview stage that asks about missing intent, phases, areas, and motion/lifecycle; the composer stays open while those questions wait. Initial planning then displays educational planning, visual production planning, Manim generation and preview rendering; a code-follow-up displays only Manim generation, code review and Preview. While AI planning is active, AI Chat may show a sanitized live reasoning summary derived only from application-owned lifecycle and validation stages; hidden model chain-of-thought is never captured, retained or presented. Waiting interview answers, waiting approvals, code review and terminal outcomes stop the activity indicator. Required approval gates remain inside AI Chat with compact summaries and expandable artifact/revision inspection; no artificial AI percentage is displayed.
 
 **Interview presentation (Decision 0059):** Long questions, historical answers and answer choices preserve paragraphs, newlines and complete text. Choice controls wrap safely in the available chat width without clipping or horizontal overflow, retain accessible names, visible selection, focus and disabled states, and submit the same answer text. This presentation increment does not change the number or content of interview questions or remove any approval.
-**FR-082** Preview is open by default and can be hidden or restored through one accessible control or `Ctrl+T`. Hiding Preview pauses media and expands the active workspace while preserving selected scene, playhead, retained-preview identity and final-video selection; later render completion does not reopen it automatically.
+**FR-082** Preview is open by default and can be hidden or restored through one accessible control or `Ctrl+T`. Hiding Preview pauses media and expands the active workspace while preserving selected scene, playhead, retained-preview identity and final-video selection; later render completion does not reopen it automatically. *Amended by Decision 0068: the Preview column is restyled and is not shown while the open chat has no scene.*
 **FR-083** Each project may own one active immutable style-charter revision containing typography roles, LaTeX math rendering, named semantic colors, safe margins, reusable layout, camera, pacing, caption and accessibility rules.
 
 **Engine-neutral project style (H1, Decision 0063):** FR-083's single immutable project charter supplies versioned semantic colors, typography roles, safe margins and named layout templates for each engine. Bounds use normalized 0..1 coordinates with x increasing rightward and y upward. The application deterministically derives data-only Manim and HTML bindings whose manifest pins the exact charter reference, engine kind, generator/format/mapping versions, emitted-byte hash and referenced font/background content hashes. Generated scenes reference approved named tokens. Existing approved revisions remain readable through an in-memory compatibility mapping; unknown versions and unresolved required roles are explicit errors and never cause a silent active-style substitution or stored migration. No chapter or scene style override editor is introduced.
@@ -1495,13 +1502,13 @@ FR-089 defined the bundled global Manim reference catalog. It is retired: see [D
 
 FR-091 bounded what a reference template could influence. It is retired: see [Decision 0039](decisions/0039-retire-the-template-systems.md).
 
-**FR-092** AI Chat exposes a toggleable planning-options panel containing only video category, output language and timer context, plus a Plan mode control. Plan mode defaults on for Create and planning-required Modify, asks clarifying questions before artifact generation, and is ignored for code-only follow-ups. New scene chat implies Create; composing from a materialized scene history implies Modify for that exact scene and preserves its recorded duration, so action and target-scene selectors are not shown. When the scene has completed approved AI planning, the composer labels the submission as a code-only follow-up, preserves the scene category, output language and duration and does not accept a new source attachment because that requires planning. Scene histories remain navigated from the main project tree. *Amended by Decision 0039: the Templates action, the immutable-source preview modal, the Copy reference control and the `@reference:<templateId>` resolution are retired. Text of that shape is now submitted verbatim as part of the educational prompt; it is neither resolved nor stripped, and no reference-shaped input is rejected.*
+**FR-092** AI Chat exposes a toggleable planning-options panel containing only video category, output language and timer context, plus a Plan mode control. Plan mode defaults on for Create and planning-required Modify, asks clarifying questions before artifact generation, and is ignored for code-only follow-ups. New scene chat implies Create; composing from a materialized scene history implies Modify for that exact scene and preserves its recorded duration, so action and target-scene selectors are not shown. When the scene has completed approved AI planning, the composer labels the submission as a code-only follow-up, preserves the scene category, output language and duration and does not accept a new source attachment because that requires planning. Scene histories remain navigated from the main project tree. *Amended by Decision 0039: the Templates action, the immutable-source preview modal, the Copy reference control and the `@reference:<templateId>` resolution are retired. Text of that shape is now submitted verbatim as part of the educational prompt; it is neither resolved nor stripped, and no reference-shaped input is rejected.* *Amended by Decision 0068: these options are in the "+" panel of the input. They are hidden where the request ignores them.*
 
-**FR-093** Before a new task starts, AI Chat exposes application-owned Model and Reasoning effort selectors. Model IDs are limited to `gpt-6.1-sol`, `gpt-5.6-sol` and `gpt-5.6-terra`; effort is limited to `low`, `medium` or `high`, defaulting to `gpt-6.1-sol` and `medium`. Rust freezes both values in the task, every continuation/repair inherits them, and execution/proposal provenance records them. Natural-language prompt text cannot override these controls. *Amended by FR-126 and Decision 0029: `claude-sonnet` and `claude-opus` are also allowed and run through Claude Code CLI; the default comes from the saved agent engine setting.*
+**FR-093** Before a new task starts, AI Chat exposes application-owned Model and Reasoning effort selectors. Model IDs are limited to `gpt-6.1-sol`, `gpt-5.6-sol` and `gpt-5.6-terra`; effort is limited to `low`, `medium` or `high`, defaulting to `gpt-6.1-sol` and `medium`. Rust freezes both values in the task, every continuation/repair inherits them, and execution/proposal provenance records them. Natural-language prompt text cannot override these controls. *Amended by FR-126 and Decision 0029: `claude-sonnet` and `claude-opus` are also allowed and run through Claude Code CLI; the default comes from the saved agent engine setting.* *Amended by Decision 0068: Model and Reasoning effort are in one Models selector beside Send.*
 
-**FR-094** The persistent left navigation provides collapsible folder rows for the active and recent local projects. A collapsed row uses a closed-folder icon; an expanded row uses an open-folder icon and, for the active project, reveals its scene histories ordered by chat creation time from newest to oldest. Long chat titles truncate with an ellipsis before row actions while preserving the full accessible name. Every saved materialized-scene or draft-task chat row provides a compact, accessible trash action without first selecting the row. Scene deletion uses the same confirmed operating-system-trash path as Code; draft-task deletion uses a confirmed, ID-bounded command that moves the complete task directory to project trash and refreshes the latest-task pointer. A task actively planning, generating or rendering keeps a visible disabled trash action until it finishes or is cancelled. New scene chat is not saved history and has no trash action. Each project folder row also reserves compact Play and Trash actions that are not scene deletion: Play opens the sequence layout; Trash confirms removal from Studio recents or moving the project folder to the operating-system trash. Switching projects replaces all visible histories and never merges task state across project folders. The complete sidebar is toggleable by one accessible toolbar control or `Ctrl+B`.
+**FR-094** The persistent left navigation provides collapsible folder rows for the active and recent local projects. A collapsed row uses a closed-folder icon; an expanded row uses an open-folder icon and, for the active project, reveals its scene histories ordered by chat creation time from newest to oldest. Long chat titles truncate with an ellipsis before row actions while preserving the full accessible name. Every saved materialized-scene or draft-task chat row provides a compact, accessible trash action without first selecting the row. Scene deletion uses the same confirmed operating-system-trash path as Code; draft-task deletion uses a confirmed, ID-bounded command that moves the complete task directory to project trash and refreshes the latest-task pointer. A task actively planning, generating or rendering keeps a visible disabled trash action until it finishes or is cancelled. New scene chat is not saved history and has no trash action. Each project folder row also reserves compact Play and Trash actions that are not scene deletion: Play opens the sequence layout; Trash confirms removal from Studio recents or moving the project folder to the operating-system trash. Switching projects replaces all visible histories and never merges task state across project folders. The complete sidebar is toggleable by one accessible toolbar control or `Ctrl+B`. *Amended by Decision 0068: edit, delete and remove are in a "..." menu on each row, always reachable by keyboard. Collapsing the sidebar leaves a 40px rail.*
 
-**FR-095** Selecting a scene history runs the same bounded scene-selection path used by Code: it selects the scene and newest associated task, restores the scene Preview when available and moves the shared playhead to that scene. If the sequence layout is open, that selection leaves it. The Academia edit shell does not render `TimelinePanel`; the whole-project concatenated player is the sequence page specified by FR-112 through FR-115. Decision 0014 remains in force for the chat shell.
+**FR-095** Selecting a scene history runs the same bounded scene-selection path used by Code: it selects the scene and newest associated task, restores the scene Preview when available and moves the shared playhead to that scene. If the sequence layout is open, that selection leaves it. The Academia edit shell does not render `TimelinePanel`; the whole-project concatenated player is the sequence page specified by FR-112 through FR-115. Decision 0014 remains in force for the chat shell. *Amended by Decision 0068: the Academia look is replaced; `TimelinePanel` stays hidden.*
 
 **FR-096** New project style revisions define structured display/headline/body/caption/annotation/math typography roles, semantic shape strokes and fills, reusable composition density/layer/cleanup rules, and an application-owned motion grammar. Motion recipes describe educational relationships such as continuous tracing, parameter morphing, projection mapping, progressive accumulation, field reconfiguration, object transfer and cause-effect transformation; decorative motion never substitutes for an approved learning act.
 
@@ -1533,7 +1540,7 @@ GRT-01 to GRT-06 defined the bundled global reference catalog. They are retired:
 
 **FR-112** Compact Play on the active project row opens the sequence layout, prepares its retained-preview stitch if needed, and starts playback when the video is ready. The control does not expand or collapse the folder and does not start a final-quality render.
 
-**FR-113** The sequence concatenated player uses the full width remaining beside the main sidebar. It plays retained 854 × 480, 15 FPS scene previews in `sceneOrder` with the soundtrack overlaid at the stored offset. A scene without a current preview is a gap with an explicit render-this-scene action, never a 720p or 1080p job.
+**FR-113** The sequence concatenated player uses the full width remaining beside the main sidebar. It plays retained 854 × 480, 15 FPS scene previews in `sceneOrder` with the soundtrack overlaid at the stored offset. A scene without a current preview is a gap with an explicit render-this-scene action, never a 720p or 1080p job. *Amended by Decision 0068: the player shares the width with the Styles panel and keeps the project's aspect ratio.*
 
 **FR-114** Under the transport bar, a locked video track of scene blocks and hold tails sits above the soundtrack clip, with one playhead crossing both. Revealing a gutter between two blocks selects that join and lets the user choose Cut, Fade or Crossfade. Default is Cut. Transition type is not chosen from a side inspector. Decision 0026 amends the original track order, which placed the waveform above the scene blocks.
 
@@ -1551,7 +1558,7 @@ Changing a gutter transition saves it and prepares the stitch automatically. The
 
 **FR-119** The Sequence timeline owns exactly one `pxPerSecond` scale. The ruler, scene blocks, hold tails, the soundtrack clip and the playhead all position against that single scale. No track derives its own implicit scale from its own width.
 
-**FR-120** The Sequence page provides a transport bar between the stage and the timeline with play/pause, single-step, `mm:ss.s` elapsed and total, a scrub control, volume and fullscreen. The transport is bound to the sequence playhead across all scenes. Neither the sequence preview nor the final video exposes native media controls in the Sequence stage; both use the shared transport. Playback controls do not live in the page header.
+**FR-120** The Sequence page provides a transport bar between the stage and the timeline with play/pause, single-step, `mm:ss.s` elapsed and total, a scrub control, volume and fullscreen. The transport is bound to the sequence playhead across all scenes. Neither the sequence preview nor the final video exposes native media controls in the Sequence stage; both use the shared transport. Playback controls do not live in the page header. *Amended by Decision 0068: timeline zoom sits at the right end of the transport bar.*
 
 **FR-121** The Sequence ruler accepts click-to-seek and the playhead is draggable. The playhead spans the video and audio tracks so a scene boundary and a point in the voice-over can be compared directly.
 
@@ -1561,7 +1568,7 @@ Changing a gutter transition saves it and prepares the stitch automatically. The
 
 **FR-124** Sequence transition gutters are revealed on block hover or selection rather than permanently overlapping a scene block. Gutters remain the only transition control per SEQ-06.
 
-**FR-125** A scene block is dragged along the video track to change the picture order. The drop position is decided against block midpoints and shown by an insertion indicator before release. A press that travels less than the reorder threshold remains the FR-113 seek click. The frontend submits the complete new scene id order to the existing `reorder_scenes` command, which rejects anything that is not an exact permutation. Where any scene carries an explicit slot start, a reorder re-pins every scene sequentially so pinned absolute times cannot contradict the dropped order.
+**FR-125** A scene block is dragged along the video track to change the picture order. The drop position is decided against block midpoints and shown by an insertion indicator before release. A press that travels less than the reorder threshold remains the FR-113 seek click. The frontend submits the complete new scene id order to the existing `reorder_scenes` command, which rejects anything that is not an exact permutation. Where any scene carries an explicit slot start, a reorder re-pins every scene sequentially so pinned absolute times cannot contradict the dropped order. *Amended by Decision 0068: the left and right arrow keys move the focused scene one place, through the same command.*
 
 **FR-126** Settings > Agent engine selects the default engine for new scene chats: Codex CLI (`gpt-6.1-sol`, `gpt-5.6-sol`, `gpt-5.6-terra`) or Claude Code CLI (`claude-sonnet`, `claude-opus`), plus a default effort. The choice is a global application setting owned by Rust, validated so the model belongs to the engine, and defaults to Codex / `gpt-6.1-sol` / `medium`. The model ID selects the engine at run time; existing tasks keep their frozen model. Claude Code runs headless with no tools, safe mode, no MCP, a schema-bound structured response and the same credential-free child environment as Codex. Settings checks each CLI's version, required flags and login, and never starts login or accepts credentials (Decision 0029).
 
@@ -1570,6 +1577,12 @@ Changing a gutter transition saves it and prepares the stitch automatically. The
 **FR-128** The static surface the gate checks against is ManimGX's own shipped type declarations at the verified engine version, checked by `ty` at its exact pin. It is never hard-coded and never generated by probing the runtime. For ManimGX the stage must identify an unsupported constructor keyword, an unknown mobject attribute or method, and a misspelled class name, each with its source location and symbol where statically recoverable, retaining the supported signature or accepted spelling where the declarations provide it. A renderer that exits zero does not erase a static diagnostic about silently ignored API usage: ManimGX accepts and ignores constructor keywords it does not support, so `m.Circle(colour=m.BLUE)` renders successfully with the wrong appearance and a clean layout report, and the finding stands as a warning that permits the render. A call whose bindings or keyword expansion static analysis cannot prove against those declarations is recorded as unchecked or partially checked; no signature or spelling is invented for it. The retired ManimCE keyword surface — generated by walking each class's method resolution order, unioning the named parameters of every `__init__`, and admitting a class only once a bogus-keyword probe proved that it rejects unknown keywords — is not ported, because ManimGX rejects nothing and the probe would therefore admit no classes. Findings generated against that surface remain readable as historical ManimCE evidence with their original content hash and Manim version (Decision 0034, Decision 0037).
 
 **FR-129** A project owns at most one active educational plan (Decision 0047, implementing Decision 0035). A *project plan* task runs the interview and the educational checkpoint once for the whole video, with a total runtime of 30 seconds to 30 minutes; approving it promotes `intent-brief`, `source-pack`, `knowledge-map`, `curriculum` and `math-dossier` to immutable project-scoped revisions and records them as `activeEducationPackage`. While one is active, every new scene task inherits it (`educationMode: "reuse"`): its educational gate starts approved, it never re-runs charters 01-04, it rejects a new LaTeX attachment, and it starts at its own production review or production-scoped interview. Each reuse `scene-spec` records `curriculumActs`, a nonempty list of approved curriculum `actNumber` values it teaches, and production approval freezes the project revisions with the scene revisions. A project with no active plan keeps the per-scene educational checkpoint. The plan stays editable from chat after approval; a revision becomes active only when approved and affects only scenes created afterwards. Legacy project-level planning is no longer shown in the application.
+
+**FR-130** The application offers Dark (default), Light and System. The choice applies to every region, dialog, menu, message and code view at once, and is applied before the first paint. It is stored on this computer only, never in a project. A switch in the sidebar and its rail changes between Light and Dark; System is in Settings. Changing it keeps unsent prompts, unsaved code and playback. See Decision 0068.
+
+**FR-131** Sidebar search filters recent projects by name and path, and the open project's scenes and drafts by title, using data already loaded. Clearing it restores the rows that were expanded. See Decision 0068.
+
+**FR-132** The home screen accepts a prompt before a project is open. Sending then asks the user to create or open a project and moves the prompt and its options into a new scene chat; it never creates a project or sends the prompt on its own. Each chat keeps its own unsent prompt until the application closes. See Decision 0068.
 
 **Ordered scene suggestions (Decision 0059; B3):** Newly generated whole-project curricula include an ordered `suggestedScenes` collection within the existing curriculum artifact. Every entry has a stable ID, title, objective, allocated duration, curriculum-act lineage and validated source-section locators where applicable. Scene count is derived from the collection; scene durations are integers from 5 through 60 seconds and sum to the agreed project runtime. Ordinary manually composed scene duration choices remain unchanged. Historical curricula remain readable. The project conversation shows suggestions before approval and enables individual Build scene actions only for the current approved package. The host resolves curriculum identity/revision/hash and suggestion ID, opens or creates the linked dedicated scene task without duplicate builds, and starts the normal production workflow using the frozen project education/style. Stale-plan actions are rejected. Existing scenes and manual timeline arrangements are not rewritten by plan revisions; pedagogical suggestion order remains visible. Production/code approvals and isolated rendering are preserved.
 
@@ -1648,6 +1661,10 @@ Planning manifests record stage input hashes, producer metadata, schema versions
 ### NFR-11: Provider portability
 
 Artifacts, approvals and project files must not depend on one AI provider’s wire format, SDK or authentication mechanism.
+
+### NFR-12: Accessible interface
+
+In Light and Dark, text has a contrast of at least 4.5:1 and focus indicators at least 3:1. Every action can be reached and used by keyboard, with visible focus and an accessible name. Closing a dialog or menu returns focus to the control that opened it. Status is given in words, not by colour alone. Animation stops when the operating system asks for reduced motion. No control is clipped at the smallest window, 980 × 660.
 
 ---
 
@@ -2171,7 +2188,7 @@ Generative Manim, Math-To-Manim and `SOL_5_6_SILO.md` influence methodology, pro
 * AI educational planning precedes final export, while AI code generation and repair follow the reliable manual export milestone.
 * Direct upstream code reuse is deferred and must retain its license obligations if introduced later.
 * Phase 6 silent ordered concat remains the implemented export baseline. Phase 8 adds at most one project soundtrack as the clock, one offset and three duration-neutral picture transitions. See [Decision 0024](decisions/0024-project-soundtrack-and-sequence-layout.md).
-* The sequence layout is the whole-project concatenated player: full width beside the sidebar, transitions chosen on timeline gutters, 480p audition versus 720p/1080p export. Decision 0014 still hides `TimelinePanel` in the Academia edit shell.
+* The sequence layout is the whole-project concatenated player: beside the sidebar rail and a Styles panel, transitions chosen on timeline gutters, 480p audition versus 720p/1080p export. `TimelinePanel` stays hidden in the edit shell.
 * Project-row Trash removes the project from recents or sends the folder to the operating-system trash; it does not reuse draft `.trash/tasks` paths. Confirmed scene deletion also uses the operating-system trash (Decision 0025).
 
 ---

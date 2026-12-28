@@ -367,6 +367,37 @@ describe("SequenceWorkspace", () => {
     expect(onReorderScenes).toHaveBeenCalledWith(["scene_2", "scene_3", "scene_1"]);
   });
 
+  it("reorders a scene with the arrow keys and stops at either end", () => {
+    const onReorderScenes = vi.fn();
+    render(<SequenceWorkspace {...idle} onReorderScenes={onReorderScenes} scenes={[scene("a", "Intro", 0), scene("b", "Middle", 1), scene("c", "Outro", 2)]} soundtrack={null}/>);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Scene Intro" }), { key: "ArrowLeft" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Scene Outro" }), { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Scene Middle" }), { key: "ArrowRight", ctrlKey: true });
+    expect(onReorderScenes).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Scene Middle" }), { key: "ArrowRight" });
+    expect(onReorderScenes.mock.calls).toEqual([[["a", "c", "b"]]]);
+    expect(screen.getByText("Middle: position 3 of 3")).toBeInTheDocument();
+  });
+
+  it("moves a scene start and the soundtrack with the arrow keys, in small or one-second steps", () => {
+    const onSlotStartChange = vi.fn(); const onOffsetChange = vi.fn();
+    const props = { ...idle, onSlotStartChange, onOffsetChange, scenes: [scene("a", "Intro", 0), scene("b", "Outro", 1)] };
+    const { rerender } = render(<SequenceWorkspace {...props} soundtrack={soundtrack}/>);
+    const marker = screen.getByRole("button", { name: "Move Outro slot" });
+    fireEvent.keyDown(marker, { key: "ArrowRight" });
+    fireEvent.keyDown(marker, { key: "ArrowRight", shiftKey: true });
+    expect(onSlotStartChange.mock.calls).toEqual([["b", 8.1], ["b", 9]]);
+    const clip = screen.getByRole("slider", { name: "Soundtrack start" });
+    fireEvent.keyDown(clip, { key: "ArrowLeft" });
+    expect(onOffsetChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(clip, { key: "ArrowRight" });
+    rerender(<SequenceWorkspace {...props} soundtrack={{ ...soundtrack, offsetSeconds: 2.5 }}/>);
+    expect(clip).toHaveAttribute("aria-valuetext", "2.5 seconds");
+    fireEvent.keyDown(clip, { key: "ArrowLeft", shiftKey: true });
+    fireEvent.keyDown(clip, { key: "Home" });
+    expect(onOffsetChange.mock.calls).toEqual([[0.1], [1.5], [0]]);
+  });
+
   it("treats a press without movement as a seek, not a reorder", () => {
     const onReorderScenes = vi.fn();
     render(<SequenceWorkspace {...idle} onReorderScenes={onReorderScenes} scenes={[scene("scene_1", "Intro", 0), scene("scene_2", "Proof", 1)]} soundtrack={null}/>);

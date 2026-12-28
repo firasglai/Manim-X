@@ -94,7 +94,7 @@ function ModelOption({ model }: { model: AiModel }) {
       </span>
       <span className="flex shrink-0 items-center gap-1.5">
         {info.unverified && <Badge variant="warn" title="This model id has not been confirmed against an installed CLI. Run Test model before relying on it.">unverified</Badge>}
-        <code className="font-mono text-[10px] text-subtle">{model}</code>
+        <code className="bg-transparent font-mono text-[10px] text-subtle">{model}</code>
       </span>
     </span>
   );

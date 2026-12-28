@@ -69,6 +69,14 @@ function setup(overrides: Partial<React.ComponentProps<typeof ProjectSidebar>> =
 const searchBox = () => screen.getByRole("textbox", { name: "Search projects and scenes" });
 
 describe("ProjectSidebar", () => {
+  it("marks New scene chat only when no scene is open, even for a scene without an AI chat", () => {
+    const { props, rerender } = setup({ openSceneId: null });
+    expect(screen.getByRole("button", { name: "New scene chat" })).toHaveAttribute("aria-current", "true");
+    rerender(<ProjectSidebar {...props} openSceneId="s2"/>);
+    expect(screen.getByRole("button", { name: "New scene chat" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("button", { name: "Open Speed" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("button", { name: "Open Gravity" })).not.toHaveAttribute("aria-current");
+  });
   it("describes each scene with its status and engine", () => {
     setup();
     expect(screen.getByRole("button", { name: "Open Speed" })).toHaveAccessibleDescription("Failed HTML");

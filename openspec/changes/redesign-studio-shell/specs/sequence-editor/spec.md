@@ -62,6 +62,18 @@ The right panel SHALL show the existing style presets under the title "Styles" a
 - **WHEN** the host rejects the choice
 - **THEN** the error is shown in the panel and the previous style stays selected
 
+### Requirement: Timeline moves work from the keyboard
+
+Every timeline change that can be made by dragging SHALL also be possible with the keyboard: scene order, scene start and soundtrack start. The new value SHALL be announced to assistive technology and focus SHALL stay on the moved item.
+
+#### Scenario: Reordering a scene
+- **WHEN** a scene block has focus and the user presses the left or right arrow key
+- **THEN** the scene moves one place, the order is saved, and the scene keeps focus
+
+#### Scenario: Moving a scene start or the soundtrack
+- **WHEN** a scene's start handle or the soundtrack has focus and the user presses an arrow key
+- **THEN** it moves by 0.1 seconds, or by 1 second with Shift, and the new time is announced
+
 ### Requirement: Editing is manual
 
 The editor SHALL NOT contain a chat input or any control that starts an AI task. AI work on scenes SHALL stay in the chat screen.
