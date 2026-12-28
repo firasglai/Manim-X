@@ -1,0 +1,87 @@
+/* Screens that replace the shell (runtime setup, licence) and the banners above it. Colours come from tokens.css. */
+.runtime-gate, .licence-gate { height: 100%; display: flex; padding: 32px; overflow-y: auto; background: var(--evs-bg); }
+/* Auto margins centre the card and still let a tall one scroll from its top. */
+.runtime-gate-card, .licence-card { width: min(580px, 100%); height: max-content; min-width: 0; display: flex; flex-direction: column; gap: 18px; margin: auto; padding: 28px; border: 1px solid var(--evs-line); border-radius: 16px; background: var(--evs-surface); font-size: 13px; line-height: 1.55; }
+.licence-card { width: min(520px, 100%); }
+.runtime-gate h1, .licence-card h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.02em; line-height: 1.2; }
+.runtime-gate p, .licence-card p { margin: 0; overflow-wrap: anywhere; }
+.runtime-gate-card header { display: grid; gap: 6px; }
+.runtime-gate-card header p, .licence-help, .runtime-gate-note, .runtime-gate-reason, .runtime-gate-checked, .runtime-gate-manual, .runtime-gate-optional > summary, .licence-manual { color: var(--evs-muted); }
+.runtime-gate-note, .runtime-gate-manual, .runtime-gate-optional > summary, .licence-manual { font-size: 12px; }
+.runtime-gate summary, .licence-manual summary { width: max-content; max-width: 100%; border-radius: 4px; cursor: pointer; }
+.runtime-gate summary:hover, .licence-manual summary:hover { color: var(--evs-fg); }
+
+.runtime-gate button, .licence-card button, .html-runtime button { min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 6px 14px; border: 1px solid var(--evs-line-strong); border-radius: 8px; color: var(--evs-fg); background: transparent; font-size: 13px; cursor: pointer; }
+.runtime-gate button:not(:disabled):hover, .licence-card button:not(:disabled):hover, .html-runtime button:not(:disabled):hover { background: color-mix(in srgb, var(--evs-fg) 7%, transparent); }
+.runtime-gate button.primary, .licence-card button.licence-primary { border-color: var(--evs-accent); color: var(--evs-accent-fg); background: var(--evs-accent); font-weight: 500; }
+.runtime-gate button.primary:not(:disabled):hover, .licence-card button.licence-primary:not(:disabled):hover { background: color-mix(in srgb, var(--evs-accent) 88%, black); }
+.runtime-gate button:disabled, .licence-card button:disabled, .html-runtime button:disabled { opacity: .5; cursor: default; }
+.runtime-gate-actions, .licence-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Setup steps stay visible during the install, so the list reads as state. */
+.runtime-steps { display: grid; margin: 0; padding: 0; border: 1px solid var(--evs-line); border-radius: 10px; list-style: none; }
+.runtime-step { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 11px 14px; }
+.runtime-step + .runtime-step { border-top: 1px solid var(--evs-line); }
+.runtime-step-mark { height: 20px; display: grid; place-items: center; color: var(--evs-muted); }
+.runtime-step-body { min-width: 0; display: grid; gap: 1px; }
+.runtime-step-body strong { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-weight: 600; }
+.runtime-step-detail { color: var(--evs-muted); font-size: 12px; line-height: 1.45; }
+.runtime-step-state { color: var(--evs-muted); font-size: 12px; font-weight: 400; }
+.runtime-step-summary { max-width: 170px; color: var(--evs-muted); font-size: 12px; text-align: right; }
+.runtime-step-satisfied .runtime-step-mark { color: var(--evs-ok); }
+.runtime-step-missing .runtime-step-mark, .runtime-step-missing .runtime-step-state { color: var(--evs-danger); }
+.runtime-step-unsupported .runtime-step-mark, .runtime-step-unsupported .runtime-step-state { color: var(--evs-warn); }
+.runtime-step-installing .runtime-step-mark, .runtime-step-installing .runtime-step-state { color: var(--evs-accent-text); }
+.runtime-gate-optional .runtime-step-state { margin-left: 8px; }
+.runtime-gate-optional .runtime-steps { margin: 10px 0; }
+.runtime-gate-manual p { margin-top: 8px; }
+.runtime-gate code { color: var(--evs-fg); font-family: var(--font-mono); font-size: 11px; }
+.runtime-gate-checked { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+
+.runtime-gate-progress { display: grid; gap: 8px; }
+.runtime-gate-progress strong, .runtime-gate-outcome strong { font-weight: 600; }
+.runtime-gate progress { width: 100%; height: 6px; accent-color: var(--evs-accent); }
+.runtime-gate-log { min-height: 16px; color: var(--evs-muted); font-family: var(--font-mono); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+.runtime-gate-outcome { display: grid; gap: 2px; }
+.runtime-gate-outcome span { color: var(--evs-muted); }
+.runtime-gate-outcome-failed strong { color: var(--evs-danger); }
+
+/* A working fallback engine is a warning, not an error. */
+.runtime-gate-fallback, .runtime-gate-error { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; border: 1px solid; border-radius: 10px; overflow-wrap: anywhere; }
+.runtime-gate-fallback { border-color: color-mix(in srgb, var(--evs-warn) 40%, transparent); background: color-mix(in srgb, var(--evs-warn) 8%, transparent); }
+.runtime-gate-error { border-color: color-mix(in srgb, var(--evs-danger) 40%, transparent); color: var(--evs-danger); background: color-mix(in srgb, var(--evs-danger) 8%, transparent); }
+.runtime-gate-fallback > svg, .runtime-gate-error > svg { flex: none; margin-top: 3px; }
+.runtime-gate-fallback > svg { color: var(--evs-warn); }
+.runtime-gate-reason { display: block; margin-top: 4px; }
+.runtime-gate-fallback-action { margin-top: 10px; }
+
+/* Shown in the setup screen and in Settings > Video. */
+.html-runtime { display: grid; justify-items: start; gap: 6px; font-size: 12px; line-height: 1.5; }
+.html-runtime p { margin: 0; color: var(--evs-muted); overflow-wrap: anywhere; }
+.html-runtime strong { color: var(--evs-fg); font-weight: 500; }
+.html-runtime p[role="alert"] { color: var(--evs-danger); }
+.html-runtime button { min-height: 28px; margin-top: 2px; padding: 4px 10px; font-size: 12px; }
+
+.licence-icon { color: var(--evs-warn); }
+.licence-icon svg { display: block; }
+.licence-facts { display: grid; gap: 6px; margin: 0; padding: 12px 14px; border: 1px solid var(--evs-line); border-radius: 10px; }
+.licence-facts > div { display: flex; justify-content: space-between; gap: 16px; }
+.licence-facts dt { color: var(--evs-muted); }
+.licence-facts dd { min-width: 0; margin: 0; font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+.licence-manual summary { display: flex; align-items: center; gap: 7px; }
+.licence-manual p { margin: 10px 0 8px; }
+.licence-manual textarea { width: 100%; display: block; margin-bottom: 10px; padding: 9px 11px; border: 1px solid var(--evs-input-line); border-radius: 8px; color: var(--evs-fg); background: var(--evs-surface-2); font-family: var(--font-mono); font-size: 12px; line-height: 1.5; resize: vertical; }
+.licence-manual textarea::placeholder { color: var(--evs-muted); opacity: 1; }
+.licence-error { color: var(--evs-danger); }
+
+/* Banners take their own row above the shell, so they never cover a control. */
+.app-banners { grid-column: 1 / -1; min-width: 0; }
+.licence-banner, .update-banner { min-height: 38px; display: flex; align-items: center; gap: 10px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--evs-line); background: var(--evs-surface); font-size: 13px; }
+.licence-banner { color: var(--evs-warn); }
+.licence-banner-urgent { color: var(--evs-danger); }
+.licence-banner svg, .update-banner > svg { flex: none; }
+.update-banner > svg { color: var(--evs-accent-text); }
+.update-banner-text { min-width: 0; overflow-wrap: anywhere; }
+.update-banner button { flex: none; height: 28px; display: grid; place-items: center; padding: 0 12px; border: 1px solid var(--evs-line-strong); border-radius: 7px; color: var(--evs-fg); background: transparent; font-size: 12px; cursor: pointer; }
+.update-banner button:hover { background: color-mix(in srgb, var(--evs-fg) 7%, transparent); }
+.update-banner .update-banner-dismiss { width: 28px; margin-left: auto; padding: 0; border-color: transparent; color: var(--evs-muted); }

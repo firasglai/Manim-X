@@ -45,6 +45,7 @@ Create a dated Markdown file here when implementation intentionally diverges fro
 - [0043: The renderer agent's stderr is drained, not discarded](0043-the-agent-s-stderr-is-drained-not-discarded.md)
 - [0044: A2 as shipped: engine-dispatched rendering, a `ty` static gate and a v2 findings contract](0044-a2-render-backend-and-static-gate-as-shipped.md)
 - [0045: Engine API evidence is application-prepared technical provenance, not an educational source](0045-engine-api-evidence-is-application-prepared-technical-provenance.md) — A3; PRD absorption deferred to archive; J1 charter rewrite stays an open release gate
+- [0068: Studio shell look and app-wide theme model](0068-studio-shell-look-and-theme-model.md) — accepted; OpenSpec change `redesign-studio-shell` is in progress.
 
 ## Open — awaiting a decision
 

@@ -1,11 +1,13 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 
 export interface AskRequest {
   title: string;
-  message: string;
+  message: ReactNode;
   confirmLabel: string;
   cancelLabel?: string;
   danger?: boolean;
+  /** A second way to say yes. Choosing it settles with `value`. */
+  alternative?: { label: string; value: string };
   /** Present when the dialog asks for a line of text. */
   label?: string;
   initialValue?: string;
@@ -26,5 +28,5 @@ export function useAsk() {
   }, [request]);
   const confirm = useCallback(async (next: AskRequest) => await ask(next) !== null, [ask]);
   const promptText = useCallback(async (next: AskRequest & { label: string }) => (await ask(next))?.trim() || null, [ask]);
-  return { request, confirm, promptText, settle };
+  return { request, ask, confirm, promptText, settle };
 }

@@ -1,0 +1,58 @@
+/* Dialogs, error details, job progress and messages. Colours come from tokens.css. */
+.confirm-modal { width: min(460px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow-y: auto; border: 1px solid var(--evs-line-strong); border-radius: 14px; background: var(--evs-surface); box-shadow: 0 24px 70px color-mix(in srgb, black 40%, transparent); }
+.confirm-modal > header { padding: 18px 20px 0; }
+.confirm-modal > header strong { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.confirm-modal p { margin: 0; padding: 8px 20px 4px; color: var(--evs-muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.confirm-modal p b { color: var(--evs-fg); font-weight: 600; }
+.confirm-modal p[role="alert"] { color: var(--evs-danger); }
+.confirm-modal-field { padding: 10px 20px 0; }
+.confirm-modal-field label { display: grid; gap: 6px; color: var(--evs-muted); font-size: 12px; }
+.confirm-modal-field input, .confirm-modal-field select { width: 100%; height: 36px; padding: 0 11px; border: 1px solid var(--evs-input-line); border-radius: 8px; color: var(--evs-fg); background: var(--evs-surface-2); font-size: 13px; }
+.confirm-modal-field select { padding: 0 7px; }
+.confirm-modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 18px 20px; }
+.confirm-modal-actions button { min-height: 34px; padding: 0 14px; border: 1px solid var(--evs-line-strong); border-radius: 8px; color: var(--evs-fg); background: transparent; font-size: 13px; cursor: pointer; }
+.confirm-modal-actions button:not(:disabled):hover { background: color-mix(in srgb, var(--evs-fg) 7%, transparent); }
+.confirm-modal-actions button[type="submit"] { border-color: var(--evs-accent); color: var(--evs-accent-fg); background: var(--evs-accent); }
+.confirm-modal-actions button[type="submit"]:not(:disabled):hover { background: color-mix(in srgb, var(--evs-accent) 88%, black); }
+.confirm-modal-actions button.danger-button { border-color: var(--evs-danger); color: var(--evs-danger); background: transparent; }
+.confirm-modal-actions button.danger-button:not(:disabled):hover { background: color-mix(in srgb, var(--evs-danger) 10%, transparent); }
+.confirm-modal-actions button:disabled { opacity: .5; cursor: default; }
+
+/* Fits the Preview column, so it does not cover the chat buttons. */
+.render-error-panel { position: absolute; right: 16px; bottom: 84px; z-index: 30; width: clamp(332px, calc((100vw - 260px) / 2.46 - 32px), 440px); max-height: min(420px, calc(100% - 140px)); padding: 14px 16px 0; overflow-y: auto; border: 1px solid color-mix(in srgb, var(--evs-danger) 45%, var(--evs-line)); border-radius: 12px; background: var(--evs-surface); box-shadow: 0 14px 40px color-mix(in srgb, black 30%, transparent); font-size: 12px; line-height: 1.5; }
+.render-error-panel h3 { margin: 0 0 6px; color: var(--evs-danger); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.render-error-panel p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.render-error-panel ul { margin: 0 0 8px; padding-left: 18px; }
+.render-error-panel pre { max-height: 160px; margin: 0 0 8px; padding: 8px 10px; overflow: auto; border-radius: 8px; color: var(--evs-muted); background: var(--evs-surface-2); font-family: var(--font-mono); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.render-error-panel details { margin-bottom: 8px; color: var(--evs-muted); }
+.render-error-panel summary { cursor: pointer; }
+/* Sticky, so Clear stays in view above long logs. */
+.render-error-panel footer { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 0 14px; background: var(--evs-surface); }
+.render-error-panel button, .export-panel button, .sequence-preview-progress button { height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--evs-line-strong); border-radius: 7px; color: var(--evs-fg); background: transparent; font-size: 12px; cursor: pointer; }
+.render-error-panel button:hover, .export-panel button:hover, .sequence-preview-progress button:hover { background: color-mix(in srgb, var(--evs-fg) 7%, transparent); }
+
+/* Above dialogs and still clickable: an export can be started, and cancelled, from Settings. */
+.export-panel { position: fixed; right: 16px; bottom: 128px; z-index: 110; width: 340px; padding: 12px 14px 14px; border: 1px solid var(--evs-line-strong); border-radius: 12px; background: var(--evs-surface); box-shadow: 0 14px 35px color-mix(in srgb, black 30%, transparent); font-size: 12px; pointer-events: auto; }
+.export-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.export-panel-heading > div { min-width: 0; display: grid; gap: 2px; }
+.export-panel-heading strong { font-weight: 600; }
+.export-panel-heading span { color: var(--evs-muted); }
+.export-panel progress { width: 100%; height: 6px; margin-top: 10px; accent-color: var(--evs-accent); }
+
+:root [data-sonner-toaster][data-sonner-theme] { --normal-bg: var(--evs-surface-2); --normal-border: var(--evs-line-strong); --normal-text: var(--evs-fg); z-index: 130; font-family: var(--evs-font); }
+:root [data-sonner-toaster] [data-sonner-toast][data-styled="true"] { padding: 12px 14px; border-radius: 10px; font-size: 13px; line-height: 1.45; pointer-events: auto; }
+:root [data-sonner-toaster] [data-styled="true"] [data-title] { font-weight: 400; overflow-wrap: anywhere; }
+:root [data-sonner-toaster] [data-type="success"] [data-icon] { color: var(--evs-ok); }
+:root [data-sonner-toaster] [data-type="error"] [data-icon] { color: var(--evs-danger); }
+:root [data-sonner-toaster] [data-styled="true"] [data-close-button] { border-color: var(--evs-line-strong); color: var(--evs-fg); background: var(--evs-surface); }
+:root [data-sonner-toaster] [data-styled="true"] [data-close-button]:hover { border-color: var(--evs-line-strong); background: var(--evs-surface-2); }
+:root [data-sonner-toaster] [data-styled="true"] [data-button] { color: var(--evs-accent-fg); background: var(--evs-accent); }
+
+/* In the editor these stay inside the Styles panel, clear of the timeline and soundtrack buttons. */
+:root:has(.editor-layout) { --editor-side: 300px; }
+@media (max-width: 1100px) { :root:has(.editor-layout) { --editor-side: 264px; } }
+:root:has(.editor-layout) [data-sonner-toaster] { --width: calc(var(--editor-side) - 32px) !important; }
+:root:has(.editor-layout) .export-panel { width: calc(var(--editor-side) - 32px); }
+:root:has(.editor-layout, .preview-hidden) .render-error-panel { top: 52px; bottom: auto; }
+/* With Preview hidden the docked input reaches the right edge; messages sit above its Send button. */
+:root:has(.preview-hidden .edit-workspace:not(.is-home)) [data-sonner-toaster] { --offset-bottom: 190px !important; }

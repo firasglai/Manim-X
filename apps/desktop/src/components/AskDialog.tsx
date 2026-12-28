@@ -12,12 +12,13 @@ export function AskDialog({ request, onSettle }: Props) {
       <header><DialogTitle asChild><strong>{request.title}</strong></DialogTitle></header>
       <DialogDescription asChild><p>{request.message}</p></DialogDescription>
       <form onSubmit={(event) => { event.preventDefault(); if (!asksText || value.trim()) onSettle(value); }}>
-        {asksText && <label className="confirm-modal-field">
+        {asksText && <div className="confirm-modal-field"><label>
           <span>{request.label}</span>
           <input autoFocus maxLength={120} value={value} onChange={(event) => setValue(event.target.value)} onFocus={(event) => event.target.select()}/>
-        </label>}
+        </label></div>}
         <footer className="confirm-modal-actions">
           <button type="button" onClick={() => onSettle(null)}>{request.cancelLabel ?? "Cancel"}</button>
+          {request.alternative && <button type="button" onClick={() => onSettle(request.alternative!.value)}>{request.alternative.label}</button>}
           <button type="submit" className={request.danger ? "danger-button" : undefined} disabled={asksText && !value.trim()}>{request.confirmLabel}</button>
         </footer>
       </form>

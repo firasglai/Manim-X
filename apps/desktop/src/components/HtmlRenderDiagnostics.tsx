@@ -23,8 +23,10 @@ export function HtmlRenderDiagnostics({ error, onClear, onOpenSettings }: {
         <p>Checked source: <code>{findings.codeHash}</code></p>
       </details>}
     </>}
-    {diagnostic && <pre>{withoutRuntimePaths(diagnostic)}</pre>}
-    {error.category === "MISSING_DEPENDENCY" && <button onClick={onOpenSettings}>Open runtime settings</button>}
-    <button onClick={onClear}>Clear error</button>
+    {diagnostic && <pre tabIndex={0} aria-label="Error details">{withoutRuntimePaths(diagnostic)}</pre>}
+    <footer>
+      {error.category === "MISSING_DEPENDENCY" && <button type="button" onClick={onOpenSettings}>Open runtime settings</button>}
+      <button type="button" onClick={onClear}>Clear error</button>
+    </footer>
   </aside>;
 }

@@ -18,14 +18,14 @@ function MetaTile({ label, children }: { label: string; children: ReactNode }) {
   if (!children) return null;
   return (
     <div className="min-w-0 rounded-lg border border-solid border-line bg-surface-2/50 px-3 py-2">
-      <div className="text-[10px] font-medium uppercase tracking-[0.06em] text-subtle">{label}</div>
+      <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-subtle">{label}</div>
       <div className="mt-1 text-[12px] leading-4 text-foreground">{children}</div>
     </div>
   );
 }
 
 function SectionLabel({ children }: { children: ReactNode }) {
-  return <div className="text-[10px] font-medium uppercase tracking-[0.06em] text-subtle">{children}</div>;
+  return <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-subtle">{children}</div>;
 }
 
 function ReviewShell({
@@ -42,10 +42,10 @@ function ReviewShell({
   footer?: ReactNode;
 }) {
   return (
-    <Card className="plan-review-card overflow-hidden bg-surface" data-evs-theme="dark">
+    <Card className="plan-review-card overflow-hidden bg-surface">
       <CardHeader>
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-solid border-line bg-surface text-accent">{icon}</span>
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-solid border-line bg-surface text-accent-text">{icon}</span>
           <CardTitle>{title}</CardTitle>
         </div>
         {approved ? (
@@ -131,7 +131,7 @@ export function EducationalReviewCard({
             {isProjectPlanTask ? "Approve project plan" : "Approve & continue"}
           </Button>
           {planRevisionWaiting && (
-            <p className="m-0 w-full text-[10px] leading-4 text-muted">Reply in chat to update this draft, then approve.</p>
+            <p className="m-0 w-full text-[11px] leading-4 text-muted">Reply in chat to update this draft, then approve.</p>
           )}
         </>
       ) : undefined}
@@ -165,13 +165,13 @@ export function EducationalReviewCard({
               <article key={chunk.chunkId} className="rounded-md border border-solid border-line bg-surface px-2.5 py-2">
                 <header className="mb-1 flex items-baseline justify-between gap-2">
                   <strong className="text-[11px] text-foreground">{chunk.sourceTitle}</strong>
-                  <span className="text-[9px] text-subtle">{chunk.citationId} / rank {chunk.rank}</span>
+                  <span className="text-[11px] text-subtle">{chunk.citationId} / rank {chunk.rank}</span>
                 </header>
-                <p className="m-0 text-[10px] leading-4 text-muted">
+                <p className="m-0 text-[11px] leading-4 text-muted">
                   {chunk.locator.sectionPath.join(" / ") || "Document"} / lines {chunk.locator.startLine}-{chunk.locator.endLine}
                 </p>
                 <p className="evidence-excerpt mt-1.5 text-[11px] leading-4 text-foreground">{chunk.excerpt}</p>
-                <small className="text-[9px] text-subtle">BM25 {chunk.score.toFixed(6)} / {chunk.contentHash.slice(0, 12)}</small>
+                <small className="text-[11px] text-subtle">BM25 {chunk.score.toFixed(6)} / {chunk.contentHash.slice(0, 12)}</small>
               </article>
             ))}
           </div>
@@ -218,7 +218,7 @@ export function ProductionReviewCard({
         <>
           <Button variant="default" disabled={running} onClick={onApprove}>Approve scene plan</Button>
           {planRevisionWaiting && (
-            <p className="m-0 w-full text-[10px] leading-4 text-muted">Reply in chat to update phases, areas, or motion, then approve.</p>
+            <p className="m-0 w-full text-[11px] leading-4 text-muted">Reply in chat to update phases, areas, or motion, then approve.</p>
           )}
         </>
       ) : undefined}
@@ -256,7 +256,7 @@ export function ProductionReviewCard({
         <div className="grid gap-3">
           {phases.length > 0 && (
             <div className="grid gap-1.5">
-              <h4 className="m-0 text-[10px] font-medium uppercase tracking-[0.05em] text-muted">Phases</h4>
+              <h4 className="m-0 text-[11px] font-medium uppercase tracking-[0.05em] text-muted">Phases</h4>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -278,7 +278,7 @@ export function ProductionReviewCard({
                 </TableBody>
               </Table>
 
-              <h4 className="m-0 mt-1 text-[10px] font-medium uppercase tracking-[0.05em] text-muted">Area descriptions</h4>
+              <h4 className="m-0 mt-1 text-[11px] font-medium uppercase tracking-[0.05em] text-muted">Area descriptions</h4>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -302,7 +302,7 @@ export function ProductionReviewCard({
 
           {motionRecipes.length > 0 && (
             <div className="grid gap-1.5">
-              <h4 className="m-0 text-[10px] font-medium uppercase tracking-[0.05em] text-muted">Motion &amp; lifecycle</h4>
+              <h4 className="m-0 text-[11px] font-medium uppercase tracking-[0.05em] text-muted">Motion &amp; lifecycle</h4>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -327,8 +327,8 @@ export function ProductionReviewCard({
           )}
 
           {resources && (
-            <div className="resource-summary grid gap-1 rounded-md border border-solid border-line bg-background/40 px-2.5 py-2 text-[10px] leading-4 text-muted">
-              <h4 className="m-0 text-[10px] font-medium uppercase tracking-[0.05em] text-muted">Assets &amp; dependencies</h4>
+            <div className="resource-summary grid gap-1 rounded-md border border-solid border-line bg-background/40 px-2.5 py-2 text-[11px] leading-4 text-muted">
+              <h4 className="m-0 text-[11px] font-medium uppercase tracking-[0.05em] text-muted">Assets &amp; dependencies</h4>
               <p className="m-0">Engine {String(resources.manimVersion)} / LaTeX {resources.requiresLatex ? "required" : "not required"}</p>
               <p className="m-0">
                 Typography: {Array.isArray(resources.typographyRoles) ? resources.typographyRoles.map(String).join(", ") : "none"} / Assets:{" "}

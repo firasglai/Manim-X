@@ -1,15 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Toaster, toast } from "sonner";
+import { useTheme } from "./theme/themeStore";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Download, MonitorPlay, Save } from "lucide-react";
 import "./App.css";
+import "./styles/shell.css";
+import "./styles/chat.css";
+import "./styles/plan.css";
+import "./styles/editor.css";
+import "./styles/gates.css";
+import "./styles/overlays.css";
 import { ExportPanel } from "./components/ExportPanel";
 import { SequencePreviewPanel } from "./components/SequencePreviewPanel";
 import { EditWorkspace } from "./components/EditWorkspace";
 import { CodeWorkspace } from "./components/CodeWorkspace";
 import { CreateSceneDialog } from "./components/CreateSceneDialog";
 import { HtmlRenderDiagnostics } from "./components/HtmlRenderDiagnostics";
+import { RenderErrorPanel } from "./components/RenderErrorPanel";
 import { FinalVideoPreview } from "./components/FinalVideoPreview";
 import { ManimCodePanel } from "./components/ManimCodePanel";
 import { useRejectedSceneCode } from "./hooks/useRejectedSceneCode";
@@ -18,9 +26,9 @@ import { HtmlLayoutPreview } from "./components/HtmlLayoutPreview";
 import { revokeHtmlLayoutPreview, useHtmlLayoutStore } from "./state/htmlLayoutStore";
 import { AskDialog } from "./components/AskDialog";
 import { useAsk } from "./hooks/useAsk";
-import { ProjectWelcome } from "./components/ProjectWelcome";
 import { ProjectSidebar } from "./components/ProjectSidebar";
 import { SequenceWorkspace } from "./components/SequenceWorkspace";
+import { StylesPanel } from "./components/StylesPanel";
 import { SettingsWorkspace } from "./components/SettingsWorkspace";
 import { useDependencyCheck } from "./hooks/useDependencyCheck";
 import { useRuntimeSetup } from "./hooks/useRuntimeSetup";
@@ -34,6 +42,7 @@ import { buildTimelineSegments, clampSceneTime } from "./playback/timeline";
 import { useExportStore } from "./state/exportStore";
 import { usePlaybackStore } from "./state/playbackStore";
 import { useRenderStore } from "./state/renderStore";
+import { HOME_CHAT, moveDraft, usePromptStore } from "./state/promptStore";
 import { useStudioStore } from "./state/studioStore";
 import { resolveSceneConversation } from "./sceneConversation";
 import { confirmStyleExport } from "./styleExportConfirmation";
@@ -106,6 +115,7 @@ function approvedHtmlNames(tasks: SceneTask[], sceneId: string): Record<string, 
 }
 
 export default function App() {
+  const theme = useTheme();
   const studio = useStudioStore();
   const render = useRenderStore();
   const exporting = useExportStore();
@@ -114,7 +124,7 @@ export default function App() {
   const runtime = useRuntimeSetup();
   const appUpdate = useAppUpdate();
   const licence = useLicense();
-  const { request: askRequest, confirm, promptText, settle: settleAsk } = useAsk();
+  const { request: askRequest, ask, confirm, promptText, settle: settleAsk } = useAsk();
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
   const [creatingScene, setCreatingScene] = useState<{ engine: SceneEngineKind; title?: string } | null>(null);
   const [savingDefaultEngine, setSavingDefaultEngine] = useState(false);
@@ -127,6 +137,8 @@ export default function App() {
   const [parametersOpen, setParametersOpen] = useState(false);
   const [parametersSection, setParametersSection] = useState<"models" | "video">("models");
   const [sequenceOpen, setSequenceOpen] = useState(false);
+  // The editor has its own sidebar state, so leaving it shows the sidebar as it was before.
+  const [editorSidebarOpen, setEditorSidebarOpen] = useState(false);
   const [sequencePlayRequest, setSequencePlayRequest] = useState(0);
   const [sequencePreviewUrl, setSequencePreviewUrl] = useState<string | null>(null);
   const sequenceRevision = useRef(0);
@@ -152,6 +164,7 @@ export default function App() {
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [projectPlanOpen, setProjectPlanOpen] = useState(false);
   const [newChatKey, setNewChatKey] = useState(0);
+  const lastChatKey = useRef(0);
   const [pendingDelete, setPendingDelete] = useState<
     | { kind: "project"; path: string; name: string }
     | { kind: "scene"; id: string; title: string }
@@ -368,6 +381,7 @@ export default function App() {
     setRecentPaths(next); localStorage.setItem(RECENT_KEY, JSON.stringify(next));
   };
   const exportActive = exporting.status === "queued" || exporting.status === "exporting";
+  const chatDraftKey = (projectId: string, chat: string) => `${projectId}:${chat}`;
   const canReplaceProject = async () => {
     if (exportActive) { setNotice("Wait for or cancel the active export before changing projects."); return false; }
     return !studio.dirtySceneIds.length || await confirm({ title: "Discard unsaved edits?", message: "Your unsaved scene edits will be lost when you change projects.", confirmLabel: "Discard edits", danger: true });
@@ -381,6 +395,13 @@ export default function App() {
     studio.replaceScenes(snapshot.project.scenes, Object.fromEntries(entries), preferredSceneId);
     if (resetRender) studio.setActiveTab("chat");
     if (["16:9", "9:16", "1:1"].includes(snapshot.project.renderSettings.aspectRatio)) studio.setAspectRatio(snapshot.project.renderSettings.aspectRatio as "16:9" | "9:16" | "1:1");
+    // A prompt written before any project was open goes to a new scene chat, never to one that already exists.
+    const carryPrompt = Boolean(usePromptStore.getState().drafts[HOME_CHAT]?.text?.trim());
+    if (carryPrompt) {
+      openNewChat();
+      moveDraft(HOME_CHAT, chatDraftKey(snapshot.project.id, `new-${lastChatKey.current}`));
+      setNotice("Your prompt is in a new scene chat. Check the options, then send it.");
+    }
     setProject(snapshot);
     setProjectStyle(null);
     try { setProjectStyle(await getProjectStyle()); } catch { setProjectStyle(null); }
@@ -393,7 +414,7 @@ export default function App() {
     try {
       const tasks = await listSceneTasks();
       setSceneTasks(tasks);
-      setActiveTaskId((current) => !resetRender && current && tasks.some((task) => task.taskId === current) ? current : tasks[0]?.taskId ?? null);
+      setActiveTaskId((current) => !resetRender && current && tasks.some((task) => task.taskId === current) ? current : carryPrompt ? null : tasks[0]?.taskId ?? null);
     } catch { setSceneTasks([]); setActiveTaskId(null); }
     const selectedId = useStudioStore.getState().activeSceneId;
     const selected = snapshot.project.scenes.find((scene) => scene.id === selectedId);
@@ -457,6 +478,16 @@ export default function App() {
     if (!isDesktopRuntime()) { setNotice("Project opening is available in the Tauri desktop window."); return; }
     const path = await open({ directory: true, multiple: false, title: "Open a project folder" });
     if (typeof path === "string") await openChosenFolder(path);
+  };
+  const chooseProjectForPrompt = async () => {
+    const choice = await ask({
+      title: "Choose a project first",
+      message: "A scene needs a project folder. Your prompt is kept and nothing is sent until you press Send again.",
+      confirmLabel: "Create project",
+      alternative: { label: "Open project", value: "open" },
+    });
+    if (choice === null) return;
+    await (choice === "open" ? openLocal() : createLocal());
   };
   const selectScene = (sceneId: string, openCode = false, localSeconds = 0) => {
     studio.selectScene(sceneId, openCode);
@@ -741,7 +772,7 @@ export default function App() {
       setAppSettings(await updateAppSettings(settings));
       setNotice("Agent engine default saved for new scene chats.");
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error));
+      setNotice(error instanceof Error ? error.message : String(error), "error");
     }
   };
   const probeSelectedModel = async (model: AiModel) => probeModelHealth(model);
@@ -814,23 +845,34 @@ export default function App() {
     window.addEventListener("keydown", handlePreviewShortcut);
     return () => window.removeEventListener("keydown", handlePreviewShortcut);
   }, [playback]);
-  const toggleSidebar = () => setSidebarOpen((value) => !value);
+  const editorOpen = Boolean(project && sequenceOpen);
+  const sidebarVisible = editorOpen ? editorSidebarOpen : sidebarOpen;
+  const sidebarHadFocus = useRef(false);
+  const toggleSidebar = useCallback(() => {
+    sidebarHadFocus.current = Boolean(document.activeElement?.closest("[data-sidebar]"));
+    (editorOpen ? setEditorSidebarOpen : setSidebarOpen)((value) => !value);
+  }, [editorOpen]);
+  // The focused control disappears when the sidebar and rail swap, so focus moves to the other's toggle.
+  useLayoutEffect(() => {
+    if (sidebarHadFocus.current) document.querySelector<HTMLElement>("[data-sidebar-toggle]")?.focus();
+    sidebarHadFocus.current = false;
+  }, [sidebarVisible]);
   useEffect(() => {
     const handleSidebarShortcut = (event: KeyboardEvent) => {
       if (!onlyPrimaryModifier(event) || event.key.toLowerCase() !== "b") return;
       event.preventDefault();
-      setSidebarOpen((value) => !value);
+      toggleSidebar();
     };
     window.addEventListener("keydown", handleSidebarShortcut);
     return () => window.removeEventListener("keydown", handleSidebarShortcut);
-  }, []);
+  }, [toggleSidebar]);
   function openNewChat() {
-    setProjectPlanOpen(false); setActiveTaskId(null); setSceneSessionId(null); setNewChatKey((value) => value + 1); setSequenceOpen(false);
+    setProjectPlanOpen(false); setActiveTaskId(null); setSceneSessionId(null); setNewChatKey(++lastChatKey.current); setSequenceOpen(false);
     studio.setActiveTab("chat");
   }
   const openProjectPlan = () => {
     setProjectPlanOpen(true); setActiveTaskId(latestProjectPlanTask?.taskId ?? null); setSceneSessionId(null); setSequenceOpen(false);
-    setNewChatKey((value) => value + 1); studio.setActiveTab("chat");
+    setNewChatKey(++lastChatKey.current); studio.setActiveTab("chat");
   };
   const openTaskHistory = (taskId: string) => {
     setProjectPlanOpen(false);
@@ -860,6 +902,18 @@ export default function App() {
     setSequencePreviewUrl(null);
     setProject(snapshot);
     studio.syncSceneRecords(snapshot.project.scenes);
+  };
+  const selectProjectPreset = async (taskId: string, presetId: string) => {
+    const updated = await selectProjectPlanPreset(taskId, presetId);
+    setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? updated : task));
+  };
+  const applyProjectPreset = async (taskId: string) => {
+    const result = await applyProjectPlanPreset(taskId);
+    // Existing scenes do not change, so the prepared sequence preview stays valid.
+    if (result.snapshot) { setProject(result.snapshot); studio.syncSceneRecords(result.snapshot.project.scenes); }
+    setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
+    setProjectStyle(await getProjectStyle());
+    setNotice("Project style updated. New scenes inherit it; existing scenes keep their accepted style.", "success");
   };
   const createManualScene = async (title: string, kind: SceneEngineKind) => {
     if (!project) throw new Error("Open a project first.");
@@ -1044,10 +1098,13 @@ export default function App() {
     />;
   }
 
-  return <><main className={`app-shell ${sidebarOpen ? "" : "sidebar-hidden"}`}>
-    <LicenseBanner status={licence.status}/>
-    <UpdateBanner {...appUpdate}/>
-    {sidebarOpen && <ProjectSidebar
+  const chatKey = activeTaskId ?? (projectPlanOpen ? `project-plan-${newChatKey}` : sceneSessionId ? `scene-${sceneSessionId}-${newChatKey}` : `new-${newChatKey}`);
+  const outputScene = project ? active : undefined;
+
+  return <><main tabIndex={-1} className={`app-shell ${sidebarVisible ? "" : "sidebar-collapsed"}`}>
+    <div className="app-banners"><LicenseBanner status={licence.status}/><UpdateBanner {...appUpdate}/></div>
+    <ProjectSidebar
+      collapsed={!sidebarVisible}
       activeProject={project?.project.title ?? ""}
       activePath={project?.rootPath ?? null}
       activeSceneId={studio.activeSceneId}
@@ -1077,16 +1134,21 @@ export default function App() {
       onOpenSequence={() => {
         setParametersOpen(false);
         setSequencePlayRequest((request) => request + 1);
+        if (!editorOpen) {
+          sidebarHadFocus.current = sidebarOpen && Boolean(document.activeElement?.closest("[data-sidebar]"));
+          setEditorSidebarOpen(false);
+        }
         setSequenceOpen(true);
         if (!sequencePreviewUrl && !sequencePreviewJob && !rendererBusy && dependencies.report?.readyForRendering && project?.project.scenes.length) void startSequencePreview();
       }}
       onRemoveProject={(path) => setPendingDelete({ kind: "project", path, name: path.split(/[\\/]/).filter(Boolean).slice(-1)[0] || path })}
       onOpenSettings={() => { setSequenceOpen(false); setParametersSection("models"); setParametersOpen(true); }}
-    />}
+    />
 
     <section className="studio-shell">
-      {!project ? <ProjectWelcome sidebarOpen={sidebarOpen} onToggleSidebar={toggleSidebar} onCreateProject={() => void createLocal()} onOpenProject={() => void openLocal()}/> : sequenceOpen ? <SequenceWorkspace
+      {project && sequenceOpen ? <div className="editor-layout"><SequenceWorkspace
         projectTitle={project.project.title}
+        aspectRatio={project.project.renderSettings.aspectRatio}
         rootPath={project?.rootPath ?? null}
         scenes={project?.project.scenes ?? []}
         soundtrack={project?.project.soundtrack ?? null}
@@ -1111,9 +1173,17 @@ export default function App() {
         onExport={() => void requestExport()}
         onRenderScene={(sceneId) => void renderPreview(sceneId)}
         onClose={() => setSequenceOpen(false)}
-      /> : <><div className={`studio-top${finalVideoOpen ? " final-video-open" : ""}${!previewOpen ? " preview-hidden" : ""}`}>
+      />
+      <StylesPanel
+        planTask={latestProjectPlanTask}
+        activePreset={projectStyle?.active?.content.visualPreset ?? null}
+        runningTaskId={activePlanningTaskId}
+        onSelect={selectProjectPreset}
+        onApply={applyProjectPreset}
+        onOpenProjectPlan={openProjectPlan}
+      /></div> : <><div className={`studio-top${finalVideoOpen ? " final-video-open" : ""}${!previewOpen || !outputScene ? " preview-hidden" : ""}`}>
         <div className="workbench-panel">
-          {studio.activeTab === "code" ? <CodeWorkspace
+          {project && studio.activeTab === "code" ? <CodeWorkspace
             scenes={studio.scenes}
             activeSceneId={studio.activeSceneId}
             detailOpen={studio.codeDetailOpen}
@@ -1129,23 +1199,18 @@ export default function App() {
             htmlReadinessMessage={htmlRenderReady ? undefined : "Chromium is not ready. Set up the HTML runtime in Settings to render HTML scenes."}
             onOpenRuntimeSettings={openRuntimeSettings}
           /> : <EditWorkspace
-            key={activeTaskId ?? (projectPlanOpen ? `project-plan-${newChatKey}` : sceneSessionId ? `scene-${sceneSessionId}-${newChatKey}` : `new-${newChatKey}`)}
+            key={project ? chatKey : HOME_CHAT}
+            draftKey={project ? chatDraftKey(project.project.id, chatKey) : HOME_CHAT}
+            onProjectNeeded={() => void chooseProjectForPrompt()}
+            onCreateProject={() => void createLocal()}
+            onOpenProject={() => void openLocal()}
             projectPlanMode={projectPlanOpen}
             defaultSceneEngine={defaultSceneEngine}
             onCreateManualScene={beginManualCreation}
             projectVisualPreset={projectStyle?.active?.content.visualPreset ?? null}
             themeOutdated={Boolean(activeSceneConversation.sceneId && projectStyle?.mismatchedSceneIds.includes(activeSceneConversation.sceneId))}
-            onSelectProjectPreset={async (taskId,presetId)=>{
-              const updated = await selectProjectPlanPreset(taskId,presetId);
-              setSceneTasks(tasks=>tasks.map(task=>task.taskId===taskId ? updated : task));
-            }}
-            onApplyProjectPreset={async taskId=>{
-              const result = await applyProjectPlanPreset(taskId);
-              if (result.snapshot) applyProjectSnapshot(result.snapshot);
-              setSceneTasks(tasks=>tasks.map(task=>task.taskId===taskId ? result.task : task));
-              setProjectStyle(await getProjectStyle());
-              setNotice("Project style updated. New scenes inherit it; existing scenes keep their accepted style.","success");
-            }}
+            onSelectProjectPreset={selectProjectPreset}
+            onApplyProjectPreset={applyProjectPreset}
             hasProjectPlan={Boolean(project?.project.activeEducationPackage)}
             activeEducationPackage={project?.project.activeEducationPackage}
             sceneTasks={sceneTasks}
@@ -1159,10 +1224,8 @@ export default function App() {
             scenes={studio.scenes}
             activeTask={activeTask}
             sceneTaskHistory={activeSceneConversation.tasks}
-            sidebarOpen={sidebarOpen}
             previewOpen={previewOpen}
-            onToggleSidebar={toggleSidebar}
-            onTogglePreview={togglePreview}
+            onTogglePreview={outputScene ? togglePreview : undefined}
             sceneSessionId={activeSceneConversation.sceneId}
             runningTaskId={activePlanningTaskId}
             status={planningStatus}
@@ -1193,7 +1256,7 @@ export default function App() {
           />}
         </div>
 
-        {previewOpen && active && <aside className="media-code-column" aria-label="Scene output">
+        {project && active && previewOpen && <aside className="media-code-column" aria-label="Scene output">
           {finalVideoOpen && exporting.result && exportVideoUrl
             ? <FinalVideoPreview result={exporting.result} videoUrl={exportVideoUrl} onPlaybackError={(message) => setNotice(message, "error")} onReveal={() => void revealLatestExport()}/>
             : <PreviewPanel
@@ -1242,46 +1305,42 @@ export default function App() {
       </div>
 
       {/* TimelinePanel is intentionally commented out for the minimal reference layout. The shared scene/playhead state remains active. */}
-      {/* ProjectBar (the bottom workspace gadget) is intentionally commented out. Save/export actions now live in Parameters. */}
+      {/* ProjectBar (the bottom workspace gadget) is intentionally commented out. Save/export actions now live in Settings. */}
       </>}
       <ExportPanel status={exporting.status} stage={exporting.stage} sceneIndex={exporting.sceneIndex} totalScenes={exporting.totalScenes} percentage={exporting.percentage} onCancel={() => void stopExport()}/>
       <SequencePreviewPanel active={Boolean(sequencePreviewJob) && !sequenceOpen} stage={sequencePreviewJob?.stage ?? null} sceneIndex={sequencePreviewJob?.sceneIndex ?? 0} totalScenes={sequencePreviewJob?.totalScenes ?? 0} percentage={sequencePreviewJob?.percentage ?? 0} onCancel={() => void stopSequencePreview()}/>
     </section>
 
-    {pendingDelete && <div className="parameters-backdrop confirm-backdrop" role="presentation">
-      <section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-delete-title">
-        {pendingDelete.kind === "project" ? <>
-          <header><strong id="confirm-delete-title">Delete project?</strong></header>
-          <p>Move <b>{pendingDelete.name}</b> to the Recycle Bin to delete it from disk, or only remove it from Studio and leave the folder in place.</p>
-          <footer className="confirm-modal-actions">
-            <button type="button" onClick={() => setPendingDelete(null)}>Cancel</button>
-            <button type="button" onClick={() => void removeStudioProject(pendingDelete.path, false)}>Remove from Studio</button>
-            <button type="button" className="danger-button" onClick={() => void removeStudioProject(pendingDelete.path, true)}>Move to Recycle Bin</button>
-          </footer>
-        </> : <>
-          <header><strong id="confirm-delete-title">Delete scene?</strong></header>
-          <p>Move <b>{pendingDelete.title}</b> and its source, preview and related files to the Recycle Bin.</p>
-          <footer className="confirm-modal-actions">
-            <button type="button" onClick={() => setPendingDelete(null)}>Cancel</button>
-            <button type="button" className="danger-button" onClick={() => void removeScene(pendingDelete.id)}>Move to Recycle Bin</button>
-          </footer>
-        </>}
-      </section>
-    </div>}
+    {pendingDelete && <AskDialog
+      request={pendingDelete.kind === "project" ? {
+        title: "Delete project?",
+        message: <>Move <b>{pendingDelete.name}</b> to the Recycle Bin to delete it from disk, or only remove it from Studio and leave the folder in place.</>,
+        confirmLabel: "Move to Recycle Bin", danger: true, alternative: { label: "Remove from Studio", value: "studio-only" },
+      } : {
+        title: "Delete scene?",
+        message: <>Move <b>{pendingDelete.title}</b> and its source, preview and related files to the Recycle Bin.</>,
+        confirmLabel: "Move to Recycle Bin", danger: true,
+      }}
+      onSettle={(answer) => {
+        if (answer === null) setPendingDelete(null);
+        else if (pendingDelete.kind === "project") void removeStudioProject(pendingDelete.path, answer !== "studio-only");
+        else void removeScene(pendingDelete.id);
+      }}
+    />}
     {creatingScene && <CreateSceneDialog initialEngine={creatingScene.engine} initialTitle={creatingScene.title} onClose={() => setCreatingScene(null)} onCreate={createManualScene}/>}
     {askRequest && <AskDialog request={askRequest} onSettle={settleAsk}/>}
     <Dialog open={parametersOpen} onOpenChange={setParametersOpen}>
       <DialogContent aria-describedby={undefined}>
-        <DialogTitle className="sr-only">Parameters</DialogTitle>
+        <DialogTitle className="sr-only">Settings</DialogTitle>
         <SettingsWorkspace initialSection={parametersSection} defaultSceneEngine={project ? defaultSceneEngine : undefined} onDefaultSceneEngineChange={savingDefaultEngine ? undefined : (kind) => void changeDefaultSceneEngine(kind)} htmlRuntime={htmlRuntime} aspectRatio={studio.settings.aspectRatio} doctor={codexDoctor} claudeDoctor={claudeDoctor} appSettings={appSettings} onCheckClaudeCode={refreshClaudeCode} onSaveAppSettings={saveAppSettings} execution={planningExecution} exportWidth={project?.project.renderSettings.width ?? 1920} exportHeight={project?.project.renderSettings.height ?? 1080} exportFps={project?.project.renderSettings.fps ?? 30} onCheckCodex={refreshCodex} onProbeModel={probeSelectedModel} onAspectRatioChange={(value) => void changeAspect(value)} onExportQualityChange={(value) => void changeExportQuality(value)} onExportFpsChange={(value) => void changeExportFps(value)} onClose={() => setParametersOpen(false)} footer={<>
           <Button disabled={!project || !studio.dirtySceneIds.length} onClick={() => void saveActive()}><Save size={13}/>Save scene</Button>
-          {exportVideoUrl && exporting.result && <button type="button" onClick={toggleFinalVideo}><MonitorPlay size={15}/>Final video</button>}
-          <button type="button" disabled={!project || !dependencies.report?.readyForRendering || rendererBusy} onClick={() => void requestExport()}><Download size={15}/>{exportActive ? "Exporting…" : "Export final video"}</button>
+          {exportVideoUrl && exporting.result && <Button onClick={toggleFinalVideo}><MonitorPlay size={13}/>Final video</Button>}
+          <Button disabled={!project || !dependencies.report?.readyForRendering || rendererBusy} onClick={() => void requestExport()}><Download size={13}/>{exportActive ? "Exporting…" : "Export final video"}</Button>
         </>}/>
       </DialogContent>
     </Dialog>
-    {htmlProjectError ? <HtmlRenderDiagnostics error={htmlProjectError} onClear={() => setHtmlProjectError(null)} onOpenSettings={openRuntimeSettings}/> : render.error && (isHtmlRenderError(render.error) ? <HtmlRenderDiagnostics error={render.error} onClear={render.clearError} onOpenSettings={openRuntimeSettings}/> : <aside className="render-error-panel"><h3>{render.error.category}</h3><p>{render.error.message}</p>{render.error.file && <p>{render.error.file}{render.error.line ? `:${render.error.line}` : ""}</p>}{render.error.details && <pre>{render.error.details}</pre>}{(render.stdoutPath || render.stderrPath) && <details><summary>Preserved render logs</summary>{render.stdoutPath && <p>stdout: {render.stdoutPath}</p>}{render.stderrPath && <p>stderr: {render.stderrPath}</p>}</details>}<div><button onClick={() => void navigator.clipboard?.writeText(JSON.stringify(render.error, null, 2))}>Copy error</button><button onClick={render.clearError}>Clear error</button></div></aside>)}
+    {htmlProjectError ? <HtmlRenderDiagnostics error={htmlProjectError} onClear={() => setHtmlProjectError(null)} onOpenSettings={openRuntimeSettings}/> : render.error && (isHtmlRenderError(render.error) ? <HtmlRenderDiagnostics error={render.error} onClear={render.clearError} onOpenSettings={openRuntimeSettings}/> : <RenderErrorPanel error={render.error} stdoutPath={render.stdoutPath} stderrPath={render.stderrPath} onClear={render.clearError}/>)}
   </main>
-    <Toaster theme="dark" position="bottom-right" closeButton duration={4200} offset={18} toastOptions={{ className: "studio-toast" }} />
+    <Toaster theme={theme} position="bottom-right" closeButton duration={4200} offset={18} toastOptions={{ className: "studio-toast" }} />
   </>;
 }

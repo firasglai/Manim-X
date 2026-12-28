@@ -22,7 +22,7 @@ export function TableRow({ className, ...props }: React.HTMLAttributes<HTMLTable
 }
 
 export function TableHead({ className, ...props }: React.ThHTMLAttributes<HTMLTableCellElement>) {
-  return <th className={cn("h-7 px-2 text-[10px] font-medium uppercase tracking-[0.04em] text-subtle", className)} {...props} />;
+  return <th className={cn("h-7 px-2 text-[11px] font-medium uppercase tracking-[0.04em] text-subtle", className)} {...props} />;
 }
 
 export function TableCell({ className, ...props }: React.TdHTMLAttributes<HTMLTableCellElement>) {

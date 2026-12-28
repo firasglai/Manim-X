@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { usePlaybackStore } from "./state/playbackStore";
 import { useRenderStore } from "./state/renderStore";
@@ -75,9 +75,10 @@ describe("Academia Studio workflow", () => {
     await renderWithProject();
     fireEvent.click(screen.getByRole("button",{name:"Lancer un projectile et décomposer son mouvement"}));
     expect(screen.getByRole("textbox",{name:"Scene task prompt"})).toHaveValue("Lancer un projectile et décomposer son mouvement");
-    expect(screen.getByRole("button",{name:"Attach LaTeX source"})).toBeInTheDocument();
-    expect(screen.getByRole("combobox",{name:"Model: GPT-6.1 Sol"})).toBeInTheDocument();
-    expect(screen.getByRole("button",{name:"Reasoning effort: Medium"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Attachments and options"}));
+    expect(screen.getByRole("button",{name:"Attach LaTeX source"})).toBeEnabled();
+    fireEvent.click(screen.getByRole("button",{name:"Model: GPT-6.1 Sol, medium effort"}));
+    expect(screen.getByRole("radio",{name:"Medium"})).toBeChecked();
     expect((screen.getByRole("textbox",{name:"Manim code editor"}) as HTMLTextAreaElement).value).toContain("class GenScene");
     expect(screen.queryByLabelText("Timeline playhead")).not.toBeInTheDocument();
     expect(document.querySelector(".project-bar")).not.toBeInTheDocument();
@@ -119,9 +120,26 @@ describe("Academia Studio workflow", () => {
     expect(screen.getByLabelText("Main sidebar")).toBeInTheDocument();
     fireEvent.keyDown(window,{key:"b",ctrlKey:true});
     expect(screen.queryByLabelText("Main sidebar")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Collapsed sidebar")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Show main sidebar"}));
     expect(screen.getByLabelText("Main sidebar")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Collapsed sidebar")).not.toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Hide main sidebar"})).toBeInTheDocument();
+  });
+
+  it("moves focus between the sidebar and rail toggles, and only when focus was inside", async () => {
+    await renderWithProject();
+    screen.getByRole("button",{name:"Open Vector explanation"}).focus();
+    fireEvent.keyDown(window,{key:"b",ctrlKey:true});
+    expect(screen.getByRole("button",{name:"Show main sidebar"})).toHaveFocus();
+    fireEvent.click(screen.getByRole("button",{name:"Show main sidebar"}));
+    expect(screen.getByRole("button",{name:"Hide main sidebar"})).toHaveFocus();
+    const prompt = screen.getByRole("textbox",{name:"Scene task prompt"});
+    prompt.focus();
+    fireEvent.keyDown(window,{key:"b",ctrlKey:true});
+    expect(prompt).toHaveFocus();
+    fireEvent.keyDown(window,{key:"b",ctrlKey:true,shiftKey:true});
+    expect(screen.getByLabelText("Collapsed sidebar")).toBeInTheDocument();
   });
 
   it("uses Command, not Control, for the sidebar and Preview shortcuts on a Mac", async () => {
@@ -141,13 +159,13 @@ describe("Academia Studio workflow", () => {
     }
   });
 
-  it("opens Parameters as a modal without exposing a sign-in action", async () => {
+  it("opens Settings as a modal without exposing a sign-in action", async () => {
     await renderWithProject();
-    fireEvent.click(screen.getByRole("button",{name:"Open Parameters"}));
-    expect(screen.getByRole("dialog",{name:"Parameters"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Settings"}));
+    expect(screen.getByRole("dialog",{name:"Settings"})).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:/sign in/i})).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button",{name:"Close Parameters"}));
-    expect(screen.queryByRole("dialog",{name:"Parameters"})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Close Settings"}));
+    expect(screen.queryByRole("dialog",{name:"Settings"})).not.toBeInTheDocument();
   });
 
   it("opens Sequence from project-row Play and leaves it when a scene chat is selected", async () => {
@@ -156,34 +174,39 @@ describe("Academia Studio workflow", () => {
     fireEvent.click(screen.getByRole("button",{name:"Open sequence layout"}));
     expect(screen.getByLabelText("Sequence page")).toBeInTheDocument();
     expect(screen.queryByLabelText("Scene preview")).not.toBeInTheDocument();
+    // The editor opens with the sidebar as a rail.
+    fireEvent.click(screen.getByRole("button",{name:"Show main sidebar"}));
     expect(screen.getByRole("button",{name:"Open sequence layout"})).toHaveAttribute("aria-pressed","true");
     fireEvent.click(screen.getByRole("button",{name:"Open Vector explanation"}));
     expect(screen.queryByLabelText("Sequence page")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Scene preview")).toBeInTheDocument();
   });
 
-  it("asks before deleting a project and names Recycle Bin as the disk-delete action", () => {
+  it("asks before deleting a project and names Recycle Bin as the disk-delete action", async () => {
     localStorage.setItem("evs.recent-projects.v1", JSON.stringify(["C:\\Projects\\Physics"]));
     render(<App/>);
-    fireEvent.click(screen.getByRole("button",{name:"Remove Physics from Studio"}));
+    fireEvent.click(screen.getByRole("button",{name:"More actions for Physics"}));
+    fireEvent.click(await screen.findByRole("menuitem",{name:"Remove from Studio"}));
     expect(screen.getByRole("dialog",{name:"Delete project?"})).toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Move to Recycle Bin"})).toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Remove from Studio"})).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Cancel"}));
     expect(screen.queryByRole("dialog",{name:"Delete project?"})).not.toBeInTheDocument();
-    expect(screen.getByRole("button",{name:"Remove Physics from Studio"})).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Physics"})).toBeInTheDocument();
     localStorage.removeItem("evs.recent-projects.v1");
   });
 });
 
 describe("starting without a project", () => {
+  // The sidebar has its own "New project" row.
+  const home = () => within(screen.getByLabelText("No project open"));
   // Desktop for the click only: the licence and setup gates have no host to query.
   const pickFolder = async (kind: "project" | "empty" | "occupied", button: string, path = "/Users/me/Physics") => {
     render(<App/>);
     vi.mocked(isDesktopRuntime).mockReturnValueOnce(true);
     vi.mocked(open).mockResolvedValueOnce(path);
     vi.mocked(inspectProjectFolder).mockResolvedValue(kind);
-    fireEvent.click(screen.getByRole("button", { name: button }));
+    fireEvent.click(home().getByRole("button", { name: button }));
     await waitFor(() => expect(inspectProjectFolder).toHaveBeenCalledWith(path));
   };
 
@@ -191,7 +214,7 @@ describe("starting without a project", () => {
     render(<App/>);
     expect(screen.queryByText("Example project")).not.toBeInTheDocument();
     expect(screen.queryByText("Energy equation")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument();
+    expect(home().getByRole("button", { name: "New project" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "b", ctrlKey: true });
     fireEvent.click(screen.getByRole("button", { name: "Show main sidebar" }));
     expect(screen.getByLabelText("Main sidebar")).toBeInTheDocument();
@@ -248,7 +271,7 @@ describe("starting without a project", () => {
     render(<App/>);
     vi.mocked(isDesktopRuntime).mockReturnValueOnce(true);
     vi.mocked(open).mockResolvedValueOnce(null);
-    fireEvent.click(screen.getByRole("button", { name: button }));
+    fireEvent.click(home().getByRole("button", { name: button }));
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
     expect(inspectProjectFolder).not.toHaveBeenCalled();
     expect(createProject).not.toHaveBeenCalled();

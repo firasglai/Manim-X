@@ -71,6 +71,11 @@ beforeEach(() => {
   vi.mocked(commands.readSceneCode).mockImplementation(async (id) => id === html.id ? "<main>Demo</main>" : "class GenScene(Scene): pass");
 });
 
+const editSource = async (title: string) => {
+  fireEvent.click(screen.getByRole("button", { name: `More actions for ${title}` }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit source" }));
+};
+
 describe("HTML scene frontend", () => {
   it("creates HTML next to legacy Manim and applies a new project default only to future scenes", async () => {
     vi.mocked(commands.createScene).mockResolvedValue(mixedWith("manim"));
@@ -90,17 +95,19 @@ describe("HTML scene frontend", () => {
     expect(screen.queryByRole("combobox", { name: /engine/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open Demo" }));
     expect(screen.getByRole("textbox", { name: "Scene task prompt" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Edit source for Demo" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "More actions for Demo" }));
+    expect(await screen.findByRole("menuitem", { name: "Edit source" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "More actions for Demo" }));
     expect(within(screen.getByRole("button", { name: "Open Intro" })).getByText("Manim")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Open Parameters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Video" }), { button: 0 });
     fireEvent.change(screen.getByLabelText("Default scene engine"), { target: { value: "html" } });
     await waitFor(() => expect(screen.getByLabelText("Default scene engine")).toHaveValue("html"));
     expect(commands.setDefaultSceneEngine).toHaveBeenCalledWith("html");
-    fireEvent.click(screen.getByRole("button", { name: "Close Parameters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close Settings" }));
     fireEvent.click(screen.getByRole("button", { name: "New scene chat" }));
-    fireEvent.click(screen.getByRole("button", { name: "Toggle planning options" }));
+    fireEvent.click(screen.getByRole("button", { name: "Attachments and options" }));
     expect(screen.getByLabelText("New scene engine")).toHaveValue("html");
     expect(screen.getByRole("textbox", { name: "Scene task prompt" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("New scene engine"), { target: { value: "manim" } });
@@ -113,7 +120,7 @@ describe("HTML scene frontend", () => {
     await openProject(mixedWith("html"));
     fireEvent.click(screen.getByRole("button", { name: "Open Demo" }));
     expect(screen.getByRole("textbox", { name: "Scene task prompt" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Edit source for Demo" }));
+    await editSource("Demo");
     expect(screen.getByRole("button", { name: "Render preview" })).toBeDisabled();
     expect(mocks.install).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Open runtime settings" }));
@@ -121,8 +128,8 @@ describe("HTML scene frontend", () => {
     fireEvent.click(screen.getByRole("button", { name: "Set up HTML runtime" }));
     await waitFor(() => expect(mocks.check).toHaveBeenCalledOnce());
     expect(mocks.install).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole("button", { name: "Close Parameters" }));
-    fireEvent.click(screen.getByRole("button", { name: "Edit source for Intro" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close Settings" }));
+    await editSource("Intro");
     expect(screen.getByRole("button", { name: "Render preview" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Render preview" }));
     await waitFor(() => expect(commands.renderScene).toHaveBeenCalledWith({ sceneId: manim.id, mode: "preview", timeoutSeconds: 60 }));
@@ -133,7 +140,7 @@ describe("HTML scene frontend", () => {
     const project = mixedWith("manim");
     vi.mocked(commands.writeSceneCode).mockResolvedValue(project);
     await openProject(project);
-    fireEvent.click(screen.getByRole("button", { name: "Edit source for Demo" }));
+    await editSource("Demo");
     fireEvent.change(screen.getByRole("textbox", { name: "html source editor" }), { target: { value: "<main>Edited</main>" } });
     fireEvent.click(screen.getByRole("button", { name: "Render preview" }));
     await waitFor(() => expect(commands.renderScene).toHaveBeenCalledWith({ sceneId: html.id, mode: "preview", timeoutSeconds: 60 }));
@@ -166,7 +173,7 @@ describe("HTML scene frontend", () => {
     }));
     expect(await screen.findByLabelText("Selected HTML object attachment")).toHaveTextContent("title");
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit source for Demo" }));
+    await editSource("Demo");
     fireEvent.change(screen.getByRole("textbox", { name: "html source editor" }), { target: { value: `${source} ` } });
     await waitFor(() => expect(commands.closeHtmlLayoutPreview).toHaveBeenCalledWith(capability));
     expect(screen.queryByTitle("Live HTML preview of Demo")).not.toBeInTheDocument();

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import Editor from "@monaco-editor/react";
+import { useMonacoTheme } from "../theme/themeStore";
 import { Braces, Check, Copy, Maximize2, Minimize2 } from "lucide-react";
 import type { SceneSummary } from "../state/studioStore";
 import type { RejectedSceneCode } from "../types/agent";
@@ -17,6 +18,7 @@ interface Props {
 }
 
 export function ManimCodePanel({ scene, proposedCode = null, switching = false, rejectedCode = null, onFixWithAi, fixesLeft, fixUnavailableReason }: Props) {
+  const monacoTheme = useMonacoTheme();
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const html = scene.engineKind === "html";
@@ -51,7 +53,7 @@ export function ManimCodePanel({ scene, proposedCode = null, switching = false, 
         key={`${scene.id}-${reviewingProposal ? "proposed" : "accepted"}`}
         height="100%"
         language={html ? "html" : "python"}
-        theme="vs-dark"
+        theme={monacoTheme}
         value={displayedCode}
         loading={<div className="panel-loader">Loading {label}…</div>}
         options={{

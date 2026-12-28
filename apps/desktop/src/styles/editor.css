@@ -1,0 +1,101 @@
+/* Editor: main area (editor surface) and the Styles panel (chrome surface). Colours come from tokens.css. */
+.editor-layout { height: 100%; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+.sequence-workspace { container: sequence / inline-size; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr) auto auto auto; overflow: hidden; background: var(--evs-bg); font-size: 12px; }
+.sequence-workspace button:focus-visible, .sequence-workspace input:focus-visible { outline: 2px solid var(--evs-focus); outline-offset: 1px; }
+.sequence-workspace button:disabled { opacity: .45; cursor: default; }
+
+.sequence-heading { min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; }
+.sequence-heading h2 { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 600; }
+.sequence-heading h2 span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sequence-heading h2 small { color: var(--evs-muted); font-size: 12px; font-weight: 400; }
+.sequence-back, .sequence-more, .sequence-export, .sequence-transport button { flex: none; height: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; border: 0; border-radius: 7px; color: var(--evs-fg); background: transparent; font-size: 12px; cursor: pointer; }
+.sequence-back:hover, .sequence-more:hover, .sequence-more[aria-expanded="true"], .sequence-transport button:not(:disabled):hover, .sequence-transport button[aria-pressed="true"] { background: var(--evs-surface-2); }
+.sequence-more, .sequence-transport button { width: 30px; padding: 0; }
+.sequence-export { padding: 0 14px; color: var(--evs-export-fg); background: var(--evs-export); font-weight: 500; }
+
+/* The frame has the project's shape and is as large as the space allows in both directions. */
+.sequence-player { position: relative; container-type: size; min-width: 0; min-height: 0; display: grid; place-items: center; overflow: hidden; background: var(--evs-canvas); }
+.sequence-frame { width: min(calc(100cqw - 32px), calc((100cqh - 32px) * var(--frame-ratio))); aspect-ratio: var(--frame-ratio); display: grid; place-items: center; overflow: hidden; border-radius: 6px; background: black; }
+.sequence-frame video { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; background: black; }
+.sequence-player:fullscreen { background: black; }
+.sequence-player:fullscreen .sequence-frame { width: min(100cqw, calc(100cqh * var(--frame-ratio))); border-radius: 0; }
+.sequence-preview-empty { width: 100%; height: 100%; display: grid; align-content: center; justify-items: center; gap: 10px; padding: 8px; overflow: auto; color: var(--evs-muted); background: var(--evs-bg); text-align: center; }
+.sequence-preview-empty p { margin: 0; max-width: 32ch; line-height: 1.45; }
+.sequence-preview-loading { position: absolute; z-index: 1; width: min(calc(100% - 32px), 400px); }
+.sequence-preview-spinner { color: var(--evs-accent-text); animation: sequence-preview-spin 1.2s linear infinite; }
+.sequence-preview-progress .export-panel-heading { margin-bottom: 12px; }
+.sequence-preview-progress progress { width: 100%; height: 8px; accent-color: var(--evs-accent); }
+@keyframes sequence-preview-spin { to { transform: rotate(360deg); } }
+
+.sequence-transport { min-width: 0; display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-top: 1px solid var(--evs-line); }
+.sequence-transport > svg { flex: none; margin-left: 4px; color: var(--evs-muted); }
+.sequence-transport input { accent-color: var(--evs-accent); }
+.sequence-timecode { margin: 0 6px; color: var(--evs-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sequence-scrub { flex: 1; min-width: 80px; }
+.sequence-volume { width: 70px; }
+.sequence-zoom { flex: none; display: flex; gap: 2px; margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--evs-line-strong); }
+@container sequence (max-width: 620px) {
+  .sequence-transport { flex-wrap: wrap; }
+  .sequence-scrub { order: -1; flex-basis: 100%; }
+  .sequence-timecode { margin-right: auto; }
+}
+
+@container sequence (max-width: 490px) {
+  .sequence-transport { column-gap: 1px; }
+  .sequence-volume { width: 44px; }
+  .sequence-zoom { gap: 0; padding-left: 4px; }
+}
+
+.sequence-timeline { position: relative; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 8px 14px 10px; border-top: 1px solid var(--evs-line); }
+/* No horizontal padding here: blocks and ruler ticks sit in the content box while the playhead is
+   positioned from the padding edge, so any inline padding on this element would shift them apart and
+   break the single shared time axis (FR-119). Horizontal padding lives on .sequence-timeline. */
+.sequence-timeline-scroll { position: relative; min-width: 100%; display: grid; grid-template-rows: 24px 74px 56px; row-gap: 6px; padding: 0; }
+.sequence-ruler { position: relative; border-bottom: 1px solid var(--evs-line); cursor: pointer; }
+.sequence-tick { position: absolute; bottom: 0; width: 1px; height: 5px; background: var(--evs-line-strong); }
+.sequence-tick.is-major { height: 100%; }
+.sequence-tick span { position: absolute; top: 1px; left: 4px; color: var(--evs-muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sequence-tick.is-end span { left: auto; right: 4px; }
+.sequence-track, .sequence-audio-row { position: relative; min-width: 0; }
+.sequence-block { position: absolute; top: 0; bottom: 0; min-width: 12px; display: grid; grid-template-rows: minmax(0, 1fr) auto; border: 1px solid var(--evs-line-strong); border-radius: 7px; background: var(--evs-clip); overflow: hidden; }
+.sequence-block.is-gap { border-style: dashed; background: transparent; }
+.sequence-block.is-overrun { border-color: var(--evs-warn); }
+.sequence-block.is-dragging { z-index: 4; opacity: .85; border-color: var(--evs-accent-text); box-shadow: 0 6px 18px color-mix(in srgb, black 30%, transparent); }
+.sequence-block-body { min-width: 0; display: grid; align-content: start; gap: 2px; padding: 7px 14px 4px 10px; border: 0; color: var(--evs-fg); text-align: left; background: transparent; font-size: 12px; cursor: grab; }
+.sequence-workspace .sequence-block-body:focus-visible { outline-offset: -2px; }
+.sequence-block.is-dragging .sequence-block-body { cursor: grabbing; }
+.sequence-block-body strong, .sequence-block-body small { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.sequence-block-body small { color: var(--evs-muted); font-size: 11px; font-weight: 400; }
+.sequence-marker { position: absolute; left: 0; top: 0; bottom: 0; z-index: 1; width: 7px; padding: 0; border: 0; background: transparent; cursor: ew-resize; }
+.sequence-marker:hover { background: color-mix(in srgb, var(--evs-accent) 30%, transparent); }
+.sequence-hold { position: absolute; right: 0; bottom: 0; height: 5px; background: repeating-linear-gradient(90deg, var(--evs-accent-text) 0 6px, transparent 6px 10px); pointer-events: none; }
+.sequence-render-scene { min-width: 0; height: 22px; margin: 0 14px 5px 8px; padding: 0 6px; overflow: hidden; border: 1px solid var(--evs-line-strong); border-radius: 6px; color: var(--evs-fg); background: var(--evs-bg); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.sequence-gutter { position: absolute; right: 2px; top: 8px; bottom: 8px; z-index: 2; width: 8px; padding: 0; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--evs-muted) 45%, transparent); cursor: pointer; }
+.sequence-gutter.has-transition, .sequence-gutter.is-open, .sequence-gutter:hover { background: var(--evs-accent-text); }
+.sequence-drop-indicator { position: absolute; top: 0; bottom: 0; z-index: 5; width: 3px; margin-left: -1px; border-radius: 2px; background: var(--evs-accent-text); pointer-events: none; }
+.sequence-audio-clip { position: absolute; top: 0; height: 56px; border-radius: 7px; background: var(--evs-clip); cursor: grab; touch-action: none; overflow: hidden; }
+.sequence-audio-clip canvas { display: block; }
+.sequence-audio-empty { width: 100%; height: 56px; border: 1px dashed var(--evs-line-strong); border-radius: 7px; color: var(--evs-muted); background: transparent; font-size: 12px; cursor: pointer; }
+.sequence-audio-empty:hover { color: var(--evs-fg); background: var(--evs-clip); }
+.sequence-playhead { position: absolute; top: 0; bottom: 0; z-index: 3; width: 2px; margin-left: -1px; background: var(--evs-accent-text); pointer-events: none; }
+.sequence-playhead-handle { position: absolute; top: 0; left: -5px; width: 12px; height: 12px; padding: 0; border: 0; border-radius: 3px 3px 6px 6px; background: var(--evs-accent-text); cursor: ew-resize; pointer-events: auto; }
+
+.sequence-timeline-toolbar { min-width: 0; min-height: 42px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 14px; border-top: 1px solid var(--evs-line); }
+.sequence-audio-meta { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--evs-muted); }
+.sequence-audio-meta > span { min-width: 0; overflow-wrap: anywhere; }
+.sequence-join-menu { display: flex; gap: 4px; margin-right: 8px; }
+.sequence-attach, .sequence-audio-meta button, .sequence-join-menu button { height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--evs-line-strong); border-radius: 7px; color: var(--evs-fg); background: transparent; font-size: 12px; cursor: pointer; }
+.sequence-attach:hover, .sequence-audio-meta button:hover, .sequence-join-menu button:not(:disabled):hover { background: var(--evs-surface-2); }
+.sequence-join-menu button.is-active { border-color: var(--evs-accent-text); color: var(--evs-accent-text); background: var(--evs-accent-soft); }
+.sequence-audio-meta .sequence-warning { color: var(--evs-warn); }
+
+.styles-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--evs-line); background: var(--evs-surface); }
+.styles-panel > header { flex: none; height: 44px; display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid var(--evs-line); }
+.styles-panel h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.styles-panel-body { flex: 1; min-height: 0; display: grid; align-content: start; justify-items: start; gap: 14px; padding: 14px 16px; overflow-y: auto; }
+.styles-panel-body > * { max-width: 100%; }
+.styles-panel-body > p { margin: 0; color: var(--evs-muted); font-size: 12px; line-height: 1.5; }
+.styles-panel figure { display: grid; gap: 8px; margin: 0; font-size: 12px; }
+.styles-panel figure img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border: 1px solid var(--evs-line); border-radius: 8px; }
+@media (max-width: 1100px) { .editor-layout { grid-template-columns: minmax(0, 1fr) 264px; } }
+@media (prefers-reduced-motion: reduce) { .sequence-preview-spinner { animation: none; } }

@@ -24,7 +24,7 @@ export function ChatMessage({ role, label, meta, className, children, ...props }
   return (
     <article className={cn("flex", role === "user" && "justify-end")} {...props}>
       <div className={cn(bubbleVariants({ role }), className)}>
-        {label && <div className="mb-1 text-[10px] font-medium uppercase tracking-[0.06em] text-subtle">{label}</div>}
+        {label && <div className="mb-1 text-[11px] font-medium uppercase tracking-[0.06em] text-subtle">{label}</div>}
         <div className="grid gap-2 [&_p]:m-0">{children}</div>
         {meta && <div className="mt-2 flex flex-wrap items-center gap-1.5">{meta}</div>}
       </div>

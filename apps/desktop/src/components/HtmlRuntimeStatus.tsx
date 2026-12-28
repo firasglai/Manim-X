@@ -11,7 +11,7 @@ export interface HtmlRuntimeStatusProps {
 
 export function HtmlRuntimeStatus({ status, installing, setupDisabled, error, onSetup }: HtmlRuntimeStatusProps) {
   const ready = isHtmlReady(status);
-  return <section aria-label="HTML runtime readiness">
+  return <section className="html-runtime" aria-label="HTML runtime readiness">
     <p aria-live="polite">
       <strong>Chromium for HTML scenes: {ready ? "Ready" : status?.isolation === "failed" ? "Isolation verification failed" : status ? "Not ready" : "Not verified"}</strong>
       {ready && status?.identity && <> · Chromium {status.identity.browserVersion} (build {status.identity.browserBuild})</>}

@@ -1,0 +1,150 @@
+/*
+ * The only file that defines interface colours (Decision 0068). index.html links it directly, after
+ * /theme-boot.js, so the first painted frame already has the right theme.
+ *
+ * Raw values live in two groups, --chrome-* and --editor-*. <html data-chrome data-editor> picks light or
+ * dark for each group; the app always sets both to the same. Components read only the --evs-* names, which data-surface maps to one group.
+ */
+@font-face {
+  font-family: "Schibsted Grotesk";
+  src: url("../assets/fonts/schibsted-grotesk/SchibstedGrotesk-Variable.woff2") format("woff2");
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("../assets/fonts/inter/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+
+:root {
+  --evs-accent: #843ed0;
+  --evs-accent-fg: #ffffff;
+
+  --chrome-bg: #111114;
+  --chrome-panel: #171719;
+  --chrome-raised: #1e1e21;
+  --chrome-divider: #323237;
+  --chrome-input-border: #2d2d31;
+  --chrome-text: #f7f7f8;
+  --chrome-muted: #a0a0a6;
+  --chrome-accent-text: #b07cf0;
+  --chrome-send-idle: #512e78;
+  --chrome-send-idle-fg: #b9b9bd;
+  --chrome-danger: #f87171;
+  --chrome-warn: #fbbf24;
+  --chrome-ok: #4ade80;
+
+  --editor-bar: #fdfdfd;
+  --editor-canvas: #e7e7e7;
+  --editor-border: #f0f3f4;
+  --editor-selected: #e6ebed;
+  --editor-clip: #eff3f5;
+  --editor-text: #26282d;
+  --editor-muted: #62686f;
+  --editor-export: #000000;
+  --editor-export-fg: #ffffff;
+  --editor-accent-text: #843ed0;
+  --editor-danger: #b91c1c;
+  --editor-warn: #92400e;
+  --editor-ok: #166534;
+}
+
+:root[data-chrome="light"] {
+  --chrome-bg: #fdfdfd;
+  --chrome-panel: #f4f4f6;
+  --chrome-raised: #ffffff;
+  --chrome-divider: #dedee3;
+  --chrome-input-border: #d9d9df;
+  --chrome-text: #18181b;
+  --chrome-muted: #63636b;
+  --chrome-accent-text: #843ed0;
+  --chrome-send-idle: #cdb4e8;
+  --chrome-send-idle-fg: #4b2a70;
+  --chrome-danger: #b91c1c;
+  --chrome-warn: #92400e;
+  --chrome-ok: #166534;
+}
+
+:root[data-editor="dark"] {
+  --editor-bar: #171719;
+  --editor-canvas: #0c0c0e;
+  --editor-border: #2d2d31;
+  --editor-selected: #2a2a2f;
+  --editor-clip: #26262a;
+  --editor-text: #ededf0;
+  --editor-muted: #94949c;
+  --editor-export: #f7f7f8;
+  --editor-export-fg: #111114;
+  --editor-accent-text: #b07cf0;
+  --editor-danger: #fa8080;
+  --editor-warn: #fbbf24;
+  --editor-ok: #4ade80;
+}
+
+:root, [data-surface="chrome"] {
+  --evs-bg: var(--chrome-bg);
+  --evs-surface: var(--chrome-panel);
+  --evs-surface-2: var(--chrome-raised);
+  --evs-fg: var(--chrome-text);
+  --evs-muted: var(--chrome-muted);
+  --evs-subtle: var(--chrome-muted);
+  --evs-line: var(--chrome-divider);
+  --evs-line-strong: color-mix(in srgb, var(--chrome-divider) 82%, var(--chrome-text));
+  --evs-input-line: var(--chrome-input-border);
+  --evs-accent-text: var(--chrome-accent-text);
+  --evs-accent-soft: color-mix(in srgb, var(--evs-accent) 8%, transparent);
+  --evs-send-idle: var(--chrome-send-idle);
+  --evs-send-idle-fg: var(--chrome-send-idle-fg);
+  --evs-danger: var(--chrome-danger);
+  --evs-warn: var(--chrome-warn);
+  --evs-ok: var(--chrome-ok);
+  --evs-font: "Schibsted Grotesk", "Inter", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+
+[data-surface="editor"] {
+  --evs-bg: var(--editor-bar);
+  --evs-surface: var(--editor-bar);
+  --evs-surface-2: var(--editor-selected);
+  --evs-canvas: var(--editor-canvas);
+  --evs-clip: var(--editor-clip);
+  --evs-export: var(--editor-export);
+  --evs-export-fg: var(--editor-export-fg);
+  --evs-fg: var(--editor-text);
+  --evs-muted: var(--editor-muted);
+  --evs-subtle: var(--editor-muted);
+  --evs-line: var(--editor-border);
+  --evs-line-strong: color-mix(in srgb, var(--editor-border) 82%, var(--editor-text));
+  --evs-input-line: var(--editor-border);
+  --evs-accent-text: var(--editor-accent-text);
+  --evs-accent-soft: color-mix(in srgb, var(--evs-accent) 5%, transparent);
+  --evs-danger: var(--editor-danger);
+  --evs-warn: var(--editor-warn);
+  --evs-ok: var(--editor-ok);
+  --evs-font: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+
+:root, [data-surface] {
+  --evs-focus: var(--evs-accent-text);
+  color: var(--evs-fg);
+  font-family: var(--evs-font);
+}
+:root { background: var(--evs-bg); }
+
+/*
+ * Native controls follow the group too. The --lightningcss-* pair is what @ui-sdk's light-dark() values
+ * compile to in a production build; "initial" selects a side and an empty value drops it.
+ */
+:root, :root [data-surface="chrome"], :root[data-editor="dark"] [data-surface="editor"] {
+  color-scheme: dark;
+  --lightningcss-light: ;
+  --lightningcss-dark: initial;
+}
+:root[data-chrome="light"], :root[data-chrome="light"] [data-surface="chrome"], :root [data-surface="editor"] {
+  color-scheme: light;
+  --lightningcss-light: initial;
+  --lightningcss-dark: ;
+}

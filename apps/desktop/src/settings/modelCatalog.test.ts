@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_APP_SETTINGS, DEFAULT_ROLE_MODELS, ROLE_MODELS, MODELS, engineOfModel, isModelAllowed, normalizeSettings, setRoleModel, settingsEqual } from "./modelCatalog";
-import { resolveTheme } from "./useSettingsTheme";
+import { resolveTheme } from "../theme/themeStore";
 import type { AppSettings } from "../types/agent";
 
 describe("model catalog role allowlists", () => {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
+import { useMonacoTheme } from "../theme/themeStore";
 import { CircleAlert, Wand2 } from "lucide-react";
 import type { RejectedAttempt, RejectedIssue, RejectedSceneCode } from "../types/agent";
 import { Badge } from "@/components/ui/badge";
@@ -83,6 +84,7 @@ function IssueRow({ issue, active, onReveal }: { issue: RejectedIssue; active: b
 }
 
 function AttemptBody({ rejected, attempt, onFixWithAi, fixesLeft, fixUnavailableReason }: { rejected: RejectedSceneCode; attempt: RejectedAttempt } & Pick<RejectedCodeViewProps, "onFixWithAi" | "fixesLeft" | "fixUnavailableReason">) {
+  const monacoTheme = useMonacoTheme();
   const editorRef = useRef<MonacoEditor | null>(null);
   const issuesRef = useRef(attempt.issues);
   issuesRef.current = attempt.issues;
@@ -107,7 +109,7 @@ function AttemptBody({ rejected, attempt, onFixWithAi, fixesLeft, fixUnavailable
       <Editor
         height="100%"
         language="python"
-        theme="vs-dark"
+        theme={monacoTheme}
         value={attempt.sourceCode}
         onMount={onMount}
         loading={<div className="panel-loader">Loading rejected code…</div>}
@@ -169,7 +171,7 @@ export function RejectedCodeView({ rejected, onFixWithAi, fixesLeft, fixUnavaila
     ? "No automatic correction was run."
     : `Auto-corrected ${corrected}×, ${cancelled ? "then stopped" : "still failing"}.`;
 
-  return <section className={cn("evs-portal flex h-full min-h-0 flex-col gap-2 overflow-auto bg-background p-2", className)} data-evs-theme="dark" aria-label="Rejected code">
+  return <section className={cn("evs-portal flex h-full min-h-0 flex-col gap-2 overflow-auto bg-background p-2", className)} aria-label="Rejected code">
     <StatusCard tone="danger" icon={<CircleAlert size={13} />} title="Rejected code, not applied" className="shrink-0"
       trailing={<Badge variant="danger">{rejected.terminalCode}</Badge>}>
       <p><strong className="font-medium text-foreground">{blockingCount === 0 ? "No blocking errors recorded" : plural(blockingCount, "blocking error")}</strong> in the {rejected.attempts.length === 1 ? "only" : "final"} attempt ({attemptLabel(finalEntry.attempt)}){warningCount > 0 ? `, plus ${plural(warningCount, "warning")}` : ""}. {correctionNote}</p>

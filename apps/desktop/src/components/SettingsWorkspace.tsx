@@ -10,8 +10,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { primaryModifierLabel } from "@/lib/platform";
 import { ENGINES, MODELS, ROLES, ROLE_MODELS, engineOfModel, modelLabel, normalizeSettings, setRoleModel, settingsEqual } from "../settings/modelCatalog";
-import { useSettingsTheme } from "../settings/useSettingsTheme";
-import type { ThemePreference } from "../settings/useSettingsTheme";
+import { useThemeStore } from "../theme/themeStore";
+import type { ThemePreference } from "../theme/themeStore";
 import { SCENE_ENGINE_LABELS, type SceneEngineKind } from "../types/project";
 import { HtmlRuntimeStatus, type HtmlRuntimeStatusProps } from "./HtmlRuntimeStatus";
 import "../settings/settings.css";
@@ -123,7 +123,7 @@ export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, expo
   const [healthModel, setHealthModel] = useState<AiModel>("gpt-5.6-terra");
   const [healthTesting, setHealthTesting] = useState(false);
   const [healthResult, setHealthResult] = useState<ModelHealthResult | null>(null);
-  const { preference, resolved, setPreference } = useSettingsTheme();
+  const { preference, setPreference } = useThemeStore();
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { setDraft(saved); }, [saved]);
@@ -185,8 +185,8 @@ export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, expo
   };
 
   return (
-    <section className="evs-settings flex h-[min(640px,calc(100vh-60px))] w-[min(880px,calc(100vw-60px))] flex-col overflow-hidden rounded-lg border border-solid border-line-strong bg-background font-sans text-[12px] text-foreground shadow-[0_24px_80px_rgba(0,0,0,0.55)]"
-      data-evs-theme={resolved} aria-label="Studio settings">
+    <section className="evs-settings flex h-[min(640px,calc(100vh-60px))] w-[min(880px,calc(100vw-60px))] flex-col overflow-hidden rounded-lg border border-solid border-line-strong bg-background font-sans text-[12px] text-foreground shadow-2xl"
+      aria-label="Studio settings">
       <div className="grid min-h-0 flex-1 grid-cols-[200px_minmax(0,1fr)]">
         <aside className="flex min-h-0 flex-col gap-2 border-0 border-r border-solid border-line bg-surface p-2">
           <label className="relative block">
@@ -214,7 +214,7 @@ export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, expo
             <h2 className="m-0 text-[13px] font-semibold">{SECTIONS.find((item) => item.id === section)?.label}</h2>
             <div className="flex items-center gap-2">
               {dirty && <Badge variant="accent">Unsaved changes</Badge>}
-              {onClose && <Button variant="ghost" size="icon" aria-label="Close Parameters" onClick={onClose}><X size={14} /></Button>}
+              {onClose && <Button variant="ghost" size="icon" aria-label="Close Settings" onClick={onClose}><X size={14} /></Button>}
             </div>
           </header>
 
@@ -273,7 +273,8 @@ export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, expo
             {section === "video" && (
               <div role="tabpanel" aria-label="Video">
                 {defaultSceneEngine && <Row title="Default scene engine" description="Applies only to new scenes. Saved scenes keep their engine.">
-                  <select aria-label="Default scene engine" value={defaultSceneEngine} disabled={!onDefaultSceneEngineChange} onChange={(event) => onDefaultSceneEngineChange?.(event.target.value === "html" ? "html" : "manim")}>
+                  <select aria-label="Default scene engine" value={defaultSceneEngine} disabled={!onDefaultSceneEngineChange} onChange={(event) => onDefaultSceneEngineChange?.(event.target.value === "html" ? "html" : "manim")}
+                    className="h-8 rounded-md border border-solid border-input-line bg-surface-2 px-2 text-[12px] text-foreground">
                     <option value="manim">{SCENE_ENGINE_LABELS.manim}</option><option value="html">{SCENE_ENGINE_LABELS.html}</option>
                   </select>
                 </Row>}
@@ -305,8 +306,8 @@ export function SettingsWorkspace({ aspectRatio, exportWidth, exportHeight, expo
 
             {section === "appearance" && (
               <div role="tabpanel" aria-label="Appearance">
-                <Row title="Theme" description="Applies to this settings window. System follows your OS.">
-                  <Segmented<ThemePreference> label="Theme" value={preference} options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "System" }]} onChange={setPreference} />
+                <Row title="Theme" description="Applies to the whole app on this computer. System follows your OS.">
+                  <Segmented<ThemePreference> label="Theme" value={preference} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} onChange={setPreference} />
                 </Row>
               </div>
             )}

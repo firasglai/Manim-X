@@ -70,7 +70,7 @@ function StepRow({ component }: { component: RuntimeComponent }) {
   const Icon = STATE_ICON[component.state];
   return <li className={`runtime-step runtime-step-${component.state}`}>
     <span className="runtime-step-mark" aria-hidden="true">
-      <Icon size={14} className={component.state === "installing" ? "runtime-spin" : undefined}/>
+      <Icon size={14} className={component.state === "installing" ? "is-spinning" : undefined}/>
     </span>
     <span className="runtime-step-body">
       <strong>
@@ -96,7 +96,7 @@ function UnknownState({ error, checking, onRecheck }: { error: string | null; ch
       </p>
       <div className="runtime-gate-actions">
         <button type="button" className="primary" onClick={onRecheck} disabled={checking}>
-          <RefreshCw size={14} className={checking ? "runtime-spin" : undefined}/> {checking ? "Checking…" : "Check again"}
+          <RefreshCw size={14} className={checking ? "is-spinning" : undefined}/> {checking ? "Checking…" : "Check again"}
         </button>
       </div>
     </section>
@@ -227,7 +227,7 @@ export function RuntimeSetupGate({ status, progress, error, checking, onInstall,
               {provisioned ? <><RotateCcw size={15}/> Repair the rendering runtime</> : <><Download size={15}/> Install the rendering runtime</>}
             </button>}
         <button type="button" onClick={onRecheck} disabled={running || checking}>
-          <RefreshCw size={14} className={checking ? "runtime-spin" : undefined}/> {checking ? "Checking…" : "Check again"}
+          <RefreshCw size={14} className={checking ? "is-spinning" : undefined}/> {checking ? "Checking…" : "Check again"}
         </button>
         {status.hasLog && <button type="button" onClick={onOpenLog}><FileText size={14}/> Open log</button>}
       </div>

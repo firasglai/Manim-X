@@ -134,6 +134,7 @@ describe("live HTML authoring preview", () => {
     expect(commands.startSceneTask).not.toHaveBeenCalled();
     expect(commands.writeSceneCode).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByRole("button", { name: "Attachments and options" }));
     fireEvent.click(screen.getByRole("button", { name: "Pin current preview frame" }));
     fireEvent.change(screen.getByLabelText("Scene task prompt"), { target: { value: "Move the title" } });
     fireEvent.click(screen.getByRole("button", { name: "Start scene task" }));

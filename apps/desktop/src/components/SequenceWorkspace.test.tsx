@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SequenceWorkspace } from "./SequenceWorkspace";
 import { ProjectSidebar } from "./ProjectSidebar";
 import { useState } from "react";
+import { useThemeStore } from "../theme/themeStore";
 import type { ExportResult, ProjectSoundtrack, SceneRecord } from "../types/project";
 
 // jsdom has no PointerEvent constructor, so @testing-library/dom's fireEvent.pointer*
@@ -87,6 +88,11 @@ const idle = {
   onExport: vi.fn(),
   onRenderScene: vi.fn(),
   onClose: vi.fn(),
+};
+
+const openActions = async () => {
+  fireEvent.click(screen.getByRole("button", { name: "More sequence actions" }));
+  await screen.findByRole("menu");
 };
 
 describe("SequenceWorkspace", () => {
@@ -209,7 +215,7 @@ describe("SequenceWorkspace", () => {
     await waitFor(() => expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2));
   });
 
-  it("renders a dedicated sequence page with waveform and scene blocks", () => {
+  it("renders a dedicated sequence page with waveform and scene blocks", async () => {
     render(<SequenceWorkspace {...idle} scenes={[scene("scene_1", "Intro", 0), scene("scene_2", "Proof", 1)]} soundtrack={soundtrack}/>);
     expect(screen.getByLabelText("Sequence page")).toBeInTheDocument();
     expect(screen.getByText("Sequence")).toBeInTheDocument();
@@ -218,8 +224,9 @@ describe("SequenceWorkspace", () => {
     expect(screen.getByText("Intro")).toBeInTheDocument();
     expect(screen.getByText("Proof")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Play sequence" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Render sequence preview" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Export final video" })).toBeEnabled();
+    await openActions();
+    expect(screen.getByRole("menuitem", { name: "Render preview" })).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("lets a gutter choose Cut, Fade or Crossfade", async () => {
@@ -301,19 +308,22 @@ describe("SequenceWorkspace", () => {
     expect(onAttachSoundtrack).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps Final video disabled until an export exists", () => {
+  it("keeps Final video disabled until an export exists", async () => {
     render(<SequenceWorkspace {...idle} scenes={[scene("scene_1", "Intro", 0)]} soundtrack={null}/>);
-    expect(screen.getByRole("button", { name: "Show final video" })).toBeDisabled();
+    await openActions();
+    expect(screen.getByRole("menuitem", { name: "Show final video" })).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("plays a recorded export from the Sequence heading without auto-opening on mount", () => {
+  it("plays a recorded export from the Sequence heading without auto-opening on mount", async () => {
     const onRevealExport = vi.fn();
     render(<SequenceWorkspace {...idle} finalVideoUrl="asset://export.mp4" finalVideoResult={exportResult} onRevealExport={onRevealExport} scenes={[scene("scene_1", "Intro", 0)]} soundtrack={null}/>);
-    expect(screen.getByRole("button", { name: "Show final video" })).toBeEnabled();
     expect(screen.queryByLabelText("Final project video")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Show final video" }));
+    await openActions();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show final video" }));
     expect(screen.getByLabelText("Final project video")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Show in folder" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    await openActions();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show in folder" }));
     expect(onRevealExport).toHaveBeenCalledTimes(1);
   });
 
@@ -366,6 +376,43 @@ describe("SequenceWorkspace", () => {
     fireEvent.click(body);
     expect(onReorderScenes).not.toHaveBeenCalled();
     expect(screen.getByText(/00:08\.0 \//)).toBeInTheDocument();
+  });
+
+  it.each([["16:9", 16 / 9], ["9:16", 9 / 16], ["1:1", 1]])("shapes the canvas like a %s project, with and without a video", (aspectRatio, ratio) => {
+    const props = { ...idle, aspectRatio, scenes: [scene("a", "Intro", 0)], soundtrack: null };
+    const { container } = render(<SequenceWorkspace {...props}/>);
+    const frame = container.querySelector<HTMLElement>(".sequence-frame")!;
+    expect(Number(frame.style.getPropertyValue("--frame-ratio"))).toBeCloseTo(ratio);
+    const video = container.querySelector("video")!;
+    expect(frame).toContainElement(video);
+    fireEvent.error(video);
+    expect(frame).toContainElement(screen.getByRole("button", { name: "Retry preview" }));
+  });
+
+  it("redraws the waveform with the new colours when the theme changes", () => {
+    const fills: string[] = [];
+    const context = { scale: vi.fn(), clearRect: vi.fn(), fillStyle: "", fillRect() { fills.push(this.fillStyle); } };
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    const original = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => element instanceof HTMLCanvasElement
+      ? { getPropertyValue: (name: string) => ` ${document.documentElement.dataset.editor}${name}` } as CSSStyleDeclaration
+      : original(element, pseudo));
+    act(() => useThemeStore.getState().setPreference("light"));
+    render(<SequenceWorkspace {...idle} scenes={[scene("a", "Intro", 0)]} soundtrack={soundtrack}/>);
+    expect(new Set(fills)).toEqual(new Set(["light--evs-clip", "light--evs-accent-text"]));
+    fills.length = 0;
+    act(() => useThemeStore.getState().setPreference("dark"));
+    expect(new Set(fills)).toEqual(new Set(["dark--evs-clip", "dark--evs-accent-text"]));
+    act(() => useThemeStore.getState().setPreference("dark"));
+  });
+
+  it("cannot start a second job while a render or export is running", async () => {
+    const onRenderPreview = vi.fn();
+    render(<SequenceWorkspace {...idle} rendererBusy onRenderPreview={onRenderPreview} scenes={[scene("a", "Intro", 0)]} soundtrack={null}/>);
+    expect(screen.getByRole("button", { name: "Export final video" })).toBeDisabled();
+    await openActions();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Render preview" }));
+    expect(onRenderPreview).not.toHaveBeenCalled();
   });
 
   it("does not put a Play button in the page header", () => {

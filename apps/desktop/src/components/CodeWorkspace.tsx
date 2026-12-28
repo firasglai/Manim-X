@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import Editor from "@monaco-editor/react";
+import { useMonacoTheme } from "../theme/themeStore";
 import { ArrowLeft, ChevronRight, Copy, Download, FileCode2, Images, Pencil, Plus, Search, Sparkles, Trash2 } from "lucide-react";
 import type { SceneSummary } from "../state/studioStore";
 import { detectSceneClasses, isDesktopRuntime } from "../services/tauriCommands";
@@ -14,6 +15,7 @@ interface Props {
   onSave?: () => void; htmlReadinessMessage?: string; onOpenRuntimeSettings?: () => void;
 }
 export function CodeWorkspace(props: Props) {
+  const monacoTheme = useMonacoTheme();
   const { scenes, activeSceneId, detailOpen, dirtySceneIds, onSelectScene, onBack, onCodeChange, onClassChange, onRequestRender, onCreateScene, onDeleteScene, onDuplicateScene, onRenameScene, onImportAssets, renderDisabled } = props;
   const [query, setQuery] = useState("");
   const active = scenes.find((scene) => scene.id === activeSceneId) ?? scenes[0];
@@ -52,7 +54,7 @@ export function CodeWorkspace(props: Props) {
         <button className="animate-button" disabled={renderDisabled} onClick={onRequestRender}><Sparkles size={15} />Render preview</button>
       </div>
     </div>
-    <div className="code-editor-frame"><Editor key={active.id} height="100%" language={html ? "html" : "python"} theme="vs-dark" value={active.code} onChange={(value) => onCodeChange(active.id, value ?? "")} options={{ automaticLayout: true, minimap: { enabled: true, scale: .7 }, fontSize: 12, lineHeight: 20, scrollBeyondLastLine: false }} /></div>
+    <div className="code-editor-frame"><Editor key={active.id} height="100%" language={html ? "html" : "python"} theme={monacoTheme} value={active.code} onChange={(value) => onCodeChange(active.id, value ?? "")} options={{ automaticLayout: true, minimap: { enabled: true, scale: .7 }, fontSize: 12, lineHeight: 20, scrollBeyondLastLine: false }} /></div>
     <div className="render-class-row">
       {html ? <span>Entry point: {active.entryPoint}</span> : <label>Rendered class <select value={active.className} onChange={(event) => onClassChange(active.id, event.target.value)}>{currentDetection?.classes.length ? currentDetection.classes.map((name) => <option key={name}>{name}</option>) : <option>{active.className}</option>}</select></label>}
       <span className={dirty ? "code-save-state is-dirty" : "code-save-state"}>{currentDetection?.error ?? (dirty ? "Unsaved edit" : "Saved locally")}</span>

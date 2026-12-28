@@ -5,12 +5,14 @@ import * as monaco from "monaco-editor/editor/editor.api";
 import "monaco-editor/basic-languages/monaco.contribution.js";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import App from "./App";
+import { startThemeSync } from "./theme/themeStore";
 
 const monacoGlobal = globalThis as typeof globalThis & {
   MonacoEnvironment: { getWorker: () => Worker };
 };
 monacoGlobal.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 loader.config({ monaco });
+startThemeSync();
 
 function mount() {
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(

@@ -1,16 +1,16 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { describeFailureEvidence } from "../state/failureEvidence";
 import { shortcutLabel } from "../lib/platform";
 import { open } from "@tauri-apps/plugin-dialog";
-import { BrainCircuit, Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Code2, Crosshair, FileText, History, LoaderCircle, PanelLeftOpen, PanelRightClose, PanelRightOpen, Plus, RotateCcw, SlidersHorizontal, Square, Timer, Wand2, X, Gauge } from "lucide-react";
-import { ROLE_MODELS, engineOfModel, modelLabel as catalogModelLabel, modelShortLabel as catalogModelShort } from "../settings/modelCatalog";
+import { Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Code2, Crosshair, FileText, FolderSearch, History, LoaderCircle, PanelRightClose, PanelRightOpen, Plus, RotateCcw, Square, Wand2, X } from "lucide-react";
+import { ROLE_MODELS, engineOfModel, modelLabel, modelShortLabel } from "../settings/modelCatalog";
 import { MAX_MANUAL_FIX_ATTEMPTS, type AiModel, type ApprovedLatexSourceRef, type LatexAttachmentInspection, type OutputLanguage, type PlanningInterviewTopic, type ReasoningEffort, type RejectedSceneCode, type RetrievalEvidence, type SceneTask, type StartSceneTaskRequest, type StartSuggestedSceneRequest } from "../types/agent";
 import type { SceneSummary } from "../state/studioStore";
-import type { EducationPackageRef, ProjectSoundtrack, SceneEngineKind, SceneRecord, VideoCategory } from "../types/project";
+import type { EducationPackageRef, ProjectSoundtrack, SceneEngineKind, SceneRecord } from "../types/project";
 import { CoverageRing } from "./CoverageRing";
 import { EducationalReviewCard, ProductionReviewCard } from "./PlanReviewCards";
 import { PlanningArtifactDetails } from "./PlanningArtifactDetails";
-import { ProjectPresetPicker } from "./ProjectPresetPicker";
+import { presetRules, ProjectPresetPicker } from "./ProjectPresetPicker";
 import { ProjectSceneSuggestions } from "./ProjectSceneSuggestions";
 import { SceneEnginePicker } from "./CreateSceneDialog";
 import { InterviewQuestionCard, InterviewTranscript } from "./PlanningInterview";
@@ -21,10 +21,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChatMessage } from "@/components/ui/chat-message";
 import { StatusCard } from "@/components/ui/status-card";
-import { Composer, ComposerChip, ComposerIconButton, ComposerPill, ComposerPopover, ComposerSelect, ComposerSendButton, ComposerTextarea, ComposerToggle, ComposerFooter, ComposerToolbar, ComposerTooltipButton, OptionField, OptionSegments } from "@/components/ui/composer";
+import { Composer, ComposerChip, ComposerFooter, ComposerIconButton, ComposerPopover, ComposerSelect, ComposerSendButton, ComposerTextarea, ComposerToolbar, OptionAction, OptionField, OptionList, OptionSegments, OptionToggle } from "@/components/ui/composer";
 import "../settings/settings.css";
 import type { VisualPreset } from "../types/project";
 import { approveLatexAttachment, inspectLatexAttachment, readTaskRetrievalEvidence } from "../services/tauriCommands";
+import { updateDraft, usePromptStore, type PromptDraft } from "../state/promptStore";
 import { clearHtmlSelection, useHtmlLayoutStore } from "../state/htmlLayoutStore";
 
 const durations = [5, 10, 15, 30, 45, 60] as const;
@@ -57,8 +58,8 @@ const suggestionPageCount = Math.ceil(suggestedPrompts.length / suggestionPageSi
 const repairableCategories = new Set(["SYNTAX_ERROR","INVALID_SCENE_CLASS","SCENE_CLASS_NOT_FOUND","UNSAFE_CODE","REMOTE_ASSET","MISSING_ASSET","PYTHON_RUNTIME_ERROR","MANIM_RUNTIME_ERROR","LATEX_ERROR","TIMEOUT"]);
 const htmlRepairableStages = new Set(["html-static-validation","html-capture","html-output-validation"]);
 const repairableFailure = (failure: {category: string; evidence?: {stage?: string} | null}) => repairableCategories.has(failure.category) || Boolean(failure.evidence?.stage && htmlRepairableStages.has(failure.evidence.stage) && failure.category !== "CANCELLED" && failure.category !== "MISSING_DEPENDENCY" && failure.category !== "FFMPEG_ERROR");
-type ComposerModel = AiModel;
-const modelLabel = (model:ComposerModel) => catalogModelLabel(model);
+const effortLabel = (effort:ReasoningEffort) => `${effort[0].toUpperCase()}${effort.slice(1)}`;
+const noDraft: PromptDraft = {};
 const timestampLabel = (timestampMs:number) => `${Math.floor(timestampMs/60000).toString().padStart(2,"0")}:${((timestampMs%60000)/1000).toFixed(3).padStart(6,"0")}`;
 const maxPinnedFrames = 2;
 
@@ -67,8 +68,11 @@ interface Props {
   projectVisualPreset?: VisualPreset | null;
   onSelectProjectPreset?: (taskId:string,presetId:string)=>Promise<void>;
   onApplyProjectPreset?: (taskId:string)=>Promise<void>;
+  /** Names the unsent request in promptStore. Without one it lasts as long as this component. */ draftKey?: string;
+  /** Asks for a project when the user sends without one. The prompt stays in the store. */ onProjectNeeded?: () => void;
+  onCreateProject?: () => void; onOpenProject?: () => void;
   projectOpen: boolean; scenes: SceneSummary[]; activeTask: SceneTask | null; sceneTaskHistory?: SceneTask[];
-  sidebarOpen?: boolean; previewOpen?: boolean; onToggleSidebar?: () => void; onTogglePreview?: () => void;
+  previewOpen?: boolean; onTogglePreview?: () => void;
   defaultModel?: AiModel; defaultCompositionModel?: AiModel; defaultReasoningEffort?: ReasoningEffort;
   sceneSessionId?: string | null; runningTaskId: string | null; status: string; reasoningTrace?: string[]; renderActive: boolean; renderPercentage: number | null; renderElapsedMs: number; currentPreviewTimeSeconds?:number;
   onStart: (request: StartSceneTaskRequest) => Promise<void>;
@@ -96,25 +100,27 @@ interface Props {
 }
 
 export function EditWorkspace(props: Props) {
-  const sidebarOpen = props.sidebarOpen ?? true;
   const previewOpen = props.previewOpen ?? true;
-  const [prompt, setPrompt] = useState("");
-  const [chosenEngine, setChosenEngine] = useState<SceneEngineKind>();
+  const ownKey = useId();
+  const draftKey = props.draftKey ?? ownKey;
+  const draft = usePromptStore((state) => state.drafts[draftKey]) ?? noDraft;
+  const change = (patch: PromptDraft) => updateDraft(draftKey, patch);
+  const prompt = draft.text ?? "";
+  const setPrompt = (text: string) => change({text});
   const [suggestionPage, setSuggestionPage] = useState(0);
-  const [duration, setDuration] = useState<(typeof durations)[number]>(30);
-  const [projectDuration, setProjectDuration] = useState<number>(120);
-  const [videoCategory,setVideoCategory] = useState<VideoCategory>("General");
-  const [outputLanguage,setOutputLanguage] = useState<OutputLanguage>("French");
-  const engineModels = ROLE_MODELS[engineOfModel(props.defaultModel ?? "gpt-6.1-sol")].planning;
-  const [model,setModel] = useState<ComposerModel>(props.defaultModel ?? "gpt-6.1-sol");
+  const duration = draft.duration ?? 30;
+  const projectDuration = draft.projectDuration ?? 120;
+  const videoCategory = draft.videoCategory ?? "General";
+  const outputLanguage = draft.outputLanguage ?? "French";
+  const planMode = draft.planMode ?? true;
+  const defaultModel = props.defaultModel ?? "gpt-6.1-sol";
+  const engineModels = ROLE_MODELS[engineOfModel(defaultModel)].planning;
+  const model = draft.model && engineModels.includes(draft.model) ? draft.model : defaultModel;
+  const reasoningEffort = draft.reasoningEffort ?? props.defaultReasoningEffort ?? "medium";
   const [pinnedTimestampsMs,setPinnedTimestampsMs] = useState<number[]>([]);
   const htmlDraft = useHtmlLayoutStore((state) => state.draft);
-  const [reasoningEffort,setReasoningEffort] = useState<ReasoningEffort>(props.defaultReasoningEffort ?? "medium");
-  useEffect(() => { if (props.defaultModel) setModel(props.defaultModel); }, [props.defaultModel]);
-  useEffect(() => { if (props.defaultReasoningEffort) setReasoningEffort(props.defaultReasoningEffort); }, [props.defaultReasoningEffort]);
-  const [planMode, setPlanMode] = useState(true);
   const [optionsOpen,setOptionsOpen] = useState(false);
-  const [timerOpen,setTimerOpen] = useState(false);
+  const [modelsOpen,setModelsOpen] = useState(false);
   const [pendingLatex,setPendingLatex] = useState<{sourcePath:string;inspection:LatexAttachmentInspection}|null>(null);
   const [latexSourceRef,setLatexSourceRef] = useState<ApprovedLatexSourceRef|null>(null);
   const [retrievalEvidence,setRetrievalEvidence] = useState<RetrievalEvidence|null>(null);
@@ -135,8 +141,7 @@ export function EditWorkspace(props: Props) {
   const codeFollowUp = task?.workflowMode === "code-follow-up";
   const isProjectPlanTask = task?.workflowMode === "project-education";
   const projectPlanMode = Boolean(props.projectPlanMode || isProjectPlanTask);
-  const initialEngine = chosenEngine ?? props.defaultSceneEngine ?? "manim";
-  const selectedPreset = task?.presetSelectionApplied === false ? task.presetSelection : props.projectVisualPreset;
+  const initialEngine = draft.engine ?? props.defaultSceneEngine ?? "manim";
   const inheritedPreset = task ? task.artifacts["style-charter"]?.content?.visualPreset as VisualPreset | undefined : props.projectVisualPreset;
   const needsPreset = Boolean(task?.presetSelectionRequired && !task.presetSelection && !props.projectVisualPreset);
   const reusedEducation = task?.educationMode === "reuse";
@@ -172,9 +177,12 @@ export function EditWorkspace(props: Props) {
   const currentInterviewQuestion = interviewWaiting && !props.runningTaskId ? pendingInterviewQuestions[0] : undefined;
   const interviewAnswerText = (promptForTask || selectedChoice || "").trim();
   const planRevisionWaiting = Boolean(task && !codeFollowUp && ((task.planMode && (task.status === "waitingEducationalApproval" || task.status === "waitingProductionApproval")) || (isProjectPlanTask && (task.status === "waitingEducationalApproval" || task.status === "completed"))));
-  const canSubmit = Boolean(props.projectOpen && !props.runningTaskId && !pendingLatex && (fixMode ? Boolean(promptForTask) : interviewWaiting ? Boolean(currentInterviewQuestion && interviewAnswerText) : Boolean(promptForTask) && (planRevisionWaiting || operation === "create" || targetSceneId)));
+  const canSubmit = props.projectOpen ? Boolean(!props.runningTaskId && !pendingLatex && (fixMode ? Boolean(promptForTask) : interviewWaiting ? Boolean(currentInterviewQuestion && interviewAnswerText) : Boolean(promptForTask) && (planRevisionWaiting || operation === "create" || targetSceneId))) : Boolean(promptForTask && props.onProjectNeeded);
   const completedPreviewAwaitingTaskRefresh = Boolean(task?.status === "rendering" && targetScene?.status === "ready" && !props.renderActive && props.runningTaskId !== task.taskId);
   const composerVisible = (!task || interviewWaiting || planRevisionWaiting || ((taskTerminal || completedPreviewAwaitingTaskRefresh) && Boolean(targetSceneId)) || (isProjectPlanTask && taskTerminal));
+  // While answering, revising a plan or fixing code, the host keeps the task's own model and options.
+  const optionsApply = !fixMode && !interviewWaiting && !planRevisionWaiting;
+  const canAttachLatex = !codeOnlyComposer && (projectPlanMode || !props.hasProjectPlan);
   const intent = codeFollowUp ? undefined : task?.artifacts["intent-brief"]?.content;
   const storyboard = codeFollowUp ? undefined : task?.artifacts.storyboard?.content;
   const sceneSpec = codeFollowUp ? undefined : task?.artifacts["scene-spec"]?.content;
@@ -226,6 +234,7 @@ export function EditWorkspace(props: Props) {
     && operation === "modify" && frozenEngine === "html" && targetScene?.engineKind === "html"
     && targetScene.id === targetSceneId && (!task || task.targetSceneId === targetSceneId));
   const submit = () => run(async () => {
+    if (!props.projectOpen) { props.onProjectNeeded?.(); return; }
     const selectedHtml = useHtmlLayoutStore.getState().draft;
     if (selectedHtml && (!htmlSelectionEligible || selectedHtml.selection.sceneId !== targetSceneId
       || useHtmlLayoutStore.getState().activeCapability !== selectedHtml.capability)) {
@@ -272,24 +281,89 @@ export function EditWorkspace(props: Props) {
   });
   const planningActive = Boolean(task && props.runningTaskId === task.taskId && activityLabels[task.status]);
   const renderingActive = Boolean(task?.status === "rendering" && props.renderActive);
+  const home = !task && priorSceneTasks.length === 0;
   const activityLabel = task ? activityLabels[task.status] : null;
 
-  return <section className="edit-workspace" aria-label="Project AI chat">
-    <div className="conversation-heading">
-      <div><BrainCircuit size={16}/><strong>Chat</strong></div>
-      <div className="conversation-heading-actions">
-        {!sidebarOpen && <button type="button" aria-label="Show main sidebar" title={`Show main sidebar (${shortcutLabel("b")})`} onClick={props.onToggleSidebar}><PanelLeftOpen size={15}/></button>}
-        <button type="button" aria-label={previewOpen ? "Hide Preview" : "Show Preview"} title={`${previewOpen ? "Hide" : "Show"} Preview (${shortcutLabel("t")})`} onClick={props.onTogglePreview}>{previewOpen ? <PanelRightClose size={15}/> : <PanelRightOpen size={15}/>}</button>
-      </div>
-    </div>
-    <div className="conversation-body evs-portal" data-evs-theme="dark">
+  const composer = composerVisible && <div className="chat-composer evs-portal">
+    <Composer>
+      {(latexSourceRef || (pinEligible && pinnedTimestampsMs.length > 0)) && <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3">
+        {latexSourceRef && <ComposerChip icon={<FileText size={13}/>} removeLabel="Remove LaTeX attachment" onRemove={()=>setLatexSourceRef(null)} title="Approved LaTeX source">{latexSourceRef.title} / {latexSourceRef.lineCount} lines</ComposerChip>}
+        {pinEligible && pinnedTimestampsMs.map((timestampMs)=><ComposerChip key={timestampMs} icon={<Crosshair size={13}/>} removeLabel={`Remove pinned frame ${timestampLabel(timestampMs)}`} onRemove={()=>unpinFrame(timestampMs)} className="font-mono"><strong className="font-medium">{timestampLabel(timestampMs)}</strong></ComposerChip>)}
+        {pinEligible && pinnedTimestampsMs.length === 1 && <small className="text-[11px] text-subtle">Pin another Preview frame for a second change.</small>}
+      </div>}
+      {pinEligible && pinnedTimestampsMs.length === 0 && <p className="m-0 flex items-center gap-1.5 px-4 pt-3 text-[12px] text-muted"><Crosshair size={13} className="shrink-0" aria-hidden/>Seek the Preview, then pin a frame from the + menu to show the AI a moment to change.</p>}
+      {pendingLatex && <div className={`mx-3 mt-3 grid gap-1.5 rounded-xl border border-solid px-3 py-2.5 text-[12px] ${pendingLatex.inspection.valid ? "border-line-strong bg-surface" : "border-danger/40 bg-danger/5"}`}>
+        <header className="flex items-center justify-between gap-3"><span className="flex min-w-0 items-center gap-1.5"><FileText size={13} className="shrink-0 text-muted"/><strong className="truncate font-medium">{pendingLatex.inspection.title}</strong></span><ComposerIconButton aria-label="Remove LaTeX attachment" className="size-5" onClick={()=>setPendingLatex(null)}><X size={12}/></ComposerIconButton></header>
+        <p className="m-0 text-muted">{pendingLatex.inspection.byteSize.toLocaleString()} bytes / {pendingLatex.inspection.lineCount} lines</p>
+        {pendingLatex.inspection.diagnostics.map((item)=><p className="m-0 text-danger" key={`${item.code}-${item.line}`}>{item.code}{item.line?` / line ${item.line}`:""}: {item.message}</p>)}
+        {pendingLatex.inspection.valid && <Button variant="default" size="sm" className="w-fit" onClick={()=>void approveLatex()}>Confirm immutable LaTeX attachment</Button>}
+      </div>}
+      {fixMode && fixPayload && <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3"><ComposerChip icon={<Wand2 size={13}/>} removeLabel="Start a new request instead of fixing the rejected code" onRemove={() => setFixDismissed(true)} title={fixSummary}>Fixing rejected code: {fixSummary}</ComposerChip></div>}
+      {fixMode && <p className="m-0 px-4 pt-2 text-[12px] text-muted">Send instructions to have AI fix the rejected code ({fixesLeft} left). Remove the chip above to start a new request instead.</p>}
+      {codeOnlyComposer && !fixMode && <p className="m-0 px-4 pt-3 text-[12px] text-muted">Updates the accepted {frozenEngine === "html" ? "HTML" : "Manim"} source for {targetScene?.title ?? "this scene"}; the approved educational and visual plan stays unchanged.</p>}
+      {interviewWaiting && <div className="grid gap-2 px-4 pt-3"><p className="m-0 text-[12px] leading-[1.5] text-muted">Select an answer above, type a custom reply, then submit. You can also generate the typed plan from what you already said.</p><div className="flex gap-2"><Button size="sm" disabled={Boolean(props.runningTaskId)} onClick={() => void run(async () => { await flushInterviewAnswers(); await onFinishInterview(task!.taskId, false); })}>Generate plan</Button><Button size="sm" variant="ghost" disabled={Boolean(props.runningTaskId)} onClick={() => void run(async () => { await flushInterviewAnswers(); await onFinishInterview(task!.taskId, true); })}>Skip questions</Button></div></div>}
+      {planRevisionWaiting && <p className="m-0 px-4 pt-3 text-[12px] text-muted">{isProjectPlanTask ? "Chat to update the project plan. Approve the new revision to apply it to scenes created afterwards." : "Plan mode can revise this draft before you approve it."}</p>}
+      {htmlDraft && <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3" aria-label="Selected HTML object attachment">
+        <ComposerChip icon={<Crosshair size={12}/>} removeLabel="Remove HTML selection" onRemove={() => clearHtmlSelection()}>
+          {htmlDraft.name} · {htmlDraft.selection.kind} · {htmlDraft.selection.timeSeconds.toFixed(2)} s
+        </ComposerChip>
+        {(!htmlSelectionEligible || htmlDraft.selection.sceneId !== targetSceneId) && <span className="text-[12px] text-muted">Open the code-only follow-up chat for this HTML scene, or remove the selection.</span>}
+      </div>}
+      <ComposerTextarea value={prompt} onChange={(event) => setPrompt(event.target.value)} onSubmit={() => { if (canSubmit) void submit(); }} placeholder={fixMode ? "Tell the AI how to fix the rejected code…" : interviewWaiting ? "Or type a custom answer…" : planRevisionWaiting && isProjectPlanTask ? "Tell the assistant what to change in the plan…" : operation === "modify" ? `Message ${targetScene?.title ?? "this scene"}…` : projectPlanMode ? "Describe the whole video to plan…" : "Describe a scene, for example how gravity keeps a satellite in orbit…"} aria-label="Scene task prompt" className={home ? "min-h-[84px]" : undefined}/>
+      <ComposerToolbar>
+        <div className="flex min-w-0 items-center gap-2">
+          {optionsApply && <ComposerPopover open={optionsOpen} onOpenChange={setOptionsOpen} label="Attachments and options" icon={<Plus size={16}/>} title={operation === "modify" && targetScene ? `${targetScene.durationSeconds || 30}s ${effectiveVideoCategory} ${effectiveOutputLanguage} update for ${targetScene.title}` : `${projectPlanMode ? projectDuration : duration}s ${videoCategory} ${outputLanguage} ${projectPlanMode ? "video" : "scene"}`}>
+            {(canAttachLatex || pinEligible || !codeOnlyComposer) && <div className="-mx-1 grid gap-0.5">
+              {canAttachLatex && <OptionAction label="Attach LaTeX source" hint={props.projectOpen ? "Use a .tex file as the source to teach from" : "Create or open a project first"} icon={<FileText size={15}/>} disabled={!props.projectOpen} onClick={() => { setOptionsOpen(false); void selectLatex(); }}/>}
+              {pinEligible && <OptionAction label="Pin current preview frame" hint={`Show the AI the Preview at ${timestampLabel(Math.round((props.currentPreviewTimeSeconds ?? 0)*1000))}`} icon={<Crosshair size={15}/>} onClick={() => { setOptionsOpen(false); pinCurrentFrame(); }}/>}
+              {!codeOnlyComposer && <OptionToggle label="Plan mode" name="Toggle plan mode" hint={planMode ? "Asks clarifying questions before planning" : "Off: plans immediately, without questions"} icon={<ClipboardList size={15}/>} pressed={planMode} onPressedChange={(next) => change({planMode:next})}/>}
+            </div>}
+            {codeOnlyComposer
+              ? <OptionField label="Workflow"><strong className="text-[12px] font-medium">Code-only follow-up</strong></OptionField>
+              : <OptionField label="Video category"><ComposerSelect label="Video category" side="bottom" triggerClassName="h-8 w-full justify-between rounded-lg border border-solid border-input-line bg-background px-2.5 text-foreground" items={(["General","Math","Physics","Chemistry"] as const).map((item)=>({value:item,label:item}))} value={videoCategory} onValueChange={(next)=>change({videoCategory:next})}/></OptionField>}
+            <OptionField label="Language">{codeOnlyComposer
+              ? <strong className="text-[12px] font-medium">{effectiveOutputLanguage} (kept)</strong>
+              : <OptionSegments label="Output language" value={outputLanguage} onValueChange={(next)=>change({outputLanguage:next as OutputLanguage})} options={[{value:"English",label:"English"},{value:"French",label:"French"}]}/>}</OptionField>
+            {operation === "create" && !projectPlanMode
+              ? <div className="option-engine"><SceneEnginePicker value={initialEngine} onChange={(engine)=>change({engine})}/></div>
+              : operation === "modify" ? <OptionField label="Engine"><strong className="text-[12px] font-medium">{frozenEngine === "html" ? "HTML" : "Manim"} (fixed)</strong></OptionField> : null}
+            <OptionField label="Timer">{operation === "create"
+              ? projectPlanMode
+                ? <OptionSegments label="Video duration" value={String(projectDuration)} onValueChange={(next)=>change({projectDuration:Number(next)})} options={projectDurations.map((value)=>({value:String(value.seconds),label:value.label}))}/>
+                : <OptionSegments label="Scene duration" value={String(duration)} onValueChange={(next)=>change({duration:Number(next)})} options={durations.map((value)=>({value:String(value),label:`${value}s`}))}/>
+              : <div className="flex items-baseline gap-2"><strong className="text-[12px] font-medium">{targetScene?.durationSeconds || 30}s</strong><small className="text-[11px] text-subtle">kept from this scene</small></div>}</OptionField>
+          </ComposerPopover>}
+          {optionsApply && !codeOnlyComposer && planMode && <span className="inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md bg-accent-soft px-2 text-[11px] text-accent-text"><ClipboardList size={12} aria-hidden className="shrink-0"/><span className="truncate">Plan mode</span></span>}
+        </div>
+        <div className="flex min-w-0 items-center gap-2">
+          {props.soundtrack && operation === "create" && !projectPlanMode && <CoverageRing soundtrack={props.soundtrack} scenes={props.projectScenes ?? []} pendingCreateSeconds={duration}/>}
+          {optionsApply && <ComposerPopover open={modelsOpen} onOpenChange={setModelsOpen} label={`Model: ${modelLabel(model)}, ${reasoningEffort} effort`} align="end" className="w-[260px]" display={<><span className="truncate @[440px]/composer:hidden">{modelShortLabel(model)}</span><span className="hidden truncate @[440px]/composer:inline">{modelLabel(model)}</span></>}>
+            <OptionField label="Model"><OptionList label="Model" value={model} onValueChange={(next)=>change({model:next})} options={engineModels.map((item)=>({value:item,label:modelLabel(item)}))}/></OptionField>
+            <OptionField label="Reasoning effort"><OptionSegments label="Reasoning effort" value={reasoningEffort} onValueChange={(next)=>change({reasoningEffort:next as ReasoningEffort})} options={(["low","medium","high"] as const).map((value)=>({value,label:effortLabel(value)}))}/></OptionField>
+          </ComposerPopover>}
+          <ComposerSendButton aria-label={fixMode ? "Fix rejected code with AI" : interviewWaiting ? "Send interview answer" : planRevisionWaiting ? (isProjectPlanTask ? "Revise project plan" : "Revise scene plan") : projectPlanMode ? "Start project plan" : "Start scene task"} disabled={!canSubmit} onClick={() => void submit()}/>
+        </div>
+      </ComposerToolbar>
+      {error && <div role="alert" className="border-0 border-t border-solid border-danger/30 px-4 py-2 text-[12px] text-danger">{error}</div>}
+    </Composer>
+    {props.projectRootPath && <ComposerFooter path={props.projectRootPath}/>}
+  </div>;
+
+  const heading = projectPlanMode ? "Plan the whole video" : "Describe your scene";
+  const previewToggle = props.onTogglePreview && <button type="button" aria-label={previewOpen ? "Hide Preview" : "Show Preview"} title={`${previewOpen ? "Hide" : "Show"} Preview (${shortcutLabel("t")})`} onClick={props.onTogglePreview}>{previewOpen ? <PanelRightClose size={16}/> : <PanelRightOpen size={16}/>}</button>;
+
+  return <section className={`edit-workspace${home ? " is-home" : ""}`} aria-label={props.projectOpen ? "Project AI chat" : "No project open"}>
+    {(!home || previewToggle) && <div className="conversation-heading">
+      {!home && <strong>Chat</strong>}
+      <div className="conversation-heading-actions">{previewToggle}</div>
+    </div>}
+    <div className="conversation-body evs-portal"><div className="conversation-column">
       {!projectPlanMode && inheritedPreset && <p className="inherited-project-preset">Project style: <strong>{inheritedPreset.id === "fractions-dark" ? "Dark grid" : "Light graph paper"}</strong> · inherited from Project plan</p>}
       {!projectPlanMode && targetSceneId && props.themeOutdated && <StatusCard tone="warn" icon={<CircleAlert size={14}/>} title="Theme outdated" actions={
         <Button size="sm" variant="outline" disabled={Boolean(props.runningTaskId) || props.renderActive || Boolean(task && !taskTerminal)} onClick={() => void run(() => props.onStart({operation:"modify",targetSceneId,updateProjectStyle:true,prompt:"Update this scene to the current project style while preserving its educational content and timing. Present a reviewed proposal.",videoCategory,outputLanguage,model,compositionModel:props.defaultCompositionModel ?? model,reasoningEffort,planMode:false}))}>Update this scene to project style</Button>
       }><p>This scene keeps its accepted style and media until you approve a replacement.</p></StatusCard>}
       {isProjectPlanTask && task && <ProjectPresetPicker
-        selected={selectedPreset} applied={task.presetSelectionApplied !== false && Boolean(props.projectVisualPreset)}
-        approvedPlan={task.status === "completed"} disabled={Boolean(props.runningTaskId) || !["waitingInterview","waitingEducationalApproval","completed","failed","cancelled"].includes(task.status)}
+        {...presetRules(task, props.projectVisualPreset, props.runningTaskId)}
         onSelect={id=>props.onSelectProjectPreset ? props.onSelectProjectPreset(task.taskId,id) : Promise.reject(new Error("Project preset selection is unavailable."))}
         onApply={()=>props.onApplyProjectPreset ? props.onApplyProjectPreset(task.taskId) : Promise.reject(new Error("Project style activation is unavailable."))}/>}
       {priorSceneTasks.map((historyTask) => <div className="task-cards scene-task-history" key={historyTask.taskId}>
@@ -308,12 +382,22 @@ export function EditWorkspace(props: Props) {
           {historyTask.workflowMode === "code-follow-up" ? <p>{historyTask.latestProposal?.summary ?? "The reviewed Manim update remains in this scene conversation."}</p> : <><p>The educational and visual plan remains immutable and available for inspection.</p><PlanningArtifactDetails task={historyTask} artifactTypes={[...educationalArtifacts,...productionArtifacts]} label="preserved initial plan"/></>}
         </StatusCard>
       </div>)}
-      {!task && projectPlanMode && <div className="conversation-empty"><strong>Plan the whole video</strong><p>Describe the lesson once. Every scene you create afterwards reuses this audience, curriculum and notation, and only plans its own visuals.</p></div>}
-      {!task && !projectPlanMode && props.projectOpen && <div className="task-cards">{props.hasProjectPlan ? <StatusCard tone="ok" icon={<Check size={13}/>} title="Project educational plan" trailing={<Badge variant="ok" dot>Active</Badge>}><p>New scenes reuse the approved project plan and go straight to their own production review.</p></StatusCard> : props.onOpenProjectPlan && <StatusCard tone="warn" icon={<ClipboardList size={13}/>} title="No project plan yet" actions={<Button variant="default" onClick={props.onOpenProjectPlan}>Plan the whole video</Button>}><p>Without one, each scene plans its own audience and curriculum. For a multi-scene video, plan the whole video first so notation stays consistent.</p></StatusCard>}</div>}
-      {!task && !projectPlanMode && <div className="conversation-empty suggested-prompts">
-        <header><span>Suggestions</span><div><button type="button" aria-label="Suggestions précédentes" onClick={() => setSuggestionPage((page) => (page - 1 + suggestionPageCount) % suggestionPageCount)}><ChevronLeft size={15}/></button><button type="button" aria-label="Suggestions suivantes" onClick={() => setSuggestionPage((page) => (page + 1) % suggestionPageCount)}><ChevronRight size={15}/></button></div></header>
-        <div>{suggestedPrompts.slice(suggestionPage * suggestionPageSize, suggestionPage * suggestionPageSize + suggestionPageSize).map((suggestion) => <button type="button" key={suggestion} onClick={() => setPrompt(suggestion)}>{suggestion}</button>)}</div>
-      </div>}
+      {home && <>
+        <header className="home-heading">
+          <h1>{heading}</h1>
+          <p>{projectPlanMode ? "Describe the lesson once. Every scene you create afterwards reuses this audience, curriculum and notation, and only plans its own visuals." : targetScene ? `Say what to change in “${targetScene.title}”` : "Create anything with TE Studio"}</p>
+        </header>
+        {composer}
+        {!props.projectOpen && <div className="home-actions">
+          <Button variant="ghost" onClick={props.onCreateProject}><Plus size={14}/>New project</Button>
+          <Button variant="ghost" onClick={props.onOpenProject}><FolderSearch size={14}/>Open project</Button>
+        </div>}
+        {!projectPlanMode && props.projectOpen && (props.hasProjectPlan ? <StatusCard tone="ok" icon={<Check size={13}/>} title="Project educational plan" trailing={<Badge variant="ok" dot>Active</Badge>}><p>New scenes reuse the approved project plan and go straight to their own production review.</p></StatusCard> : props.onOpenProjectPlan && <StatusCard tone="neutral" icon={<ClipboardList size={13}/>} title="No project plan yet" actions={<Button onClick={props.onOpenProjectPlan}>Plan the whole video</Button>}><p>Without one, each scene plans its own audience and curriculum. For a multi-scene video, plan the whole video first so notation stays consistent.</p></StatusCard>)}
+        {!projectPlanMode && <div className="suggested-prompts">
+          <header><span>Suggestions</span><div><button type="button" aria-label="Suggestions précédentes" onClick={() => setSuggestionPage((page) => (page - 1 + suggestionPageCount) % suggestionPageCount)}><ChevronLeft size={15}/></button><button type="button" aria-label="Suggestions suivantes" onClick={() => setSuggestionPage((page) => (page + 1) % suggestionPageCount)}><ChevronRight size={15}/></button></div></header>
+          <div>{suggestedPrompts.slice(suggestionPage * suggestionPageSize, suggestionPage * suggestionPageSize + suggestionPageSize).map((suggestion) => <button type="button" key={suggestion} onClick={() => setPrompt(suggestion)}>{suggestion}</button>)}</div>
+        </div>}
+      </>}
       {task && <div className="task-cards">
         <ChatMessage
           role="user"
@@ -406,68 +490,7 @@ export function EditWorkspace(props: Props) {
           actions={(stale || failedPlanning || codeGenerationRetryEligible) ? <>{stale && <Button disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onRegenerate(task.taskId,"source-pack"))}>Regenerate affected planning</Button>}{failedPlanning && <Button disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onRegenerate(task.taskId,retryPlanningFrom))}><RotateCcw size={13}/> {retryPlanningFrom === "intent-brief" ? "Retry educational planning" : "Retry visual planning"}</Button>}{codeGenerationRetryEligible && <Button disabled={Boolean(props.runningTaskId)} onClick={() => void run(() => props.onRetryCodeGeneration!(task.taskId))}><RotateCcw size={13}/> Retry code generation</Button>}</> : undefined}>
           <details open={Boolean(checkpointCommitFailure)}><summary className="cursor-pointer text-[12px] text-muted hover:text-foreground">Technical diagnostics</summary>{task.diagnostics.map((item,index) => <pre className="mt-1.5 overflow-auto whitespace-pre-wrap rounded-md border border-solid border-line bg-background/60 p-2 font-mono text-[11px] text-muted" key={`${item.createdAt}-${index}`}>{item.code}: {item.message}</pre>)}</details></StatusCard>}
       </div>}
-    </div>
-    {composerVisible && <Composer className="evs-portal" data-evs-theme="dark">
-      {(latexSourceRef || (pinEligible && pinnedTimestampsMs.length > 0)) && <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3">
-        {latexSourceRef && <ComposerChip icon={<FileText size={13}/>} removeLabel="Remove LaTeX attachment" onRemove={()=>setLatexSourceRef(null)} title="Approved LaTeX source">{latexSourceRef.title} / {latexSourceRef.lineCount} lines</ComposerChip>}
-        {pinEligible && pinnedTimestampsMs.map((timestampMs)=><ComposerChip key={timestampMs} icon={<Crosshair size={13}/>} removeLabel={`Remove pinned frame ${timestampLabel(timestampMs)}`} onRemove={()=>unpinFrame(timestampMs)} className="font-mono"><strong className="font-medium">{timestampLabel(timestampMs)}</strong></ComposerChip>)}
-        {pinEligible && pinnedTimestampsMs.length === 1 && <small className="text-[11px] text-subtle">Pin another Preview frame for a second change.</small>}
-      </div>}
-      {pinEligible && pinnedTimestampsMs.length === 0 && <p className="m-0 flex items-center gap-1.5 px-4 pt-3 text-[12px] text-muted"><Crosshair size={13} aria-hidden/>Seek the Preview and pin a frame. You can keep it and pin a second moment to change.</p>}
-      {pendingLatex && <div className={`mx-3 mt-3 grid gap-1.5 rounded-xl border border-solid px-3 py-2.5 text-[12px] ${pendingLatex.inspection.valid ? "border-line-strong bg-surface" : "border-danger/40 bg-danger/5"}`}>
-        <header className="flex items-center justify-between gap-3"><span className="flex min-w-0 items-center gap-1.5"><FileText size={13} className="shrink-0 text-muted"/><strong className="truncate font-medium">{pendingLatex.inspection.title}</strong></span><ComposerIconButton aria-label="Remove LaTeX attachment" className="size-5" onClick={()=>setPendingLatex(null)}><X size={12}/></ComposerIconButton></header>
-        <p className="m-0 text-muted">{pendingLatex.inspection.byteSize.toLocaleString()} bytes / {pendingLatex.inspection.lineCount} lines</p>
-        {pendingLatex.inspection.diagnostics.map((item)=><p className="m-0 text-danger" key={`${item.code}-${item.line}`}>{item.code}{item.line?` / line ${item.line}`:""}: {item.message}</p>)}
-        {pendingLatex.inspection.valid && <Button variant="default" size="sm" className="w-fit" onClick={()=>void approveLatex()}>Confirm immutable LaTeX attachment</Button>}
-      </div>}
-      {fixMode && fixPayload && <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3"><ComposerChip icon={<Wand2 size={13}/>} removeLabel="Start a new request instead of fixing the rejected code" onRemove={() => setFixDismissed(true)} title={fixSummary}>Fixing rejected code: {fixSummary}</ComposerChip></div>}
-      {fixMode && <p className="m-0 px-4 pt-2 text-[12px] text-muted">Send instructions to have AI fix the rejected code ({fixesLeft} left). Remove the chip above to start a new request instead.</p>}
-      {codeOnlyComposer && !fixMode && <p className="m-0 px-4 pt-3 text-[12px] text-muted">Updates the accepted {frozenEngine === "html" ? "HTML" : "Manim"} source for {targetScene?.title ?? "this scene"}; the approved educational and visual plan stays unchanged.</p>}
-      {interviewWaiting && <div className="grid gap-2 px-4 pt-3"><p className="m-0 text-[12px] leading-[1.5] text-muted">Select an answer above, type a custom reply, then submit. You can also generate the typed plan from what you already said.</p><div className="flex gap-2"><Button size="sm" disabled={Boolean(props.runningTaskId)} onClick={() => void run(async () => { await flushInterviewAnswers(); await onFinishInterview(task!.taskId, false); })}>Generate plan</Button><Button size="sm" variant="ghost" disabled={Boolean(props.runningTaskId)} onClick={() => void run(async () => { await flushInterviewAnswers(); await onFinishInterview(task!.taskId, true); })}>Skip questions</Button></div></div>}
-      {planRevisionWaiting && <p className="m-0 px-4 pt-3 text-[12px] text-muted">{isProjectPlanTask ? "Chat to update the project plan. Approve the new revision to apply it to scenes created afterwards." : "Plan mode can revise this draft before you approve it."}</p>}
-      {htmlDraft && <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3" aria-label="Selected HTML object attachment">
-        <ComposerChip icon={<Crosshair size={12}/>} removeLabel="Remove HTML selection" onRemove={() => clearHtmlSelection()}>
-          {htmlDraft.name} · {htmlDraft.selection.kind} · {htmlDraft.selection.timeSeconds.toFixed(2)} s
-        </ComposerChip>
-        {(!htmlSelectionEligible || htmlDraft.selection.sceneId !== targetSceneId) && <span className="text-[12px] text-muted">Open the code-only follow-up chat for this HTML scene, or remove the selection.</span>}
-      </div>}
-      <ComposerTextarea value={prompt} onChange={(event) => setPrompt(event.target.value)} onSubmit={() => { if (canSubmit) void submit(); }} placeholder={fixMode ? "Tell the AI how to fix the rejected code…" : interviewWaiting ? "Or type a custom answer…" : planRevisionWaiting && isProjectPlanTask ? "Tell the assistant what to change in the plan…" : operation === "modify" ? `Message ${targetScene?.title ?? "this scene"}…` : projectPlanMode ? "Describe the whole video to plan…" : "Message the assistant…"} aria-label="Scene task prompt"/>
-      <ComposerToolbar>
-        <div className="flex min-w-0 items-center gap-1">
-          {!codeOnlyComposer && (projectPlanMode || !props.hasProjectPlan) && <ComposerTooltipButton tip="Attach LaTeX source" aria-label="Attach LaTeX source" onClick={()=>void selectLatex()}><Plus size={14}/></ComposerTooltipButton>}
-          <ComposerPopover open={optionsOpen} onOpenChange={setOptionsOpen} label="Toggle planning options" text="Project settings" icon={<SlidersHorizontal size={12}/>} title={operation === "modify" && targetScene ? `${targetScene.durationSeconds || 30}s ${effectiveVideoCategory} ${effectiveOutputLanguage} update for ${targetScene.title}` : `${duration}s ${videoCategory} ${outputLanguage} scene`}>
-            {codeOnlyComposer
-              ? <OptionField label="Workflow"><strong className="text-[12px] font-medium">Code-only follow-up</strong></OptionField>
-              : <OptionField label="Video category"><ComposerSelect label="Video category" side="bottom" triggerClassName="h-8 w-full justify-between rounded-lg border border-solid border-[#363a4d] bg-black/20 px-2.5 text-white" items={(["General","Math","Physics","Chemistry"] as const).map((item)=>({value:item,label:item}))} value={videoCategory} onValueChange={(next)=>setVideoCategory(next as VideoCategory)}/></OptionField>}
-            <OptionField label="Language">{codeOnlyComposer
-              ? <strong className="text-[12px] font-medium">{effectiveOutputLanguage} (kept)</strong>
-              : <OptionSegments label="Output language" value={outputLanguage} onValueChange={(next)=>setOutputLanguage(next as OutputLanguage)} options={[{value:"English",label:"English"},{value:"French",label:"French"}]}/>}</OptionField>
-            {operation === "create" && !projectPlanMode
-              ? <OptionField label="Engine"><SceneEnginePicker value={initialEngine} onChange={setChosenEngine}/></OptionField>
-              : operation === "modify" ? <OptionField label="Engine"><strong className="text-[12px] font-medium">{frozenEngine === "html" ? "HTML" : "Manim"} (fixed)</strong></OptionField> : null}
-          </ComposerPopover>
-          {!codeOnlyComposer && <ComposerToggle aria-label="Toggle plan mode" title={planMode ? "Plan mode asks clarifying questions before generating artifacts" : "Plan mode is off; planning generates artifacts immediately"} pressed={planMode} onPressedChange={setPlanMode} className="w-6 justify-center rounded-full px-0"><ClipboardList size={13}/></ComposerToggle>}
-          {pinEligible && <ComposerPill className="w-6 justify-center rounded-full px-0" aria-label="Pin current preview frame" title={`Pin current Preview frame at ${timestampLabel(Math.round((props.currentPreviewTimeSeconds ?? 0)*1000))}`} onClick={pinCurrentFrame}><Crosshair size={13}/></ComposerPill>}
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <ComposerSelect label={`Model: ${modelLabel(model)}`} align="end" display={<><span className="@[460px]/composer:hidden">{catalogModelShort(model)}</span><span className="hidden @[460px]/composer:inline">{modelLabel(model)}</span></>} triggerClassName="font-semibold text-white" items={engineModels.map((item)=>({value:item,label:modelLabel(item)}))} value={model} onValueChange={(next)=>setModel(next)}/>
-          <ComposerTooltipButton tip={`Reasoning effort: ${reasoningEffort[0].toUpperCase()}${reasoningEffort.slice(1)} (click to change)`} aria-label={`Reasoning effort: ${reasoningEffort[0].toUpperCase()}${reasoningEffort.slice(1)}`} onClick={()=>setReasoningEffort((current)=>current === "low" ? "medium" : current === "medium" ? "high" : "low")} className="relative">
-            <Gauge size={13}/>
-            <span aria-hidden className="absolute -bottom-0.5 right-0 text-[8px] font-semibold uppercase leading-none text-[#b9c2ee]">{reasoningEffort[0]}</span>
-          </ComposerTooltipButton>
-          {props.soundtrack && operation === "create" && !projectPlanMode && <span className="composer-actions grid place-items-center"><CoverageRing soundtrack={props.soundtrack} scenes={props.projectScenes ?? []} pendingCreateSeconds={duration} /></span>}
-          <ComposerPopover open={timerOpen} onOpenChange={setTimerOpen} label={`Timer: ${operation === "create" ? (projectPlanMode ? projectDurations.find((value)=>value.seconds===projectDuration)?.label ?? `${projectDuration}s` : `${duration}s`) : `${targetScene?.durationSeconds || 30}s`}`} align="end" icon={<Timer size={13}/>}>
-            <OptionField label="Timer">{operation === "create"
-              ? projectPlanMode
-                ? <OptionSegments label="Video duration" value={String(projectDuration)} onValueChange={(next)=>setProjectDuration(Number(next))} options={projectDurations.map((value)=>({value:String(value.seconds),label:value.label}))}/>
-                : <OptionSegments label="Scene duration" value={String(duration)} onValueChange={(next)=>setDuration(Number(next) as typeof durations[number])} options={durations.map((value)=>({value:String(value),label:`${value}s`}))}/>
-              : <div className="flex items-baseline gap-2"><strong className="text-[12px] font-medium">{targetScene?.durationSeconds || 30}s</strong><small className="text-[11px] text-subtle">kept from this scene</small></div>}</OptionField>
-          </ComposerPopover>
-          <ComposerSendButton aria-label={fixMode ? "Fix rejected code with AI" : interviewWaiting ? "Send interview answer" : planRevisionWaiting ? (isProjectPlanTask ? "Revise project plan" : "Revise scene plan") : projectPlanMode ? "Start project plan" : "Start scene task"} disabled={!canSubmit} onClick={() => void submit()}/>
-        </div>
-      </ComposerToolbar>
-      {error && <div role="alert" className="border-0 border-t border-solid border-danger/30 px-4 py-2 text-[12px] text-danger">{error}</div>}
-    </Composer>}
-    {composerVisible && props.projectRootPath && <div className="evs-portal" data-evs-theme="dark"><ComposerFooter path={props.projectRootPath}/></div>}
+    </div></div>
+    {!home && composer}
   </section>;
 }

@@ -14,6 +14,11 @@ relicensed by this project:
     https://ffmpeg.org
   - Tauri (Apache-2.0 / MIT) — desktop application framework.
     https://tauri.app
+  - Inter 4.1 (SIL Open Font License 1.1) — bundled interface font.
+    https://github.com/rsms/inter
+  - Schibsted Grotesk (SIL Open Font License 1.1) — bundled interface font.
+    https://github.com/schibsted/schibsted-grotesk
+    Both licences ship beside the fonts in apps/desktop/src/assets/fonts/.
 
 manim-physics is an optional capability installed by the user through
 renderer/scripts/install-physics-capability.ps1. It is not redistributed

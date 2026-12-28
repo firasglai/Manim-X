@@ -1,7 +1,8 @@
+import * as React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Clapperboard, Download, Film, Play, Pause, Scissors, X,
-  SkipBack, SkipForward, Volume2, Maximize, ZoomIn, ZoomOut, Scan,
+  ArrowLeft, Clapperboard, Download, Film, FolderOpen, MoreHorizontal, Play, Pause, Scissors,
+  SkipBack, SkipForward, Volume2, Maximize, MoveHorizontal, ZoomIn, ZoomOut,
 } from "lucide-react";
 import type { ExportResult, ProjectSoundtrack, SceneRecord, TransitionType } from "../types/project";
 import { buildSequenceLayout, snapOffset, type SequenceLayout } from "../sequence/layout";
@@ -12,9 +13,13 @@ import {
 import { isDesktopRuntime, localMediaUrl } from "../services/tauriCommands";
 import { SequencePreviewLoading } from "./SequencePreviewLoading";
 import { Button } from "./ui/button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "./ui/menu";
+import { SurfaceContext } from "@/theme/surface";
+import { useTheme } from "@/theme/themeStore";
 
 interface Props {
   projectTitle: string;
+  aspectRatio?: string;
   rootPath: string | null;
   scenes: SceneRecord[];
   soundtrack: ProjectSoundtrack | null;
@@ -43,6 +48,14 @@ interface Props {
 }
 
 const REORDER_THRESHOLD_PX = 4;
+/** Left plus right padding of .sequence-timeline, which clientWidth includes. */
+const TIMELINE_PADDING_PX = 28;
+
+/** Width divided by height, from the project's "16:9", "9:16" or "1:1". */
+function frameRatio(aspectRatio = "16:9"): number {
+  const [width, height] = aspectRatio.split(":").map(Number);
+  return width > 0 && height > 0 ? width / height : 16 / 9;
+}
 
 const transitions: Array<{ id: TransitionType; label: string }> = [
   { id: "cut", label: "Cut" },
@@ -52,6 +65,7 @@ const transitions: Array<{ id: TransitionType; label: string }> = [
 
 export function SequenceWorkspace(props: Props) {
   const { onPlaybackError, onRenderPreview } = props;
+  const theme = useTheme();
   const ordered = useMemo(
     () => [...props.scenes].sort((left, right) => left.order - right.order),
     [props.scenes],
@@ -122,7 +136,7 @@ export function SequenceWorkspace(props: Props) {
     if (zoomMode !== "fit") return;
     const container = timelineRef.current;
     if (!container) return;
-    const apply = () => setPxPerSecondState(fitPxPerSecond(container.clientWidth, layout.durationSeconds));
+    const apply = () => setPxPerSecondState(fitPxPerSecond(container.clientWidth - TIMELINE_PADDING_PX, layout.durationSeconds));
     apply();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(apply);
@@ -176,16 +190,18 @@ export function SequenceWorkspace(props: Props) {
     if (!ctx) return;
     ctx.scale(ratio, ratio);
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = "#132137";
+    // Canvas cannot use CSS variables, so the tokens are read here and again when the theme changes.
+    const tokens = getComputedStyle(canvas);
+    ctx.fillStyle = tokens.getPropertyValue("--evs-clip").trim();
     ctx.fillRect(0, 0, width, height);
     const values = peaks ?? Array.from({ length: 80 }, (_, index) => 0.15 + (index % 7) * 0.04);
     const barWidth = width / values.length;
-    ctx.fillStyle = "#8dddcf";
+    ctx.fillStyle = tokens.getPropertyValue("--evs-accent-text").trim();
     values.forEach((value, index) => {
       const barHeight = Math.max(2, value * (height - 8));
       ctx.fillRect(index * barWidth + 0.5, (height - barHeight) / 2, Math.max(1, barWidth - 1), barHeight);
     });
-  }, [peaks, props.soundtrack, pxPerSecond]);
+  }, [peaks, props.soundtrack, pxPerSecond, theme]);
 
   useEffect(() => {
     const exportId = props.finalVideoResult?.exportId ?? null;
@@ -385,24 +401,27 @@ export function SequenceWorkspace(props: Props) {
   }, [dragBlock, layout.blocks]);
   const timelineWidthPx = Math.max(1, secondsToPx(layout.durationSeconds, pxPerSecond));
 
-  return <section className="sequence-workspace" aria-label="Sequence page">
-    <header className="templates-heading sequence-heading">
-      <div><span>Whole-project audition</span><h2>{props.projectTitle} <small>Sequence</small></h2></div>
-      <div className="templates-heading-actions sequence-heading-actions">
-        <button type="button" aria-label="Render sequence preview" disabled={rendererLocked} onClick={() => { setShowFinalVideo(false); onRenderPreview(); }}><Clapperboard size={15}/><span>{props.sequencePreviewBusy ? "Rendering…" : "Render preview"}</span></button>
-        <button type="button" aria-label="Show final video" aria-pressed={showingFinal} disabled={!finalVideoReady || previewLoading} onClick={() => {
-          if (!finalVideoReady) return;
-          setPlayback(false);
-          setShowFinalVideo((value) => !value);
-        }}><Film size={15}/><span>Final video</span></button>
-        {showingFinal && props.onRevealExport && <button type="button" onClick={props.onRevealExport}>Show in folder</button>}
-        <button type="button" aria-label="Export final video" disabled={exportBlocked} onClick={props.onExport}><Download size={15}/><span>Export</span></button>
-        <button type="button" aria-label="Close Sequence" onClick={props.onClose}><X size={16}/></button>
-      </div>
+  return <SurfaceContext.Provider value="editor"><section className="sequence-workspace" data-surface="editor" aria-label="Sequence page">
+    <header className="sequence-heading">
+      <button type="button" className="sequence-back" onClick={props.onClose}><ArrowLeft size={15}/>Back to chat</button>
+      <h2><span>{props.projectTitle}</span> <small>Sequence</small></h2>
+      <button type="button" className="sequence-export" aria-label="Export final video" disabled={exportBlocked} onClick={props.onExport}><Download size={14}/>Export</button>
+      <Menu>
+        <MenuTrigger className="sequence-more" aria-label="More sequence actions"><MoreHorizontal size={16}/></MenuTrigger>
+        <MenuContent align="end">
+          <MenuItem disabled={rendererLocked} onSelect={() => { setShowFinalVideo(false); void onRenderPreview(); }}><Clapperboard size={14}/>{props.sequencePreviewBusy ? "Rendering preview…" : "Render preview"}</MenuItem>
+          <MenuItem disabled={!finalVideoReady || previewLoading} onSelect={() => {
+            if (!finalVideoReady) return;
+            setPlayback(false);
+            setShowFinalVideo((value) => !value);
+          }}><Film size={14}/>{showingFinal ? "Show sequence preview" : "Show final video"}</MenuItem>
+          {finalVideoReady && props.onRevealExport && <MenuItem onSelect={props.onRevealExport}><FolderOpen size={14}/>Show in folder</MenuItem>}
+        </MenuContent>
+      </Menu>
     </header>
 
     <div className="sequence-player" ref={stageRef}>
-      {(previewLoading || (source && !mediaReady && !sourceFailed)) && <SequencePreviewLoading progress={props.sequencePreviewProgress} loadingVideo={!previewLoading} />}
+      <div className="sequence-frame" style={{ "--frame-ratio": String(frameRatio(props.aspectRatio)) } as React.CSSProperties}>
       {!previewLoading && source && !sourceFailed && <video key={source} ref={videoRef} src={source} playsInline preload="auto"
         aria-label={showingFinal ? "Final project video" : "Sequence video"}
         style={{ visibility: mediaReady ? "visible" : "hidden" }}
@@ -418,10 +437,12 @@ export function SequenceWorkspace(props: Props) {
         onEnded={() => { setPlayback(false); setPlayhead(layout.durationSeconds); }}
         onError={() => { setPlayback(false); setFailedSource(source); onPlaybackError?.("The video could not be loaded. Render the preview again."); }}
       />}
-      {!previewLoading && (!source || sourceFailed) && <div data-evs-theme="dark" className="sequence-preview-empty">
+      {!previewLoading && (!source || sourceFailed) && <div className="sequence-preview-empty">
         <p>Preview unavailable. Prepare it again to view your sequence.</p>
         <Button disabled={rendererLocked} onClick={() => { setShowFinalVideo(false); setFailedSource(null); setInitialPending(true); void Promise.resolve(onRenderPreview()).catch((error: unknown) => onPlaybackError?.(String(error))).finally(() => setInitialPending(false)); }}>Retry preview</Button>
       </div>}
+      </div>
+      {(previewLoading || (source && !mediaReady && !sourceFailed)) && <SequencePreviewLoading progress={props.sequencePreviewProgress} loadingVideo={!previewLoading} />}
     </div>
 
     <div className="sequence-transport">
@@ -439,7 +460,7 @@ export function SequenceWorkspace(props: Props) {
         value={playhead}
         onChange={(event) => seekTo(Number(event.target.value))}
       />
-      <Volume2 size={14}/>
+      <Volume2 size={14} aria-hidden/>
       <input
         type="range"
         className="sequence-volume"
@@ -451,12 +472,17 @@ export function SequenceWorkspace(props: Props) {
         onChange={(event) => setVolume(Number(event.target.value))}
       />
       <button type="button" aria-label="Fullscreen" onClick={() => { void stageRef.current?.requestFullscreen?.(); }}><Maximize size={14}/></button>
+      <div className="sequence-zoom" role="group" aria-label="Timeline zoom">
+        <button type="button" aria-label="Zoom out" onClick={() => setPxPerSecond((current) => current / 1.25)}><ZoomOut size={14}/></button>
+        <button type="button" aria-label="Fit timeline to width" aria-pressed={zoomMode === "fit"} onClick={() => setZoomMode("fit")}><MoveHorizontal size={14}/></button>
+        <button type="button" aria-label="Zoom in" onClick={() => setPxPerSecond((current) => current * 1.25)}><ZoomIn size={14}/></button>
+      </div>
     </div>
 
     <div className="sequence-timeline" ref={timelineRef}>
       <div className="sequence-timeline-scroll" ref={scrollRef} style={{ width: `${timelineWidthPx}px` }}>
         <div className="sequence-ruler" onPointerDown={beginScrub}>
-          {ticks.map((tick) => <div key={tick.seconds} className={`sequence-tick ${tick.label ? "is-major" : ""}`} style={{ left: `${tick.xPx}px` }}>
+          {ticks.map((tick) => <div key={tick.seconds} className={`sequence-tick ${tick.label ? "is-major" : ""} ${tick.xPx > timelineWidthPx - 56 ? "is-end" : ""}`} style={{ left: `${tick.xPx}px` }}>
             {tick.label && <span>{tick.label}</span>}
           </div>)}
         </div>
@@ -504,7 +530,7 @@ export function SequenceWorkspace(props: Props) {
               </button>
               {holdWidth > 0 && <span className="sequence-hold" style={{ width: `${holdWidth}%` }} title="Hold last frame" />}
               {!block.hasPreview && <button type="button" className="sequence-render-scene" onClick={() => props.onRenderScene(block.sceneId)}>Render this scene</button>}
-              {index < layout.blocks.length - 1 && <button type="button" className={`sequence-gutter ${selectedJoin === index ? "is-open" : ""}`} aria-label={`Join after ${block.title}: ${block.transitionOut}`} onClick={() => setSelectedJoin(selectedJoin === index ? null : index)} />}
+              {index < layout.blocks.length - 1 && <button type="button" className={`sequence-gutter ${selectedJoin === index ? "is-open" : ""} ${block.transitionOut === "cut" ? "" : "has-transition"}`} aria-expanded={selectedJoin === index} aria-label={`Join after ${block.title}: ${block.transitionOut}`} onClick={() => setSelectedJoin(selectedJoin === index ? null : index)} />}
             </div>;
           })}
           {dragBlock && dropIndicatorSeconds != null && <div className="sequence-drop-indicator" style={{ left: `${secondsToPx(dropIndicatorSeconds, pxPerSecond)}px` }} />}
@@ -539,10 +565,6 @@ export function SequenceWorkspace(props: Props) {
       {selectedJoin != null && layout.blocks[selectedJoin] && <div className="sequence-join-menu" role="group" aria-label="Transition type">
         {transitions.map((item) => <button type="button" key={item.id} disabled={rendererLocked} className={layout.blocks[selectedJoin].transitionOut === item.id ? "is-active" : ""} onClick={() => void selectTransition(selectedJoin, item.id)}><Scissors size={12}/>{item.label}</button>)}
       </div>}
-      <button type="button" aria-label="Zoom out" onClick={() => setPxPerSecond((current) => current / 1.25)}><ZoomOut size={14}/></button>
-      <button type="button" aria-label="Fit timeline to width" aria-pressed={zoomMode === "fit"} onClick={() => setZoomMode("fit")}><Scan size={14}/></button>
-      <button type="button" aria-label="Zoom in" onClick={() => setPxPerSecond((current) => current * 1.25)}><ZoomIn size={14}/></button>
-
       {!props.soundtrack && <button type="button" className="sequence-attach" onClick={props.onAttachSoundtrack}>Attach soundtrack</button>}
       {props.soundtrack && <div className="sequence-audio-meta">
         <span>{props.soundtrack.originalFilename ?? "Soundtrack"} / {props.soundtrack.durationSeconds.toFixed(1)}s</span>
@@ -554,7 +576,7 @@ export function SequenceWorkspace(props: Props) {
         </>}
       </div>}
     </div>
-  </section>;
+  </section></SurfaceContext.Provider>;
 }
 
 export function sequenceLayoutForTest(scenes: SceneRecord[], soundtrack: ProjectSoundtrack | null): SequenceLayout {

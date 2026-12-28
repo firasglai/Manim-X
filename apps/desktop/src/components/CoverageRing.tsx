@@ -26,8 +26,8 @@ export function CoverageRing({ soundtrack, scenes, pendingCreateSeconds }: Props
     ? "Soundtrack coverage is over 100%. Shorten a slot or accept a hold or silent tail."
     : `Soundtrack coverage ${Math.round(Math.min(100, planned * 100))}%`;
   return <svg className={`coverage-ring ${layout.overshoot ? "is-overshoot" : ""}`} viewBox="0 0 28 28" aria-label={title} role="img">
-    <circle cx="14" cy="14" r={radius} fill="none" stroke="#24344c" strokeWidth="3" />
-    <circle cx="14" cy="14" r={radius} fill="none" stroke="#6d8aa6" strokeWidth="3" strokeDasharray={`${planned * circumference} ${circumference}`} strokeDashoffset={circumference * 0.25} strokeLinecap="butt" className="coverage-planned" />
-    <circle cx="14" cy="14" r={radius} fill="none" stroke="#8dddcf" strokeWidth="3" strokeDasharray={`${fitted * circumference} ${circumference}`} strokeDashoffset={circumference * 0.25} strokeLinecap="butt" />
+    <circle cx="14" cy="14" r={radius} fill="none" strokeWidth="3" />
+    <circle cx="14" cy="14" r={radius} fill="none" strokeWidth="3" strokeDasharray={`${planned * circumference} ${circumference}`} strokeDashoffset={circumference * 0.25} strokeLinecap="butt" className="coverage-planned" />
+    <circle cx="14" cy="14" r={radius} fill="none" strokeWidth="3" strokeDasharray={`${fitted * circumference} ${circumference}`} strokeDashoffset={circumference * 0.25} strokeLinecap="butt" />
   </svg>;
 }

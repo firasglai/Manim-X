@@ -12,7 +12,7 @@ export function SequencePreviewLoading({ progress, loadingVideo = false }: Props
   const stage = loadingVideo ? "Loading video" : progress?.stage === "concatenating"
     ? "Joining sequence preview" : progress?.stage === "normalizingScene"
       ? "Preparing preview clips" : "Preparing sequence preview";
-  return <div className="sequence-preview-loading" data-evs-theme="dark" role="status" aria-label="Updating sequence preview">
+  return <div className="sequence-preview-loading" role="status" aria-label="Updating sequence preview">
     <Card className="w-full text-left">
       <CardHeader>
         <div className="flex items-center gap-3">

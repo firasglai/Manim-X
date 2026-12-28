@@ -3055,3 +3055,193 @@ Verification on Windows with the repository `.venv` (Python 3.13.15) on PATH:
 
 These checks do not exercise a real click in the native Tauri preview or the
 selection-to-follow-up-to-diff flow, which tasks 4.1 and 5.2 still require.
+
+## 2026-12-28 - Studio shell redesign, step 1: tokens, themes and fonts
+
+Status: **Tasks 1.1-1.7 of `redesign-studio-shell` complete (7 of 38). Steps 2-6 not started.**
+
+Scope: PRD 8.8 and 9, proposed FR-130 and NFR-12, under Decision 0068. Frontend only; no Rust, Python,
+schema, `tauri.conf.json` or dependency change.
+
+Done: `styles/tokens.css` with the `chrome` and `editor` groups; app-wide Studio, Light, Dark and System
+choice; `theme-boot.js` before the first paint; bundled Schibsted Grotesk and Inter; popups that keep the
+token group of the region that opened them; Monaco and toasts that follow the theme.
+
+Verification on Windows:
+
+- Baseline before the change: ESLint 0 errors; TypeScript passed; Vitest 266 tests in 32 files; pytest
+  1014 passed, 13 skipped. pytest was not run again because no Python file changed.
+- After the change: ESLint 0 errors; TypeScript passed; Vitest 307 tests in 35 files; `pnpm build` passed.
+  Small CSS fixes to the code view and toast colours followed; the theme, settings and App tests, lint and
+  typecheck were run again after them.
+- The production build, served with the release CSP and every other host blocked, had the right first-frame
+  background for no saved theme, Light and Dark, no CSP violation and no remote request. French accents and
+  Greek used the bundled fonts. One maths symbol fell back to a system font.
+- Screenshots of the current screens in Studio, Light and Dark at 1440x900, in headless Chrome with mocked
+  host data.
+
+Changed tests: `modelCatalog.test.ts` imports `resolveTheme` from its new file and also checks Studio.
+`test/setup.ts` gains a `scrollIntoView` stub because jsdom has none and the menu component calls it.
+
+Not finished: screens that later steps rebuild still have hard-coded navy colours, so Light is unreadable in
+places and the editor is still dark in Studio. Nothing was checked in the real Tauri window.
+
+## 2026-12-28 - Studio shell redesign, step 2: sidebar
+
+Status: **Tasks 2.1-2.6 of `redesign-studio-shell` complete (13 of 38). Steps 3-6 not started.**
+
+Scope: FR-094, proposed FR-131, NFR-08 and proposed NFR-12, under Decision 0068. Frontend only.
+
+Done: `StudioLogo` placeholder; `buildSidebarTree` and `filterSidebarTree`; the new sidebar with Search, New
+project, All projects, tree and Settings; row menus for edit, delete and remove with the existing
+confirmations; the 40px rail with focus handling and the same shortcut. The old sidebar rules left `App.css`
+for `styles/shell.css`, and a test keeps hard-coded colours out of the new stylesheets.
+
+Verification on Windows: ESLint 0 errors; TypeScript passed; Vitest 332 tests in 36 files. Screenshots in
+Studio, Light and Dark at 1440x900 and in Studio at 1024x680, in headless Chrome with mocked host data.
+`tests/desktop/project-plan.spec.mjs` was not run; the two hooks it uses are kept. Nothing was checked in the
+real Tauri window.
+
+Changed tests, each because a control moved or was renamed:
+
+- `App.test.tsx`: the sidebar toggle test also checks the rail; Parameters is named Settings; Remove is
+  reached through the project menu; New project is looked up inside the home screen.
+- `App.html.test.tsx`: Settings naming; Edit source is reached through the scene menu.
+- `Phase5Planning.test.tsx`: delete and remove are reached through menus. The disabled draft case now also
+  checks that the reason is shown and that nothing is deleted.
+
+Known: at 1024x680 with the sidebar expanded, the Preview column is cut off on the right. It was already cut
+off before this step; the 18px wider sidebar adds to it. The chat and Preview widths change in step 3.
+
+## 2026-12-28 - Studio shell redesign, step 3: home and chat input
+
+Status: **Tasks 3.1-3.7 of `redesign-studio-shell` complete (20 of 38). Steps 4-6 not started.**
+
+Scope: FR-094, proposed FR-131, NFR-08 and proposed NFR-12, under Decision 0068. Frontend only: no Rust,
+Python, schema, dependency, CSP or preview sandbox change.
+
+Done: unsent prompts live in `state/promptStore.ts` (memory only, one draft per chat); the new input with a +
+panel, Models selector and chips; the home screen for no project, an empty scene chat and an empty Project
+plan; `ProjectWelcome` removed. Sending without a project asks the user to create or open one. The prompt and
+its options then move to a new scene chat, and nothing is sent until the user presses Send again. Chat,
+plan review, Preview, code and live HTML preview use the theme tokens (`styles/chat.css`, `styles/plan.css`).
+
+Behaviour to know: the + panel and Models selector are hidden where the request ignores them (interview
+answers, plan revisions, fixes). A model picked by hand stays with its chat when the default model changes.
+The Preview column is hidden when there is no scene.
+
+Verification on Windows: ESLint 0 errors (4 warnings); TypeScript passed; Vitest 344 tests in 38 files;
+production build passed; `openspec validate --strict` passed. Screenshots in headless Chrome with mocked host
+data: home, + panel and chat in Studio, Light and Dark at 1440x900; other screens in at least one look;
+main screens also at 1024x680 or 980x660. The step 2 Preview cut-off at narrow widths is fixed.
+
+Not verified: the real Tauri window, a real live HTML frame (the mock address has no page behind it), final
+video, the open interview form and the rejected-code view by eye. `tests/desktop/project-plan.spec.mjs` and
+the Python tests were not run.
+
+Changed tests, each because a control moved or was renamed:
+
+- `Phase5Planning.test.tsx`: options, timer, LaTeX and pin are reached through the + panel; model and effort
+  are radios in the Models selector.
+- `HtmlLayoutPreview.test.tsx`: pin is reached through the + panel.
+- `App.html.test.tsx`: name of the options panel.
+- `App.test.tsx`: the input test opens the two panels.
+- `theme/surfaces.test.tsx`: waits for the project, because the home screen now also has a prompt.
+
+Known: `src/security/htmlPreviewMessages.security.test.tsx` ("ignores selections replayed...") failed once
+in the first full run under load, then passed three times alone and in the final full run. The test, the
+component and its store are unchanged from HEAD. Likely cause: the test sends its valid message before the
+listener effect has run; `HtmlLayoutPreview.test.tsx` already waits for that. The failure rejects a valid
+selection; it does not accept an invalid one. The security test was left unmodified.
+
+## 2026-12-28 - Studio shell redesign, step 4: editor and right panel
+
+Status: **Tasks 4.1-4.6 of `redesign-studio-shell` complete (26 of 38). Steps 5-6 not started.**
+
+Scope: FR-094, FR-119, FR-120, FR-123, proposed FR-131, NFR-08 and proposed NFR-12, under Decision 0068.
+Frontend only: no Rust, Python, schema, dependency, CSP or preview sandbox change.
+
+Done: `SequenceWorkspace` is a top bar, canvas, transport and timeline on the editor surface, with its state
+and pointer logic unchanged. The canvas takes the project's 16:9, 9:16 or 1:1 shape. The waveform reads the
+theme tokens and redraws when the theme changes. The editor has its own sidebar state, so it opens as a rail
+and leaving shows the sidebar as it was. `StylesPanel` shares its rules with the Project plan chat through
+`presetRules`. Rules moved from `App.css` to `styles/editor.css`.
+
+Behaviour to know: Render preview, Final video and Show in folder are in the "..." menu. Applying a style no
+longer discards the prepared sequence preview, because existing scenes do not change. Fit now subtracts the
+timeline padding, so a fitted timeline no longer scrolls sideways.
+
+Verification on Windows: ESLint 0 errors (7 warnings); TypeScript passed; Vitest 358 tests in 40 files;
+production build passed; `openspec validate --strict` passed. Headless Chrome with mocked host data and
+generated test videos: the frame matched 16:9, 9:16 and 1:1 without cropping at 1440x900, 1024x680 or 980x660.
+Studio, Light and Dark were viewed at 1440x900. `App.editor.test.tsx` reorders, changes a transition, moves the
+soundtrack, chooses and applies a style, renders and exports, and fails on any host command that is not on its
+list of local commands.
+
+Not verified: the real Tauri window, playback and fullscreen by eye, a real export and real scene previews.
+The Python tests and `tests/desktop/project-plan.spec.mjs` were not run.
+
+Changed tests, each because a control moved or was renamed:
+
+- `SequenceWorkspace.test.tsx`: Render preview, Final video and Show in folder are reached through the menu.
+- `App.prompt.test.tsx`: Close Sequence is named Back to chat.
+- `App.test.tsx`: the sidebar is expanded in the editor before its rows are used.
+
+Known: moving a scene's start time, the soundtrack offset and scene order still need a pointer, as before.
+Proposed NFR-12 asks for keyboard operation, so this must be settled in step 6. Toasts can cover the soundtrack
+buttons for a few seconds in small windows; toasts belong to step 5.
+
+## 2026-12-28 - Studio shell redesign: one light/dark switch
+
+Status: **Task 1.8 of `redesign-studio-shell` added and complete (27 of 39). Steps 5-6 not started.**
+
+The owner found the dark sidebar beside a light editor confusing. The mixed Studio look is removed: the whole
+app is Light or Dark, Dark is the default, and System stays in Settings. A Dark mode switch is in the sidebar
+footer and in the rail, so it can be used from the editor. Decision 0068 and the change documents are updated.
+The step 1-4 entries above describe Studio as it was then.
+
+Verification on Windows: ESLint 0 errors; TypeScript passed; Vitest 359 tests in 40 files; production build
+passed; `openspec validate --strict` passed. Chat and editor viewed in Light and Dark in headless Chrome with
+mocked host data. The real Tauri window was not checked.
+
+Changed tests, because Studio no longer exists: `themeStore.test.ts` (default and old `studio` value give Dark,
+both groups always equal), `surfaces.test.tsx` (starts in Dark; new switch test), `SequenceWorkspace.test.tsx`
+(waveform test goes from Light to Dark), `modelCatalog.test.ts` (the Studio line is removed; the old value is
+covered in `themeStore.test.ts`).
+
+## 2026-12-28 - Studio shell redesign, step 5: Settings, dialogs, gates, errors and messages
+
+Status: **Tasks 5.1-5.5 of `redesign-studio-shell` complete (32 of 39). Step 6 not started.**
+
+Scope: FR-094, proposed FR-130 and NFR-12, NFR-08, under Decision 0068. Frontend only: no Rust, Python, schema,
+dependency, CSP or preview sandbox change.
+
+Done: `styles/gates.css` (runtime setup, licence, banners) and `styles/overlays.css` (dialogs, errors, progress,
+messages) replace the last rules of `App.css`, which is now only the page reset. The older colour names and the
+rules used only by the seven components that are never rendered are removed; those components are left alone.
+A test fails on any hex, rgb or hsl colour outside `tokens.css`, except `planInspect.tsx`, which draws an
+approved plan's own palette. Deleting a scene or project now uses the same dialog as other questions.
+
+Behaviour to know:
+
+- Closing a dialog returns focus to the control that opened it, or to its menu button. If that control is gone,
+  focus goes to the main area. The old delete dialogs did not close on Escape or hold focus.
+- Setup and licence screens scroll when taller than the window. Before, the bottom was cut off.
+- Licence and update banners take their own row and no longer cover controls.
+- In the editor, messages and export progress stay inside the Styles panel, clear of the soundtrack buttons.
+- Export progress can be cancelled by mouse while Settings is open. For keyboard use, close Settings first.
+- A failure to save Settings is now shown as an error message; before it looked like ordinary information.
+
+Verification on Windows: ESLint 0 errors (7 warnings); TypeScript passed; Vitest 364 tests; production build
+passed; `openspec validate --strict` passed. After that full run and build, only `overlays.css` changed (message
+position when Preview is hidden); theme and dialog tests were run again. Headless Chrome with mocked host data:
+Settings, dialogs, gates, banners, errors, progress and messages in Light at 1440x900, most of them also in Dark,
+and the tightest ones at 980x660. Real key presses there confirmed focus for delete scene, Add scene and Settings.
+
+Not verified: the real Tauri window, a real install, licence activation, update or export. The Python tests and
+`tests/desktop/project-plan.spec.mjs` were not run.
+
+Changed tests: the stylesheet colour check moved from `sidebar.test.tsx` to `theme/tokens.test.ts` and now covers
+every source file. No behaviour assertion changed. New: `components/ui/dialog.test.tsx`.
+
+Known: at 980x660 a message can cover Save defaults in Settings for about four seconds.
