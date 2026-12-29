@@ -83,8 +83,9 @@ disable Export.
 The live authoring preview is the only place where scene HTML runs inside the
 desktop webview. Rust serves a host-issued `evs-preview` capability with a strict
 per-capability CSP to an opaque `sandbox="allow-scripts"` child frame of the `main`
-editor. Tauri injects IPC into the main frame only, and preview commands and the
-protocol accept only `main`. Selection messages are validated in the editor and
+editor. On Windows WebView2 also runs Tauri's start-up scripts in that frame, so native
+calls are stopped by the CSP and by the absence of a frame message handler, not by a hidden
+key. Preview commands and the protocol accept only `main`. Selection messages are validated in the editor and
 again by the host. A selection attaches to an ordinary reviewed follow-up and has
 no direct write authority. Manim scenes keep RE-13's advisory diagnostics
 unchanged. See [HTML layout checks](html-layout-checks.md),

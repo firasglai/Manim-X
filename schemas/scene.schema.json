@@ -84,6 +84,13 @@
       ],
       "pattern": "^[a-f0-9]{64}$"
     },
+    "finalRenderHash": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-f0-9]{64}$"
+    },
     "status": {
       "enum": [
         "empty",

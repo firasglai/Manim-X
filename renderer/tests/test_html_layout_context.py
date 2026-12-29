@@ -70,8 +70,8 @@ def followup(tmp_path):
     params = copy.deepcopy(params)
     data = parse_authored_scene(GENERATED_HTML)
     data["beats"] = [
-        {"id": "intro", "preSeconds": 0, "durationSeconds": 1, "holdSeconds": 0, "actions": []},
-        {"id": "end", "preSeconds": 0, "durationSeconds": 1, "holdSeconds": 0, "actions": []},
+        {"id": "intro", "preSeconds": 0, "durationSeconds": 0.4, "holdSeconds": 0.6, "actions": []},
+        {"id": "end", "preSeconds": 0, "durationSeconds": 0.4, "holdSeconds": 0.6, "actions": []},
     ]
     data["objects"] = [{"id": "title", "group": "heading"}, {"id": "subtitle", "group": "heading"}, {"id": "curve"}]
     data["groups"] = [{"id": "heading", "objectIds": ["title", "subtitle"]}]

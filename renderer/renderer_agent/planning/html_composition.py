@@ -10,7 +10,7 @@ from typing import Any
 from renderer_agent.html_gate import SCENE_DATA_ATTRIBUTES, run_html_gate
 from renderer_agent.html_runtime import BROWSER_BUILD, BROWSER_VERSION, MANIFEST_HASH, PACKAGE_PINS, REVISION
 from renderer_agent.html_readiness import check_html_readiness
-from renderer_agent.planning.validation import validate
+from renderer_agent.planning.validation import validate, validate_property
 
 ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 FORBIDDEN_IDENTITY = (
@@ -93,6 +93,22 @@ def verify_html_selection(selection: Any, scene_id: str, source: str, duration_s
         raise HtmlCompositionFailure("HTML_SELECTION_STALE", "The HTML element is missing or ambiguous. Select the element again.")
 
 
+def _validate_beat_timing(beats: Any) -> None:
+    """Refuse timing the host could never put in a render manifest, while the model can still correct it."""
+    errors = validate_property("html-scene-manifest.schema.json", "beats", beats)["errors"]
+    if errors:
+        details = "; ".join(f"beats{item['path'].rstrip('/')}: {item['message']}" for item in errors[:8])
+        raise HtmlCompositionFailure(
+            "HTML_TIMING_INVALID",
+            "Each beat needs id, preSeconds, durationSeconds, holdSeconds (always 0.6) and actions; each action needs id, "
+            f"startSeconds and durationSeconds. {details[:1200]}",
+        )
+    for beat in beats:
+        for action in beat["actions"]:
+            if action["startSeconds"] + action["durationSeconds"] > beat["durationSeconds"]:
+                raise HtmlCompositionFailure("HTML_TIMING_INVALID", f"Action {action['id']} ends after beat {beat['id']}.")
+
+
 def validate_html_proposal(source: str, scene_id: str, scene_spec: dict[str, Any] | None = None) -> dict[str, Any]:
     if any(token in source for token in FORBIDDEN_IDENTITY):
         raise HtmlCompositionFailure("HTML_RUNTIME_IDENTITY_FORBIDDEN", "HTML source cannot invent renderer identity fields.")
@@ -160,6 +176,7 @@ def validate_html_proposal(source: str, scene_id: str, scene_spec: dict[str, Any
             if not isinstance(action, dict) or action.get("id") in action_ids:
                 raise HtmlCompositionFailure("HTML_TIMING_INVALID", "HTML actions must have unique ids.")
             action_ids.append(action.get("id"))
+    _validate_beat_timing(data["beats"])
     if "const BEATS" not in source or "boot()" not in source:
         raise HtmlCompositionFailure("HTML_ENTRYPOINT_INVALID", "HTML source must define BEATS and call boot().")
     return {"authored": data, "findings": gate.document, "sourceHash": hashlib.sha256(source.encode("utf-8")).hexdigest()}

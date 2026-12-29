@@ -1446,6 +1446,7 @@ fn update_render_settings(
 
 #[tauri::command]
 fn create_scene(
+    app: AppHandle,
     state: State<'_, ProjectState>,
     title: String,
     engine_kind: Option<SceneEngineKind>,
@@ -1453,6 +1454,9 @@ fn create_scene(
     let mut project = state
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?;
+    // Read fresh, as for a new project: the starter code must import the engine that renders it.
+    let (engine_id, engine_version) = python_runtime::active_engine_identity(&app);
+    project.set_active_engine(engine_id, engine_version);
     match engine_kind {
         Some(kind) => project.create_scene_with_engine(&title, kind),
         None => project.create_scene(&title),

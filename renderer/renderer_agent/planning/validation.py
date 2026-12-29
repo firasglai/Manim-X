@@ -29,6 +29,12 @@ def validate(schema_name: str, value: Any) -> dict[str, Any]:
     return _report(schemas[schema_name], registry, value)
 
 
+def validate_property(schema_name: str, name: str, value: Any) -> dict[str, Any]:
+    """Validate one top-level property of a shared schema on its own."""
+    schemas, registry = _schemas()
+    return _report(schemas[schema_name]["properties"][name], registry, value)
+
+
 def validate_with_schema_file(schema_path: Path, value: Any) -> dict[str, Any]:
     """Validate against the exact schema file handed to the model.
 

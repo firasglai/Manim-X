@@ -442,6 +442,18 @@ impl ProjectManager {
         });
     }
 
+    /// The Python module a starter scene imports. It follows the engine that will render the
+    /// scene, because the pre-render check refuses the other engine's module. Without a
+    /// recorded selection it follows the open project, then the default engine.
+    fn starter_module(&self) -> &'static str {
+        self.active_engine
+            .as_ref()
+            .or(self.project.as_ref().map(|project| &project.engine))
+            .and_then(|engine| python_runtime::engine(&engine.name))
+            .unwrap_or(python_runtime::DEFAULT_ENGINE)
+            .module
+    }
+
     fn engine_for_new_project(&self) -> Engine {
         self.active_engine.clone().unwrap_or_else(|| Engine {
             name: python_runtime::DEFAULT_ENGINE.id.to_owned(),
@@ -522,7 +534,10 @@ impl ProjectManager {
         }
         let now = timestamp();
         let project_id = format!("project_{}", Uuid::new_v4().simple());
-        let scene = new_scene(&root, "Opening Scene", 0)?;
+        let module = python_runtime::engine(&self.engine_for_new_project().name)
+            .unwrap_or(python_runtime::DEFAULT_ENGINE)
+            .module;
+        let scene = new_scene(&root, "Opening Scene", 0, module)?;
         let initial_scene_id = scene.id.clone();
         let document = ProjectDocument {
             schema_version: 2,
@@ -635,7 +650,13 @@ impl ProjectManager {
                 "Choose a nonempty scene title that is not already in this project.".into(),
             );
         }
-        let scene = create_starter_scene(self.root()?, title, doc.scenes.len(), kind)?;
+        let scene = create_starter_scene(
+            self.root()?,
+            title,
+            doc.scenes.len(),
+            kind,
+            self.starter_module(),
+        )?;
         self.register_new_scene(scene)
     }
 
@@ -3044,8 +3065,13 @@ impl ProjectManager {
                 Some("html") => SceneEngineKind::Html,
                 _ => SceneEngineKind::Manim,
             };
-            let mut scene =
-                create_starter_scene(&root, title, self.document()?.scenes.len(), kind)?;
+            let mut scene = create_starter_scene(
+                &root,
+                title,
+                self.document()?.scenes.len(),
+                kind,
+                self.starter_module(),
+            )?;
             let old_path = root.join(&scene.code_path);
             let suffix = if kind == SceneEngineKind::Html {
                 "html"
@@ -4115,7 +4141,12 @@ impl ProjectManager {
             let title = planned[index]["title"].as_str().unwrap_or("Planned Scene");
             let code_path = format!("scenes/{scene_id}.py");
             let new_path = root.join(&code_path);
-            let mut scene = new_scene(&root, title, self.document()?.scenes.len())?;
+            let mut scene = new_scene(
+                &root,
+                title,
+                self.document()?.scenes.len(),
+                self.starter_module(),
+            )?;
             let old_path = root.join(&scene.code_path);
             fs::rename(old_path, new_path).map_err(io_error)?;
             scene.id = scene_id.clone();
@@ -4751,8 +4782,8 @@ fn valid_hex_color(value: &str) -> bool {
             .all(|character| character.is_ascii_hexdigit())
 }
 
-fn new_scene(root: &Path, title: &str, order: usize) -> Result<SceneRecord, String> {
-    create_starter_scene(root, title, order, SceneEngineKind::Manim)
+fn new_scene(root: &Path, title: &str, order: usize, module: &str) -> Result<SceneRecord, String> {
+    create_starter_scene(root, title, order, SceneEngineKind::Manim, module)
 }
 
 const HTML_STARTER: &str = include_str!("project_manager/html_starter.html");
@@ -4762,12 +4793,13 @@ fn create_starter_scene(
     title: &str,
     order: usize,
     kind: SceneEngineKind,
+    module: &str,
 ) -> Result<SceneRecord, String> {
     match kind {
         SceneEngineKind::Html => create_scene_source(root, title, order, kind, "", HTML_STARTER),
         SceneEngineKind::Manim => {
-            let code = "from manim import *\n\n\nclass GenScene(Scene):\n    def construct(self):\n        self.add(Text(\"New scene\"))\n        self.wait(1)\n";
-            create_scene_source(root, title, order, kind, "GenScene", code)
+            let code = format!("from {module} import *\n\n\nclass GenScene(Scene):\n    def construct(self):\n        self.add(Text(\"New scene\"))\n        self.wait(1)\n");
+            create_scene_source(root, title, order, kind, "GenScene", &code)
         }
     }
 }
@@ -9112,6 +9144,42 @@ class GenScene(Scene):
             .join(&task_id)
             .join("retrieval-evidence");
         assert_eq!(fs::read_dir(directory).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn starter_scenes_import_the_engine_that_renders_them() {
+        let first_line = |manager: &ProjectManager, index: usize| {
+            let scene = &manager.document().unwrap().scenes[index];
+            let source =
+                fs::read_to_string(manager.root().unwrap().join(&scene.code_path)).unwrap();
+            assert_eq!(scene.current_code_hash, sha256(source.as_bytes()));
+            source.lines().next().unwrap().to_owned()
+        };
+        let create = |manager: &mut ProjectManager| {
+            let temp = TestRoot::new();
+            manager.create(temp.0.to_str().unwrap(), "Starter").unwrap();
+            temp
+        };
+
+        let mut manager = ProjectManager::default();
+        let _default = create(&mut manager);
+        assert_eq!(first_line(&manager, 0), "from manimgx import *");
+
+        manager.set_active_engine("manim-ce", "0.22.0");
+        let _ce = create(&mut manager);
+        assert_eq!(first_line(&manager, 0), "from manim import *");
+
+        // The runtime can change after the project was made; a new scene follows the runtime.
+        manager.set_active_engine("manimgx", "0.1.1");
+        manager.create_scene("Second").unwrap();
+        assert_eq!(first_line(&manager, 1), "from manimgx import *");
+
+        // With no recorded runtime, the open project's own engine decides.
+        manager.set_active_engine("manim-ce", "0.22.0");
+        let _ce_project = create(&mut manager);
+        manager.active_engine = None;
+        manager.create_scene("Third").unwrap();
+        assert_eq!(first_line(&manager, 1), "from manim import *");
     }
 
     #[test]

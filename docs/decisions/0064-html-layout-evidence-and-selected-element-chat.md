@@ -1,10 +1,10 @@
 # 0064: Advisory HTML layout evidence and selected-element AI editing
 
-Date: 2026-12-22 (reconciled with the implementation 2026-12-27)
+Date: 2026-12-22 (reconciled with the implementation 2026-12-27 and 2026-12-29)
 
 Status: Accepted and implemented in the H4 `add-layout-probe` change. The code and its
-unit and jsdom evidence are in place. Native live-frame acceptance (H4 task 5.2) and the
-full check run (task 5.3) are still pending. The ledger records their actual results.
+unit and jsdom evidence are in place, and native live-frame acceptance passed on Windows
+on 2026-12-29. macOS has not been run. The ledger records the results.
 
 Affected requirements: RE-13; FR-073/074/085/086/097/107; NFR-07/08/09/10.
 Change: `add-layout-probe`. Extends the HTML direction in Decision 0061 and the
@@ -103,6 +103,17 @@ the picture looks right and can keep chatting until satisfied.
    first declaration of an id as its kind, as the isolated probe does, so a legacy duplicate
    produces the probe's `ambiguous-mapping` partial coverage instead of discarding the
    whole verified report.
+7. **A group is selectable without its own element (native-acceptance fix).** The composer
+   declared a group only by its `objectIds`, so in Group mode no click selected it. The host
+   now gives the adapter each group's members. Clicking a member selects its group, and the
+   highlight covers the visible members. The composer prompt also asks for a real group
+   element, because the probe still reports a group without one as `unmeasured-object`.
+8. **The live preview fills its frame (native-acceptance fix).** The runtime reserved space
+   for its own control bar and drew a paused badge over the scene. The adapter now scales
+   the stage to the frame, as in the rendered video, and hides the badge.
+9. **Beat timing is checked before review (native-acceptance fix).** A proposal whose beat
+   timing the render manifest refuses is now a repairable `HTML_TIMING_INVALID` finding.
+   Before, it could be accepted and then never render or open in the preview.
 
 ## Alternatives rejected
 

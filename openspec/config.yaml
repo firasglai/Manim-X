@@ -5,7 +5,8 @@ context: |
   authoring educational videos scene by scene, with Manim, and (programme H)
   HTML scenes and interactive HTML exercises. H1 shared style and H2
   hand-authored HTML rendering are implemented; H3 HTML composition is
-  implemented in the working tree; H4–H8 remain specified.
+  implemented in the working tree; H4 layout evidence and selected-element
+  chat are implemented; H5–H8 remain specified.
   No cloud, auth, billing, collaboration or multi-scene AI generation.
 
   Active programmes, each with its own working plan, change ladder and measured
@@ -14,8 +15,8 @@ context: |
     - OPENSPEC_HTML.md - the HTML scene engine and interactive exercises
       (H0-H8; Decisions 0061-0067). H1 is implemented; H2 hand-authored
       rendering is implemented with task 1.2 (macOS measurements) left open;
-      H3 HTML composition is implemented in the working tree; H4-H8 remain
-      specified. Windows H0 is measured and owner-approved.
+      H3 HTML composition is implemented in the working tree; H4 is
+      implemented; H5-H8 remain specified. Windows H0 is measured and owner-approved.
   Read the relevant section of the programme's file plus docs/prd.md before
   drafting any artifact.
 

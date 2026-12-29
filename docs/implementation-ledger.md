@@ -3297,3 +3297,78 @@ Found, not changed because they are older or outside this frontend change:
 - New ManimGX projects start with `from manim import *`, which the ManimGX render check rejects until it is edited.
 - In `pnpm desktop` only, a finished export also shows "export history could not be saved": React's development mode
   registers the listener twice. The MP4 and its history entry are saved.
+
+## 2026-12-29 - Starter scene code follows the selected engine
+
+Status: **Fixed.** Scope: FR-010, ENG-05, RE-07; `scene-creation` spec.
+
+The starter scene always contained `from manim import *`. On a computer that renders with ManimGX the pre-render
+check refuses that import, so the first scene of every new project, and every added Manim scene, failed until edited.
+The starter now imports `manimgx` or `manim` to match the engine selected on this computer, read again for each new
+project or scene. Existing scene files are not changed.
+
+Verification on Windows: `cargo fmt --check` and `cargo clippy -D warnings` passed; `cargo test` 231 passed, with one
+new test covering both engines and a change of engine after the project was made. With the installed ManimGX 0.1.1
+runtime and `render_cli`, the new starter code rendered and the old code failed. Not run: creating a project in the
+real app window, and a real Manim CE render of its starter.
+
+## 2026-12-29 - H4 native live-frame acceptance
+
+Status: **Accepted on Windows; tasks 4.1, 5.2 and 5.4 stay open until the host changes are applied.**
+
+Scope: `add-layout-probe` tasks 4.1, 5.2 and 5.4; RE-13; FR-073/074/085/086/097/107; NFR-07–10;
+[Decision 0064](decisions/0064-html-layout-evidence-and-selected-element-chat.md). Thresholds `html-layout-1`,
+sampling `html-samples-1`.
+
+The live-preview and group fixes in `src-tauri` were built and tested in a separate copy, because applying them
+restarts a running `pnpm desktop`. They are ready as a patch. The other fixes are in this tree.
+
+Method: the real app window on Windows (WebView2 159), a debug build with the `desktop-e2e` feature, a private user
+profile and a disposable project. Real mouse input came through the DevTools protocol. Planning, composition,
+follow-ups and repairs were real `claude-sonnet-5-5` calls through the owner's own CLI session.
+
+Native results:
+
+- **Selection.** Every visible object was clicked in Object and Group mode at 6.53 s (four objects) and 13.05 s (five).
+  Each click selected the expected object, or its group if it has one, at the exact seek time. A background element without an ID and an object that had
+  not appeared yet selected nothing. Selecting changed neither the source hash nor the task count.
+- **Playback.** Play advanced the time, Pause stopped it and it stayed stopped.
+- **Follow-up.** An object selection (`label_b`, 6 s) and a group selection (`triangle_group`, 10 s) were frozen on the
+  task with the scene, source hash and time. Each proposal changed only the selected target. The accepted source was
+  unchanged until review, and both renders completed.
+- **Repairs.** A scene that was asked to keep failing used both repairs, each reviewed in the app. The Repair button
+  then disappeared and the host refused a third. Repairs that repeated the failed source were refused without using
+  an attempt. Two further teacher prompts after the limit were accepted and rendered.
+- **Export with visual warnings.** The last report had `WRONG_AREA`, `OVERLAP` and `FOCUS` findings and area and
+  finding overlays were on. Export finished: H.264, 1920x1080, 30 fps, 435 frames, 14.5 s, decoded without error. An
+  extracted frame had no overlay.
+- **Isolation.** Every network, storage, parent, navigation and native-command attempt from the frame failed. The table
+  is in [HTML live preview security](html-preview-security.md#evidence).
+
+Defects found by this run and fixed:
+
+- An exported HTML scene could not be previewed, rendered or exported again. The host stores `finalRenderHash` after a
+  final export, and `scene.schema.json` refused it. This dates from H2.
+- A proposal could be accepted with beat timing that the render manifest refuses, and then never render.
+- The live preview showed the stage at about 43% of the frame width, under a paused badge.
+- No click selected a group that the composer had declared only by its members.
+- The security page said that the scene frame has no Tauri invoke key. On Windows it has one. Native calls still fail
+  for other reasons, which the page now states.
+
+Found, not changed because they are outside these tasks:
+
+- Planning can approve a style whose `fontFamily` is a CSS list. Composition then refuses it with
+  `STYLE_BINDING_INVALID`, and it stays the project's active style. Seen in two of two projects without a preset.
+- The composer used CSS variables that do not exist (`--text`, `--sideA`) instead of `--evs-color-*`, so most of the test
+  scene is black on near-black. No check reports it.
+- If the host cannot prepare an accepted HTML proposal for rendering, the task stays "rendering" until the project is
+  reopened.
+- An object that appears in a later beat is reported as `unmeasured-object` in earlier samples, so such scenes always
+  show partial coverage.
+
+Checks on Windows, with the host changes: ESLint 0 errors and 7 warnings; TypeScript passed; Vitest 369 tests in 41
+files; pytest 1018 passed and 12 skipped, run in two halves; `cargo fmt --check` and clippy with `-D warnings` passed;
+`cargo test` 231 passed; `openspec validate add-layout-probe --strict` and all 16 main specs passed.
+
+Not verified: macOS and WKWebView, a release build, and a new composition with the added group and beat-timing prompt
+rules. The 24 px, safe-frame and other thresholds were not re-tuned.

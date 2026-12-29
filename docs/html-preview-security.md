@@ -8,8 +8,8 @@ The live preview is the only place where generated HTML runs inside the desktop
 webview. The MP4 render path is unchanged: it still runs in the isolated headless
 Chromium worker (see [architecture](architecture.md#h2-manual-html-render-boundary)).
 This page records the preview's isolation controls, the evidence behind them and
-the risks that remain. It reflects the H4 task 3.2 audit. That audit added tests only
-and found no defect.
+the risks that remain. It reflects the H4 task 3.2 audit, corrected by the native
+WebView2 run of 2026-12-29 (task 5.2).
 
 ## Trust model
 
@@ -69,20 +69,30 @@ Before scene code runs, the adapter makes these globals throw on access:
 `localStorage`, `sessionStorage`, `indexedDB`, `caches`, `cookieStore`, `document.cookie`,
 `__TAURI__`, `__TAURI_INTERNALS__`, `__TAURI_IPC__`, `ipc` and `webkit`. It makes
 `window.open` return `null` and leaves `Worker`, `SharedWorker` and
-`RTCPeerConnection` undefined (`html_preview_adapter.js:6-14`). These defenses add to
-the CSP and the sandbox and do not replace them.
+`RTCPeerConnection` undefined (`html_preview_adapter.js`). These defenses add to
+the CSP and the sandbox and do not replace them. On Windows the
+`__TAURI_INTERNALS__` override fails, as the next section explains.
 
 ## Tauri IPC and capability scoping
 
-The frame gets no native authority. Four independent layers enforce this:
+The frame gets no native authority. These layers enforce it:
 
-1. Tauri 2.11.5 injects the IPC bridge and its invoke key into the main frame only
-   (`for_main_frame_only: true`). The app's plugins (dialog, updater, process) add
-   no all-frames scripts, and Tauri drops an invoke that lacks the key.
+1. The child CSP has `connect-src 'none'` and no `ipc:` source, so Tauri's fetch IPC
+   request never leaves the frame.
 2. Tauri's fetch IPC reads the `Origin` header. The opaque frame sends `null`, which
    is rejected.
-3. The child CSP has `connect-src 'none'` and no `ipc:` source.
+3. On Windows a message sent with `window.chrome.webview.postMessage` from a child frame
+   goes only to a handler registered for that frame. wry 0.55.1 registers a handler for the
+   main frame only (`add_WebMessageReceived`), so the message is dropped.
 4. The preview commands and the protocol handler accept only the `main` editor.
+
+**The invoke key is not one of these layers on Windows.** Tauri 2.11.5 asks for its
+start-up scripts in the main frame only (`for_main_frame_only: true`), but WebView2 always
+adds them to child frames too, as wry documents. They run before the adapter and lock
+`__TAURI_INTERNALS__`, so the adapter cannot hide it and scene code can read the invoke
+key. The native run sent `create_scene` with the real key from inside the frame, by fetch
+and by both message forms. No call reached the host, and the identical message sent from
+the editor did create a scene.
 
 The main webview's policy stays scoped. The main CSP adds only
 `frame-src evs-preview://localhost http://evs-preview.localhost`. It has no
@@ -141,7 +151,26 @@ flattened player does not offer DOM selection
 
 ## Evidence
 
-Recorded by the task 3.2 audit on Windows in this working tree. Unit and jsdom level only.
+### Native WebView2 run (task 5.2, 2026-12-29)
+
+Real app window, WebView2 159, a debug build with the `desktop-e2e` feature, driven with
+real mouse input through the DevTools protocol. That build sets `withGlobalTauri` and adds
+test plugins, so it exposes more than a release build.
+
+| Attempt from inside the scene frame | Result |
+|---|---|
+| `__TAURI__`, storage, IndexedDB, caches, cookies | Refused |
+| Parent DOM, top navigation, `window.open` | Refused |
+| Fetch to `ipc.localhost`, another host or another resource; external image or script | Refused |
+| `eval` | Refused by the CSP |
+| `create_scene` with the real invoke key, by fetch, string message and object message | Did not reach the host; the same message from the editor did |
+| Forged selection: wrong capability, unknown object, extra field, stale source | Ignored or rejected |
+| Synthetic click | No selection |
+| Frame reload | Preview closed |
+
+### Automated tests
+
+Recorded by the task 3.2 audit on Windows. Unit and jsdom level only.
 
 | Threat | Tests |
 |---|---|
@@ -159,14 +188,13 @@ passed. `cargo test` passed 228 lib tests, with 0 failures. The audit's Vitest r
 
 ## Residual risks
 
-- **Isolation depends on the invoke key reaching the main frame only.** Tauri treats the
-  registered `evs-preview` protocol as a local URL. The app has no app ACL manifest, so
-  any context holding the invoke key could call app commands. Isolation therefore rests
-  on three things: the key is injected into the main frame only, `Origin: null` is
-  rejected and the child CSP denies connections. Any of these future changes would break
-  isolation: an all-frames initialization script (`initialization_script_for_all_frames`
-  or `js_init_script_on_all_frames`), `withGlobalTauri` or a `remote` capability. The
-  scoped-config test catches only the last two. Review any all-frames script by hand.
+- **On Windows isolation depends on the CSP and on wry's missing frame handler.** Scene code
+  can read the invoke key, Tauri treats the `evs-preview` protocol as a local URL and the
+  app has no app ACL manifest. Any context that holds the key and can reach the host could
+  therefore call app commands. A `connect-src` that allows IPC, a frame-level message
+  handler in a later wry or Tauri release, or a `remote` capability would break isolation.
+  The scoped-config test catches only the configuration changes. Repeat the native
+  invoke-key check after every Tauri or wry upgrade.
 - **On macOS and Linux the navigation hook cannot tell a top-level load from a frame
   load.** It therefore allows the unserved `scene.html`. The server then relies on
   `Sec-Fetch-Dest: iframe` when the header is present and skips that check when it is
@@ -176,5 +204,5 @@ passed. `cargo test` passed 228 lib tests, with 0 failures. The audit's Vitest r
 - **Preview resources other than the document send `Access-Control-Allow-Origin: *`.**
   The opaque frame needs this to load fonts. Exposure is bounded by the unguessable
   capability and by `connect-src` in both webviews.
-- **No live browser has verified enforcement.** jsdom enforces neither CSP nor sandbox.
-  Real WebView2 and WKWebView frame-selection and isolation runs are H4 task 5.2.
+- **Only WebView2 on Windows has been verified.** WKWebView on macOS and a release build
+  have not been run.

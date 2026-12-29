@@ -72,6 +72,13 @@ def test_crossed_versions_and_unsafe_contracts_are_rejected(fixture, path, value
     assert not validate(CONTRACTS[fixture], document)["valid"]
 
 
+def test_an_exported_scene_record_stays_renderable():
+    # H4 native acceptance: the host stores finalRenderHash after every final export. The schema
+    # refused it, so an exported HTML scene could no longer be previewed, rendered or exported.
+    scene = load("scene-valid-html.json") | {"finalPath": "renders/final/scene_html.mp4", "finalRenderHash": "a" * 64}
+    assert scene_kind(scene) == "html"
+
+
 @pytest.mark.parametrize("field", ["runtimeHash", "policyVersion", "browserVersion", "captureVersion", "clockVersion"])
 def test_manual_unbound_style_still_requires_renderer_identity(field):
     manifest = load("manifest-valid-unbound.json")

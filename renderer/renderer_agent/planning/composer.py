@@ -367,8 +367,10 @@ def build_html_scene_code_prompt(params: dict[str, Any]) -> str:
         "rules": [
             "Write one HTML document with the runtime stylesheet, runtime engine script, one evs-scene JSON block and one authored script.",
             "Define CHAPTER and BEATS, then call boot(). Use silent beats with dur. Do not add questions or narration players.",
+            "Every evs-scene beat has id, preSeconds, durationSeconds, holdSeconds and actions. holdSeconds is always 0.6 because the runtime fixes it; put longer pauses in durationSeconds. Every action has id, startSeconds and durationSeconds and ends within its beat.",
             "Declare objects and groups in evs-scene JSON. Every object ID must match the approved scene specification. Mark elements with data-evs-id.",
             "Declare each approved scene-specification object ID exactly once: as a group (with objectIds) when it contains other declared objects, otherwise as an object. Never declare the same ID as both an object and a group.",
+            "Give every declared group its own element, for example an SVG g element that contains its members, and set data-evs-id to the group ID on it. A group without an element cannot be measured.",
             "Use only APIs documented in apiContext. Cite those excerpts in apiCitations with the exact supplied identifiers.",
             "Do not invent renderer identity fields, runtime hashes or a Python scene class. The application owns the HTML manifest.",
             "Use outputLanguage for every learner-visible string. Preserve mathematical notation and API names.",

@@ -20,6 +20,11 @@ application command SHALL accept one.
 - **THEN** the application creates one scene containing the blank starter scene content, assigns
   it an application-owned scene identifier, and returns the updated project snapshot
 
+#### Scenario: Starter code matches the engine that renders it
+
+- **WHEN** a project's first scene or a later Manim scene is created
+- **THEN** its starter code imports the Python module of the engine selected on this computer, `manimgx` for ManimGX and `manim` for Manim CE, so it renders without an edit
+
 #### Scenario: No catalog path is offered
 
 - **WHEN** the user reaches any scene-creation surface

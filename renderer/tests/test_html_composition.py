@@ -41,7 +41,7 @@ GENERATED_HTML = """<!doctype html>
 <body>
 <script type="application/json" id="evs-scene">
 {
-  "beats": [{"id": "intro", "preSeconds": 0, "durationSeconds": 1, "holdSeconds": 0.6, "actions": [{"id": "show-title"}]}],
+  "beats": [{"id": "intro", "preSeconds": 0, "durationSeconds": 1, "holdSeconds": 0.6, "actions": [{"id": "show-title", "startSeconds": 0, "durationSeconds": 1}]}],
   "resources": [],
   "objects": [{"id": "title"}]
 }
@@ -291,6 +291,24 @@ def test_approved_spec_group_id_is_satisfied_by_one_group_declaration():
         validate_html_proposal(GENERATED_HTML, "scene_html1", spec)
     assert caught.value.code == "HTML_OBJECT_IDS_MISMATCH"
     assert "title_group" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("valid", "invalid", "detail"),
+    [
+        ('"holdSeconds": 0.6', '"holdSeconds": 2', "beats/0/holdSeconds: 0.6 was expected"),
+        ('"startSeconds": 0, ', "", "'startSeconds' is a required property"),
+        ('"startSeconds": 0', '"startSeconds": 0.5', "ends after beat intro"),
+    ],
+)
+def test_beat_timing_the_render_manifest_refuses_is_repairable_before_review(valid, invalid, detail):
+    # H4 native acceptance defect #3: an accepted scene could neither render nor open its live preview.
+    assert valid in GENERATED_HTML
+    with pytest.raises(HtmlCompositionFailure) as caught:
+        validate_html_proposal(GENERATED_HTML.replace(valid, invalid), "scene_html1", SCENE_SPEC)
+    assert caught.value.code == "HTML_TIMING_INVALID"
+    assert caught.value.code in REPAIRABLE_CODES
+    assert detail in str(caught.value)
 
 
 def test_html_follow_up_prompt_keeps_visual_focus_and_source_defects_are_repairable(tmp_path):
