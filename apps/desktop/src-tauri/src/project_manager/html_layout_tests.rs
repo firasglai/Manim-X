@@ -674,6 +674,13 @@ fn h4_audit_child_policy_denies_network_frames_workers_and_native_authority() {
     assert!(adapter.contains("config.parentOrigins.includes(event.origin)"));
     assert!(adapter.contains("data.capability !== config.capability"));
     assert!(!adapter.contains("__EVS_PREVIEW_CONFIG__"));
+    // Members reach the adapter only, so a group without its own element stays selectable.
+    assert!(adapter.contains(r#""objectIds":["label"]"#));
+    assert!(preview["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|item| item.get("objectIds").is_none()));
 
     // Denied responses are themselves sandboxed and unframeable.
     let denied = directives(&PreviewResponse::denied(403).csp);

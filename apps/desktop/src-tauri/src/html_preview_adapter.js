@@ -3,6 +3,10 @@
   const config = __EVS_PREVIEW_CONFIG__;
   const parentWindow = window.parent;
   const post = parentWindow.postMessage.bind(parentWindow);
+  // WebView2 always runs Tauri's start-up scripts in child frames, so on Windows the
+  // __TAURI_INTERNALS__ override below fails: the page object already exists and is locked.
+  // It grants nothing: the CSP blocks the IPC request and the host installs no frame
+  // message handler. See docs/html-preview-security.md.
   const denied = () => { throw new DOMException("Unavailable in HTML preview", "SecurityError"); };
   for (const name of ["localStorage", "sessionStorage", "indexedDB", "caches", "cookieStore",
                       "__TAURI__", "__TAURI_INTERNALS__", "__TAURI_IPC__", "ipc", "webkit"]) {
@@ -63,6 +67,27 @@
     return matches.length === 1 && visible(matches[0]) ? matches[0] : null;
   }
 
+  // A group may be declared only by its members, without an element of its own.
+  const memberIds = (id) => (registry.get(id) || {}).objectIds || [];
+
+  function boundsFor(id) {
+    const node = nodeFor(id);
+    if (node) return node.getBoundingClientRect();
+    const boxes = memberIds(id).map(nodeFor).filter(Boolean).map((member) => member.getBoundingClientRect());
+    if (!boxes.length) return null;
+    return {
+      left: Math.min(...boxes.map((item) => item.left)),
+      top: Math.min(...boxes.map((item) => item.top)),
+      right: Math.max(...boxes.map((item) => item.right)),
+      bottom: Math.max(...boxes.map((item) => item.bottom)),
+    };
+  }
+
+  function memberGroup(id) {
+    const groups = config.objects.filter((entry) => entry.kind === "group" && memberIds(entry.objectId).includes(id));
+    return groups.length === 1 ? groups[0] : null;
+  }
+
   function box(bounds, color, label, dashed) {
     if (!overlay || !record(bounds)) return;
     const values = [bounds.left, bounds.top, bounds.right, bounds.bottom];
@@ -113,10 +138,10 @@
       for (const bounds of finding.bounds) box(normalized(frame, bounds), "#dc2626", finding.ruleId, true);
     }
     if (selection) {
-      const node = nodeFor(selection.objectId);
-      if (node) {
+      const bounds = boundsFor(selection.objectId);
+      if (bounds) {
         const entry = registry.get(selection.objectId);
-        box(node.getBoundingClientRect(), "#f59e0b", entry && entry.name ? `${entry.name} (${selection.objectId})` : selection.objectId, false);
+        box(bounds, "#f59e0b", entry && entry.name ? `${entry.name} (${selection.objectId})` : selection.objectId, false);
       }
     }
   }
@@ -225,6 +250,7 @@
     let target = event.target;
     if (!stage || !(target instanceof Element) || !stage.contains(target)) return;
     let chosen = null;
+    let fallback = null;
     while (target && stage.contains(target)) {
       if (target.hasAttribute("data-evs-id")) {
         const id = target.getAttribute("data-evs-id");
@@ -232,11 +258,14 @@
         if (entry && (!selectionMode || entry.kind === selectionMode) && nodeFor(id) === target) {
           chosen = entry;
           if (!event.altKey || selectionMode) break;
+        } else if (entry && selectionMode === "group" && entry.kind === "object" && !fallback && nodeFor(id) === target) {
+          fallback = memberGroup(id);
         }
       }
       if (target === stage) break;
       target = target.parentElement;
     }
+    chosen = chosen || fallback;
     if (!chosen) return;
     pause();
     const selected = {
@@ -282,13 +311,25 @@
     // Playback and selection are controlled by the editor.
     event.stopImmediatePropagation();
   }, true);
-  window.addEventListener("resize", drawOverlays);
+  // The runtime reserves space for its own bar and shows a paused badge. The editor owns
+  // the controls, so the stage fills the frame exactly as it fills the rendered video.
+  function fitStage() {
+    const stage = getComputedStyle(document.getElementById("stage"));
+    const scale = Math.min(window.innerWidth / parseFloat(stage.width), window.innerHeight / parseFloat(stage.height));
+    if (Number.isFinite(scale) && scale > 0) document.documentElement.style.setProperty("--evs-preview-k", String(scale));
+  }
+  window.addEventListener("resize", () => {
+    if (!ready) return;
+    fitStage();
+    drawOverlays();
+  });
 
   window.addEventListener("load", async () => {
     try {
       if (window.__evsBootRequested !== true) throw new Error("HTML scene must call boot()");
       const style = document.createElement("style");
-      style.textContent = "#frame {border-radius:0!important;box-shadow:none!important} #bar,#cover{display:none!important}";
+      style.textContent = "#frame {border-radius:0!important;box-shadow:none!important;top:50%!important;height:var(--sh,900px)!important;"
+        + "transform:translate(-50%,-50%) scale(var(--evs-preview-k,1))!important} #bar,#cover,.paused-mark{display:none!important}";
       document.head.appendChild(style);
       await Promise.all(Array.from(document.fonts, (face) => face.load()));
       await document.fonts.ready;
@@ -296,6 +337,7 @@
       ENGINE.boot();
       ENGINE.hideCover();
       ENGINE.setPlaying(false);
+      fitStage();
       overlay = document.createElement("div");
       overlay.setAttribute("data-evs-editor-overlay", "");
       overlay.style.position = "fixed";

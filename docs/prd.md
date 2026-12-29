@@ -8,7 +8,7 @@
 **Platform:** Desktop application
 **Desktop framework:** Tauri v2
 **Frontend:** React and TypeScript
-**Render engine:** Python, ManimGX as the specified default engine with Manim Community Edition as the provisioned fallback, and FFmpeg. Programme H adds an HTML scene engine rendered in isolated headless Chromium — see section 1.1. H1 style bindings, H2 manual HTML rendering and H3 reviewed HTML composition are implemented. H4 advisory HTML layout evidence and selected-element follow-ups are implemented, with native live-frame acceptance pending (RE-13, Decision 0064). H5–H8 remain specified.
+**Render engine:** Python, ManimGX as the specified default engine with Manim Community Edition as the provisioned fallback, and FFmpeg. Programme H adds an HTML scene engine rendered in isolated headless Chromium — see section 1.1. H1 style bindings, H2 manual HTML rendering and H3 reviewed HTML composition are implemented. H4 advisory HTML layout evidence and selected-element follow-ups are implemented and accepted natively on Windows (RE-13, Decision 0064). H5–H8 remain specified.
 **Initial customer:** One known educational content creator
 **Deployment model:** Local-first, single-user desktop application
 

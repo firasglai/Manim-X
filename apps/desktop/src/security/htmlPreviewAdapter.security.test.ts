@@ -24,12 +24,13 @@ let child: ChildWindow;
 let parent: Window;
 let post: ReturnType<typeof vi.fn>;
 let engine: Record<string, unknown>;
+let clicks: Array<(event: unknown) => void>;
 
-function load(options: { boot?: boolean } = {}) {
+function load(options: { boot?: boolean; body?: string; objects?: unknown[] } = {}) {
   iframe = document.createElement("iframe");
   document.body.appendChild(iframe);
   child = iframe.contentWindow as ChildWindow;
-  child.document.body.innerHTML = '<div id="stage"><div data-evs-id="title">Title</div></div>';
+  child.document.body.innerHTML = options.body ?? '<div id="stage"><div data-evs-id="title">Title</div></div>';
   post = vi.fn();
   // jsdom's frame parent is the environment window object, not vitest's global proxy.
   parent = child.parent;
@@ -38,7 +39,13 @@ function load(options: { boot?: boolean } = {}) {
   engine = { boot: vi.fn(), hideCover: vi.fn(), setPlaying: vi.fn(), seek: vi.fn(), evalTo: vi.fn(), P: { t: 0 } };
   child.ENGINE = engine;
   Object.defineProperty(child.document, "fonts", { configurable: true, value: Object.assign([], { ready: Promise.resolve() }) });
-  child.eval(ADAPTER.replace("__EVS_PREVIEW_CONFIG__", JSON.stringify(config)));
+  clicks = [];
+  const listen = child.addEventListener.bind(child) as (...args: unknown[]) => void;
+  child.addEventListener = ((type: string, listener: (event: unknown) => void, ...rest: unknown[]) => {
+    if (type === "click") clicks.push(listener);
+    listen(type, listener, ...rest);
+  }) as typeof child.addEventListener;
+  child.eval(ADAPTER.replace("__EVS_PREVIEW_CONFIG__", JSON.stringify({ ...config, objects: options.objects ?? config.objects })));
   if (options.boot !== false) child.__evsBootRequested = true;
 }
 
@@ -130,6 +137,55 @@ describe("HTML preview adapter isolation", () => {
     expect(post).not.toHaveBeenCalled();
     deliver(update);
     expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "evs:html-time", capability }), "*");
+  });
+
+  it("selects a declared group from a member when the group has no element of its own", async () => {
+    load({
+      // jsdom reports no default opacity, which the adapter reads as hidden.
+      body: '<style>*{opacity:1}</style><div id="stage"><i data-evs-id="a"></i><i data-evs-id="b"></i><i data-evs-id="alone"></i></div>',
+      objects: [{ objectId: "a", kind: "object" }, { objectId: "b", kind: "object" }, { objectId: "alone", kind: "object" },
+        { objectId: "pair", kind: "group", objectIds: ["a", "b"] }],
+    });
+    const at: Record<string, [number, number]> = { a: [10, 20], b: [50, 70], alone: [0, 0] };
+    for (const [id, [x, y]] of Object.entries(at)) {
+      child.document.querySelector(`[data-evs-id=${id}]`)!.getBoundingClientRect = () => new DOMRect(x, y, 10, 10);
+    }
+    await start();
+    const control = (selectionMode: string) => deliver({
+      type: "evs:html-preview-control", capability, sceneId, sourceHash, action: "update", timeSeconds: 0, playing: false,
+      selectionMode, selection: null, overlays: { areas: [], findings: [] },
+    });
+    // jsdom cannot create trusted input, so hand the captured listener a trusted-looking event.
+    const press = (id: string) => clicks.forEach((listener) => listener({
+      isTrusted: true, altKey: false, target: child.document.querySelector(`[data-evs-id=${id}]`),
+      preventDefault() {}, stopImmediatePropagation() {},
+    }));
+    control("group");
+    press("alone");
+    expect(post).not.toHaveBeenCalled();
+    press("b");
+    expect(post).toHaveBeenLastCalledWith(expect.objectContaining({
+      type: "evs:html-selection", selection: expect.objectContaining({ kind: "group", objectId: "pair" }),
+    }), "*");
+    const mark = child.document.querySelector<HTMLElement>("[data-evs-editor-overlay] > div")!;
+    expect([mark.style.left, mark.style.top, mark.style.width, mark.style.height]).toEqual(["10px", "20px", "50px", "60px"]);
+    control("object");
+    press("b");
+    expect(post).toHaveBeenLastCalledWith(expect.objectContaining({
+      selection: expect.objectContaining({ kind: "object", objectId: "b" }),
+    }), "*");
+  });
+
+  it("fills the frame like the rendered video and hides the runtime's own controls", async () => {
+    load({ body: '<div id="stage" style="width:1600px;height:900px"><div data-evs-id="title">Title</div></div>' });
+    child.innerWidth = 400; child.innerHeight = 225;
+    await start();
+    const scale = () => child.document.documentElement.style.getPropertyValue("--evs-preview-k");
+    expect(scale()).toBe("0.25");
+    expect(child.document.head.innerHTML).toMatch(/#bar,#cover,\.paused-mark\s*\{display:none!important\}/);
+    child.innerWidth = 800; child.innerHeight = 900;
+    child.dispatchEvent(new child.Event("resize"));
+    expect(scale()).toBe("0.5");
   });
 
   it("does not report selections from synthetic clicks and goes silent once expired", async () => {

@@ -431,6 +431,15 @@ fn registry(authored: &Value, spec: Option<&Value>) -> BTreeMap<String, String> 
     result
 }
 
+fn group_members(authored: &Value, id: Option<&str>) -> Value {
+    authored["groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|group| group["id"].as_str() == id)
+        .map_or_else(|| json!([]), |group| group["objectIds"].clone())
+}
+
 fn beat_durations(manifest: &Value) -> Vec<f64> {
     manifest["beats"]
         .as_array()
@@ -896,11 +905,22 @@ impl ProjectManager {
                 })
             })
             .collect();
+        // The adapter also needs group members: a group can be declared without its own element.
+        let adapter_objects: Vec<Value> = object_list
+            .iter()
+            .cloned()
+            .map(|mut item| {
+                if item["kind"] == "group" {
+                    item["objectIds"] = group_members(&authored, item["objectId"].as_str());
+                }
+                item
+            })
+            .collect();
         let config = json!({
             "capability": capability,
             "sceneId": scene_id,
             "sourceHash": scene.current_code_hash,
-            "objects": object_list,
+            "objects": adapter_objects,
             "beats": beats,
             "durationSeconds": duration,
             "expiresInSeconds": TTL_SECONDS,

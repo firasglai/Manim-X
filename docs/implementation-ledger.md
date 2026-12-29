@@ -3314,7 +3314,7 @@ real app window, and a real Manim CE render of its starter.
 
 ## 2026-12-29 - H4 native live-frame acceptance
 
-Status: **Accepted on Windows; tasks 4.1, 5.2 and 5.4 stay open until the host changes are applied.**
+Status: **Accepted on Windows. The host changes were applied afterwards; see the H4 closure entry below.**
 
 Scope: `add-layout-probe` tasks 4.1, 5.2 and 5.4; RE-13; FR-073/074/085/086/097/107; NFR-07–10;
 [Decision 0064](decisions/0064-html-layout-evidence-and-selected-element-chat.md). Thresholds `html-layout-1`,
@@ -3372,3 +3372,23 @@ files; pytest 1018 passed and 12 skipped, run in two halves; `cargo fmt --check`
 
 Not verified: macOS and WKWebView, a release build, and a new composition with the added group and beat-timing prompt
 rules. The 24 px, safe-frame and other thresholds were not re-tuned.
+
+## 2026-12-29 - H4 host changes applied and change archived
+
+Status: **Tasks 4.1, 5.2 and 5.4 complete; thirteen of thirteen H4 tasks complete. `add-layout-probe` is archived.**
+
+Scope: `add-layout-probe`; RE-13; FR-073/074/085/086/097/107; NFR-07–10;
+[Decision 0064](decisions/0064-html-layout-evidence-and-selected-element-chat.md). Thresholds `html-layout-1`,
+sampling `html-samples-1`.
+
+The saved patch from the native acceptance run is now applied without changes: selecting a group from its members,
+fitting the live preview to its frame, and their tests. The change is archived as
+[2026-12-29-add-layout-probe](../openspec/changes/archive/2026-12-29-add-layout-probe/tasks.md). Its requirements are in the main specs
+`layout-probe` (new) and `scene-rendering` (layout requirement extended for HTML).
+
+Checks on Windows with the patch applied: ESLint 0 errors and 7 warnings; TypeScript passed; Vitest 369 tests in 41
+files; pytest 1018 passed and 12 skipped, run in three parts; `cargo fmt --check` and clippy with `-D warnings` passed;
+`cargo test` 231 passed; strict OpenSpec validation passed.
+
+The native run was not repeated after the patch was applied; it is the evidence recorded in the previous entry. The limits
+listed there still apply, including macOS and a release build, which have not been run.

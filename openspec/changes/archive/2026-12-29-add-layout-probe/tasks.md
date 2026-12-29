@@ -20,12 +20,12 @@ Honor the prerequisites in proposal.md and OPENSPEC_HTML.md.
 
 ## 4. Frontend
 
-- [ ] 4.1 Add sandboxed live HTML preview with pause/seek, one semantic object/group selection, highlight and prompt attachment; verify actual clicks target the expected object/time and selection alone makes no model call or source edit.
+- [x] 4.1 Add sandboxed live HTML preview with pause/seek, one semantic object/group selection, highlight and prompt attachment; verify actual clicks target the expected object/time and selection alone makes no model call or source edit.
 - [x] 4.2 Add layout/area overlays and warning presentation, clear stale selections and omit drag/resize controls; verify exported capture has no editor overlays and flattened MP4 never claims DOM selection.
 
 ## 5. Docs and integration evidence
 
 - [x] 5.1 Reconcile Decision 0064, preview security documentation and the RE-13 extension; verify Manim advisory behavior remains unchanged.
-- [ ] 5.2 Run real native frame-selection-to-follow-up-to-diff acceptance and isolation tests with missing-ID/hidden/group cases; verify further teacher prompts after two automatic attempts and valid export with visual warnings.
+- [x] 5.2 Run real native frame-selection-to-follow-up-to-diff acceptance and isolation tests with missing-ID/hidden/group cases; verify further teacher prompts after two automatic attempts and valid export with visual warnings.
 - [x] 5.3 Run `pnpm check` with the repository `.venv` on PATH and `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test` in `apps/desktop/src-tauri`; run `openspec validate add-layout-probe --strict --no-interactive` and record actual results.
-- [ ] 5.4 Update `docs/implementation-ledger.md` with RE-13, FR-073/074/085/086/097/107, Decision 0064, threshold/sampling versions and actual browser/native security and correction evidence.
+- [x] 5.4 Update `docs/implementation-ledger.md` with RE-13, FR-073/074/085/086/097/107, Decision 0064, threshold/sampling versions and actual browser/native security and correction evidence.
