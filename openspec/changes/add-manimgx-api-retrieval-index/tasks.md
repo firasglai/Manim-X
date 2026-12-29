@@ -82,14 +82,14 @@ affected PRD identifiers, prerequisite state and source-access limitations are i
   presence from an installed-layout fixture and matching checksums without relying on the
   checkout. Add native tests for mismatched engine/source and rejected frontend overrides;
   document owned resource resolution beside the adapter.
-- [ ] 4.2 Add preparation/commit orchestration in `project_manager.rs` and `lib.rs` using
+- [x] 4.2 Add preparation/commit orchestration in `project_manager.rs` and `lib.rs` using
   `schemas/api-retrieval-result.schema.json`, `schemas/retrieval-evidence.schema.json` and
   `schemas/scene-task.schema.json`. Validate query/scene/base-code/gate/engine identity,
   bundle/chunk hashes, source locators and the full context budget, persist immutably, then
   reference the bundle. Verify concurrent starts, stale commit, tampering, cross-task
   references and escaping paths cannot commit or launch a model, while old evidence and
   accepted source/media survive failures. No new frontend source/path/URL command.
-- [ ] 4.3 Carry exact frozen API context into code-checkpoint requests and
+- [x] 4.3 Carry exact frozen API context into code-checkpoint requests and
   `schemas/planning-execution.schema.json` provenance. Verify generate/modify/repair all
   prepare before launch, same-attempt retry/resume reuses evidence, engine/snapshot/input
   changes require a new attempt, and cancellation releases ownership without launching a
@@ -138,9 +138,17 @@ affected PRD identifiers, prerequisite state and source-access limitations are i
   URL, engine-selector input or silent source replacement. Document typed field meanings
   at the wrapper; do not add an evidence-browser feature.
 
+## 6b. Keep generated ManimGX code current (owner request, 2026-12-29)
+
+- [x] 6b.1 Add the verified engine guide to every GX prompt and the measured `np` rule (Decision 0069);
+  verify it is verbatim, bounded, outside the citable evidence and absent from CE prompts.
+- [x] 6b.2 Map `ty`'s `deprecated` diagnostic to the warning `CODE_DEPRECATED_API`; verify against output
+  captured from the pinned checker and engine.
+- [x] 6b.3 Keep index build paths within Windows' 260-character limit; verify in a deeply nested project.
+
 ## 7. Docs: explain the delivered boundary
 
-- [ ] 7.1 Update `docs/architecture.md` and `docs/agent-pipeline.md` for local API
+- [x] 7.1 Update `docs/architecture.md` and `docs/agent-pipeline.md` for local API
   preparation, host-owned resources, query/evidence identities, proposal citations and
   distinct educational provenance. Verify examples match implemented schema versions and
   installed paths and do not claim J1, B-track or client-VM acceptance. Reference the A3
@@ -148,12 +156,12 @@ affected PRD identifiers, prerequisite state and source-access limitations are i
 
 ## 8. Integration verification and ledger evidence
 
-- [ ] 8.1 Run a fixed offline retrieval corpus against the actual pinned snapshot,
+- [x] 8.1 Run a fixed offline retrieval corpus against the actual pinned snapshot,
   including explicit symbols, CE aliases, semantic scene descriptions, Unicode and
   negative queries. Inspect and retain per-query relevant slices, citation resolution,
   cold/warm latency and context sizes. Verify determinism and useful coverage without
   equating any positive score with sufficient API coverage; record exact versions/hashes.
-- [ ] 8.2 Run real composition with the existing isolated CLI and approved disposable
+- [x] 8.2 Run real composition with the existing isolated CLI and approved disposable
   fixtures, then A2 static validation and an isolated GX render. Target the renamed or
   removed CE API surface recorded in working-plan §2.10 (including `MovingCameraScene`,
   `ApplyMethod`, `Group` and `arrange_submobjects`) using verified documented alternatives.
@@ -161,12 +169,12 @@ affected PRD identifiers, prerequisite state and source-access limitations are i
   checker results and render output; inspect API references with AST-aware checks so labels
   and comments are not false failures. No retired CE API use in accepted corpus output.
   Do not rewrite charters here or claim general library, J1 or client-gate acceptance.
-- [ ] 8.3 Exercise absent/mismatched snapshot, corrupt index, zero hits, invalid citations,
+- [x] 8.3 Exercise absent/mismatched snapshot, corrupt index, zero hits, invalid citations,
   restart/reopen, preparation cancellation/timeout, engine change and CE/manual controls
   across native/agent boundaries. Verify no forbidden model launch, no network access in
   a scene job, strict UTF-8 transport, correct provenance and preserved accepted code/media.
   Distinguish mocked failures from native desktop/installed-resource acceptance evidence.
-- [ ] 8.4 Run the commands below after implementation and prerequisite integration.
+- [x] 8.4 Run the commands below after implementation and prerequisite integration.
   Require focused and repository checks plus A3 strict validation to pass. Record actual
   failures; if all-change validation identifies an incomplete sibling, report its exact
   scope without modifying it or claiming whole-repository success. Inspect the diff for A3
@@ -192,7 +200,7 @@ openspec validate --all --strict
 git diff --check
 ```
 
-- [ ] 8.5 Update `docs/implementation-ledger.md` with A3 status, affected identifiers,
+- [x] 8.5 Update `docs/implementation-ledger.md` with A3 status, affected identifiers,
   decision record, exact commands/results, snapshot association/hash, retrieval corpus and
   real cited-composition/static/render evidence, remaining C1/A1/A2/J1 and native acceptance
   debt, and client gate 5 as assumed/unmeasured. Verify it distinguishes planning validation,

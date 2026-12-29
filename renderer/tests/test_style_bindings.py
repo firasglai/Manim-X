@@ -380,7 +380,7 @@ def test_unicode_and_numeric_canonical_fixture():
     assert '\\u' not in fixture['canonicalUtf8']
 
 
-@pytest.mark.parametrize('version,grounded', [('phase7-v22-neutral-style', False), ('phase7-v23-gx-neutral-style', True), ('phase7-v1', False), ('phase7-v21-gx-required-api', True)])
+@pytest.mark.parametrize('version,grounded', [('phase7-v22-neutral-style', False), ('phase7-v23-gx-neutral-style', True), ('phase7-v25-gx-engine-guide', True), ('phase7-v1', False), ('phase7-v21-gx-required-api', True)])
 def test_prompt_identity_schema_branches(version, grounded):
     reference = {'artifactId': 'artifact_fixture', 'revision': 1, 'contentHash': '0' * 64}
     proposal = {'schemaVersion': 2 if grounded else 1, 'proposalId': 'proposal_fixture', 'rootProposalId': 'proposal_fixture',

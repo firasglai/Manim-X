@@ -94,6 +94,7 @@ WARNING_RULES = frozenset(
         "SCENE_TIME_NEVER_ADVANCES",
         "SCENE_MOBJECT_NEVER_ADDED",
         "CODE_KEYWORD_IGNORED",
+        "CODE_DEPRECATED_API",
     }
 )
 
@@ -259,6 +260,9 @@ _ADOPTED_TY_RULES = {
     "missing-argument": "CODE_MISSING_ARGUMENT",
     "unknown-argument": "CODE_UNKNOWN_KEYWORD",
     "invalid-syntax": "CODE_SYNTAX_INVALID",
+    # ManimGX keeps Manim CE's second names as `@deprecated` aliases whose message names the
+    # replacement. Measured on 0.1.1: a scene using ten of them renders exit-0, so this warns.
+    "deprecated": "CODE_DEPRECATED_API",
 }
 
 #: Measured message fragments. `Object of type X has no attribute Y` is a member

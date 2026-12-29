@@ -1,0 +1,80 @@
+{
+  "case": "numpy-graph-follow-up",
+  "request": "Add a dot that moves along the sine curve with a ValueTracker, and compute the curve with numpy.",
+  "model": "gpt-6.1-sol",
+  "cliVersion": "0.179.0",
+  "seconds": 18.7,
+  "usage": {
+    "inputTokens": 21609,
+    "cachedInputTokens": 0,
+    "outputTokens": 689
+  },
+  "promptTemplateVersion": "phase7-v25-gx-engine-guide",
+  "promptHash": "eb4bf0638f6a6afe504db9bfce84c25339e62143870ae43205a563b566561e4d",
+  "charterHash": "a78120b43c39a60efd9ab1b03016e3884ccb07b917407b540476024750e69d5c",
+  "snapshotHash": "f9e9482b77f62aca120193874fb99b9058c637a7050c05a294a63922686b1852",
+  "bundleId": "evidence_cc03210fcfdf9fcf8f8fbfac",
+  "contextCharacters": 18029,
+  "proposalHash": "e9723216448ff2bef2caff9e11288fe54c0eb0fcc376deac77f8a643c13ff4ef",
+  "citations": [
+    {
+      "bundleId": "evidence_cc03210fcfdf9fcf8f8fbfac",
+      "chunkId": "chunk_62c667dd22a97ba9",
+      "citationId": "API_MANIMGX_62c667dd22a9"
+    },
+    {
+      "bundleId": "evidence_cc03210fcfdf9fcf8f8fbfac",
+      "chunkId": "chunk_129e8183ca69075a",
+      "citationId": "API_MANIMGX_129e8183ca69"
+    },
+    {
+      "bundleId": "evidence_cc03210fcfdf9fcf8f8fbfac",
+      "chunkId": "chunk_7cc592ceb56c4e60",
+      "citationId": "API_MANIMGX_7cc592ceb56c"
+    }
+  ],
+  "assumptions": [
+    "Uses np from the wildcard import as explicitly required by the pinned import rule, despite the conflicting engine guide.",
+    "No style binding was supplied; existing axes styling is preserved.",
+    "Updater cleanup uses clear_updaters, required by the lifecycle rule but not documented in the supplied API excerpts."
+  ],
+  "gate": {
+    "status": "passed",
+    "stages": {
+      "ast": {
+        "state": "completed"
+      },
+      "typeCheck": {
+        "state": "completed",
+        "durationMs": 1531
+      },
+      "keywordCheck": {
+        "state": "completed"
+      }
+    },
+    "coverage": {
+      "constructorCallsTotal": 4,
+      "constructorCallsChecked": 4
+    },
+    "engine": {
+      "engineId": "manimgx",
+      "engineVersion": "0.1.1",
+      "pythonVersion": "3.13.15",
+      "typeCheckerName": "ty",
+      "typeCheckerVersion": "0.0.89",
+      "typeCheckHash": "183d6159f89bdd4e719f33640679c5b84e5b6e8a38995e09bb40c94963d2cb50"
+    }
+  },
+  "findings": [],
+  "retiredIdentifiers": [],
+  "render": {
+    "exitCode": 0,
+    "output": [
+      "SineScene.mp4  8.00 s, 854x480 at 15 fps, 0.0 MB (rendered in 5.2 s)",
+      "storyboard: SineScene.storyboard.png",
+      "layout: no problems in 5 samples"
+    ],
+    "videoSha256": "58690e4a3ae2f0987e29e0abf7b3c1299bfeca5b0272fd75b5f84aa02a6794eb"
+  },
+  "accepted": true
+}

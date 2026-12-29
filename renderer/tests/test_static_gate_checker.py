@@ -135,6 +135,18 @@ def test_several_defects_in_one_file_are_all_reported():
     assert dropped == 0
 
 
+def test_retired_engine_names_warn_and_name_their_replacement():
+    """Captured 2026-12-30: aliases that still render on 0.1.1, so none of them may block."""
+    findings, dropped, _p, misconfigured = parse("deprecated_names")
+    assert rules(findings) == ["CODE_DEPRECATED_API"] * 5
+    assert [finding.symbol for finding in findings] == [
+        "MovingCameraScene", "PGroup", "arrange_submobjects", "ApplyMethod", "FadeToColor",
+    ]
+    assert "use Group" in findings[1].message and "use .animate" in findings[3].message
+    assert {finding.severity(gx()) for finding in findings} == {"warning"}
+    assert (dropped, misconfigured) == (0, None)
+
+
 # ------------------------------------------------------- mapping boundaries
 
 

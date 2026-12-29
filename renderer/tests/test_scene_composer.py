@@ -305,7 +305,7 @@ def test_a_repair_prompt_carries_the_static_findings() -> None:
 import copy  # noqa: E402
 
 from api_grounding_fixtures import (  # noqa: E402
-    GX_SOURCE, citation, gx_output, grounding_for, make_resource, prepare, use_gx,
+    BUNDLED, GX_SOURCE, citation, gx_output, grounding_for, make_resource, prepare, use_gx,
 )
 from renderer_agent.planning import api_retrieval  # noqa: E402
 from renderer_agent.planning.composer import (  # noqa: E402
@@ -340,7 +340,7 @@ def test_grounded_prompt_supplies_exactly_the_frozen_slices_and_no_ce_engine_rul
     use_gx(monkeypatch)
     request, evidence = grounded_params(tmp_path)
     payload = json.loads(build_scene_code_prompt(request))
-    assert payload["promptTemplateVersion"] == GX_PROMPT_VERSION == "phase7-v23-gx-neutral-style"
+    assert payload["promptTemplateVersion"] == GX_PROMPT_VERSION == "phase7-v25-gx-engine-guide"
     assert "ManimGX 0.1.1" in payload["task"] and "0.22.0" not in payload["task"]
     assert payload["engine"] == {"engineId": "manimgx", "engineVersion": "0.1.1"}
     chunks = payload["apiContext"]["chunks"]
@@ -358,10 +358,34 @@ def test_grounded_prompt_supplies_exactly_the_frozen_slices_and_no_ce_engine_rul
     assert payload["charter"] == composer_module.CHARTER.read_text(encoding="utf-8-sig")
 
 
+def test_every_gx_prompt_carries_the_verified_migration_guide_and_the_measured_numpy_rule(tmp_path, monkeypatch) -> None:
+    """The guide must not depend on the scene's wording: this query never mentions it."""
+    use_gx(monkeypatch)
+    objectives = ("transform a square into a circle",)
+    result, resource, _project = prepare(tmp_path, objectives=objectives, resource=BUNDLED)
+    request = params()
+    request["operation"] = "generate"
+    request["apiGrounding"] = grounding_for(result, resource, objectives=objectives)
+    payload = json.loads(build_scene_code_prompt(request))
+    guide = payload["engineGuide"]
+    assert [item["sectionPath"][-1] for item in guide] == list(api_retrieval.GUIDE_SECTIONS)
+    lines = (BUNDLED / "llms-full.txt").read_text(encoding="utf-8").split("\n")
+    for item in guide:
+        assert item["excerpt"] == "\n".join(lines[item["startLine"] - 1:item["endLine"]])
+    names = guide[-1]["excerpt"]
+    for retired in ("MovingCameraScene", "ApplyMethod", "FadeToColor", "arrange_submobjects", "PGroup"):
+        assert retired in names
+    assert sum(len(item["excerpt"]) for item in guide) <= api_retrieval.GUIDE_CHARACTER_LIMIT
+    # The guide is not evidence: the frozen, citable context is exactly what was prepared.
+    assert [item["chunkId"] for item in payload["apiContext"]["chunks"]] == [item["chunkId"] for item in result["evidence"]["orderedChunks"]]
+    # The unversioned docs say the star import drops `np`; pinned 0.1.1 provides it and the gate rejects `import numpy`.
+    assert any("`from manimgx import *` provides NumPy as `np`" in rule and "Never write `import numpy`" in rule for rule in payload["rules"])
+
+
 def test_the_ce_prompt_is_unchanged_by_the_grounded_branch() -> None:
     payload = json.loads(build_scene_code_prompt(params()))
     assert payload["promptTemplateVersion"] == composer_module.PROMPT_VERSION
-    assert "apiContext" not in payload and "engine" not in payload
+    assert "apiContext" not in payload and "engine" not in payload and "engineGuide" not in payload
     assert "Define exactly one Scene, MovingCameraScene, or ThreeDScene subclass." in payload["rules"]
 
 
@@ -634,7 +658,7 @@ def test_gx_prompt_import_rule_lists_exactly_the_allowlist_without_ce_specifics(
     for library in _ASSUMED_LIBRARIES:
         assert library in rule
     assert "blocks the proposal" in rule
-    assert "from manim " not in rule and "`np`" not in rule and "Manim plugin" not in rule and "apiContext" in rule
+    assert "from manim " not in rule and "`from manimgx import *` provides NumPy as `np`" in rule and "Manim plugin" not in rule and "apiContext" in rule
 
 
 @pytest.mark.parametrize("grounded", [False, True])

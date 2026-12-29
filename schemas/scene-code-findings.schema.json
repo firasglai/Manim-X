@@ -583,7 +583,7 @@
       ]
     },
     "v2RuleId": {
-      "description": "The current rule set: the v1 identities plus `CODE_UNKNOWN_ATTRIBUTE`, for a member the checked engine's type does not have. `CODE_KEYWORD_IGNORED` is retained as an identity so historical repair evidence stays readable, but the current gate does not emit it: the checker reports an unaccepted keyword on a method call under `CODE_UNKNOWN_KEYWORD` like any other.",
+      "description": "The current rule set: the v1 identities plus `CODE_UNKNOWN_ATTRIBUTE`, for a member the checked engine's type does not have. `CODE_KEYWORD_IGNORED` is retained as an identity so historical repair evidence stays readable, but the current gate does not emit it: the checker reports an unaccepted keyword on a method call under `CODE_UNKNOWN_KEYWORD` like any other. `CODE_DEPRECATED_API` is a retired name the engine still accepts, reported by the checker with its replacement; it renders, so it is a warning.",
       "enum": [
         "CODE_SYNTAX_INVALID",
         "CODE_UNKNOWN_NAME",
@@ -597,7 +597,8 @@
         "SCENE_CONSTRUCT_MISSING",
         "SCENE_TIME_NEVER_ADVANCES",
         "SCENE_MOBJECT_NEVER_ADDED",
-        "CODE_KEYWORD_IGNORED"
+        "CODE_KEYWORD_IGNORED",
+        "CODE_DEPRECATED_API"
       ]
     },
     "findingBody": {

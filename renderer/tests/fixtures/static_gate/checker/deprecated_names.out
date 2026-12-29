@@ -1,0 +1,6 @@
+deprecated_names.py:4:16: warning[deprecated] The class `MovingCameraScene` is deprecated: MovingCameraScene is Scene: every scene's camera moves (self.camera.frame)
+deprecated_names.py:7:18: warning[deprecated] The class `PGroup` is deprecated: PGroup is Group: use Group, or VGroup
+deprecated_names.py:8:14: warning[deprecated] The function `arrange_submobjects` is deprecated: arrange_submobjects is arrange: use it
+deprecated_names.py:9:21: warning[deprecated] The class `ApplyMethod` is deprecated: ApplyMethod(mobject.method, *args) is mobject.animate.method(*args): use .animate
+deprecated_names.py:10:21: warning[deprecated] The class `FadeToColor` is deprecated: FadeToColor(mobject, color) is mobject.animate.set_color(color): use .animate
+Found 5 diagnostics

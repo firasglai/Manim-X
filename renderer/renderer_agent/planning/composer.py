@@ -25,7 +25,7 @@ DEFAULT_REASONING_EFFORT = "medium"
 PROMPT_VERSION = "phase7-v22-neutral-style"
 #: A3: the grounded ManimGX branch. A distinct version, because its engine-fact rules and
 #: its required citation contract differ from the CE prompt; historical versions remain readable.
-GX_PROMPT_VERSION = "phase7-v23-gx-neutral-style"
+GX_PROMPT_VERSION = "phase7-v25-gx-engine-guide"
 HTML_PROMPT_VERSION = "phase7-v24-html-runtime"
 SCHEMA_ROOT = ROOT / "schemas"
 CHARTER = ROOT / "charters" / "07-manim-scene-composer.md"
@@ -199,6 +199,17 @@ def verify_api_grounding(params: dict[str, Any]) -> dict[str, Any]:
     return evidence
 
 
+def _engine_guide(params: dict[str, Any]) -> list[dict[str, Any]]:
+    """The migration guide from the snapshot `verify_api_grounding` has just verified."""
+    engine = require_engine()
+    try:
+        return api_retrieval.migration_guide(
+            api_retrieval.load_snapshot(params["apiGrounding"]["resourceRoot"], engine.identifier, engine.version)
+        )
+    except ApiRetrievalFailure as exc:
+        raise ComposerFailure(exc.code, str(exc)) from exc
+
+
 def _output_branch(name: str) -> dict[str, Any]:
     schema = json.loads((SCHEMA_ROOT / "scene-code-output.schema.json").read_text(encoding="utf-8"))
     branch = schema["$defs"][name]
@@ -300,10 +311,17 @@ def _engine_rule_imports_gx(engine: Engine) -> str:
         f"Imports are a closed allowlist enforced before render: the only top-level modules you may import are {everything}. "
         f"Any other import blocks the proposal, including {_COMMONLY_ASSUMED_IMPORTS} and any third-party engine plugin. "
         f"Compute with {standard} or the helpers apiContext documents instead; never assume another library is installed. "
+        # Measured on the pinned 0.1.1 wheel. The documentation site is unversioned and already describes the
+        # next release here (its star import drops `np`), and its examples import NumPy, which the gate rejects.
+        f"`from {engine.module} import *` provides NumPy as `np` in this pinned version, so when you need arrays use that import form and `np` directly. "
+        "Never write `import numpy`, even where an apiContext excerpt or engineGuide does. "
         "Project-local asset paths are allowed only when explicitly present in approved context."
     )
+
+
 _GX_GROUNDING_RULES = [
     "The target engine is the one named in engine. Use only engine API that apiContext documents or that acceptedSource already uses; do not assume Manim Community identifiers, signatures or import paths. If apiContext does not document something you need, choose the closest documented construct and state the gap in assumptions.",
+    "engineGuide, when present, is the engine's own list of differences from Manim Community, quoted from the same verified documentation. Follow it over your own Manim habits and over any Manim version named in the charter: use the current names it gives, never the older aliases, and rely on the timing, frame and formula behavior it describes. It is background for every scene and has no citation identifiers.",
     "Return apiCitations: a nonempty array of {bundleId, chunkId, citationId} copied exactly from apiContext for the API excerpts your source relies on. Cite only apiContext.chunks; never invent, alter or omit identifiers.",
 ]
 
@@ -593,6 +611,9 @@ def build_scene_code_prompt(params: dict[str, Any]) -> str:
                 for item in evidence["orderedChunks"]
             ],
         }
+        guide = _engine_guide(params)
+        if guide:
+            payload["engineGuide"] = guide
         payload["rules"].extend(_GX_GROUNDING_RULES)
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
 

@@ -98,13 +98,15 @@ def test_severity_is_fixed_per_rule_and_covers_the_closed_enum() -> None:
     # static-checker stage that replaces the keyword surface.
     enumerated = set(schema["$defs"]["v1RuleId"]["enum"])
     assert len(enumerated) == 12
-    assert set(schema["$defs"]["v2RuleId"]["enum"]) - enumerated == {"CODE_UNKNOWN_ATTRIBUTE"}
+    assert set(schema["$defs"]["v2RuleId"]["enum"]) - enumerated == {
+        "CODE_UNKNOWN_ATTRIBUTE", "CODE_DEPRECATED_API",
+    }
     # Every rule identity has exactly one severity, and the sets partition the
     # enum. Severity is never a matter of configuration — but one rule's severity
     # is decided by the *engine*, which is itself a measurement: Manim CE raises
     # on an unknown keyword and ManimGX ignores it.
     assert BLOCKING_RULES | WARNING_RULES | ENGINE_DEPENDENT_RULES == enumerated | {
-        "CODE_UNKNOWN_ATTRIBUTE"
+        "CODE_UNKNOWN_ATTRIBUTE", "CODE_DEPRECATED_API",
     }
     assert not BLOCKING_RULES & WARNING_RULES
     assert not (BLOCKING_RULES | WARNING_RULES) & ENGINE_DEPENDENT_RULES
@@ -112,12 +114,13 @@ def test_severity_is_fixed_per_rule_and_covers_the_closed_enum() -> None:
     # Blocking is reserved for what was measured to fail a real render. The
     # engine-dependent rule has an RE-09 category because it blocks on Manim CE.
     assert set(RE09_CATEGORY_FOR_RULE) == BLOCKING_RULES | ENGINE_DEPENDENT_RULES
-    # The four exit-0 classes are warnings and never prevent a render.
+    # The exit-0 classes are warnings and never prevent a render.
     assert {
         "SCENE_CONSTRUCT_MISSING",
         "SCENE_TIME_NEVER_ADVANCES",
         "SCENE_MOBJECT_NEVER_ADDED",
         "CODE_KEYWORD_IGNORED",
+        "CODE_DEPRECATED_API",
     } == WARNING_RULES
 
 

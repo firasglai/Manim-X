@@ -1,0 +1,80 @@
+{
+  "case": "method-animations",
+  "request": "Use ApplyMethod to move a square, ScaleInPlace to double it, FadeToColor to turn it red, and show its side length s = get_width() as a formula.",
+  "model": "gpt-6.1-sol",
+  "cliVersion": "0.179.0",
+  "seconds": 18.0,
+  "usage": {
+    "inputTokens": 21288,
+    "cachedInputTokens": 0,
+    "outputTokens": 644
+  },
+  "promptTemplateVersion": "phase7-v25-gx-engine-guide",
+  "promptHash": "e635e473f35b4e57995b040faa7e54f57e6e9f85499bdc1ebb17590b92d924ff",
+  "charterHash": "a78120b43c39a60efd9ab1b03016e3884ccb07b917407b540476024750e69d5c",
+  "snapshotHash": "f9e9482b77f62aca120193874fb99b9058c637a7050c05a294a63922686b1852",
+  "bundleId": "evidence_7e0106fe6a6692cd5dd55351",
+  "contextCharacters": 17702,
+  "proposalHash": "e88ca465b4bad8696537f41e60251a10f728afed37f5544479c167bc9a544539",
+  "citations": [
+    {
+      "bundleId": "evidence_7e0106fe6a6692cd5dd55351",
+      "chunkId": "chunk_08108b533e36b069",
+      "citationId": "API_MANIMGX_08108b533e36"
+    },
+    {
+      "bundleId": "evidence_7e0106fe6a6692cd5dd55351",
+      "chunkId": "chunk_9b320fb6ddebb0d1",
+      "citationId": "API_MANIMGX_9b320fb6ddeb"
+    },
+    {
+      "bundleId": "evidence_7e0106fe6a6692cd5dd55351",
+      "chunkId": "chunk_c7be7cc12ee843a8",
+      "citationId": "API_MANIMGX_c7be7cc12ee8"
+    }
+  ],
+  "assumptions": [
+    "The engine guide requires current APIs: .animate replaces ApplyMethod, ScaleInPlace, and FadeToColor; .width replaces get_width().",
+    "No approved style binding or visual preset was supplied, so the scene uses engine-default typography and documented colors.",
+    "The square starts with side length 1.5 scene units; its displayed final side length is 3."
+  ],
+  "gate": {
+    "status": "passed",
+    "stages": {
+      "ast": {
+        "state": "completed"
+      },
+      "typeCheck": {
+        "state": "completed",
+        "durationMs": 902
+      },
+      "keywordCheck": {
+        "state": "completed"
+      }
+    },
+    "coverage": {
+      "constructorCallsTotal": 4,
+      "constructorCallsChecked": 4
+    },
+    "engine": {
+      "engineId": "manimgx",
+      "engineVersion": "0.1.1",
+      "pythonVersion": "3.13.15",
+      "typeCheckerName": "ty",
+      "typeCheckerVersion": "0.0.89",
+      "typeCheckHash": "183d6159f89bdd4e719f33640679c5b84e5b6e8a38995e09bb40c94963d2cb50"
+    }
+  },
+  "findings": [],
+  "retiredIdentifiers": [],
+  "render": {
+    "exitCode": 0,
+    "output": [
+      "Starter.mp4  9.00 s, 854x480 at 15 fps, 0.0 MB (rendered in 1.9 s)",
+      "storyboard: Starter.storyboard.png",
+      "layout: no problems in 6 samples"
+    ],
+    "videoSha256": "d9110c002437d23787729ea3b60c4d943bc6f9f4f32543f90da023fda125724f"
+  },
+  "accepted": true
+}

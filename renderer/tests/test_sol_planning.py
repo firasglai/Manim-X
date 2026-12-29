@@ -939,7 +939,7 @@ def test_a_grounded_code_job_records_its_bundle_launches_one_child_with_the_gx_c
     call = harness.engine_calls[0]
     assert call["schema"].name == "scene-code-output.gx.schema.json" and "apiCitations" in json.loads(call["schemaText"])["required"]
     prompt = json.loads(call["prompt"])
-    assert prompt["promptTemplateVersion"] == "phase7-v23-gx-neutral-style" and prompt["apiContext"]["bundleId"] == evidence["bundleId"]
+    assert prompt["promptTemplateVersion"] == "phase7-v25-gx-engine-guide" and prompt["apiContext"]["bundleId"] == evidence["bundleId"]
     execution = outcome["execution"]
     assert execution["status"] == "waitingApproval"
     assert execution["apiEvidenceRefs"] == [{"bundleId": evidence["bundleId"], "contentHash": evidence["contentHash"]}]

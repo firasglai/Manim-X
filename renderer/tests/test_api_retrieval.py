@@ -544,3 +544,14 @@ def test_actual_snapshot_is_deterministic_across_a_rebuild(real_project: Path) -
     second = api.prepare_api_retrieval(params)
     assert second["cacheHit"] is False and first["evidence"] == second["evidence"] and first["modelContext"] == second["modelContext"]
     assert bm25s.__version__ == first["evidence"]["toolVersions"]["bm25s"]
+
+
+def test_index_builds_in_a_deeply_nested_project(tmp_path: Path) -> None:
+    """Building must need no longer a path than the finished index does (Windows allows 260 characters)."""
+    base = str(tmp_path)
+    project = tmp_path / ("p" * max(1, 145 - len(base) - 1))
+    project.mkdir()
+    snapshot = api.load_snapshot(BUNDLED, "manimgx", "0.1.1")
+    key, hit, chunks, _omitted, _retriever = api.load_or_build_index(project, snapshot)
+    assert not hit and chunks
+    assert [item.name for item in (project / ".cache" / "rag" / "api").iterdir()] == [key]

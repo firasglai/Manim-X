@@ -1,0 +1,86 @@
+{
+  "case": "camera-zoom",
+  "request": "Use a MovingCameraScene. ShowCreation a circle and a square side by side with arrange_submobjects in a Group, zoom the camera onto the square, then zoom back out.",
+  "model": "gpt-6.1-sol",
+  "cliVersion": "0.179.0",
+  "seconds": 20.6,
+  "usage": {
+    "inputTokens": 20709,
+    "cachedInputTokens": 0,
+    "outputTokens": 747
+  },
+  "promptTemplateVersion": "phase7-v25-gx-engine-guide",
+  "promptHash": "9f26c592f84bf7880a99f5be0c5e72344903ffd74f71cd36d84082d0ec013e30",
+  "charterHash": "a78120b43c39a60efd9ab1b03016e3884ccb07b917407b540476024750e69d5c",
+  "snapshotHash": "f9e9482b77f62aca120193874fb99b9058c637a7050c05a294a63922686b1852",
+  "bundleId": "evidence_c9e8efff45073ba38a4c9036",
+  "contextCharacters": 15586,
+  "proposalHash": "23c7c43a5ee83bc61dc7706093670a7e01a370f82a904c657d3e7fa734fc4c89",
+  "citations": [
+    {
+      "bundleId": "evidence_c9e8efff45073ba38a4c9036",
+      "chunkId": "chunk_08108b533e36b069",
+      "citationId": "API_MANIMGX_08108b533e36"
+    },
+    {
+      "bundleId": "evidence_c9e8efff45073ba38a4c9036",
+      "chunkId": "chunk_05ad503d6f029fae",
+      "citationId": "API_MANIMGX_05ad503d6f02"
+    },
+    {
+      "bundleId": "evidence_c9e8efff45073ba38a4c9036",
+      "chunkId": "chunk_679af08c62827add",
+      "citationId": "API_MANIMGX_679af08c6282"
+    },
+    {
+      "bundleId": "evidence_c9e8efff45073ba38a4c9036",
+      "chunkId": "chunk_7e6d094b3ccee033",
+      "citationId": "API_MANIMGX_7e6d094b3cce"
+    }
+  ],
+  "assumptions": [
+    "Uses the current ManimGX names Scene, Create and arrange for the requested legacy APIs.",
+    "No style binding was supplied; shapes use documented blue and yellow colors with default outlines.",
+    "No learner-visible text was specified, so none is added."
+  ],
+  "gate": {
+    "status": "passed",
+    "stages": {
+      "ast": {
+        "state": "completed"
+      },
+      "typeCheck": {
+        "state": "completed",
+        "durationMs": 1069
+      },
+      "keywordCheck": {
+        "state": "completed"
+      }
+    },
+    "coverage": {
+      "constructorCallsTotal": 4,
+      "constructorCallsChecked": 4
+    },
+    "engine": {
+      "engineId": "manimgx",
+      "engineVersion": "0.1.1",
+      "pythonVersion": "3.13.15",
+      "typeCheckerName": "ty",
+      "typeCheckerVersion": "0.0.89",
+      "typeCheckHash": "183d6159f89bdd4e719f33640679c5b84e5b6e8a38995e09bb40c94963d2cb50"
+    }
+  },
+  "findings": [],
+  "retiredIdentifiers": [],
+  "render": {
+    "exitCode": 0,
+    "output": [
+      "Starter.mp4  10.00 s, 854x480 at 15 fps, 0.0 MB (rendered in 1.4 s)",
+      "storyboard: Starter.storyboard.png",
+      "layout: 0 problems, 1 note (likely meant)",
+      "  note: t=5–7s (scene.py:13)  circle (Circle): 1.15 past the left edge"
+    ],
+    "videoSha256": "d5c0968ca99ff69d58c2fa5680e72cc251a3cf9a0d59e0d4ce290bd73f06e918"
+  },
+  "accepted": true
+}

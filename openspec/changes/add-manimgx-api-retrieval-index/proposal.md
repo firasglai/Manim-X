@@ -33,7 +33,8 @@ The canonical OpenSpec capability inventory is currently empty.
 
 ### Modified Capabilities
 
-None. Do not duplicate or modify archived A1/A2 capability deltas.
+- `static-scene-validation`: adds the `CODE_DEPRECATED_API` warning (owner request, 2026-12-29; Decision 0069).
+  Archived A1/A2 requirements are otherwise unchanged.
 
 ## Impact
 

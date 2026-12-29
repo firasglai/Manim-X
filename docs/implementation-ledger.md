@@ -3392,3 +3392,42 @@ files; pytest 1018 passed and 12 skipped, run in three parts; `cargo fmt --check
 
 The native run was not repeated after the patch was applied; it is the evidence recorded in the previous entry. The limits
 listed there still apply, including macOS and a release build, which have not been run.
+
+## 2026-12-30 - A3 ManimGX API retrieval index completed
+
+Status: **All tasks of `add-manimgx-api-retrieval-index` complete, including three added at the owner's request. Not archived.**
+
+Scope: FR-062/064/068 to FR-074/086/127; RE-01/02/06/07/12; NFR-02/05 to NFR-11; RAG-03 to RAG-06/08 to RAG-10;
+LTX-09/10/13/15. Decisions [0045](decisions/0045-engine-api-evidence-is-application-prepared-technical-provenance.md) and
+[0069](decisions/0069-engine-guide-and-retired-name-warnings.md).
+
+Tasks 4.2 and 4.3 were already implemented in `api_evidence.rs` and `ground_scene_code_params`; this increment verified them
+and closed their checkboxes. New work:
+
+- Every GX prompt carries the verified snapshot's "Coming from Manim CE" sections (`phase7-v25-gx-engine-guide`).
+- The GX import rule states that the pinned 0.1.1 star import provides `np`. The unversioned documentation says otherwise,
+  and its `import numpy` examples are rejected by FR-086.
+- Retired names are reported as the warning `CODE_DEPRECATED_API`. The gate previously discarded these diagnostics.
+- Fixed: the index build used a temporary folder name long enough to exceed Windows' 260-character path limit in a deeply
+  nested project, which made API preparation fail.
+
+Snapshot: ManimGX 0.1.1, SHA-256 `f9e9482b77f62aca120193874fb99b9058c637a7050c05a294a63922686b1852`, 2,490,424 bytes. It was
+not refreshed: the live site already documents unreleased changes.
+
+Offline retrieval (`evals/gx-api-acceptance/evidence/retrieval-corpus.json`): recall at 12 is 1.0, recall at 3 is 0.917.
+
+Live acceptance (`evals/gx-api-acceptance/`, Codex CLI 0.179.0, `gpt-6.1-sol`): three of three scenes accepted on the first
+reply, one model call each. The requests deliberately named retired ManimCE identifiers, and one asked for numpy. Every
+proposal resolved its citations (3 to 4), used no retired identifier, produced no static finding with the real `ty 0.0.89`
+check completed, and rendered at 480p15 with exit 0. The storyboards were inspected. The planning artifacts were
+disposable fixtures. There was no run without the new prompt content, so these results do not measure its effect.
+
+Checks on Windows: pytest 1021 passed and 12 skipped, run in four parts, then the retrieval files again after one added
+test (60 passed); Vitest 369 passed; lint, typecheck and `pnpm build` passed; `cargo fmt --check` and clippy with
+`-D warnings` passed; `cargo test` 231 passed; strict validation of this change passed. `openspec validate --all --strict`
+reports 22 of 23 valid; the failure is `add-chapters-from-tex`, which this increment did not touch.
+
+Not verified or still open: composition through the running desktop app; an installed build's bundled snapshot; macOS;
+client gate 5 (assumed, not measured); the charter rewrite J1, since charter 07 still names Manim 0.22.0; and the owner's
+confirmation of the documentation's redistribution basis (`ownerConfirmation: pending`), which is needed before an installer
+ships the snapshot. The failure matrix is process-level and native unit-test evidence.

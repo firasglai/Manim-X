@@ -85,3 +85,18 @@ be mistaken for API use; success SHALL NOT claim whole-library compatibility.
 #### Scenario: Retired identifier or keyword warning appears
 - **WHEN** an acceptance proposal uses a retired CE API identifier or returns a measured keyword warning
 - **THEN** the retired identifier fails A3 corpus acceptance, while the keyword finding retains A2's warning severity and does not become a new universal runtime blocker
+
+### Requirement: Engine migration guide in every GX prompt
+
+Every GX composer prompt SHALL include the verified snapshot's own scene-authoring differences from Manim CE, verbatim
+with line locators and bounded to 6,000 characters, independently of the scene query. The guide SHALL NOT count as ranked
+evidence, alter a bundle identity or be citable. Where a measured fact of the pinned engine contradicts the unversioned
+documentation, the application rule SHALL state the measured fact and take precedence. CE prompts SHALL NOT carry the guide.
+
+#### Scenario: Scene wording never mentions migration
+- **WHEN** a GX scene query shares no terms with the migration page
+- **THEN** the prompt still contains the guide, and the citable context is exactly the frozen evidence
+
+#### Scenario: Documentation imports a rejected library
+- **WHEN** a supplied excerpt writes `import numpy`
+- **THEN** the prompt states that the pinned star import provides `np` and that `import numpy` is rejected

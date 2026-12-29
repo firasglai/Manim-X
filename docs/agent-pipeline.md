@@ -389,13 +389,14 @@ Separate from the LaTeX evidence above and governed by Decision [0045](decisions
 | Rank | `planning/api_retrieval.py` | BM25S Lucene, positive scores, at most 12 blocks and 24,000 characters |
 | Commit and freeze | Rust | v2 `retrieval-evidence.schema.json` under the task; `apiEvidenceRefs` |
 | Revalidate, launch one child | `sol.py` | bundle bound into the execution record and invocation hash |
-| Compose and cite | `composer.py` (`phase7-v15-gx-api-grounded`) | `apiCitations` (bundle, chunk, `API_MANIMGX_` ID) from the supplied context only |
+| Compose and cite | `composer.py` (`phase7-v25-gx-engine-guide`) | `apiCitations` (bundle, chunk, `API_MANIMGX_` ID) from the supplied context only |
 | Verify | agent and Rust | v2 proposal schema branch; unknown, foreign, omitted or duplicate citations rejected |
 
 Behavior worth knowing when tuning:
 
 - The fixed-order query uses approved objectives, object types, motion resources, statically extracted engine identifiers from accepted source, and the operation text (repair failure text for repairs). There is no model query expansion.
 - Retry or resume of one attempt reuses its frozen bundle; a repair or follow-up is a new attempt with its own query and bundle, and earlier bundles stay resolvable.
+- Every GX prompt also carries `engineGuide`, the verified snapshot's own list of differences from ManimCE (Decision [0069](decisions/0069-engine-guide-and-retired-name-warnings.md)). It is not ranked, not citable and does not use the 24,000-character budget. A retired name that still slips through is reported as the warning `CODE_DEPRECATED_API`.
 - The GX prompt replaces only the CE-only engine-fact sentences. The pedagogical prose and the hashed charter 07 text are unchanged, and **charter 07 still teaches ManimCE**: rewriting it is J1, the production gate. A direct A3 harness may exercise this plumbing with approved fixtures, never by disabling charter checks.
 - Missing snapshot, engine mismatch, corrupt evidence, timeout or zero positive hits stop the attempt with a structured category (see [`architecture.md`](architecture.md)) and launch no composer; there is no fallback to a CE prompt.
 - A positive score is not evidence that the API is covered, and a resolved citation is not evidence that the code is right. Retrieval quality is measured offline in `renderer/tests/test_api_acceptance_corpus.py`; correctness remains A2's static gate and the isolated render.

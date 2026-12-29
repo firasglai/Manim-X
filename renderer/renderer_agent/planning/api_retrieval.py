@@ -372,6 +372,36 @@ def chunk_document(document: ParsedDocument) -> tuple[list[dict[str, Any]], list
     return chunks, omitted
 
 
+# --------------------------------------------------------------------------- migration guide
+
+GUIDE_PAGE = "Coming from Manim CE"
+#: Scene-authoring sections only. "Types" and "Sound, slides and voiceover" are editor and
+#: product features this application does not use.
+GUIDE_SECTIONS = ("Imports and rendering", "The frame", "Time and animations", "One name for each thing")
+GUIDE_CHARACTER_LIMIT = 6_000
+
+
+def migration_guide(snapshot: Snapshot) -> list[dict[str, Any]]:
+    """The snapshot's own ManimCE-to-ManimGX differences, verbatim, in document order.
+
+    Lexical ranking supplies this page only when a scene happens to share its words, yet every
+    composition needs it: a model's habits are Manim CE's. It is therefore read directly from the
+    verified snapshot bytes, outside the ranked evidence, and is not citable. An excerpt is never
+    truncated; a snapshot without the page yields an empty list.
+    """
+    document = parse_api_document(snapshot.text)
+    sections: list[dict[str, Any]] = []
+    for name in GUIDE_SECTIONS:
+        units = [unit for unit in document.units if unit.path == (GUIDE_PAGE, name) and unit.kind != "gap"]
+        if units:
+            start, end = units[0].start, units[-1].end
+            sections.append({"sectionPath": [GUIDE_PAGE, name], "startLine": start, "endLine": end,
+                             "excerpt": "\n".join(document.lines[start - 1:end])})
+    if sum(len(item["excerpt"]) for item in sections) > GUIDE_CHARACTER_LIMIT:
+        raise ApiRetrievalFailure("API_CONTEXT_OVER_BUDGET", "The engine migration guide exceeds its character budget.")
+    return sections
+
+
 # --------------------------------------------------------------------------- query and tokens
 
 def augment(text: str) -> str:
@@ -493,7 +523,9 @@ def load_or_build_index(project: Path, snapshot: Snapshot, deadline: Callable[[]
     deadline()
     retriever = _build_index(chunks)
     parent.mkdir(parents=True, exist_ok=True)
-    temporary = parent / f".{key}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
+    # Never longer than the final directory: repeating the 64-character key here pushed BM25S's
+    # files past Windows' 260-character path limit in a deeply nested project.
+    temporary = parent / f".{uuid.uuid4().hex}.tmp"
     try:
         temporary.mkdir()
         retriever.save(temporary / "index", show_progress=False)

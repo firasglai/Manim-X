@@ -2,7 +2,7 @@
 
 Date: 2026-11-17
 
-Status: Accepted for the A3 change (`add-manimgx-api-retrieval-index`). The offline snapshot, schemas and retrieval module are implemented; native, composer and proposal wiring are not. The PRD text is **not** amended here: absorbing this distinction into the PRD is an action for the authorized archive of the A3 change. This record does not approve distribution of the ManimGX wheel (Decision [0036](0036-manimgx-wheel-licensing-position.md) stays open) and does not release J1.
+Status: Accepted for the A3 change (`add-manimgx-api-retrieval-index`). The snapshot, schemas, retrieval module and the native, composer and proposal wiring are implemented (completed 2026-12-30; see Decision 0069 for later additions). The PRD text is **not** amended here: absorbing this distinction into the PRD is an action for the authorized archive of the A3 change. This record does not approve distribution of the ManimGX wheel (Decision [0036](0036-manimgx-wheel-licensing-position.md) stays open) and does not release J1.
 
 Affected requirements: PRD §22.5 (Phase 7 retrieval boundary), RAG-02 (approved educational sources only), RAG-06 and LTX-13 (no direct Phase 7 document retrieval), RAG-03 to RAG-05 and RAG-08 to RAG-10 (disposable lexical index, frozen provenance, native boundary), FR-070 to FR-074 (one scene proposal and bounded repairs), FR-086 (engine-bound composer facts), NFR-02, NFR-05 to NFR-11. Related: Decisions [0013](0013-application-owned-latex-source-pack-and-lexical-retrieval.md) (LaTeX source pack and lexical retrieval, unchanged) and [0040](0040-a1-implementation-gates.md).
 
