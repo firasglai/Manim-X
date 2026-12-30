@@ -5,17 +5,15 @@ import copy
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
-import time
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 from renderer_agent.fit_content import content_changes
+from renderer_agent.fit_staging import close_staging, open_staging
 from renderer_agent.scene_fitting import FitFailure, check_request, digest, normalized_spec, render_target, source_hash, transform_html, verify_duration
 from renderer_agent.rendering.models import RenderMode, RenderRequest
 from renderer_agent.rendering import compute_render_hash
@@ -107,35 +105,6 @@ def stage_project(root: Path, destination: Path, scene_id: str, source: str, man
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8", newline="")
     return path
-
-
-STAGING_NAME = re.compile(r"[0-9a-f]{12}")
-
-
-def open_staging(root: Path) -> Path:
-    """A short, private directory in the project's cache for one fit's copies and renders.
-
-    A preset background alone needs 116 characters, so staging below the fit's own record
-    would exceed the Windows path limit in ordinary project folders. Directories left by a
-    crash are removed after a day; nothing that this function did not name is touched.
-    """
-    area = root / ".cache" / "f"
-    area.mkdir(parents=True, exist_ok=True)
-    if area.resolve() != area:
-        raise FitFailure("The project's cache area is redirected elsewhere; fitting needs it inside the project.")
-    for leftover in area.iterdir():
-        if STAGING_NAME.fullmatch(leftover.name) and time.time() - leftover.stat().st_mtime > 86_400:
-            close_staging(leftover)
-    staging = area / uuid4().hex[:12]
-    staging.mkdir()
-    return staging
-
-
-def close_staging(staging: Path) -> None:
-    # rmtree never follows links; a directory swapped for one is left alone. A file that a
-    # dying child still holds open is left for the next sweep.
-    if STAGING_NAME.fullmatch(staging.name) and staging.resolve() == staging:
-        shutil.rmtree(staging, ignore_errors=True)
 
 
 def run_fit(job, jobs) -> dict:
@@ -279,7 +248,10 @@ def revalidate_final_fit(project: Path, scene_id: str, code_path: Path, video: P
     if not accepted.is_file():
         return
     record = json.loads(accepted.read_text(encoding="utf-8"))
-    if hashlib.sha256(code_path.read_bytes()).hexdigest() != record["proposedCodeHash"]:
+    # Follow-ups that kept the fitted timing count as the fit, exactly as in the host. A newly
+    # approved plan ends it.
+    current = hashlib.sha256(code_path.read_bytes()).hexdigest()
+    if record.get("supersededByTaskId") or current not in (record["proposedCodeHash"], record.get("carriedCodeHash")):
         return
     # The accepted timeline ends on a whole preview frame, up to half such a frame from the
     # marker. That is more than one frame at 60 FPS, so compare with the timeline that was accepted.

@@ -327,40 +327,6 @@ def test_h5_preset_style_fits_in_a_sixty_character_project_folder(sixty_characte
     assert (root / "planning/scene-fits/fit_example/proposal.json").is_file()
 
 
-def test_h5_staging_cleanup_only_removes_its_own_old_directories(tmp_path, monkeypatch):
-    job, _, _ = setup(tmp_path)
-    monkeypatch.setattr(fit_runtime, "probe_frames", lambda path: {"frames":90,"durationSeconds":6,"fps":15})
-    staging = tmp_path / ".cache/f"
-    for name in ("0123456789ab", "ba9876543210", "teacher-notes"):
-        (staging / name).mkdir(parents=True)
-        (staging / name / "file").write_text("x")
-    for name in ("0123456789ab", "teacher-notes"):
-        os.utime(staging / name, (1, 1))
-    with pytest.raises(FitFailure, match="one-frame"):
-        fit_runtime.run_fit(job, SimulatedQueue())
-    assert sorted(path.name for path in staging.iterdir()) == ["ba9876543210", "teacher-notes"]
-    # The reason for a failed attempt survives the cleanup.
-    assert "one-frame" in (tmp_path / "planning/scene-fits/fit_example/attempts.json").read_text()
-
-
-def test_h5_redirected_staging_area_is_refused(tmp_path):
-    job, _, _ = setup(tmp_path)
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (outside / "0123456789ab").mkdir()
-    os.utime(outside / "0123456789ab", (1, 1))
-    (tmp_path / ".cache").mkdir()
-    link = tmp_path / ".cache/f"
-    if os.name == "nt":
-        import _winapi
-        _winapi.CreateJunction(str(outside), str(link))
-    else:
-        link.symlink_to(outside, target_is_directory=True)
-    with pytest.raises(FitFailure, match="cache area"):
-        fit_runtime.run_fit(job, SimulatedQueue())
-    assert (outside / "0123456789ab").is_dir()
-
-
 @pytest.mark.parametrize("html", [True,False])
 def test_missing_plan_total_stops_before_any_model_or_render(tmp_path,monkeypatch,html):
     job, _, _ = setup(tmp_path,html=html)
