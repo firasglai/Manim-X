@@ -20,3 +20,27 @@ runtime files.
 
 See the H2 entry in `docs/implementation-ledger.md` for measured Windows worker
 and queue results. macOS and native desktop acceptance remain unverified.
+
+## Exercise adaptation (programme H5)
+
+Interactive exercises use the same pinned engine with every learner-persistence hook removed.
+`renderer_agent/exercise_html.py` derives the adapted files in memory from the verified vendored
+bytes on every build, so no edited copy of the engine is committed. Each edit replaces one exact
+string that must occur once; a changed vendor file stops the build with `EXERCISE_RUNTIME_INVALID`.
+
+Removed or disabled in `engine.js`:
+
+- `progress()` and its storage key, saved playback speed, saved captions and review notes
+- narration unlocking, sound effects, audio graphs and the volume control
+- chapter navigation, the contents link and URL query switches
+- the TeX `html`, `action`, `require`, `autoload`, macro-definition and option packages
+
+`tex-svg-full.js` loses its three `localStorage` calls for menu settings. `engine.css` loses its
+two imports. French interface text is added, and an upright window selects the portrait stage.
+After the edits the build refuses any remaining storage, cookie, network, window-opening or
+navigation token listed in `FORBIDDEN_RUNTIME`. Nothing pretends that storage succeeded.
+
+`exercise/` is application-owned: `exercise.js` builds the questions with the engine's quiz cards,
+`grading.js` grades (`docs/exercise-grading.md`) and `exercise.css` lays them out. Answers, scores
+and feedback live only in the page's memory. The preview serves the accepted
+bytes and adds one host script, `exercise_preview_guard.js`; the exported folder is the accepted bytes.

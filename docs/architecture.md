@@ -92,6 +92,18 @@ unchanged. See [HTML layout checks](html-layout-checks.md),
 [HTML live preview security](html-preview-security.md) and
 [Decision 0064](decisions/0064-html-layout-evidence-and-selected-element-chat.md).
 
+## H5 interactive exercise boundary
+
+Exercises belong to the project's implicit chapter, never to its scene order, sequence or MP4 export. One model child, sharing
+the planning slot, proposes question data under charter 09; it receives only the approved blocks or approved plan. The
+persistent agent checks each answer key with bounded exact arithmetic and evaluates no learner or model expression as code.
+After approval the agent writes the page from the frozen revision, runs the exercise mode of the JavaScript gate and
+stages it under `.cache`. Rust verifies the staged files and freezes them under `exercises/<exerciseId>/packages/`. Preview
+and export read only that package. Jobs report on `exercise://job-event` and never enter planning commit code. Commands accept IDs
+and question content, and only from the `main` editor. See [Interactive exercises](interactive-exercises.md),
+[preview security](html-preview-security.md#exercise-preview-h5) and
+[Decision 0062](decisions/0062-interactive-html-exercises.md).
+
 ## Six-charter rehearsal boundary
 
 Six Markdown charters and one hashed manifest cover the eight artifact types. The offline stage-request assembler freezes charter version/hash and artifact revisions, has every execution capability disabled and records `modelCall: false`. Frozen JSONL mutations produce deterministic reports. This tests contracts and evaluation plumbing, not semantic model quality.

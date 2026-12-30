@@ -16,6 +16,9 @@ from renderer_agent.planning.sol import PlanningJobManager, check_codex
 from renderer_agent.planning.claude_code import check_claude_code
 from renderer_agent.planning.api_retrieval import PREPARATION_DEADLINE_SECONDS, ApiRetrievalFailure, prepare_api_retrieval
 from renderer_agent.planning.latex_retrieval import LatexRetrievalFailure, prepare_latex_retrieval
+from renderer_agent.exercises import ExerciseFailure, content_issues
+from renderer_agent.exercise_html import build_exercise
+from renderer_agent.planning.exercise_sources import prepare_exercise_sources
 from renderer_agent.model_health import probe_model_health
 from renderer_agent.planning.style_bindings import verify_style_binding
 
@@ -149,6 +152,14 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                     api_preparation.submit(request_id, params)
                 elif method in {"startPlanningRun", "resumePlanningRun", "regeneratePlanningStage", "generateSceneCode", "repairSceneCode", "startPlanningInterview", "continuePlanningInterview"}:
                     planning.submit(request_id, params)
+                elif method == "prepareExerciseSources":
+                    writer.emit(completed(request_id, prepare_exercise_sources(params)))
+                elif method == "generateExerciseContent":
+                    planning.submit_exercise(request_id, params)
+                elif method == "buildExerciseHtml":
+                    writer.emit(completed(request_id, build_exercise(params)))
+                elif method == "validateExerciseContent":
+                    writer.emit(completed(request_id, {"issues": content_issues(params.get("content") if isinstance(params, dict) else None)}))
                 elif method == "cancelPlanningJob":
                     if not isinstance(params, dict) or not isinstance(params.get("jobId"), str):
                         raise ValueError("cancelPlanningJob requires a jobId string.")
@@ -192,6 +203,8 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                     break
                 else:
                     writer.emit(failed(request_id, AgentError("METHOD_NOT_FOUND", f"Unsupported method: {method!r}")))
+            except ExerciseFailure as exc:
+                writer.emit(failed(str(request_id), AgentError(exc.code, str(exc), json.dumps(exc.issues[:50], ensure_ascii=False)[:20000] if exc.issues else None)))
             except LatexRetrievalFailure as exc:
                 request_id = message.get("id", "unknown") if isinstance(message, dict) else "unknown"
                 details = json.dumps(exc.details, ensure_ascii=False) if exc.details is not None else None

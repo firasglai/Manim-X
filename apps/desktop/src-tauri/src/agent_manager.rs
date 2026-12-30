@@ -21,6 +21,7 @@ pub const RENDER_EVENT: &str = "render://job-event";
 pub const EXPORT_EVENT: &str = "export://job-event";
 pub const SEQUENCE_PREVIEW_EVENT: &str = "sequence://job-event";
 pub const PLANNING_EVENT: &str = "planning://job-event";
+pub const EXERCISE_EVENT: &str = "exercise://job-event";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -330,6 +331,39 @@ impl AgentManager {
                 .get("result")
                 .cloned()
                 .ok_or("Queued planning job omitted its result.".into())
+        } else {
+            response_result(response)
+        }
+    }
+
+    pub fn prepare_exercise_sources(&mut self, params: Value) -> Result<Value, String> {
+        completed_result(self.request("prepareExerciseSources", params, Duration::from_secs(30))?)
+    }
+
+    /// The deterministic grading check. An empty list is the only approvable answer.
+    pub fn exercise_issues(&mut self, content: &Value) -> Result<Vec<Value>, String> {
+        completed_result(self.request(
+            "validateExerciseContent",
+            json!({"content": content}),
+            Duration::from_secs(60),
+        )?)?["issues"]
+            .as_array()
+            .cloned()
+            .ok_or_else(|| "The exercise check returned no result.".into())
+    }
+
+    pub fn build_exercise(&mut self, params: &Value) -> Result<Value, String> {
+        completed_result(self.request(
+            "buildExerciseHtml",
+            params.clone(),
+            Duration::from_secs(90),
+        )?)
+    }
+
+    pub fn generate_exercise(&mut self, params: Value) -> Result<Value, String> {
+        let response = self.request("generateExerciseContent", params, Duration::from_secs(10))?;
+        if response.get("event").and_then(Value::as_str) == Some("queued") {
+            Ok(response["result"].clone())
         } else {
             response_result(response)
         }
@@ -708,6 +742,10 @@ fn spawn_reader(
             if let Some(sender) = sender {
                 let _ = sender.send(Ok(message.clone()));
             }
+            if message.pointer("/result/kind").and_then(Value::as_str) == Some("exercise") {
+                forward_exercise_event(&app, message);
+                continue;
+            }
             if is_job_event(&message) {
                 let channel = match message.pointer("/result/kind").and_then(Value::as_str) {
                     Some("export") => EXPORT_EVENT,
@@ -870,12 +908,46 @@ fn spawn_reader(
                 &[],
                 "The renderer process exited before this preview job reached a terminal state.",
             );
+            project.reconcile_exercise_jobs("The AI process stopped before generation finished.");
         }
         let _ = app.emit(
             "render://agent-exited",
             json!({"message": "Renderer agent exited."}),
         );
     });
+}
+
+/// Record the outcome on the exercise first, so the window never sees an unsaved result.
+fn forward_exercise_event(app: &AppHandle, mut message: Value) {
+    let event = message["event"].as_str().unwrap_or("").to_owned();
+    let exercise = message["result"]["exerciseId"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
+    let job = message["result"]["jobId"].as_str().unwrap_or("").to_owned();
+    if matches!(event.as_str(), "completed" | "failed" | "cancelled") {
+        if let Ok(mut project) = app.state::<Mutex<ProjectManager>>().lock() {
+            let error = if event == "completed" {
+                project.commit_exercise_proposal(&exercise, &job).err()
+            } else {
+                message["error"]["message"].as_str().map(str::to_owned)
+            };
+            if event != "completed" || error.is_some() {
+                let status = if event == "cancelled" {
+                    "cancelled"
+                } else {
+                    "failed"
+                };
+                let _ =
+                    project.record_exercise_job_failure(&exercise, &job, status, error.as_deref());
+            }
+            if let (true, Some(error)) = (event == "completed", error) {
+                message["event"] = json!("failed");
+                message["error"] = json!({"category": "EXERCISE_COMMIT_FAILED", "message": error});
+            }
+        }
+    }
+    let _ = app.emit(EXERCISE_EVENT, message);
 }
 
 fn is_job_event(message: &Value) -> bool {

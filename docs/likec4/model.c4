@@ -245,6 +245,20 @@ model {
           link ../../apps/desktop/src-tauri/src/html_preview.rs
           link ../../apps/desktop/src-tauri/src/project_manager/html_layout.rs
         }
+
+        exercises = component "Exercise store and export" {
+          #trusted-boundary
+          summary "Immutable exercise revisions, approvals, packages and folder export (H5)."
+          description """
+            Resolves approved source blocks or plan references, freezes teacher
+            approvals, verifies each built page by exact file set, size and hash,
+            and exports the accepted package by staged promotion. Exercises never
+            enter scene order or MP4 export (Decision 0062).
+          """
+          technology "Rust"
+          link ../../apps/desktop/src-tauri/src/project_manager/exercises.rs
+          link ../interactive-exercises.md "Interactive exercises"
+        }
       }
     }
 
@@ -582,6 +596,8 @@ model {
   // H4 live HTML preview boundary (Decision 0064).
   evs.desktop.ui.html-preview -> evs.desktop.ui.ipc "open/close preview, validate selection, attach to follow-up"
   evs.desktop.rust.commands -> evs.desktop.rust.html-preview-host "main-editor-only preview commands"
+  evs.desktop.rust.commands -> evs.desktop.rust.exercises "main-editor-only exercise commands"
+  evs.desktop.rust.html-preview-host -> evs.desktop.rust.exercises "accepted exercise package"
   evs.desktop.rust.html-preview-host -> evs.desktop.rust.projects "accepted source, approved spec, current layout report"
   evs.desktop.rust.html-preview-host -[files]-> workspace.scenes "reads accepted source and approved resources"
   evs.desktop.rust.html-preview-host -[preview-protocol]-> evs.desktop.ui.preview-frame "capability-scoped bytes with child CSP"

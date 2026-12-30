@@ -14,6 +14,7 @@ use crate::python_runtime;
 use crate::recent_projects;
 
 mod api_evidence;
+pub(crate) mod exercises;
 pub(crate) mod html_layout;
 mod scene_suggestions;
 pub(crate) mod style_bindings;
@@ -186,6 +187,9 @@ pub struct ProjectDocument {
     pub active_education_package: Option<EducationPackageRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soundtrack: Option<ProjectSoundtrack>,
+    /// Exercises of the one implicit chapter (H5). H6 maps them to explicit chapters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub implicit_chapter: Option<exercises::ImplicitChapter>,
     pub scene_order: Vec<String>,
     pub scenes: Vec<SceneRecord>,
 }
@@ -558,6 +562,7 @@ impl ProjectManager {
             active_style_charter: None,
             active_education_package: None,
             soundtrack: None,
+            implicit_chapter: None,
             scene_order: vec![scene.id.clone()],
             scenes: vec![scene],
         };
@@ -592,6 +597,7 @@ impl ProjectManager {
         self.revoke_all_html_previews("project-changed");
         self.active_root = Some(root);
         self.project = Some(value);
+        self.reconcile_exercise_jobs("The project was closed before generation finished.");
         self.snapshot()
     }
 
@@ -5599,7 +5605,7 @@ fn validate_project(root: &Path, doc: &ProjectDocument) -> Result<(), String> {
     if let Some(soundtrack) = &doc.soundtrack {
         verify_soundtrack(root, soundtrack)?;
     }
-    Ok(())
+    exercises::validate_chapter(doc.implicit_chapter.as_ref())
 }
 
 fn scene_source_path(root: &Path, scene: &SceneRecord) -> Result<PathBuf, String> {
@@ -5898,12 +5904,12 @@ fn io_error(error: impl std::fmt::Display) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    struct TestRoot(PathBuf);
+    pub(super) struct TestRoot(pub(super) PathBuf);
     impl TestRoot {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let path =
                 std::env::temp_dir().join(format!("evs-project-tests-{}", Uuid::new_v4().simple()));
             fs::create_dir(&path).unwrap();
@@ -6226,7 +6232,7 @@ mod tests {
         })
     }
 
-    fn suggested_scene_fixture(
+    pub(super) fn suggested_scene_fixture(
         with_source: bool,
     ) -> (TestRoot, ProjectManager, StartSuggestedSceneRequest) {
         let temp = TestRoot::new();

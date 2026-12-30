@@ -1,0 +1,40 @@
+/* Exercise page: engine.css with a question filling the stage. Colours and faces come from evs_style.css. */
+:root { --ui: var(--evs-font-body, "Segoe UI"), "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+#bPlay, #bSpeed, #bCC, #bHome { display: none; }
+.seg { background: color-mix(in srgb, var(--chalk) 22%, transparent); }
+.seg.ask i { background: var(--quiz); }
+
+.cover-t { max-height: 380px; overflow: auto; }
+.cover small { max-width: min(1100px, calc(var(--sw) - 120px)); max-height: 260px; overflow: auto; white-space: pre-line; line-height: 1.45; }
+
+#ui > .card.screen { height: var(--sh); padding: 44px 70px 130px; }
+.card.screen .kicker, .fin .kicker { color: var(--quiz); }
+.card.screen > .head { max-height: 45%; overflow-y: auto; }
+.card.screen .prompt { white-space: pre-line; overflow-wrap: anywhere; }
+.card.screen > .fb { max-height: 32%; overflow-y: auto; white-space: pre-line; }
+.card.screen .acts .btn { min-height: 58px; font-size: 26px; }
+.card svg.m { max-width: 100%; }
+.card .tex-error { padding: 0 .3em; border-bottom: 2px dashed var(--bad); font: .9em/1.4 ui-monospace, Consolas, monospace; }
+
+.choices { display: flex; flex-direction: column; gap: 14px; padding: 4px; }
+.choices .opt { justify-content: flex-start; gap: 6px; min-height: 66px; padding: 10px 24px; border-radius: 18px; font-size: 28px; text-align: start; }
+.choices .opt > span { min-width: 0; overflow-wrap: anywhere; }
+.choices .opt[aria-checked="true"] { border-color: var(--quiz); box-shadow: inset 0 0 0 2px var(--quiz); }
+.choices .opt.good::after { content: "✓"; margin-inline-start: auto; color: var(--good); font-weight: 700; }
+.choices .opt.bad::after { content: "✗"; margin-inline-start: auto; color: var(--bad); font-weight: 700; }
+
+.entry { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 4px; }
+.entry .box { width: min(700px, 100%); height: 74px; font-size: 40px; }
+.entry .units { font-size: 24px; color: var(--dim); }
+.note { margin: 14px 4px 0; font-size: 24px; line-height: 1.4; color: var(--task); }
+.note:empty { display: none; }
+.hint-row { margin: 18px 4px 0; font-size: 24px; line-height: 1.4; }
+.hint-row p { margin: 10px 0 0; white-space: pre-line; }
+.fin .score { margin: 0 0 12px; font-size: 34px; }
+
+:root[data-stage="portrait"] #ui > .card.screen { padding: 40px 44px 150px; }
+:root[data-stage="portrait"] .choices .opt, :root[data-stage="portrait"] .card.screen .fb,
+:root[data-stage="portrait"] .hint-row, :root[data-stage="portrait"] .note, :root[data-stage="portrait"] .cover small { font-size: 34px; }
+:root[data-stage="portrait"] .card.screen .acts { inset-inline-end: 44px; }
+:root[data-stage="portrait"] .card.screen .acts .btn { font-size: 32px; min-height: 76px; }
+:root[data-stage="portrait"] kbd { display: none; }

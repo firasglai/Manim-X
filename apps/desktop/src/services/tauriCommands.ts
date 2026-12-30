@@ -2,6 +2,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { StartSuggestedSceneRequest } from "../types/agent";
 import type { AgentStatus, AppSettings, ApprovedLatexSourceRef, CodexDoctor, EngineDoctor, DependencyReport, PythonRuntimeStatus, RuntimeSetupEvent, ExportEvent, LatexAttachmentInspection, ModelHealthResult, PlanningEvent, PlanningExecution, RejectedSceneCode, RenderEvent, RenderRequest, RetrievalEvidence, SceneTask, SceneTaskJobResult, SequencePreviewEvent, StartSceneTaskRequest } from "../types/agent";
+import type { ExerciseContent, ExerciseDetail, ExerciseEvent, ExerciseExport, ExerciseLanguage, ExerciseSource, ExerciseSummary, GenerateExerciseRequest } from "../types/exercise";
 import type { LicenseStatus } from "../types/license";
 import type { ExportHistory, ExportRecordRequest, ProjectSnapshot, ProjectStyleContent, ProjectStyleState, RenderRecordRequest, RenderSettings, SceneEngineKind, SceneUpdate, StyleExportAcknowledgement } from "../types/project";
 
@@ -57,6 +58,19 @@ export async function closeHtmlLayoutPreview(capability: string): Promise<void> 
 export async function listenToHtmlLayoutPreviewRevoked(handler: (event: { capability: string; sceneId: string; reason: string }) => void): Promise<UnlistenFn> {
   return listen("html-layout://revoked", ({ payload }) => handler(payload as { capability: string; sceneId: string; reason: string }));
 }
+// Interactive exercises (H5). Identifiers and teacher content only; the host owns every path.
+export async function listExercises(): Promise<ExerciseSummary[]> { return invoke("list_exercises"); }
+export async function readExercise(exerciseId: string): Promise<ExerciseDetail> { return invoke("read_exercise", { exerciseId }); }
+export async function listExerciseBlocks(): Promise<ExerciseSource[]> { return invoke("list_exercise_blocks"); }
+export async function createExercise(blockIds: string[], language: ExerciseLanguage): Promise<ExerciseDetail> { return invoke("create_exercise", { blockIds, language }); }
+export async function generateExercise(request: GenerateExerciseRequest): Promise<ExerciseDetail> { return invoke("generate_exercise", { request }); }
+export async function saveExercise(exerciseId: string, baseRevision: number, content: ExerciseContent, refreshSource: boolean): Promise<ExerciseDetail> { return invoke("save_exercise", { exerciseId, baseRevision, content, refreshSource }); }
+export async function approveExercise(exerciseId: string, revision: number, contentHash: string): Promise<ExerciseDetail> { return invoke("approve_exercise", { exerciseId, revision, contentHash }); }
+export async function deleteExercise(exerciseId: string): Promise<ExerciseSummary[]> { return invoke("delete_exercise", { exerciseId }); }
+export async function openExercisePreview(exerciseId: string): Promise<unknown> { return invoke("open_exercise_preview", { exerciseId }); }
+export async function exportExercise(exerciseId: string): Promise<ExerciseExport> { return invoke("export_exercise", { exerciseId }); }
+export async function revealExerciseExport(exerciseId: string): Promise<void> { await invoke("reveal_exercise_export", { exerciseId }); }
+export async function listenToExerciseEvents(handler: (event: ExerciseEvent) => void): Promise<UnlistenFn> { return listen<ExerciseEvent>("exercise://job-event", ({ payload }) => handler(payload)); }
 export async function startSceneTask(request: StartSceneTaskRequest): Promise<SceneTaskJobResult> { return invoke("start_scene_task", {request}); }
 export async function startSuggestedScene(request: StartSuggestedSceneRequest): Promise<SceneTaskJobResult> { return invoke("start_suggested_scene", {request}); }
 export async function answerSceneTaskInterview(taskId: string, text: string, questionId?: string): Promise<SceneTaskJobResult> { return invoke("answer_scene_task_interview", {taskId, text, questionId}); }

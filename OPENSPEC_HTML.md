@@ -3,7 +3,8 @@
 Status: **H1 and H2 are verified and archived.
 H3 HTML composition is implemented and archived with the live native smoke waived.
 H4 layout evidence and selected-element chat are implemented, accepted natively on Windows and archived.
-H5–H8 remain specified.**
+H5 interactive exercises are implemented and archived.
+H6–H8 remain specified.**
 H1 `add-engine-neutral-project-style` establishes shared tokens, frozen bindings,
 cache identity and reviewed theme updates. Its evidence and acceptance limits are
 in `docs/implementation-ledger.md`. Each subsequent change tracks its own
@@ -445,7 +446,7 @@ for the Intel macOS H0 follow-up and the Windows ManimGX comparison.
 | H2 | [HTML rendering](openspec/changes/archive/2026-12-26-add-html-scene-engine/specs/html-scene-rendering/spec.md), [immutable engine choice](openspec/changes/archive/2026-12-26-add-html-scene-engine/specs/scene-engine-selection/spec.md) | [Design](openspec/changes/archive/2026-12-26-add-html-scene-engine/design.md) | [Tasks](openspec/changes/archive/2026-12-26-add-html-scene-engine/tasks.md) |
 | H3 | [HTML composition](openspec/specs/html-scene-composition/spec.md) | [Design](openspec/changes/archive/2026-12-27-add-html-scene-composition/design.md) | [Tasks](openspec/changes/archive/2026-12-27-add-html-scene-composition/tasks.md) |
 | H4 | [Layout and selected-element chat](openspec/specs/layout-probe/spec.md) | [Design](openspec/changes/archive/2026-12-29-add-layout-probe/design.md) | [Tasks](openspec/changes/archive/2026-12-29-add-layout-probe/tasks.md) |
-| H5 | [Interactive exercises](openspec/changes/add-interactive-exercises/specs/interactive-exercises/spec.md) | [Design](openspec/changes/add-interactive-exercises/design.md) | [Tasks](openspec/changes/add-interactive-exercises/tasks.md) |
+| H5 | [Interactive exercises](openspec/specs/interactive-exercises/spec.md) | [Design](openspec/changes/archive/2026-12-30-add-interactive-exercises/design.md) | [Tasks](openspec/changes/archive/2026-12-30-add-interactive-exercises/tasks.md) |
 | H6 | [Course structure and reviewed updates](openspec/changes/add-chapters-from-tex/specs/course-structure/spec.md) | [Design](openspec/changes/add-chapters-from-tex/design.md) | [Tasks](openspec/changes/add-chapters-from-tex/tasks.md) |
 | H7 | [Scene-slot fitting](openspec/changes/add-fit-scene-to-slot/specs/scene-slot-fitting/spec.md) | [Design](openspec/changes/add-fit-scene-to-slot/design.md) | [Tasks](openspec/changes/add-fit-scene-to-slot/tasks.md) |
 | H8 | [Recording word timings](openspec/changes/add-recording-driven-generation/specs/recording-word-timings/spec.md), [timing-driven composition](openspec/changes/add-recording-driven-generation/specs/timing-driven-composition/spec.md) | [Design](openspec/changes/add-recording-driven-generation/design.md) | [Tasks](openspec/changes/add-recording-driven-generation/tasks.md) |

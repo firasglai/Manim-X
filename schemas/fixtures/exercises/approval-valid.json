@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "approvalId": "approval_22222222222222222222222222222222",
+  "exerciseId": "exercise_00000000000000000000000000000000",
+  "projectId": "project_1",
+  "revision": 1,
+  "contentHash": "5e4178cdb597f087389e50c442baeb3095cfc4244253f652a020aa0ac194b77a",
+  "lineageHash": "802ed737f1f969bdf3b768e0b9afb57c4bb7d414687e956b17e0b95924078c1a",
+  "gradingVersion": "evs-grading-1",
+  "origin": {
+    "kind": "source-blocks",
+    "sourceId": "source_latex_aaaaaaaaaaaaaaaa",
+    "citationId": "SRC_LATEX_AAAAAAAAAAAAAAAA",
+    "sourceChecksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "blocks": [
+      {
+        "blockId": "block_1111111111111111",
+        "environment": "exercice",
+        "sourceChecksum": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startLine": 12,
+        "endLine": 20,
+        "contentHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ]
+  },
+  "styleRef": {
+    "artifactId": "style_1",
+    "revision": 2,
+    "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  "approvedBy": "teacher",
+  "approvedAt": "2026-12-30T09:00:00Z"
+}

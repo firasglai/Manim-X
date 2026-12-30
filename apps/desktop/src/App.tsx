@@ -28,6 +28,8 @@ import { AskDialog } from "./components/AskDialog";
 import { useAsk } from "./hooks/useAsk";
 import { ProjectSidebar } from "./components/ProjectSidebar";
 import { SequenceWorkspace } from "./components/SequenceWorkspace";
+import { ExerciseWorkspace } from "./exercises/ExerciseWorkspace";
+import { hasExerciseDrafts } from "./exercises/content";
 import { StylesPanel } from "./components/StylesPanel";
 import { SettingsWorkspace } from "./components/SettingsWorkspace";
 import { useDependencyCheck } from "./hooks/useDependencyCheck";
@@ -136,7 +138,10 @@ export default function App() {
   const [previewOpen, setPreviewOpen] = useState(true);
   const [parametersOpen, setParametersOpen] = useState(false);
   const [parametersSection, setParametersSection] = useState<"models" | "video">("models");
-  const [sequenceOpen, setSequenceOpen] = useState(false);
+  const [sequenceOpen, setSequenceView] = useState(false);
+  const [exercisesOpen, setExercisesOpen] = useState(false);
+  /** Every navigation goes through here, so opening or leaving the editor also leaves the exercises. */
+  const setSequenceOpen = (open: boolean) => { setSequenceView(open); setExercisesOpen(false); };
   // The editor has its own sidebar state, so leaving it shows the sidebar as it was before.
   const [editorSidebarOpen, setEditorSidebarOpen] = useState(false);
   const [sequencePlayRequest, setSequencePlayRequest] = useState(0);
@@ -344,7 +349,7 @@ export default function App() {
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
-      if (studio.dirtySceneIds.length) { event.preventDefault(); event.returnValue = ""; }
+      if (studio.dirtySceneIds.length || hasExerciseDrafts()) { event.preventDefault(); event.returnValue = ""; }
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
@@ -1114,6 +1119,11 @@ export default function App() {
       rendererBusy={rendererBusy}
       projectOpen={Boolean(project)}
       sequenceActive={sequenceOpen}
+      exercisesActive={exercisesOpen}
+      onOpenExercises={() => {
+        playback.setPlaying(false);
+        setProjectPlanOpen(false); setSequenceOpen(false); setExercisesOpen(true);
+      }}
       recentPaths={recentPaths}
       scenes={studio.scenes}
       tasks={sceneTasks}
@@ -1182,7 +1192,15 @@ export default function App() {
         onSelect={selectProjectPreset}
         onApply={applyProjectPreset}
         onOpenProjectPlan={openProjectPlan}
-      /></div> : <><div className={`studio-top${finalVideoOpen ? " final-video-open" : ""}${!previewOpen || !outputScene ? " preview-hidden" : ""}`}>
+      /></div> : project && exercisesOpen ? <ExerciseWorkspace
+        key={project.project.id}
+        hasPlan={Boolean(project.project.activeEducationPackage)}
+        model={activeRoleModels?.composition}
+        reasoningEffort={appSettings?.reasoningEffort}
+        confirm={confirm}
+        onNotice={setNotice}
+        onOpenProjectPlan={openProjectPlan}
+      /> : <><div className={`studio-top${finalVideoOpen ? " final-video-open" : ""}${!previewOpen || !outputScene ? " preview-hidden" : ""}`}>
         <div className="workbench-panel">
           {project && studio.activeTab === "code" ? <CodeWorkspace
             scenes={studio.scenes}

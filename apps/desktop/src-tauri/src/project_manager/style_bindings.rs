@@ -189,6 +189,9 @@ fn validators() -> Result<&'static HashMap<&'static str, jsonschema::Validator>,
             ("scene-task", schema!("scene-task")),
             ("project", schema!("project")),
             ("scene", schema!("scene")),
+            ("exercise-content-proposal", schema!("exercise-content-proposal")),
+            ("exercise", schema!("exercise")),
+            ("exercise-approval", schema!("exercise-approval")),
         ];
         fn localize(value: &mut Value, name: &str) {
             match value {

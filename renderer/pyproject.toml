@@ -33,7 +33,7 @@ evs-render-scene = "renderer_agent.render_cli:main"
 include = ["renderer_agent", "renderer_agent.*", "html_runtime"]
 
 [tool.setuptools.package-data]
-html_runtime = ["README.md", "papermorph-*/*", "papermorph-*/engine/*", "papermorph-*/engine/vendor/mathjax/*"]
+html_runtime = ["README.md", "exercise/*", "papermorph-*/*", "papermorph-*/engine/*", "papermorph-*/engine/vendor/mathjax/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

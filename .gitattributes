@@ -16,6 +16,7 @@ renderer/html_runtime/** -text
 # checkout: CRLF changes the digest, the generated binding bytes, and the
 # fixture.ttf content hash.
 schemas/fixtures/html-scenes/** -text
+schemas/fixtures/exercises/** -text
 schemas/fixtures/style-bindings/** -text
 
 # Shell scripts run under bash on macOS and CI runners; a CRLF checkout breaks

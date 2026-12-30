@@ -103,6 +103,22 @@ IPC only. `withGlobalTauri` is off, there is one `main` window and the asset sco
 `updater:default` and `process:allow-restart`. H4 added only `"local": true`. The test
 `h4_audit_main_webview_policy_and_capabilities_stay_scoped` pins this whole configuration.
 
+## Exercise preview (H5)
+
+An exercise preview uses the same protocol, capability rules, headers and opaque frame. The differences are:
+
+- **Application-written page.** The application writes the page from approved question data. The questions are inert JSON; the
+  model and the teacher never supply markup or script. The frame is still treated as untrusted: a project folder received from
+  someone else could hold a page with matching but altered records. It would run with the same isolation as scene code.
+- **A tighter script policy.** `'unsafe-inline'` is replaced by the SHA-256 of the page's one fixed start line. The page also
+  carries its own policy, which stays active in the exported folder.
+- **No messages.** The editor sends nothing to the frame and does not listen to it.
+- **Exact bytes.** The host serves the accepted package after checking every hash against its approval. It adds one script,
+  `exercise_preview_guard.js`, which removes storage, IPC, `window.open` and worker names before other scripts run. The guard is
+  defence in depth and is not part of the export.
+- **Reset is a new session.** Each address is served once, so Start again opens a new capability. Only one exercise
+  preview is open at a time, and it ends when the accepted package changes.
+
 ## Message validation
 
 Editor side (`HtmlLayoutPreview.tsx:308`): the editor accepts a message only when

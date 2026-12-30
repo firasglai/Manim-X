@@ -375,14 +375,12 @@ def _context(ordered: list[dict[str, Any]], limit: int = MODEL_CONTEXT_CHARACTER
     return "\n\n".join(sections)
 
 
-def prepare_latex_retrieval(params: Any) -> dict[str, Any]:
-    request_validation = validate("latex-retrieval-request.schema.json", params)
-    if not request_validation["valid"]:
-        raise LatexRetrievalFailure("RETRIEVAL_REQUEST_INVALID", "LaTeX retrieval request failed schema validation.", request_validation["errors"])
-    project = Path(params["projectPath"]).resolve(strict=True)
+def read_approved_source(project_path: str, latex_source: dict[str, Any]) -> tuple[Path, str]:
+    """The project root and exact text of one approved `.tex`, revalidated against its checksum."""
+    project = Path(project_path).resolve(strict=True)
     if not project.is_dir() or not (project / "project.json").is_file():
         raise LatexRetrievalFailure("PROJECT_NOT_FOUND", "LaTeX retrieval requires an open portable project.")
-    relative = Path(params["latexSource"]["projectRelativePath"])
+    relative = Path(latex_source["projectRelativePath"])
     source = (project / relative).resolve(strict=True)
     try:
         source.relative_to(project)
@@ -391,13 +389,21 @@ def prepare_latex_retrieval(params: Any) -> dict[str, Any]:
     if not source.is_file() or source.suffix.lower() != ".tex":
         raise LatexRetrievalFailure("SOURCE_PATH_INVALID", "The approved source must be one .tex file.")
     raw = source.read_bytes()
-    checksum = sha256(raw)
-    if checksum != params["latexSource"]["checksum"]:
+    if sha256(raw) != latex_source["checksum"]:
         raise LatexRetrievalFailure("SOURCE_CHECKSUM_MISMATCH", "The approved LaTeX source changed after approval.")
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise LatexRetrievalFailure("LATEX_ENCODING_INVALID", "The LaTeX source must be valid UTF-8.", {"start": exc.start}) from exc
+    return project, text
+
+
+def prepare_latex_retrieval(params: Any) -> dict[str, Any]:
+    request_validation = validate("latex-retrieval-request.schema.json", params)
+    if not request_validation["valid"]:
+        raise LatexRetrievalFailure("RETRIEVAL_REQUEST_INVALID", "LaTeX retrieval request failed schema validation.", request_validation["errors"])
+    checksum = params["latexSource"]["checksum"]
+    project, text = read_approved_source(params["projectPath"], params["latexSource"])
     cache_key, cache_hit, chunks, retriever = _load_or_build_cache(project, checksum, text)
     query = normalize_query(params["query"])
     if not query:
