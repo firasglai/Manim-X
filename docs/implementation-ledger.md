@@ -3480,3 +3480,71 @@ WebView. The mobile client stays deferred. Answer keys are readable in the expor
 
 Archived as `openspec/changes/archive/2026-12-30-add-interactive-exercises`; its four requirements are now the main spec
 `openspec/specs/interactive-exercises`.
+
+## 2026-12-30 - H6 chapters, lessons and reviewed source updates
+
+Status: **Implemented. Verified on Windows. The import and update dialogs were not driven by a live agent inside the app window, and no live model call was made. macOS is not verified.**
+
+Scope: `add-chapters-from-tex`; PRD sections 8, 9.2, 12, 13, 18 and 22.5; FR-001 to FR-025, FR-040 to FR-045, FR-060 to FR-069, FR-108 to
+FR-125; LTX-01 to LTX-15; RAG-07; NFR-08 to NFR-10; EX-05. [Decision 0065](decisions/0065-chapters-lessons-and-reviewed-source-updates.md) lists every
+difference from the current requirement text. Guide: [Chapters and lessons](chapters.md). Reader version `evs-tex-sections-1`; project version 3.
+
+What works:
+
+- **Chapters (FR-001 to FR-025).** One approved `.tex` becomes one chapter. The teacher chooses which sections become lessons and
+  confirms. No scene, approval or model job starts by itself. Lessons and exercises can be renamed, moved and mixed; an empty lesson or
+  chapter can be deleted.
+- **Planning (FR-060 to FR-069, LTX-01 to LTX-15, RAG-07).** The former whole-video plan is the chapter's teaching plan and uses only that chapter's approved
+  source. Both approval gates, frozen evidence and exact old citations are unchanged.
+- **Source updates.** Every section of both files is shown as unchanged, changed, moved or renamed, added, removed or ambiguous. The host computes
+  the effect again and commits only the choices and effect that were shown. Cancel, an old review or an undecided section changes nothing.
+  A removed section never deletes a lesson.
+- **Staleness.** One edited section marks its lesson. Shared text and definitions mark the lessons that depend on them. Comments and
+  spacing mark nothing. A marked lesson keeps its media and still exports; new planning waits for a new plan or an explicit review.
+- **Audio, sequence and export (FR-040 to FR-045, FR-108 to FR-125).** Each lesson has its own order, markers, transitions, soundtrack, preview, export and
+  history. The style stays with the project.
+- **Older projects (NFR-08 to NFR-10).** They open unchanged and keep working. A confirmed upgrade changes only `project.json` and keeps its earlier
+  bytes under `planning/upgrades`.
+
+Migration evidence, automated, always on temporary projects: version 1 without a source, and version 2 with an approved plan, exercise and
+soundtrack. IDs, scene order, task and citation history and every other file keep their hashes. The upgrade was stopped after the backup,
+after the marker and after the replacement, by error and by panic; each time the project reopened as one complete version. Missing and
+damaged records were restored from the checked backup.
+
+Native evidence, real host with the real Python agent, Manim CE 0.22.0, Chromium 161.0.8219.4 and FFmpeg
+(`cargo test --lib h6_native -- --ignored`, two of two, 154 s):
+
+- Import of six sections; two lessons with one Manim and one HTML scene each, with a 440 Hz and an 880 Hz recording. Each
+  exported 1280 x 720 MP4 contained its own scenes and its own tone.
+- Cancelling an import review and a running export left `project.json` byte-identical and the export history unchanged. A one-section update marked
+  one lesson. A second update with moved, renamed, removed, added and repeated headings kept all lessons.
+- After rename, reorder, removal of an empty lesson and reopening, every earlier source, scene, approval, preview and export kept its
+  hash, and the renamed lesson exported again.
+- A rendered and exported older project was copied, upgraded and exported again. Media kept their hashes and the original was untouched.
+- The approved teaching plan in this run was fixed data. No model was called.
+
+Native evidence, real app window (WebView2 159, `desktop-e2e` debug build, `pnpm test:desktop`, nine of nine): an older project opened unchanged;
+cancelling its upgrade changed nothing; confirming it kept the exact earlier bytes; a chapter was confirmed; lessons were renamed, moved
+and removed from their menus; everything survived reopening; the existing teaching-plan approval still passed. The project
+rendered by the native test above was also opened: the selected lesson showed only its own scenes, sequence and recording.
+
+- That build has no licence, so the agent cannot start in the window. Its chapter came from recorded reader output that the real host
+  checked. Reading a file and reviewing an update by clicks in the import and update dialogs is covered by component tests with a mocked host only.
+
+Found and fixed during native verification: the "Source changed" label hid the lesson title in the sidebar; exported files lost accented letters
+(`nergie` instead of `energie`); and the first schema check compiled every bundled schema, although opening a project needs few of them.
+In a debug build on a busy machine that first check still takes several seconds, almost all inside the schema library. A release build was not
+measured.
+
+Observed, not changed here: HTML capture fails when FFmpeg is the Chocolatey launcher, because that program cannot start from a
+Windows verbatim path; the real FFmpeg folder works. Under heavy load Windows once did not report its processor type, and HTML capture
+refused to start; the next run passed.
+
+Checks on Windows, worktree `.venv` (Python 3.13) first on PATH: `pnpm check` passed as one command (ESLint 0 errors and 7 warnings, none new;
+TypeScript; Vitest 405 tests in 46 files; pytest 1269 passed and 23 skipped); `cargo fmt --check` and clippy with `-D warnings` passed;
+`cargo test` 261 passed and 3 ignored, of which the two H6 native tests passed in their own run above; LikeC4 validation and
+`openspec validate add-chapters-from-tex --strict --no-interactive` passed.
+
+Not verified: a live model plan or scene with chapter context; reading a file and reviewing an update by clicks with a running agent; ManimGX in the
+native lesson exports (Manim CE was used); a release build; macOS. The canonical requirement text changes when this change is archived, which was
+not done here.
