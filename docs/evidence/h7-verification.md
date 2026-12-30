@@ -19,7 +19,8 @@ NFR-08/09/10 and Decision 0066. Transform: `evs-fit-1`.
 > - Long project folders, preset styles and fits interrupted by closing the app had
 >   not been tried and did not work reliably.
 >
-> The corrections and their tests are listed under "Review corrections".
+> The corrections and their tests are listed under "Review corrections". A second review
+> of those corrections found further gaps; see "Second review".
 
 Automated evidence: Python 3.13.15 worktree environment, dependencies installed with
 `python -m pip install -e "./renderer[dev,render]"`; pinned Playwright is an
@@ -58,12 +59,12 @@ projects and recordings were not used.
 Native host tests, both through the real Rust host (`EVS_H7_PYTHON` points at this
 worktree's Python; run with `-- --ignored --nocapture`):
 
-- `native_html_fit_acceptance_stale_slot_and_active_child_cancel`: 1 passed, 79.44 seconds. It
+- `native_html_fit_acceptance_stale_slot_and_active_child_cancel`: 1 passed, 84.28 seconds. It
   renders the accepted base through real Python/Chromium, rejects a fit after a slot
   change, cancels a started native child, and finally submits a fit for a 3.85-second
   slot to the **real persistent agent** over JSONL, then accepts the 58-frame result
   while retaining the old preview.
-- `native_manim_preset_fit_runs_through_the_persistent_agent`: 1 passed, 39.81 seconds. A live
+- `native_manim_preset_fit_runs_through_the_persistent_agent`: 1 passed, 41.21 seconds. A live
   Codex fit of a scene using the bundled Fractions preset as a frozen project style,
   in a 93-character project root, for a 4.2-second slot: 63 frames, zero corrections,
   staging area empty afterwards. A first run failed because the host's default model
@@ -83,11 +84,11 @@ Eight further native controls cancel started HTML and Manim children at
 | H2 | A ManimGX fit is grounded on its own task; a failed launch settles the fit | `h2_*` |
 | H3 | `serde_json` `float_roundtrip`: fractional times keep their value and hash; hashes stored earlier stay valid | `h3_*` |
 | H4 | Nearest whole frame, real slot kept, markers never move, one-frame tolerance | `h4_*`, `test_h4_*` |
-| H5 | Short staging directory in the project cache with guarded cleanup | `test_h5_*` |
+| H5 | Short staging directory in the project cache (cleanup: see second review) | `test_h5_*`, `test_fit_staging.py` |
 | H6 | Restore only on matching hashes, set other journals aside, pause saving after a failed undo, always open the project | `h6_*` |
 | M1, M2 | Actions stay inside their beat; scale by the declared total when it agrees within one frame | `test_m1_*`, `test_m2_*` |
 | M3 | Proposals that change more than timing are refused within the two attempts; review highlights changed lines | `test_fit_content.py`, `test_m3_*`, `lineDiff.test.ts`, review UI test |
-| M4 | A failure injected at each of the ten writes of a commit, and a failed undo at each | `m4_*` |
+| M4 | A failure injected at each of the ten writes of a commit, and with a disk that stays broken from each write on | `m4_*` |
 | M5 | Follow-ups keep the fitted plan until a preview shows new timing | `m5_*` |
 | L1, L2 | The plan of the current source is used; a scene without a timed plan is refused early | `l1_*`, `l2_*` |
 | Completion | The agent reports a finished fit as completed, and an error while reporting cannot overwrite it | `test_h8_*` in `test_fit_runtime.py` |
@@ -97,6 +98,36 @@ and launch-failure tests (added with the fix), the M4 tests (they need a new fau
 hook), and the guards `h3_hashes_stored_by_the_older_float_parser_stay_valid` and
 `test_h4_clip_more_than_one_preview_frame_too_long_still_blocks` (true before and after).
 
+## Second review
+
+A second independent review of 853ce195..605b647 found eight further defects or gaps. All
+were confirmed in the code. For findings 1 to 7 the tests that show the defect were seen
+failing on the old behavior. Companion tests that guard correct behavior passed before, and
+some staging cases need the new ownership record and could not say anything about the old
+code. The review UI test for the pacing notice was written with the notice.
+
+| Finding | Correction | Tests |
+| --- | --- | --- |
+| 1 Undo conflict left stale memory writable | Saving pauses until the project is reopened | `h6_conflict_during_acceptance_pauses_saving_until_the_project_is_reopened` |
+| 2 Cleanup deleted by name and age | Ownership record; nothing is created in a redirected cache; folders are held during deletion | `test_fit_staging.py` (`test_f2_*`) |
+| 3 Displayed `run_time` passed as timing | Counts only where it reaches an engine animation, `play` or a pause and is never read back | `test_f3_*` |
+| 4 Uneven scaling was not noticed | Every pair of timings is compared with the frozen ratio; unprovable parts give a notice | `test_f4_*`, one review UI test |
+| 5 `animation.run_time` refused | Accepted for names that only hold engine animations | `test_f5_*` |
+| 6 Final frame rate of carried fits | Carried sources are verified; export measures the final clips | `test_fit_export.py` (`test_f6_*`) |
+| 7 New plan with identical source | It ends the fitted timing; the fit record is unchanged | `m5_a_newly_approved_plan_wins_even_when_the_source_stays_identical`, `m5_a_failed_acceptance_of_a_new_plan_keeps_the_fitted_one` |
+| 8 Undo tests | Acceptance and undo faults are scheduled separately, then a second interruption | `m4_an_undo_interrupted_at_any_write_continues_after_reopening` |
+
+The test for finding 8 passed at once: the behavior was right, the earlier claim of testing
+it was not. `m5_a_failed_acceptance_of_a_new_plan_keeps_the_fitted_one` was added with its fix.
+The cleanup cases ran on Windows with real junctions, symbolic links, file locks and
+directory swaps. Unreadable and vanished entries are simulated by raising the system errors;
+no directory with real denied permissions was created. The swap protection for macOS and
+Linux uses open directories and has not been run.
+
+The export tests also showed an older defect, already present at d3ed2bb: with a soundtrack,
+clips that exactly fill their slots made FFmpeg write over its own input, and the export
+failed. Export clips now have their own names.
+
 Simulated media/model tests in `test_fit_runtime.py` are explicitly automated
 evidence, not native.
 
@@ -105,9 +136,11 @@ Known behavior after the corrections:
 - The one-frame overrun tolerance applies to every clip in the Sequence and export,
   not only fitted ones (Decision 0066, FR-111).
 - Manual source edits do not carry fitted timing; the next fit shows the plan notice.
-- Updater speeds count as content, and `run_time` passed through `**kwargs` cannot be
-  recognised as timing; such fits are refused and offer the ordinary follow-up.
-- While saving is paused after a failed undo there is no banner; the explanation
+- Updater speeds count as content. So does a `run_time` that a helper receives through
+  `**kwargs`, a run time that the scene reads back, and all timing of a scene that uses
+  reflection such as `getattr`. Fits that need them changed are refused and offer the
+  ordinary follow-up.
+- While saving is paused after a failed or conflicting undo there is no banner; the explanation
   appears on the first save attempt.
 - If a failed fit's state file cannot be written, the event reports the failure but the
   stored state stays "running" until the fit is dismissed or the project is reopened.
@@ -127,19 +160,22 @@ unbound-style fixture; one native Manim fit used a real preset style, as above. 
 post-H6 lesson ownership regression remains pending downstream because H6 is not
 merged. H8 alignment generation remains out of scope.
 
-Repository checks on the corrected code (commit 27af2ad; later commits change
-documentation and the evidence collector's wording only):
+Repository checks on the code after the second review (commit f61f91c; later commits change
+documentation only):
 
 - `cargo fmt --check`: exit 0.
 - `cargo clippy --all-targets --all-features -- -D warnings`: exit 0.
-- `cargo test`: exit 0, 264 passed, 0 failed, 3 ignored. Two of the ignored tests are
-  the native H7 tests above; the third belongs to H5.
+- `cargo test`: exit 0, 268 passed, 0 failed, 3 ignored. Two of the ignored tests are the native H7 tests above; the third
+  belongs to H5.
 - `openspec validate add-fit-scene-to-slot --strict --no-interactive`: valid, exit 0.
-- `pnpm check` as one command, with this worktree's `.venv/Scripts` first on PATH:
-  exit 0. Lint 0 errors/7 warnings, TypeScript passed, 393 frontend tests in 45
-  files, 1,320 Python tests passed/23 skipped in 382.83 seconds.
+- `pnpm check` as one command, with this worktree's `.venv/Scripts` first on PATH: exit 0. Lint 0 errors/7 warnings, TypeScript passed, 394 frontend tests in 45
+  files, 1,447 Python tests passed/23 skipped in 445.65 seconds.
 - [Process exits](h7-final-checks.json) records each stage. The stages ran as separate
   commands, partly in parallel, not as one frozen-input batch.
+- The two native host tests ran again on this code. The frame table above and the eight
+  cancellation controls were measured at 27af2ad and were not repeated. The four live Manim
+  proposals of that matrix were compared again with the new check: only timing changed, and
+  every timing is proven to scale evenly.
 
 Merge notes: preserve both sibling additions to `scene-task.schema.json`, the
 small `project_manager.rs` hooks, Sequence/App callbacks and the ledger append.
