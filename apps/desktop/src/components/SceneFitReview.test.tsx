@@ -51,6 +51,20 @@ describe("reviewed scene fit", () => {
     expect(invoke).not.toHaveBeenCalledWith("accept_scene_fit", expect.anything());
   });
 
+  it("asks the teacher to compare the pacing when the code cannot prove it (re-review finding 4)", async () => {
+    const notice = "The code does not show whether every animation and pause was scaled evenly. Compare the pacing of both previews before accepting.";
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "fit_scene_to_slot") return {fitId:"fit_drift"};
+      if (command === "get_scene_fit") return {request:{sourceDurationSeconds:16,targetDurationSeconds:12,fps:15,engineKind:"manim"},
+        state:{status:"needs_review"},proposal:{sourceCode:"self.wait(12)",pairedTiming:{content:{seconds:12}},timingAdjustment:{pacingNotice:notice}},baseSource:"self.wait(16)",baseSpec:{seconds:15}};
+      return {};
+    });
+    render(<SceneFitReview scene={scene} rootPath="C:/disposable" onAccepted={vi.fn()} onClose={vi.fn()} onFollowUp={vi.fn()} />);
+    expect(await screen.findByRole("note")).toHaveTextContent(notice);
+    expect(screen.getByRole("button", {name:"Accept timing and source"})).toBeEnabled();
+    expect(invoke).not.toHaveBeenCalledWith("accept_scene_fit", expect.anything());
+  });
+
   it("highlights exactly the lines a fit changes, in both views (M3)", async () => {
     vi.mocked(invoke).mockImplementation(async (command) => {
       if (command === "fit_scene_to_slot") return {fitId:"fit_diff"};

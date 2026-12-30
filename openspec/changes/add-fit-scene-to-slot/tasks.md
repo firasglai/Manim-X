@@ -49,6 +49,14 @@ the Manim fit, with an approved preset style. Results are in the ledger entry
 
 - [x] 6.1 Interrupted fits (H1), fits grounded on their own task (H2) and the agent's completion report; verify a closed app never blocks or accepts a fit, a failed launch settles it, and `PlanningJobManager.submit_fit` ends as `needs_review`.
 - [x] 6.2 Exact float parsing (H3), slots between frames (H4), retimed actions inside their beats (M1) and the declared HTML total (M2); verify stored hashes stay valid and a clip rounded up can be exported without moving later scenes.
-- [x] 6.3 Short staging directory (H5); verify a preset style in a 60-character project root for both engines, safe cleanup and a redirected cache area.
-- [x] 6.4 Acceptance journal (H6, M4); verify a failure at every write, a failed undo at every write, newer edits, unreadable journals and that the project always opens.
-- [x] 6.5 Timing-only check and highlighted review (M3), fitted timing across follow-ups (M5), parent plan (L1) and early refusal without a timed plan (L2); run native HTML and Manim fits through the persistent agent, including 3.8, 4.2 and 3.85 second slots and a real preset style.
+- [x] 6.3 Short staging directory (H5); verify a preset style in a 60-character project root for both engines. (Its cleanup did not prove ownership; see 7.2.)
+- [x] 6.4 Acceptance journal (H6, M4); verify a failure at every acceptance write with a disk that recovers or stays broken, newer edits, unreadable journals and that the project always opens. (A later undo write failing after earlier ones succeeded was not covered; see 7.1.)
+- [x] 6.5 Timing-only check and highlighted review (M3; incomplete until 7.3), fitted timing across follow-ups (M5), parent plan (L1) and early refusal without a timed plan (L2); run native HTML and Manim fits through the persistent agent, including 3.8, 4.2 and 3.85 second slots and a real preset style.
+
+## 7. Corrections after the second independent review
+
+- [x] 7.1 Pause saving when an undo meets newer work until the project is reopened; verify a conflict followed by an ordinary Save, and a failure at each undo write after earlier ones succeeded, then reopening and a second interruption.
+- [x] 7.2 Delete staging only with a matching ownership record; verify unknown, copied, linked, redirected, broken, vanished, unreadable, locked and swapped directories, with Windows junctions and symbolic links.
+- [x] 7.3 Count a run time as timing only where it reaches an animation, accept `animation.run_time` on proven animations, and refuse provably uneven scaling; verify both correction attempts and the pacing notice.
+- [x] 7.4 Check carried fits at the final frame rate and assemble with measured final clips, with and without a soundtrack.
+- [x] 7.5 Let a newly approved plan end the fitted timing even when the source is identical, without changing the fit history.

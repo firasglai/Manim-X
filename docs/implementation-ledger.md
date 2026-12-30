@@ -3634,10 +3634,18 @@ one frame of its target. Manim non-timing AST was unchanged with zero automatic
 corrections. Through the Rust host and the real persistent agent: an HTML fit into a
 3.85-second slot, accepted, and a live Manim fit with a preset style into 4.2 seconds.
 
-Checks on the corrected code: cargo fmt --check and clippy -D warnings exit 0; cargo
-test 264 passed/3 ignored; strict OpenSpec validation passed; pnpm check as one
-command: exit 0. Lint 0 errors/7 warnings, TypeScript passed, 393 frontend tests in 45
-files, 1,320 Python tests passed/23 skipped in 382.83 seconds.
+A second independent review found eight further gaps, all confirmed and fixed: stale memory
+stayed writable after a conflicting undo; staging cleanup went by name and age; a displayed
+run time could pass as timing; uneven scaling was not noticed; `animation.run_time` was
+refused; carried fits were not checked at the final frame rate and export used preview
+durations; a new plan with identical source did not replace the fitted one; and the claim of
+a failed undo at every write exceeded its tests. Decision 0066 records that provably uneven
+fits are refused and unprovable ones reach review with a notice.
+
+Checks after the second review: cargo fmt --check and clippy -D warnings exit 0; cargo
+test 268 passed/3 ignored. Strict OpenSpec validation passed; the HTML and live Manim fits through the
+host and the real agent passed again; pnpm check as one command: exit 0. Lint 0 errors/7 warnings, TypeScript passed, 394 frontend tests in 45
+files, 1,447 Python tests passed/23 skipped in 445.65 seconds.
 Simulated queue/model regressions remain explicitly labelled automated evidence.
 
 Guide: [Scene slot fitting](scene-slot-fitting.md). Exact checks, native identities,

@@ -42,6 +42,14 @@ A supported HTML authored timeline SHALL be retimed deterministically without a 
 - **WHEN** the proposed source adds, removes or edits anything other than timing values
 - **THEN** the change is the correction reason within the two automatic attempts, and if it persists the fit fails with an explanation, offers the ordinary follow-up and never reaches review
 
+#### Scenario: A Manim proposal scales its timing unevenly
+- **WHEN** a corresponding animation, pause or default duration provably misses the frozen ratio by more than one preview frame
+- **THEN** the mismatch is the correction reason within the same two attempts, also when the total duration fits, and if it persists the fit fails with an explanation and never reaches review
+
+#### Scenario: Even scaling cannot be proven from the code
+- **WHEN** only timing changed but the code does not reveal every duration
+- **THEN** the fit may reach review with a plain notice that names the unproven parts and asks the teacher to compare the pacing
+
 #### Scenario: Timing includes unsupported custom behavior
 - **WHEN** an HTML scene uses timing that cannot be transformed completely under its declared contract
 - **THEN** automatic fitting refuses with the unsupported construct, preserves the original scene and lets the teacher request an ordinary AI edit separately
@@ -68,7 +76,15 @@ The proposal SHALL bind scene source/hash, source duration, target slot identity
 
 #### Scenario: Accepting a fit is interrupted
 - **WHEN** a write fails or the application stops while the source and timing pair is being installed
-- **THEN** the previous state is restored if every affected file still holds the old or the new content, newer work is never overwritten, saving pauses while an undo is unfinished, and the project always opens
+- **THEN** the previous state is restored if every affected file still holds the old or the new content, newer work is never overwritten, saving pauses until reopening while an undo is unfinished or after another program changed the project meanwhile, and the project always opens
+
+#### Scenario: A final clip differs from its preview
+- **WHEN** a scene lasts longer or shorter at the final frame rate than in its preview
+- **THEN** export fills its slot and checks its overrun with the measured final clip, and a source that still carries a fitted timing is refused if it misses the fitted duration
+
+#### Scenario: A new plan keeps the fitted source
+- **WHEN** code for a newly approved plan is accepted after a fit and its source is identical
+- **THEN** the new plan is used from then on and the fit history is unchanged
 
 #### Scenario: The generated Manim result misses its target
 - **WHEN** a fitted result renders beyond the one-frame tolerance or an eligible automatic repair cannot resolve it within two attempts

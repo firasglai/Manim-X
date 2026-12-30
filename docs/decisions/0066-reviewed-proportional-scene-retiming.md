@@ -54,17 +54,36 @@ a scene to a Sequence slot. Current FR-111 holds short clips and blocks oversize
   timing values blanked. Anything else that changed becomes the correction reason within the
   same two automatic attempts; then the fit fails with an explanation and the ordinary
   follow-up. Names, attributes and helper parameters count as timing only if nothing else
-  reads them. Speeds inside updaters are content, so scenes that need them changed are refused.
+  reads them. A `run_time`, also inside a dictionary, counts only where it demonstrably reaches
+  an animation of the pinned engine, `play` or a pause, and only while no run time is read back
+  as content. `animation.run_time` counts for names that only ever hold such animations.
+  Speeds inside updaters are content, so scenes that need them changed are refused.
+- **Even scaling.** Corresponding timings must scale by the frozen source ratio, each to within
+  one 15 FPS frame, because both ends of an action may be rounded. Engine defaults such as
+  `wait()` count as timings. A proven mismatch is a correction reason within the same two
+  attempts, then the fit fails with an explanation, even if the total duration is right.
+  Some code does not reveal its timing, for example `Write` without a run time, animations
+  collected in a list, or a value assigned in several places. This is not a mismatch: the fit
+  reaches review with a plain notice that names those lines and asks the teacher to compare the
+  pacing of both previews.
 - **Acceptance and recovery.** Accepting replaces several files and one scene record under a
   journal. Undo runs only while each of them holds exactly the old or the new content;
-  otherwise the journal is set aside and nothing is touched. If undoing fails, saving pauses
-  until the project is opened again. Opening always succeeds, and recovery never accepts a fit.
+  otherwise the journal is set aside and nothing is touched. If undoing fails, or another
+  program changed the project meanwhile, the open document may be older than the disk: saving
+  pauses until the project is opened again. Opening always succeeds, and recovery never accepts a fit.
 - **Closing the app.** An unfinished fit is closed as failed. A finished, unreviewed fit is
   offered for review again while all its frozen inputs still match, and dismissed otherwise.
   Other tasks left behind keep their status but do not block a new fit.
+- **Final export.** Slots are filled and overruns are checked with the measured duration of the
+  final clips, not of their previews. A follow-up that kept a fitted timing is verified at the
+  final frame rate like the fit itself.
+- **Staging.** Deleting leftovers needs proof: a directory is removed only if it holds the
+  ownership record that the fit wrote and that names this directory and its parent. All others
+  are kept, including staging left by versions that wrote no record.
 - **Lineage.** Code-only follow-ups that start from fitted source keep its reviewed timing
-  until a preview differs from the slot by more than one frame. The parent plan is the task
-  whose accepted source the scene shows. Without an approved plan with timing, the host
+  until a preview differs from the slot by more than one frame. Accepting code for a newly
+  approved plan ends the fitted timing, even when the source is identical; the fit's own record
+  is kept unchanged. The parent plan is the task whose accepted source the scene shows. Without an approved plan with timing, the host
   refuses before anything starts.
 
 ## Alternatives rejected

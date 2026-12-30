@@ -142,6 +142,66 @@ def test_m3_fit_stops_with_a_plain_reason_when_content_keeps_changing(tmp_path, 
     assert not (tmp_path / "planning/scene-fits/fit_example/proposal.json").exists()
 
 
+def run_with_answers(tmp_path, monkeypatch, original, answers):
+    """A simulated Manim fit from six to four seconds whose render always measures four."""
+    job, path, source = setup(tmp_path, html=False)
+    source = original or source
+    path.write_text(source, encoding="utf-8", newline="")
+    project = json.loads((tmp_path / "project.json").read_text())
+    project["scenes"][0]["currentCodeHash"] = source_hash(source)
+    (tmp_path / "project.json").write_text(json.dumps(project))
+    job.params.update(currentSource=source, baseCodeHash=source_hash(source))
+    job.params["fitRequest"]["baseSourceHash"] = source_hash(source)
+    prompts, queue = [], SimulatedQueue()
+    def model(prompt, *args, **kwargs):
+        prompts.append(json.loads(prompt))
+        return SimpleNamespace(result={"sourceCode":answers(source)[min(len(prompts), len(answers(source)))-1],"summary":"Fit","assumptions":[]})
+    monkeypatch.setattr(sol, "run_engine_json", model)
+    monkeypatch.setattr(fit_runtime, "probe_frames", lambda path: {"frames":60,"durationSeconds":4,"fps":15})
+    directory = tmp_path / "planning/scene-fits/fit_example"
+    def run():
+        return fit_runtime.run_fit(job, queue)
+    return run, prompts, queue, directory
+
+
+def test_f3_displayed_run_time_consumes_an_attempt_instead_of_reaching_review(tmp_path, monkeypatch):
+    shown = "from manim import *\nclass Existing(Scene):\n    def construct(self):\n        config={'run_time': 2}\n        self.add(Text(str(config)))\n        self.wait(6)\n"
+    fitted = lambda source: source.replace("self.wait(6)", "self.wait(4)")  # noqa: E731
+    run, prompts, queue, _ = run_with_answers(tmp_path, monkeypatch, shown,
+                                              lambda source: [fitted(source).replace("'run_time': 2", "'run_time': 9"), fitted(source)])
+    assert run()["status"] == "needs_review"
+    assert len(prompts) == 2 and len(queue.requests) == 1
+    assert "also changed the scene" in prompts[1]["measuredFitFailure"] and "run_time" in prompts[1]["measuredFitFailure"]
+
+
+def test_f4_uneven_timing_is_corrected_within_the_attempts_although_the_total_fits(tmp_path, monkeypatch):
+    uneven = lambda source: source.replace("self.wait(4)", "self.wait(2)")  # noqa: E731
+    even = lambda source: source.replace("run_time=2", "run_time=4/3").replace("self.wait(4)", "self.wait(8/3)")  # noqa: E731
+    run, prompts, queue, directory = run_with_answers(tmp_path, monkeypatch, None, lambda source: [uneven(source), even(source)])
+    assert run()["status"] == "needs_review"
+    assert len(prompts) == 2 and len(queue.requests) == 1
+    assert "2 s should become 1.333 s" in prompts[1]["measuredFitFailure"]
+    assert "pacingNotice" not in json.loads((directory / "proposal.json").read_text())["timingAdjustment"]
+
+
+def test_f4_a_fit_that_stays_uneven_stops_with_a_plain_reason(tmp_path, monkeypatch):
+    run, prompts, queue, directory = run_with_answers(tmp_path, monkeypatch, None, lambda source: [source.replace("self.wait(4)", "self.wait(2)")])
+    with pytest.raises(FitFailure, match="did not scale all animations and pauses evenly.*should become.*ordinary follow-up"):
+        run()
+    assert len(prompts) == 3 and not queue.requests
+    assert not (directory / "proposal.json").exists()
+
+
+def test_f4_pacing_the_code_cannot_prove_reaches_review_with_a_notice(tmp_path, monkeypatch):
+    written = "from manim import *\nclass Existing(Scene):\n    def construct(self):\n        self.play(Write(Text('a')))\n        self.wait(4)\n"
+    run, prompts, _, directory = run_with_answers(tmp_path, monkeypatch, written, lambda source: [
+        source.replace("Write(Text('a'))", "Write(Text('a')), run_time=4/3").replace("self.wait(4)", "self.wait(8/3)")])
+    assert run()["status"] == "needs_review"
+    assert len(prompts) == 1
+    adjustment = json.loads((directory / "proposal.json").read_text())["timingAdjustment"]
+    assert "Compare the pacing of both previews" in adjustment["pacingNotice"] and "Write(Text('a'))" in adjustment["pacingNotice"]
+
+
 def test_cancellation_and_final_fps_failure_do_not_install_media(tmp_path, monkeypatch):
     job, original, source = setup(tmp_path)
     job.cancelled.set()
@@ -325,40 +385,6 @@ def test_h5_preset_style_fits_in_a_sixty_character_project_folder(sixty_characte
     # Nothing is left behind, and the fit's own record stays.
     assert list((root / ".cache/f").iterdir()) == []
     assert (root / "planning/scene-fits/fit_example/proposal.json").is_file()
-
-
-def test_h5_staging_cleanup_only_removes_its_own_old_directories(tmp_path, monkeypatch):
-    job, _, _ = setup(tmp_path)
-    monkeypatch.setattr(fit_runtime, "probe_frames", lambda path: {"frames":90,"durationSeconds":6,"fps":15})
-    staging = tmp_path / ".cache/f"
-    for name in ("0123456789ab", "ba9876543210", "teacher-notes"):
-        (staging / name).mkdir(parents=True)
-        (staging / name / "file").write_text("x")
-    for name in ("0123456789ab", "teacher-notes"):
-        os.utime(staging / name, (1, 1))
-    with pytest.raises(FitFailure, match="one-frame"):
-        fit_runtime.run_fit(job, SimulatedQueue())
-    assert sorted(path.name for path in staging.iterdir()) == ["ba9876543210", "teacher-notes"]
-    # The reason for a failed attempt survives the cleanup.
-    assert "one-frame" in (tmp_path / "planning/scene-fits/fit_example/attempts.json").read_text()
-
-
-def test_h5_redirected_staging_area_is_refused(tmp_path):
-    job, _, _ = setup(tmp_path)
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (outside / "0123456789ab").mkdir()
-    os.utime(outside / "0123456789ab", (1, 1))
-    (tmp_path / ".cache").mkdir()
-    link = tmp_path / ".cache/f"
-    if os.name == "nt":
-        import _winapi
-        _winapi.CreateJunction(str(outside), str(link))
-    else:
-        link.symlink_to(outside, target_is_directory=True)
-    with pytest.raises(FitFailure, match="cache area"):
-        fit_runtime.run_fit(job, SimulatedQueue())
-    assert (outside / "0123456789ab").is_dir()
 
 
 @pytest.mark.parametrize("html", [True,False])

@@ -22,8 +22,8 @@ with the source and has its own hash and base-spec hash. Nothing changes accepte
 source, markers, soundtrack or retained previews while work runs. Acceptance must
 recheck every frozen identity and install the source and timing pair together.
 A journal holds the exact previous text and the hash of each replacement. A failed
-write is undone at once; if that fails too, saving pauses and reopening the project
-finishes the undo. A journal that no longer matches the files on disk is renamed to
+write is undone at once. If that fails too, or another program changed the project
+meanwhile, saving pauses until the project is reopened; reopening finishes the undo. A journal that no longer matches the files on disk is renamed to
 `set-aside-<id>.json` in the fit directory and changes nothing. Opening always works. Old source, spec and successful media remain
 recoverable. Future word-alignment proof is explicitly stale after a fit.
 
@@ -63,13 +63,17 @@ Manim follows the existing frozen planning/style/engine composer and safety gate
 at most two automatic corrections belong to one fit run, while later teacher
 prompts start a new run. `fit_content.py` compares the accepted and proposed syntax
 trees with timing blanked; a proposal that changes anything else is corrected within
-those attempts or refused. The review marks every changed line.
+those attempts or refused. `fit_proportion.py` then compares every pair of timings with
+the frozen ratio: more than one preview frame off is refused in the same way, and what the
+code cannot prove is shown to the teacher as a notice. The review marks every changed line.
 
 Copies and prospective renders are staged in `.cache/f/<12 hex digits>` inside the
 project, because a preset background needs 116 characters below the staging root and
 Windows stops at 260. The directory is removed when the fit ends. Attempts, findings,
 the model's proposal and the logs of a failed render stay in the fit directory.
-Leftovers of a crash are removed by a later fit after one day.
+Leftovers of a crash are removed by a later fit after one day, but only when their
+`owner.json` names that directory and its parent. Unknown directories are never deleted;
+staging left by an earlier version has no record and can be deleted by hand.
 
 Generated clips may differ from their approved timing plan. Manim source timing
 uses target / measured clip duration; HTML uses target / declared total once that total
