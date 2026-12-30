@@ -109,6 +109,39 @@ def test_manim_uniform_prompt_and_two_measured_corrections_then_later_prompt(tmp
     assert fit_runtime.run_fit(job2, SimulatedQueue())["status"] == "needs_review"
 
 
+def test_m3_content_change_is_corrected_within_the_two_attempts(tmp_path, monkeypatch):
+    job, original, source = setup(tmp_path, html=False)
+    fitted = source.replace("run_time=2", "run_time=4/3").replace("self.wait(4)", "self.wait(8/3)")
+    answers = [fitted.replace("Circle()", "Square()"), fitted]
+    prompts = []
+    def model(prompt, *args, **kwargs):
+        prompts.append(json.loads(prompt))
+        return SimpleNamespace(result={"sourceCode":answers[len(prompts)-1],"summary":"Uniform fit","assumptions":[]})
+    monkeypatch.setattr(sol, "run_engine_json", model)
+    monkeypatch.setattr(fit_runtime, "probe_frames", lambda path: {"frames":60,"durationSeconds":4,"fps":15})
+    queue = SimulatedQueue()
+    assert fit_runtime.run_fit(job, queue)["status"] == "needs_review"
+    assert "Circle() -> c = Square()" in prompts[1]["measuredFitFailure"]
+    assert len(queue.requests) == 1  # the changed scene was never rendered
+    proposal = json.loads((tmp_path / "planning/scene-fits/fit_example/proposal.json").read_text())
+    assert proposal["sourceCode"] == fitted
+
+
+def test_m3_fit_stops_with_a_plain_reason_when_content_keeps_changing(tmp_path, monkeypatch):
+    job, original, source = setup(tmp_path, html=False)
+    calls = []
+    def model(*args, **kwargs):
+        calls.append(1)
+        return SimpleNamespace(result={"sourceCode":source.replace("Circle()", "Square()"),"summary":"Changed","assumptions":[]})
+    monkeypatch.setattr(sol, "run_engine_json", model)
+    queue = SimulatedQueue()
+    with pytest.raises(FitFailure, match="more than the timing.*Square.*ordinary follow-up"):
+        fit_runtime.run_fit(job, queue)
+    assert len(calls) == 3 and not queue.requests
+    assert original.read_text() == source
+    assert not (tmp_path / "planning/scene-fits/fit_example/proposal.json").exists()
+
+
 def test_cancellation_and_final_fps_failure_do_not_install_media(tmp_path, monkeypatch):
     job, original, source = setup(tmp_path)
     job.cancelled.set()

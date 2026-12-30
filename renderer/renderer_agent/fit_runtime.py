@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from renderer_agent.fit_content import content_changes
 from renderer_agent.scene_fitting import FitFailure, check_request, digest, normalized_spec, render_target, source_hash, transform_html, verify_duration
 from renderer_agent.rendering.models import RenderMode, RenderRequest
 from renderer_agent.rendering import compute_render_hash
@@ -60,6 +61,8 @@ def manim_fit_prompt(params: dict, timing: dict, adjustment: dict) -> str:
         "When approved-plan and measured-clip totals differ, the plan uses its separately recorded specTimingRatio to end at the slot; "
         "your source MUST keep the authored target/measured-clip ratio above. Preserve all mathematical content, text, geometry, easing, "
         "object identity, engine, class and frozen style. Do not change encoded playback rate, audio or Sequence markers. "
+        "Every other token must stay identical: a syntax-tree comparison refuses any added, removed or edited content, "
+        "including colors, positions, text, rate functions, lag ratios and statement order. "
         "Use measuredFitFailure to correct only timing if supplied. Return a complete source replacement.")
     if "measuredFitFailure" in params:
         payload["measuredFitFailure"] = params["measuredFitFailure"]
@@ -206,6 +209,15 @@ def _run_attempts(job, jobs, root: Path, staging: Path) -> dict:
             write_json(work / "model-proposal.json", ordinary)
             write_json(work / "findings.json", findings)
             transformed, producer, class_name = ordinary["sourceCode"], ordinary["producer"], ordinary["className"]
+            if changes := content_changes(source, transformed):
+                write_json(work / "content-changes.json", changes)
+                listed = "; ".join(changes[:3])
+                failures.append(f"Only timing may change, but the proposal also changed the scene. {listed}")
+                write_json(directory / "attempts.json", failures)
+                if attempt < 2:
+                    continue
+                raise FitFailure("The AI kept changing more than the timing, so this fit was stopped and nothing changed. "
+                                 f"Last attempt: {listed}. Open an ordinary follow-up to change content and timing together.")
         staged = stage_project(root, staging / str(attempt) / "p", request["sceneId"], transformed, proposed_manifest, request, params["frozenStyle"])
         width, height = 854, 480
         if not html:
