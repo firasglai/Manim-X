@@ -84,8 +84,9 @@ class Names:
         self.bound: set[str] = set()
         allowed: set[int] = set()
         self.class_level: set[str] = set()
-        self.engine_modules: set[str] = set()
-        self.engine_names: set[str] = set()
+        # What each name imported from the engine stands for. Two meanings make it unknown.
+        imported: dict[str, set[str]] = {}
+        imports: set[int] = set()
         # Every value a name is bound to. None: a binding that is not one plain expression.
         self.bindings: dict[str, list[ast.expr | None]] = {}
         self.loops: dict[str, list[ast.For]] = {}
@@ -112,9 +113,17 @@ class Names:
                         self.class_level.add(name.id)
                         plain.add(f"self.{name.id}")
             elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0].startswith("manim"):
-                self.engine_names.update(item.name for item in node.names if item.asname in (None, item.name))
+                for item in node.names:
+                    name = item.asname or item.name
+                    # `Create as Write` would depend on the order of the imports.
+                    if name == item.name or item.name in ANIMATIONS and name not in ANIMATIONS:
+                        imports.add(id(item))
+                        imported.setdefault(name, set()).add(item.name)
             elif isinstance(node, ast.Import):
-                self.engine_modules.update(item.asname or item.name for item in node.names if item.name.startswith("manim"))
+                for item in node.names:
+                    if item.name.split(".")[0].startswith("manim") and (item.asname or "." not in item.name):
+                        imports.add(id(item))
+                        imported.setdefault(item.asname or item.name, set()).add(f"module {item.name}")
         methods = {id(item) for entries in functions.values() for item, _ in entries}
         for node in ast.walk(tree):
             if isinstance(node, Function):
@@ -124,7 +133,7 @@ class Names:
             if isinstance(node, (*Function.__args__, ast.ClassDef)):
                 self.bound.add(node.name)
             elif isinstance(node, ast.alias):
-                if node.name not in self.engine_names or node.asname not in (None, node.name):
+                if id(node) not in imports:
                     self.bound.add((node.asname or node.name).split(".")[0])
             elif isinstance(node, (ast.Name, ast.Attribute)) and not isinstance(node.ctx, ast.Load) and id(node) not in allowed:
                 self.bound.add(name_key(node) or "")
@@ -132,7 +141,20 @@ class Names:
                 self.bound.update(node.names)
             elif isinstance(node, ast.arguments):
                 self.bound.update(item.arg for item in (node.vararg, node.kwarg) if item)
+        self.bound.update(name for name, meanings in imported.items() if len(meanings) > 1)
         self.rebound = self.bound | plain
+        # Methods and classes replaced on any object: `display.wait = ...`, `manim.Create = ...`.
+        self.replaced = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute) and not isinstance(node.ctx, ast.Load)}
+        meaning = {name: next(iter(meanings)) for name, meanings in imported.items() if name not in self.rebound}
+        self.engine_modules = {name for name, meant in meaning.items() if meant.startswith("module ")}
+        self.engine_names = {name: meant for name, meant in meaning.items() if meant in ANIMATIONS}
+        parameters = {item.arg for node in ast.walk(tree) if isinstance(node, ast.arguments)
+                      for item in (*node.posonlyargs, *node.args, *node.kwonlyargs)}
+        for name, values in self.bindings.items():
+            # `Draw = Create`, once and nowhere else.
+            if (len(values) == 1 and values[0] is not None and name not in self.bound | set(self.loops) | parameters | set(imported) | set(ANIMATIONS)
+                    and "." not in name and name not in self.class_level and (engine := self._engine_animation(values[0]))):
+                self.engine_names[name] = engine
         self.functions = set(functions)
         # A call by name is only understood when that name has exactly one definition.
         self.helpers = {name: entries[0] for name, entries in functions.items() if len(entries) == 1 and name not in classes}
@@ -167,6 +189,47 @@ class Names:
                 loads[node.attr] += 1
         # A helper that is also passed around has callers that cannot be seen.
         self.only_called = {name for name in self.helpers if loads[name] == len(self.calls.get(name, []))}
+        self._find_scenes(methods)
+
+    def _find_scenes(self, methods: set[int]) -> None:
+        """Names that only ever hold the scene: a method's own first parameter, a plain second name
+        for it, and a helper's parameter that receives nothing else."""
+        every = [node for node in ast.walk(self.tree) if isinstance(node, Function)]
+        static = {id(node) for node in every if any(isinstance(item, ast.Name) and item.id == "staticmethod" for item in node.decorator_list)}
+        owners = {id(node) for node in every if id(node) in methods - static and _parameters(node)}
+        lambdas = {item.arg for node in ast.walk(self.tree) if isinstance(node, ast.Lambda)
+                   for item in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)}
+        named = {name for name in self.bindings if name.removeprefix("self.") not in self.class_level}
+        self.scenes = (named | set(self.parameters)) - self.bound - set(self.loops) - lambdas
+
+        def receives_scene(name: str, helper: str, function: Function) -> bool:
+            positional = _parameters(function)
+            if id(function) in owners and positional[0] == name:
+                return True
+            calls = self.calls.get(helper, [])
+            if helper not in self.only_called or not calls:
+                return False
+            for call in calls:
+                offset = 1 if id(function) in owners and isinstance(call.func, ast.Attribute) else 0
+                position = positional.index(name) - offset if name in positional else -1
+                given = [item.value for item in call.keywords if item.arg == name]
+                if 0 <= position < len(call.args) and not any(isinstance(item, ast.Starred) for item in call.args):
+                    given.append(call.args[position])
+                if len(given) != 1 or not self.is_scene(given[0]):
+                    return False
+            return True
+
+        while True:
+            wrong = {name for name in self.scenes if not all(self.is_scene(value) for value in self.bindings.get(name, []))
+                     or not all(receives_scene(name, helper, function) for helper, function in self.parameters.get(name, []))}
+            if not wrong:
+                return
+            self.scenes -= wrong
+
+    def is_scene(self, node: ast.expr | None) -> bool:
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "super":
+            return "super" not in self.rebound and not node.args
+        return name_key(node) in self.scenes
 
     def _find_animation_classes(self, classes: dict[str, list[ast.ClassDef]]) -> None:
         """Local animations whose constructor, if any, only hands its keywords to the engine's."""
@@ -196,10 +259,10 @@ class Names:
         return bool(reads) and all(id(node) in forwarded for node in reads)
 
     def _engine_animation(self, node: ast.expr) -> str | None:
-        if isinstance(node, ast.Name) and node.id in ANIMATIONS and node.id not in self.rebound:
-            return node.id
+        if isinstance(node, ast.Name):
+            return self.engine_names.get(node.id, node.id if node.id in ANIMATIONS and node.id not in self.rebound else None)
         if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in self.engine_modules
-                and node.attr in ANIMATIONS):
+                and node.attr in ANIMATIONS and node.attr not in self.replaced):
             return node.attr
         return None
 
@@ -228,13 +291,17 @@ class Names:
             return kind, {"run_time": (0 if engine == "Wait" else None, ANIMATIONS[engine])}
         if isinstance(function, ast.Name):
             return ("animation", {"run_time": (None, None)}) if function.id in self.animation_classes else None
-        if not isinstance(function, ast.Attribute) or function.attr in self.functions or f"self.{function.attr}" in self.rebound:
+        if (not isinstance(function, ast.Attribute) or function.attr in self.functions | self.replaced
+                or f"self.{function.attr}" in self.rebound):
             return None
         if function.attr == "animate":
             return "animation", {"run_time": (None, 1.0)}
+        # Other objects may have a `wait` or `play` of their own, with visible arguments.
+        if not self.is_scene(function.value):
+            return None
         if function.attr in SCENE_CALLS:
             return "play" if function.attr == "play" else "simple", SCENE_CALLS[function.attr]
-        if function.attr in SELF_CALLS and self_attribute(function):
+        if function.attr in SELF_CALLS:
             return "play", {"run_time": (None, None)}
         return None
 
