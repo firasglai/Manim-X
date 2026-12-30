@@ -31,7 +31,7 @@ from renderer_agent.planning.engines import (
 )
 from renderer_agent.planning.validation import ROOT, validate, validate_artifact_chain, validate_with_schema_file
 from renderer_agent.planning.scene_suggestions import validate_project_suggestions
-from renderer_agent.protocol import AgentError, event, failed
+from renderer_agent.protocol import AgentError, completed, event, failed
 
 MODEL = "gpt-6.1-sol"
 ALLOWED_MODELS = CODEX_MODELS

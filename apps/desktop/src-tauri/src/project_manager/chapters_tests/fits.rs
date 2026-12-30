@@ -17,7 +17,7 @@ fn rendered(manager: &mut ProjectManager, scene_id: &str) {
 }
 
 /// An approved plan for the scene, written like a task from before chapters: it names no lesson.
-fn planned(manager: &ProjectManager, scene_id: &str) {
+pub(super) fn planned(manager: &ProjectManager, scene_id: &str) {
     let scene = find_scene(manager.document().unwrap(), scene_id).unwrap();
     let artifacts: serde_json::Map<String, Value> = ARTIFACT_TYPES
         .iter()

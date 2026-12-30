@@ -142,6 +142,16 @@ export result that contains another lesson's scene. Two lessons may use the same
 lesson uses it. The exported file is named after the lesson, and each export records its `lessonId`. Manim and
 HTML scenes can be mixed in one lesson. The style belongs to the project; a chapter or a lesson cannot override it.
 
+## Fit to slot in a lesson
+
+[Fit to slot](scene-slot-fitting.md) belongs to the lesson that holds the scene. The window sends only the scene ID; the host finds the lesson and
+freezes its markers, scene order and soundtrack. A change in another lesson never makes a fit stale; a change in its own lesson does.
+
+- An accepted fit changes the scene's code, so it counts as changed scene work for the "source changed" mark. A waiting or rejected fit does not.
+- A source update changes neither the scene nor its slot, so a waiting fit can still be accepted afterwards. It then counts as work newer than the mark.
+- A marked lesson can be fitted, like any code-only follow-up of an approved scene. A fit never clears the mark.
+- The upgrade to chapters keeps accepted fits and their timing. A fit that was waiting for review before the upgrade is refused as stale and must be requested again.
+
 ## Projects from before chapters
 
 An older project opens without being changed. The app shows it as Chapter 1 with Lesson 1, which holds its scene order and

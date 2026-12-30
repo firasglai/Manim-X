@@ -46,6 +46,8 @@ owner's chosen uniform behavior. Automatically accepting a fit hides pacing and 
 Add a fit request/task branch and an application-transform producer for deterministic HTML
 proposals. Test actual rendered durations, frame rounding, stale slots, rejection and recovery.
 H6 is needed only for explicit lesson scope; H7 works before that on the implicit lesson.
+With H6 (Decision 0065) a fit belongs to the lesson that holds its scene and depends on that
+lesson's slots, order and soundtrack only. A project without stored chapters keeps project scope.
 
 Implementation uses transform `evs-fit-1`, fit-request v1, proposal v4 and an
 explicit authored HTML timing v2. Legacy timing v1 keeps fixed 0.6-second holds;

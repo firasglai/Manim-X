@@ -46,6 +46,14 @@ The proposal SHALL bind scene source/hash, source duration, target slot identity
 - **WHEN** the target marker or base source changes before acceptance
 - **THEN** the host rejects the stale fit and the teacher can request a new fit against current inputs
 
+#### Scenario: Another lesson changes while fitting runs
+- **WHEN** a project has several lessons and a marker, scene order or soundtrack of a lesson that does not hold the scene changes before acceptance
+- **THEN** the fit stays valid, because it depends only on the slot, order, markers and soundtrack of the scene's own lesson
+
+#### Scenario: A project is upgraded to chapters while a fit waits for review
+- **WHEN** the teacher accepts a fit that was prepared at project scope before the upgrade
+- **THEN** the host rejects it as stale, keeps accepted source and media, and the teacher can request a new fit in the lesson that holds the scene
+
 #### Scenario: The generated Manim result misses its target
 - **WHEN** a fitted result renders beyond the one-frame tolerance or an eligible automatic repair cannot resolve it within two attempts
 - **THEN** the proposal reports the measured mismatch, is not accepted as a successful fit and allows a subsequent teacher follow-up without erasing previous media

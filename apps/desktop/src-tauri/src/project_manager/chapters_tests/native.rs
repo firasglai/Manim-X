@@ -496,3 +496,146 @@ fn h6_native_upgrade_of_a_copied_project_keeps_media_and_exports() {
     assert_eq!(fs::read(original.join("project.json")).unwrap(), record);
     assert_eq!(hashes(&original), kept);
 }
+
+/// A six second scene with one marker, followed by a scene that ends its slot.
+fn slotted(
+    course: &mut Course,
+    agent: &mut Agent,
+    lesson: usize,
+    kind: SceneEngineKind,
+    slot: f64,
+) -> (String, String) {
+    let id = course.lesson(lesson).lesson_id;
+    for title in ["Fitted", "Tail"] {
+        let title = format!("{title} {lesson}");
+        course
+            .manager
+            .create_lesson_scene(Some(&id), &title, Some(kind))
+            .unwrap();
+    }
+    let [scene, tail] = course.lesson(lesson).scene_order.try_into().unwrap();
+    let code = if kind == SceneEngineKind::Html {
+        include_str!("../../../../../../renderer/tests/fixtures/scene-fitting/control.html").into()
+    } else {
+        let class = find_scene(course.manager.document().unwrap(), &scene)
+            .unwrap()
+            .class_name
+            .clone();
+        format!("from manim import *\n\n\nclass {class}(Scene):\n    def construct(self):\n        circle = Circle(color=BLUE)\n        self.play(Create(circle), run_time=1.5)\n        self.wait(4.5)\n")
+    };
+    course.manager.write_scene_code(&scene, &code).unwrap();
+    for scene in [&scene, &tail] {
+        preview(&mut course.manager, agent, scene);
+    }
+    let clip = find_scene(course.manager.document().unwrap(), &scene)
+        .unwrap()
+        .duration_seconds;
+    assert_eq!(clip, Some(6.0));
+    course.manager.set_scene_slot_start(&scene, 0.0).unwrap();
+    course.manager.set_scene_slot_start(&tail, slot).unwrap();
+    super::fits::planned(&course.manager, &scene);
+    (scene, tail)
+}
+
+/// The request the `fit_scene_to_slot` command sends, until the review is ready.
+fn fit(manager: &mut ProjectManager, agent: &mut Agent, scene: &str) -> (String, Value) {
+    let html = find_scene(manager.document().unwrap(), scene)
+        .unwrap()
+        .kind()
+        == SceneEngineKind::Html;
+    let manifest = html.then(|| {
+        agent.call(
+            "prepareHtmlScene",
+            json!({"projectPath": manager.active_path().unwrap(), "sceneId": scene}),
+        )
+    });
+    let params = manager.prepare_scene_fit(scene, manifest).unwrap();
+    let id = params["fitRequest"]["fitId"].as_str().unwrap().to_owned();
+    agent.call("fitSceneToSlot", params);
+    let review = manager.read_scene_fit(&id).unwrap();
+    assert_eq!(review["state"]["status"], "needs_review", "{review}");
+    (id, review)
+}
+
+/// Fit the scene to its own slot, change the other lesson, accept and export the fitted lesson.
+fn fit_in_its_lesson(
+    course: &mut Course,
+    agent: &mut Agent,
+    lesson: usize,
+    scenes: &(String, String),
+    other: (&str, f64),
+) {
+    let root = course.manager.root().unwrap().to_owned();
+    let kept = hashes(&root);
+    let id = course.lesson(lesson).lesson_id;
+    let slot = find_scene(course.manager.document().unwrap(), &scenes.1)
+        .unwrap()
+        .slot_start_seconds
+        .unwrap();
+    let (fit_id, review) = fit(&mut course.manager, agent, &scenes.0);
+    assert_eq!(review["request"]["lessonId"], id.as_str());
+    assert_eq!(review["request"]["targetDurationSeconds"], slot);
+    assert_eq!(review["state"]["proof"]["frames"], slot * 15.0);
+    let source = course.manager.read_scene_code(&scenes.0).unwrap();
+    assert_eq!(review["baseSource"], source.as_str());
+    course
+        .manager
+        .set_scene_slot_start(other.0, other.1)
+        .unwrap();
+    course.manager.accept_scene_fit(&fit_id).unwrap();
+    assert_ne!(
+        course.manager.read_scene_code(&scenes.0).unwrap(),
+        source,
+        "accepted source"
+    );
+    let media: HashMap<String, String> = kept
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("renders/") || name.starts_with("planning/plans"))
+        .collect();
+    assert_kept(&root, &media, "accept");
+    // The final render checks the fitted duration again at 30 frames per second.
+    let result = export(&mut course.manager, agent, Some(&id));
+    assert_eq!(result.scene_ids, [scenes.0.clone(), scenes.1.clone()]);
+    println!(
+        "lesson {lesson}: 6 s -> {slot} s, {} preview frames, attempts {}, exported {:.2} s",
+        review["state"]["proof"]["frames"], review["state"]["attempts"], result.duration_seconds
+    );
+}
+
+#[test]
+#[ignore = "needs EVS_CHAPTERS_PYTHON and EVS_HTML_BROWSER_ROOT; renders real videos"]
+fn h6_native_html_fit_uses_the_slot_of_its_own_lesson() {
+    let mut agent = Agent::start();
+    let mut course = imported(&mut agent);
+    let first = slotted(&mut course, &mut agent, 0, SceneEngineKind::Html, 4.0);
+    let second = slotted(&mut course, &mut agent, 1, SceneEngineKind::Html, 8.0);
+    fit_in_its_lesson(&mut course, &mut agent, 0, &first, (&second.1, 9.0));
+    fit_in_its_lesson(&mut course, &mut agent, 1, &second, (&first.1, 5.0));
+}
+
+#[test]
+#[ignore = "calls the live model of the signed-in Codex CLI; also needs EVS_CHAPTERS_PYTHON and EVS_HTML_BROWSER_ROOT"]
+fn live_manim_and_html_fits_in_two_lessons_with_an_approved_style() {
+    let mut agent = Agent::start();
+    let mut course = imported(&mut agent);
+    course.approve_plan();
+    let html = slotted(&mut course, &mut agent, 0, SceneEngineKind::Html, 4.0);
+    let manim = slotted(&mut course, &mut agent, 1, SceneEngineKind::Manim, 8.0);
+    // The plan is fixed data; the style is the approved project style the scenes were made with.
+    let reference = find_scene(course.manager.document().unwrap(), &manim.0)
+        .unwrap()
+        .style_charter_ref
+        .clone()
+        .expect("scenes inherit the approved style");
+    let style = course.manager.read_project_style(&reference).unwrap();
+    let mut task = course
+        .manager
+        .read_scene_task(&format!("task_plan_{}", manim.0))
+        .unwrap();
+    task["styleMode"] = json!("reuse");
+    task["styleCharterRef"] = json!(reference);
+    task["artifacts"]["style-charter"] = style;
+    write_scene_task(course.manager.root().unwrap(), &task).unwrap();
+    fit_in_its_lesson(&mut course, &mut agent, 1, &manim, (&html.1, 4.0));
+    fit_in_its_lesson(&mut course, &mut agent, 0, &html, (&manim.1, 9.0));
+}

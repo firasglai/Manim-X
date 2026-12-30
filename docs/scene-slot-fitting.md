@@ -5,9 +5,15 @@ EX-04/07/08 and NFR-08/09/10; Decision 0066.
 
 Fit uses an immutable host request (`scene-fit-request` v1). The host freezes the
 accepted source, approved timing/spec, saved style, engine, complete Sequence slot
-identity, source duration, requested FPS and HTML manifest identity. Ownership is
-resolved at project scope in one host helper; H6 lesson ownership is a downstream
-integration check, not implemented here.
+identity, source duration, requested FPS and HTML manifest identity.
+
+The host also resolves who owns the scene; the window passes only IDs. In a project
+with stored chapters the request has `scope: "lesson"` and the `lessonId` that holds
+the scene, and the slot identity contains only that lesson's slots, order and
+soundtrack. A project that has not been upgraded has `scope: "project"` and no lesson.
+Render settings, project style and engine belong to the project, so a change to one of
+them makes waiting fits of every lesson stale. Acceptance checks the owner again. See
+[Chapters and lessons](chapters.md#fit-to-slot-in-a-lesson) for source updates and upgrades.
 
 The result is a `scene-code-proposal` v4. HTML records an
 `application-transform / evs-fit-1` producer with no model identity. Manim records

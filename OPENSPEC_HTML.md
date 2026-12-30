@@ -5,7 +5,7 @@ H3 HTML composition is implemented and archived with the live native smoke waive
 H4 layout evidence and selected-element chat are implemented, accepted natively on Windows and archived.
 H5 interactive exercises are implemented and archived.
 H6 chapters and lessons are implemented; see docs/chapters.md.
-H7 and H8 remain specified.**
+H7 Fit to slot is implemented, per lesson; see docs/scene-slot-fitting.md. H8 remains specified.**
 H1 `add-engine-neutral-project-style` establishes shared tokens, frozen bindings,
 cache identity and reviewed theme updates. Its evidence and acceptance limits are
 in `docs/implementation-ledger.md`. Each subsequent change tracks its own
