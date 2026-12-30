@@ -100,18 +100,25 @@ def _unlink(directory: Path, name: str, descriptor: int | None) -> None:
     os.unlink(directory / name if descriptor is None else name, dir_fd=descriptor)
 
 
-def _delete_content(directory: Path, descriptor: int | None) -> None:
+def _delete_content(directory: Path, descriptor: int | None, keep: str | None = RECORD) -> None:
     for name in _names(directory, descriptor):
-        if name == RECORD:
+        if name == keep:
             continue
         with contextlib.suppress(OSError):
             path = directory / name
             information = path.lstat() if descriptor is None else os.stat(name, dir_fd=descriptor, follow_symlinks=False)
-            if stat.S_ISDIR(information.st_mode) and not (descriptor is None and path.is_junction()):
-                # rmtree unlinks links and junctions below without entering them.
-                shutil.rmtree(path if descriptor is None else name, ignore_errors=True, dir_fd=descriptor)
-            else:
+            if not stat.S_ISDIR(information.st_mode) or descriptor is None and path.is_junction():
                 _unlink(directory, name, descriptor)
+            elif descriptor is not None:
+                # Works on opened directories and unlinks links below without entering them.
+                shutil.rmtree(name, ignore_errors=True, dir_fd=descriptor)
+            else:
+                # Only a held directory is entered. One that cannot be held stays, with its record.
+                with _held(path):
+                    if not stat.S_ISDIR(path.lstat().st_mode) or path.is_junction():
+                        continue
+                    _delete_content(path, None, None)
+                os.rmdir(path)
 
 
 @contextlib.contextmanager
@@ -119,7 +126,8 @@ def _held(directory: Path) -> Iterator[int | None]:
     """Make sure that the checked directory is also the one that is changed.
 
     Windows refuses to rename or replace a directory, or any directory above it, while it is open
-    without delete sharing. Elsewhere all work is relative to the opened directory itself.
+    without delete sharing, and refuses to turn it into a junction while it is open without write
+    sharing; changing its content stays possible. Elsewhere all work is relative to the opened directory itself.
     """
     if os.name != "nt":
         descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -135,9 +143,9 @@ def _held(directory: Path) -> Iterator[int | None]:
     kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
                                    wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-    list_directory, share_read_write, open_existing = 0x1, 0x3, 3
+    list_directory, share_read, open_existing = 0x1, 0x1, 3
     backup_semantics_and_open_link_itself = 0x02000000 | 0x00200000
-    handle = kernel.CreateFileW(str(directory), list_directory, share_read_write, None, open_existing,
+    handle = kernel.CreateFileW(str(directory), list_directory, share_read, None, open_existing,
                                 backup_semantics_and_open_link_itself, None)
     if handle == wintypes.HANDLE(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
