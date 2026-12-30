@@ -905,6 +905,80 @@ mod tests {
         );
     }
 
+    /// Python wrote these exact frame times and hashed them. The digest is Python's own
+    /// `scene_fitting.digest` of `{"timeline":[{"seconds":k/15} for k in 1..=1800]}`.
+    #[test]
+    fn h3_fractional_frame_times_from_python_keep_their_value_and_hash() {
+        let times: Vec<f64> = (1..=1800).map(|k| f64::from(k) / 15.0).collect();
+        let text = format!(
+            "{{\"timeline\":[{}]}}",
+            times
+                .iter()
+                .map(|time| format!("{{\"seconds\":{time:?}}}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let parsed: Value = serde_json::from_str(&text).unwrap();
+        for (step, time) in parsed["timeline"].as_array().unwrap().iter().zip(&times) {
+            assert_eq!(step["seconds"].as_f64(), Some(*time));
+        }
+        assert_eq!(
+            hash_value(&parsed).unwrap(),
+            "4113bb2ae1a258cefb19aa7aee99827496b21089242ed2d577c73e48563b5404"
+        );
+    }
+
+    #[test]
+    fn h3_fractional_fit_is_accepted_after_the_proposal_is_read_from_disk() {
+        let (_temp, mut manager, scene, manifest) = setup();
+        let (id, _) = stage(&mut manager, &scene, manifest);
+        let path = manager.fit_directory(&id).unwrap().join("proposal.json");
+        let mut proposal = read_json(&path).unwrap();
+        let content = json!({"timeline":[{"seconds":14.0_f64 / 15.0},{"seconds":16.0_f64 / 15.0},{"seconds":4.0}]});
+        proposal["pairedTiming"]["contentHash"] = json!(hash_value(&content).unwrap());
+        proposal["pairedTiming"]["content"] = content;
+        write_json_atomic(&path, &proposal).unwrap();
+        manager.accept_scene_fit(&id).unwrap();
+    }
+
+    /// Exact float parsing must not invalidate hashes stored by earlier versions. Rust stored
+    /// either a hash of text it printed itself, or a Python hash it had already matched.
+    #[test]
+    fn h3_hashes_stored_by_the_older_float_parser_stay_valid() {
+        // serde_json's default parser: the digits as one float, divided by a power of ten.
+        let older = |text: &str| -> f64 {
+            let (whole, part) = text.split_once('.').unwrap();
+            format!("{whole}{part}").parse::<u64>().unwrap() as f64
+                / 10_f64.powi(i32::try_from(part.len()).unwrap())
+        };
+        let mut changed = 0;
+        for k in 1..=20_000_u32 {
+            for exact in [
+                f64::from(k) / 15.0,
+                f64::from(k) / 7.0,
+                f64::from(k) / 100.0,
+            ] {
+                let python = format!("{exact:?}");
+                let held = older(&python);
+                changed += u32::from(held != exact);
+                let stored = serde_json::to_string(&json!({"v":held})).unwrap();
+                let hash = sha256(stored.as_bytes());
+                let reread: Value = serde_json::from_str(&stored).unwrap();
+                assert_eq!(hash_value(&reread).unwrap(), hash, "{stored}");
+                // Python's hash was only ever accepted when the older parse was already exact.
+                let python_text = format!("{{\"v\":{python}}}");
+                if hash_value(&json!({"v":held})).unwrap() == sha256(python_text.as_bytes()) {
+                    let now: Value = serde_json::from_str(&python_text).unwrap();
+                    assert_eq!(hash_value(&now).unwrap(), sha256(python_text.as_bytes()));
+                }
+            }
+        }
+        assert!(
+            changed > 1000,
+            "the older parser did change values: {changed}"
+        );
+    }
+
     #[test]
     fn h2_failed_launch_settles_the_fit_and_the_next_fit_can_start() {
         let (_temp, mut manager, scene) = setup_gx();
