@@ -291,11 +291,13 @@ fn is_current(root: &Path, open: &ProjectDocument) -> Result<bool, String> {
 }
 
 /// Refuse to accept anything into a document that is older than the saved project, and pause
-/// saving, because any later write would replace the newer work.
-pub(super) fn ensure_current(root: &Path, open: &ProjectDocument) -> Result<(), String> {
+/// saving, because any later write would replace the newer work. Returns the saved project, which
+/// must still be the same when the acceptance replaces it.
+pub(super) fn ensure_current(root: &Path, open: &ProjectDocument) -> Result<Vec<u8>, String> {
     ensure_writable(root)?;
+    let saved = fs::read(root.join("project.json")).map_err(io_error)?;
     if is_current(root, open).unwrap_or(false) {
-        return Ok(());
+        return Ok(saved);
     }
     block(root);
     Err(format!("Nothing was accepted: the saved project differs from the open one, probably because another program changed it. {}", ensure_writable(root).err().unwrap_or_default()))

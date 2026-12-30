@@ -3478,7 +3478,7 @@ impl ProjectManager {
         if task["status"] != "waitingCodeReview" {
             return Err("No code proposal is waiting for review.".into());
         }
-        fit_journal::ensure_current(self.root()?, self.document()?)?;
+        let saved_project = fit_journal::ensure_current(self.root()?, self.document()?)?;
         let proposal = task["latestProposal"].clone();
         self.verify_proposal_api_provenance(task_id, &proposal)?;
         let scene_id = proposal["sceneId"]
@@ -3581,7 +3581,7 @@ impl ProjectManager {
             (previous_scene.code_path.clone(), source.to_owned()),
         ];
         files.extend(self.fit_binding_after(&previous_scene, &task, &hash)?);
-        self.install_acceptance("code", &directory, record, &files, || {
+        self.install_acceptance("code", &saved_project, &directory, record, &files, || {
             fs::create_dir_all(&reviews).map_err(io_error)
         })?;
         self.snapshot()

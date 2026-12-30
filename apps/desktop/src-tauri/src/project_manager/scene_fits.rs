@@ -85,6 +85,7 @@ impl ProjectManager {
     pub(super) fn install_acceptance(
         &mut self,
         what: &str,
+        saved_project: &[u8],
         directory: &Path,
         record: SceneRecord,
         files: &[(String, String)],
@@ -100,6 +101,10 @@ impl ProjectManager {
                 }
                 let scene_id = record.id.clone();
                 *find_scene_mut(self.document_mut()?, &scene_id)? = record;
+                // The project may have been changed outside while the files were replaced.
+                if fs::read(root.join("project.json")).map_err(io_error)? != saved_project {
+                    return Err("The saved project changed while this was being accepted.".into());
+                }
                 self.persist()?;
                 journal.commit(directory)
             });
@@ -632,7 +637,7 @@ impl ProjectManager {
     }
 
     pub fn accept_scene_fit(&mut self, id: &str) -> Result<ProjectSnapshot, String> {
-        fit_journal::ensure_current(self.root()?, self.document()?)?;
+        let saved_project = fit_journal::ensure_current(self.root()?, self.document()?)?;
         if self.fit_directory(id)?.join("dismissed").exists() {
             return Err("This fit was cancelled or rejected.".into());
         }
@@ -751,11 +756,12 @@ impl ProjectManager {
             ));
         }
 
-        let result = self.install_acceptance("fit", &directory, record, &files, || {
-            fs::create_dir_all(root.join("planning/scene-fits/accepted")).map_err(io_error)?;
-            fit_journal::store(&backup, previous_source.as_bytes())?;
-            fit_journal::store(&installed_preview, &bytes)
-        });
+        let result =
+            self.install_acceptance("fit", &saved_project, &directory, record, &files, || {
+                fs::create_dir_all(root.join("planning/scene-fits/accepted")).map_err(io_error)?;
+                fit_journal::store(&backup, previous_source.as_bytes())?;
+                fit_journal::store(&installed_preview, &bytes)
+            });
         if result.is_err() && !fit_journal::is_blocked(&root) {
             let _ = fs::remove_file(&installed_preview);
         }
@@ -1938,6 +1944,29 @@ mod tests {
             fit_journal::faults::clear();
             assert!(result.is_err(), "{step}");
             assert_newer_title_is_safe(&mut manager, &scene, &format!("code, write {step}"));
+            manager.accept_scene_code_proposal("task_new_plan").unwrap();
+        }
+    }
+
+    /// Nothing fails here except the acceptance itself, because the edit lands while it runs.
+    #[test]
+    fn a_outside_edit_during_an_acceptance_that_would_succeed_is_never_overwritten() {
+        for step in 1..=4 {
+            let (_temp, mut manager, scene) = setup_gx();
+            write_plan(&manager, "task_new_plan", &scene, json!({}));
+            propose_source(&mut manager, &scene, "task_new_plan", "plan", "# new\n");
+            let path = manager.root().unwrap().join("project.json");
+            fit_journal::faults::before_step(step, move || {
+                let mut value = read_json(&path).unwrap();
+                value["title"] = json!("Newer lesson");
+                fs::write(&path, value.to_string()).unwrap();
+            });
+            let result = manager.accept_scene_code_proposal("task_new_plan");
+            fit_journal::faults::clear();
+            assert!(result.is_err(), "{step}");
+            assert!(manager.save().unwrap_err().contains("Saving is paused"));
+            reopen(&mut manager);
+            assert_eq!(manager.document().unwrap().title, "Newer lesson", "{step}");
             manager.accept_scene_code_proposal("task_new_plan").unwrap();
         }
     }
