@@ -833,6 +833,24 @@ mod tests {
         manager.set_scene_slot_start(&scene, 1.0).unwrap();
         manager.set_scene_slot_start(&tail, 5.0).unwrap();
         let root = manager.root().unwrap().to_owned();
+        // Synthetic approved-plan metadata, with real native rendering below.
+        // This is an unbound-style control, not an approved project-style case.
+        let mut artifacts = serde_json::Map::new();
+        for kind in ARTIFACT_TYPES {
+            let content = if kind == "scene-spec" {
+                json!({"phases":[{"durationSeconds":6}],"timeline":[{"seconds":6,"lifecycle":"persist"}]})
+            } else {
+                json!({})
+            };
+            artifacts.insert(kind.into(), json!({"artifactId":format!("artifact_{}",kind.replace('-',"_")),"artifactType":kind,
+                "revision":1,"contentHash":hash_value(&content).unwrap(),"status":"approved","content":content}));
+        }
+        let parent = json!({"schemaVersion":6,"taskId":"task_native_fit_parent","runId":"task_native_fit_parent","projectId":manager.document().unwrap().id,
+            "operation":"create","prompt":"Native timing control","durationSeconds":6.0,"targetSceneId":scene,"status":"completed",
+            "createdAt":timestamp(),"updatedAt":timestamp(),"approvalGates":{"educational":"approved","production":"approved"},
+            "artifacts":artifacts,"repairAttempts":0,"latestProposal":{"status":"accepted"},"videoCategory":"General","engineKind":"html","styleMode":"bootstrap"});
+        fs::create_dir_all(root.join("planning/tasks/task_native_fit_parent")).unwrap();
+        write_scene_task(&root, &parent).unwrap();
         let base = std::process::Command::new(&python)
             .arg(&script)
             .arg("--host-base")
@@ -875,6 +893,13 @@ mod tests {
                 "{}",
                 String::from_utf8_lossy(&output.stderr)
             );
+            // The review polls this bounded host read to synchronize the task
+            // from generatingCode to its actual native result before retrying.
+            let detail = manager.read_scene_fit(&id).unwrap();
+            assert_eq!(
+                detail["state"]["status"],
+                if cancel { "cancelled" } else { "needs_review" }
+            );
             id
         };
         let first = run(&mut manager, result["manifest"].clone(), false);
@@ -884,6 +909,10 @@ mod tests {
             .unwrap_err()
             .contains("stale"));
         assert_eq!(manager.read_scene_code(&scene).unwrap(), source);
+        assert_eq!(
+            manager.dismiss_scene_fit(&first, false).unwrap()["status"],
+            "rejected"
+        );
         manager.set_scene_slot_start(&tail, 5.0).unwrap();
         let cancelled = run(&mut manager, result["manifest"].clone(), true);
         assert!(manager.accept_scene_fit(&cancelled).is_err());

@@ -38,6 +38,11 @@ duration at the requested FPS, each within one frame of the target. A model's
 declared duration is never proof. Final export rechecks at its own FPS before
 installing output. Failures/cancellation preserve the prior media.
 
+HTML v2 explicitly sets `timingVersion: 2` in `evs-scene` data and `evsHold` on
+each literal `BEATS` entry. Legacy v1 retains fixed 0.6-second holds. Both are
+checked against actual isolated runtime timing. Source v2 remains ordinary
+HTML for live preview; the trusted runtime adapter reads the per-beat hold.
+
 HTML supports only fully accounted authored timing. Computed, aliased, custom
 clock callbacks, narration marks, CSS animations and undeclared lifecycle timing
 are refused with a named limitation and an ordinary teacher follow-up remains
@@ -46,3 +51,14 @@ does not alter MP4 timestamps, encoded playback rate, audio speed or markers.
 Manim follows the existing frozen planning/style/engine composer and safety gate;
 at most two automatic corrections belong to one fit run, while later teacher
 prompts start a new run.
+
+Generated clips may differ from their approved timing plan. Source timing always
+uses target / measured clip duration; the proposed plan separately uses target /
+approved-plan total. For a 16-second clip with a 15-second plan, fitting to 12
+seconds uses source ratio 3/4 and plan ratio 4/5; fitting to 24 seconds uses 3/2
+and 8/5. The plan keeps its order and lifecycle, while mathematical object
+quantities remain unchanged. Its old approved content/hash remain untouched.
+The proposal records both totals and ratios. Differences greater than one frame
+produce a teacher-visible notice before acceptance; equal totals need no notice.
+A missing, zero or nonfinite plan total, or a required positive interval that
+would collapse on the frame grid, refuses fitting and offers an ordinary follow-up.

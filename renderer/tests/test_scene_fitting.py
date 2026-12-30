@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from renderer_agent.planning.validation import validate
-from renderer_agent.scene_fitting import FitFailure, check_request, digest, paired_spec, source_hash, transform_html, verify_duration
+from renderer_agent.scene_fitting import FitFailure, check_request, digest, normalized_spec, paired_spec, source_hash, transform_html, verify_duration
 from fractions import Fraction
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -117,6 +117,63 @@ def test_paired_spec_shared_boundaries_do_not_accumulate_rounding_drift():
     assert sum(item["durationSeconds"] for item in changed["phases"]) == pytest.approx(6)
     assert sum(item["seconds"] for item in changed["timeline"]) == pytest.approx(6)
     assert [item["durationSeconds"] for item in changed["phases"]] == [item["seconds"] for item in changed["timeline"]]
+
+
+@pytest.mark.parametrize("target,spec_ratio,source_ratio", [(12,"4/5","3/4"),(24,"8/5","3/2")])
+def test_plan_normalization_preserves_old_spec_math_order_and_lifecycle(target, spec_ratio, source_ratio):
+    spec = {"phases":[{"phaseNumber":1,"durationSeconds":5},{"phaseNumber":2,"durationSeconds":10}],
+            "timeline":[{"phaseNumber":1,"seconds":5,"lifecycle":"enter","targetIds":["clock"]},
+                        {"phaseNumber":2,"seconds":10,"lifecycle":"persist","targetIds":["clock"]}],
+            "objects":[{"id":"clock","specification":{"seconds":15,"text":"15 seconds of falling"}}]}
+    old_hash = digest(spec)
+    changed, adjustment = normalized_spec(spec,request(sourceDurationSeconds=16,targetDurationSeconds=target))
+    assert sum(p["durationSeconds"] for p in changed["phases"]) == pytest.approx(target)
+    assert sum(p["seconds"] for p in changed["timeline"]) == pytest.approx(target)
+    assert [p["lifecycle"] for p in changed["timeline"]] == ["enter","persist"]
+    assert [p["targetIds"] for p in changed["timeline"]] == [["clock"],["clock"]]
+    assert changed["objects"] == spec["objects"]
+    assert digest(spec) == old_hash
+    assert adjustment == {"approvedSpecDurationSeconds":15,"measuredSourceDurationSeconds":16,"targetDurationSeconds":target,
+                          "authoredTimingRatio":source_ratio,"specTimingRatio":spec_ratio,
+                          "notice":f"The approved plan said 15 s but the current clip is 16 s. The new plan is adjusted to match the {target} s slot."}
+    proposal = fit_proposal()
+    proposal["timingAdjustment"] = adjustment
+    assert validate("scene-code-proposal.schema.json",proposal)["valid"]
+    adjustment["specTimingRatio"] = "0/1"
+    assert not validate("scene-code-proposal.schema.json",proposal)["valid"]
+
+
+def test_equal_totals_and_legacy_timeline_total_have_no_drift_notice():
+    spec = {"timeline":[{"seconds":5,"lifecycle":"enter"},{"seconds":10,"lifecycle":"persist"}]}
+    changed, adjustment = normalized_spec(spec,request(sourceDurationSeconds=15,targetDurationSeconds=12))
+    assert sum(p["seconds"] for p in changed["timeline"]) == 12
+    assert adjustment["authoredTimingRatio"] == adjustment["specTimingRatio"] == "4/5"
+    assert "notice" not in adjustment
+    _, within_frame = normalized_spec(spec,request(sourceDurationSeconds=15.01,targetDurationSeconds=12))
+    assert "notice" not in within_frame
+
+
+@pytest.mark.parametrize("spec", [{},{"phases":[]},{"phases":[{"durationSeconds":0}]},
+                                  {"phases":[{"durationSeconds":float("inf")}]},
+                                  {"phases":[{"durationSeconds":float("nan")}]},
+                                  {"phases":[{"durationSeconds":1e308},{"durationSeconds":1e308}]}])
+def test_invalid_plan_total_refuses_with_ordinary_follow_up(spec):
+    with pytest.raises(FitFailure,match="ordinary follow-up"):
+        normalized_spec(spec,request(sourceDurationSeconds=16,targetDurationSeconds=12))
+
+
+def test_plan_normalization_refuses_collapsing_positive_phase():
+    with pytest.raises(FitFailure,match="collapses.*ordinary follow-up"):
+        normalized_spec({"phases":[{"durationSeconds":0.001},{"durationSeconds":14.999}]},
+                        request(sourceDurationSeconds=16,targetDurationSeconds=1/15))
+
+
+def test_html_uses_measured_source_ratio_even_when_declared_total_is_one_frame_away():
+    source, manifest = authored()
+    _, changed = transform_html(source,request(sourceDurationSeconds=6.03,targetDurationSeconds=24,fps=15),manifest)
+    # No alternate target/authored-total ratio: that would produce 24 seconds.
+    beat = changed["beats"][0]
+    assert sum(beat[k] for k in ("preSeconds","durationSeconds","holdSeconds")) == pytest.approx(358/15)
 
 
 @pytest.mark.parametrize("old,new", [("0.3,1.5,io", "0.3,Math.max(1,2),io"), ("tw(t", "pop(t"), ("run:()=>", "run:(m)=>")])

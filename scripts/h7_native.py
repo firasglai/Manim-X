@@ -55,6 +55,7 @@ def main():
     parser.add_argument("--cancel", action="store_true")
     parser.add_argument("--control-only", action="store_true")
     parser.add_argument("--audit-content", action="store_true")
+    parser.add_argument("--cancel-controls", action="store_true")
     args = parser.parse_args()
     index = ROOT / ".cache/h7-native/index.json"
     if args.prepare:
@@ -74,6 +75,41 @@ def main():
     context = json.loads(index.read_text())
     os.environ["EVS_HTML_BROWSER_ROOT"] = context["browser"]
     root = Path(context["root"])
+    if args.cancel_controls:
+        controls = []
+        for kind in ("html","manim"):
+            case = max((case for case in root.glob(f"{kind}-4-*") if list(case.glob("planning/scene-fits/*/proposal.json"))), key=lambda item:item.stat().st_ctime_ns)
+            proposal_path = next(case.glob("planning/scene-fits/*/proposal.json"))
+            proposal = json.loads(proposal_path.read_text())
+            state = json.loads(proposal_path.with_name("state.json").read_text())
+            preview = case / state["previewPath"]
+            previous_media = hashlib.sha256(preview.read_bytes()).hexdigest()
+            original = case / f"scenes/scene_{kind}.{'html' if kind == 'html' else 'py'}"
+            previous_source = original.read_bytes()
+            manifest = json.loads(proposal_path.with_name("manifest.json").read_text()) if kind == "html" else None
+            source = case / f"scenes/cancel-control.{'html' if kind == 'html' else 'py'}"
+            source.write_text(proposal["sourceCode"],encoding="utf-8",newline="")
+            for fps in (15,24,30,60):
+                controller = RenderController()
+                started, done = threading.Event(), threading.Event()
+                def cancel_started_child():
+                    while not done.wait(0.01):
+                        child = controller._process
+                        if child is not None and child.poll() is None:
+                            started.set(); controller.cancel(); return
+                watcher = threading.Thread(target=cancel_started_child,daemon=True)
+                watcher.start()
+                result = controller.render(RenderRequest(source,proposal.get("className",""),case / "cancel-jobs",RenderMode.PREVIEW if fps == 15 else RenderMode.FINAL,
+                                                       width=854 if fps == 15 else 1280,height=480 if fps == 15 else 720,frame_rate=fps,
+                                                       engine_kind=kind,scene_id=proposal["sceneId"],html_manifest=manifest))
+                done.set(); watcher.join(timeout=3)
+                assert started.is_set() and result.status == "cancelled", result
+                assert original.read_bytes() == previous_source
+                assert hashlib.sha256(preview.read_bytes()).hexdigest() == previous_media
+                controls.append({"engine":kind,"fps":fps,"nativeChildStarted":True,"status":result.status,"sourceAndRetainedMediaUnchanged":True})
+                print(json.dumps(controls[-1]),flush=True)
+        write_json(ROOT / ".cache/h7-native/cancel-results.json",controls)
+        return
     if args.audit_content:
         def teaching_content(source):
             tree = ast.parse(source)
@@ -82,7 +118,8 @@ def main():
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "wait" and node.args: node.args[0] = ast.Constant(0)
             return ast.dump(tree,include_attributes=False)
         results = []
-        for case in root.glob("manim-*"):
+        latest = json.loads((ROOT / ".cache/h7-native/manim-results.json").read_text())
+        for case in (root / item["caseName"] for item in latest):
             proposals = list(case.glob("planning/scene-fits/*/proposal.json"))
             if not proposals: continue
             proposal = json.loads(proposals[0].read_text())
@@ -214,7 +251,7 @@ def main():
                 proof = probe_frames(Path(result.video_path))
                 verify_duration(proof,target,fps)
                 finals.append(proof)
-            cases.append({"engine":"manimce","engineVersion":"0.22.0","sourceSeconds":6,"targetSeconds":target,"preview":state["proof"],"final":finals,"unchangedAcceptedSource":True,"producer":proposal["producer"],"automaticCorrections":state["attempts"]})
+            cases.append({"engine":"manim-ce","engineVersion":"0.22.0","caseName":case.name,"proposedSourceHash":proposal["proposedCodeHash"],"sourceSeconds":6,"targetSeconds":target,"preview":state["proof"],"final":finals,"unchangedAcceptedSource":True,"producer":proposal["producer"],"automaticCorrections":state["attempts"]})
             write_json(ROOT / ".cache/h7-native/manim-results.json", cases)
             print(json.dumps(cases[-1]),flush=True)
 

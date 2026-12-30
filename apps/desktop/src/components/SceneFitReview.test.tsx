@@ -27,6 +27,7 @@ describe("reviewed scene fit", () => {
     expect(screen.getByLabelText("Accepted source").textContent).toContain("3,1.5");
     expect(screen.getByLabelText("Proposed source").textContent).toContain("2,1");
     expect(invoke).not.toHaveBeenCalledWith("accept_scene_fit", expect.anything());
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {name:"Timing/spec diff"}));
     expect(screen.getByLabelText("Proposed timing").textContent).toContain("8");
     fireEvent.click(screen.getByRole("button", {name:"Accept timing and source"}));
@@ -34,6 +35,20 @@ describe("reviewed scene fit", () => {
     expect(invoke).toHaveBeenCalledWith("fit_scene_to_slot", {sceneId:"scene_1"});
     expect(invoke).toHaveBeenCalledWith("accept_scene_fit", {fitId:"fit_1"});
     expect(close).toHaveBeenCalled();
+  });
+
+  it("shows the approved-plan normalization notice before acceptance", async () => {
+    const notice = "The approved plan said 15 s but the current clip is 16 s. The new plan is adjusted to match the 12 s slot.";
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "fit_scene_to_slot") return {fitId:"fit_drift"};
+      if (command === "get_scene_fit") return {request:{sourceDurationSeconds:16,targetDurationSeconds:12,fps:15,engineKind:"manim"},
+        state:{status:"needs_review"},proposal:{sourceCode:"self.wait(12)",pairedTiming:{content:{seconds:12}},timingAdjustment:{notice}},baseSource:"self.wait(16)",baseSpec:{seconds:15}};
+      return {};
+    });
+    render(<SceneFitReview scene={scene} rootPath="C:/disposable" onAccepted={vi.fn()} onClose={vi.fn()} onFollowUp={vi.fn()} />);
+    expect(await screen.findByRole("note")).toHaveTextContent(notice);
+    expect(screen.getByRole("button", {name:"Accept timing and source"})).toBeEnabled();
+    expect(invoke).not.toHaveBeenCalledWith("accept_scene_fit", expect.anything());
   });
 
   it("preserves accepted media on failure and offers an ordinary follow-up", async () => {

@@ -51,6 +51,48 @@ def quantize(value: Fraction, fps: int) -> Fraction:
     return Fraction((scaled.numerator * 2 + scaled.denominator) // (2 * scaled.denominator), fps)
 
 
+def normalized_spec(spec: dict, request: dict) -> tuple[dict, dict]:
+    """Propose a plan ending at the slot without rewriting the approved revision.
+
+    Clip and approved-plan totals can drift during generation. Source still uses
+    target / measured clip; this separate, explicit plan ratio is reviewable.
+    """
+    field, key = ("phases", "durationSeconds") if "phases" in spec else ("timeline", "seconds")
+    intervals = spec.get(field)
+    reason = "The approved plan needs a finite positive timing total. Use an ordinary follow-up to repair its timing."
+    if not isinstance(intervals, list) or not intervals:
+        raise FitFailure(reason)
+    total = Fraction()
+    for interval in intervals:
+        value = interval.get(key) if isinstance(interval, dict) else None
+        if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+            raise FitFailure(reason)
+        total += Fraction(str(value))
+    try:
+        finite_total = math.isfinite(float(total))
+    except OverflowError:
+        finite_total = False
+    if not finite_total or total <= 0:
+        raise FitFailure(reason)
+    target = Fraction(str(request["targetDurationSeconds"]))
+    measured = Fraction(str(request["sourceDurationSeconds"]))
+    authored_ratio, spec_ratio = target / measured, target / total
+    try:
+        timing = paired_spec(spec, spec_ratio, request["fps"])
+    except FitFailure as exc:
+        raise FitFailure(f"{exc} Use an ordinary follow-up to repair the plan timing.") from exc
+    adjustment = {
+        "approvedSpecDurationSeconds": float(total), "measuredSourceDurationSeconds": float(measured),
+        "targetDurationSeconds": float(target),
+        "authoredTimingRatio": f"{authored_ratio.numerator}/{authored_ratio.denominator}",
+        "specTimingRatio": f"{spec_ratio.numerator}/{spec_ratio.denominator}",
+    }
+    if abs(total - measured) > Fraction(1, request["fps"]):
+        adjustment["notice"] = (f"The approved plan said {float(total):g} s but the current clip is {float(measured):g} s. "
+                                f"The new plan is adjusted to match the {float(target):g} s slot.")
+    return timing, adjustment
+
+
 def paired_spec(spec: dict, ratio: Fraction, fps: int) -> dict:
     """Retain content/lineage; scale only explicit timing fields, including lifecycle/key boundaries."""
     timing = {"seconds", "durationSeconds", "startSeconds", "endSeconds", "atSeconds", "preSeconds", "holdSeconds"}
@@ -62,6 +104,8 @@ def paired_spec(spec: dict, ratio: Fraction, fps: int) -> dict:
             result = {}
             for key, item in value.items():
                 if key in timing and type(item) in (int, float):
+                    if not math.isfinite(item) or item < 0:
+                        raise FitFailure(f"Invalid plan timing field {key}.")
                     new = quantize(Fraction(str(item)) * ratio, fps)
                     if item > 0 and new <= 0:
                         raise FitFailure(f"Target collapses positive timing field {key}.")
@@ -71,14 +115,20 @@ def paired_spec(spec: dict, ratio: Fraction, fps: int) -> dict:
             return result
         return value
 
-    result = walk(spec)
+    # Object specifications may contain physical quantities called "seconds".
+    # Only the declared timing surfaces are a scene clock.
+    result = copy.deepcopy(spec)
+    for field in ("phases", "timeline"):
+        if field in spec:
+            result[field] = walk(spec[field])
     # Phases and timeline steps are ordered intervals, not independent scalar
     # durations: share their absolute boundaries so rounding cannot add time.
     offset = Fraction()
     phase_offsets = {}
     for original, changed in zip(spec.get("phases", []), result.get("phases", []), strict=True):
         length = Fraction(str(original["durationSeconds"]))
-        phase_offsets[original.get("phaseNumber")] = offset
+        if original.get("phaseNumber") is not None:
+            phase_offsets[original["phaseNumber"]] = offset
         duration = quantize((offset + length) * ratio, fps) - quantize(offset * ratio, fps)
         if duration <= 0:
             raise FitFailure("Target collapses a required positive phase.")
@@ -126,8 +176,6 @@ def transform_html(source: str, request: dict, manifest: dict) -> tuple[str, dic
     total = sum((Fraction(str(b[k])) for b in data["beats"] for k in ("preSeconds", "durationSeconds", "holdSeconds")), Fraction())
     if abs(float(total) - request["sourceDurationSeconds"]) > 1 / fps:
         raise FitFailure("Declared HTML duration disagrees with the measured source duration.")
-    # Use the authored total so endpoint rounding cannot accumulate across beats.
-    ratio = Fraction(str(request["targetDurationSeconds"])) / total
     if re.search(r"\b(?:animation|transition)\s*:|@keyframes", source, re.I):
         raise FitFailure("Unsupported custom timing: CSS animation/transition.")
     scripts = list(re.finditer(r"<script\b([^>]*)>([\s\S]*?)</script\s*>", source, re.I))
@@ -242,6 +290,9 @@ def transform_html(source: str, request: dict, manifest: dict) -> tuple[str, dic
     for start, end, replacement in sorted(replacements, reverse=True):
         source = source[:start] + replacement + source[end:]
     new_manifest = copy.deepcopy(manifest)
+    # The old approved layout artifact describes the old timing. The proposed
+    # timing/spec is reviewed separately; never stamp it under that old hash.
+    new_manifest.pop("layoutSceneSpec", None)
     new_manifest.update(schemaVersion=2, sourceHash=source_hash(source), beats=transformed["beats"])
     return source, new_manifest
 

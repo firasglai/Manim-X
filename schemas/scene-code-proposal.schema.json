@@ -85,6 +85,19 @@
         "fitRequest": {
           "$ref": "scene-fit-request.schema.json"
         },
+        "timingAdjustment": {
+          "type": "object",
+          "required": ["approvedSpecDurationSeconds", "measuredSourceDurationSeconds", "targetDurationSeconds", "authoredTimingRatio", "specTimingRatio"],
+          "properties": {
+            "approvedSpecDurationSeconds": { "type": "number", "exclusiveMinimum": 0 },
+            "measuredSourceDurationSeconds": { "type": "number", "exclusiveMinimum": 0 },
+            "targetDurationSeconds": { "type": "number", "exclusiveMinimum": 0 },
+            "authoredTimingRatio": { "type": "string", "pattern": "^[1-9][0-9]*/[1-9][0-9]*$" },
+            "specTimingRatio": { "type": "string", "pattern": "^[1-9][0-9]*/[1-9][0-9]*$" },
+            "notice": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        },
         "pairedTiming": {
           "type": "object",
           "required": [

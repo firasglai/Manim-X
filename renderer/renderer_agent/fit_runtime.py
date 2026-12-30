@@ -6,12 +6,14 @@ import hashlib
 import json
 import shutil
 import subprocess
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from renderer_agent.scene_fitting import FitFailure, check_request, digest, paired_spec, source_hash, transform_html, verify_duration
+from renderer_agent.scene_fitting import FitFailure, check_request, digest, normalized_spec, source_hash, transform_html, verify_duration
 from renderer_agent.rendering.models import RenderMode, RenderRequest
+from renderer_agent.rendering import compute_render_hash
 from renderer_agent.rendering.engine import build_render_environment, strip_windows_extended_prefix
 from renderer_agent.planning.validation import validate
 from renderer_agent.tools import ffprobe_executable
@@ -38,17 +40,20 @@ def probe_frames(path: Path) -> dict:
         raise FitFailure("ffprobe did not report actual frame count, FPS and duration.") from exc
 
 
-def manim_fit_prompt(params: dict, timing: dict) -> str:
+def manim_fit_prompt(params: dict, timing: dict, adjustment: dict) -> str:
     from renderer_agent.planning.composer import build_scene_code_prompt
     request = params["fitRequest"]
     ratio = Fraction(str(request["targetDurationSeconds"])) / Fraction(str(request["sourceDurationSeconds"]))
     payload = json.loads(build_scene_code_prompt(params))
     payload["fitRequest"] = request
     payload["pairedTimingSpec"] = timing
+    payload["timingAdjustment"] = adjustment
     payload["rules"].append(
         f"H7 FIT: uniformly multiply ALL action starts, run_time values, waits, pauses, holds, lifecycle and key times by {ratio.numerator}/{ratio.denominator}. "
         f"Render target is {request['targetDurationSeconds']} seconds at {request['fps']} FPS, within ONE frame. "
-        "The pairedTimingSpec is proposed for explicit teacher approval with your source. Preserve all mathematical content, text, geometry, easing, "
+        "The pairedTimingSpec is proposed for explicit teacher approval with your source. "
+        "When approved-plan and measured-clip totals differ, the plan uses its separately recorded specTimingRatio to end at the slot; "
+        "your source MUST keep the authored target/measured-clip ratio above. Preserve all mathematical content, text, geometry, easing, "
         "object identity, engine, class and frozen style. Do not change encoded playback rate, audio or Sequence markers. "
         "Use measuredFitFailure to correct only timing if supplied. Return a complete source replacement.")
     if "measuredFitFailure" in params:
@@ -112,8 +117,8 @@ def run_fit(job, jobs) -> dict:
     source = params["currentSource"]
     spec = params["baseSpec"]
     manifest = params.get("htmlManifest")
-    ratio = check_request(request, source, spec, params["frozenStyle"], request["slotHash"], manifest)
-    timing = paired_spec(spec, ratio, request["fps"])
+    check_request(request, source, spec, params["frozenStyle"], request["slotHash"], manifest)
+    timing, adjustment = normalized_spec(spec, request)
     html = request["engineKind"] == "html"
     failures = []
     for attempt in range(1 if html else 3):
@@ -140,7 +145,7 @@ def run_fit(job, jobs) -> dict:
             schema.write_text(json.dumps(output_schema), encoding="utf-8")
             if failures:
                 params["measuredFitFailure"] = failures[-1]
-            run = sol.run_engine_json(manim_fit_prompt(params, timing), work, schema, job.cancelled, model=model, reasoning_effort=effort,
+            run = sol.run_engine_json(manim_fit_prompt(params, timing, adjustment), work, schema, job.cancelled, model=model, reasoning_effort=effort,
                                       process_hook=lambda process: setattr(job, "process", process))
             try:
                 ordinary, findings = materialize_scene_code(params, run.result)
@@ -154,9 +159,16 @@ def run_fit(job, jobs) -> dict:
             write_json(work / "findings.json", findings)
             transformed, producer, class_name = ordinary["sourceCode"], ordinary["producer"], ordinary["className"]
         staged = stage_project(root, work / "project", request["sceneId"], transformed, proposed_manifest, request, params["frozenStyle"])
+        width, height = 854, 480
+        if not html:
+            settings = params.get("renderSettings", {})
+            final_width, final_height = settings.get("width", 1920), settings.get("height", 1080)
+            scale = min(854 / final_width, 480 / final_height)
+            width = max(2, (int(final_width * scale) + 1) // 2 * 2)
+            height = max(2, (int(final_height * scale) + 1) // 2 * 2)
         render_request = RenderRequest(staged, class_name, work / "renders", RenderMode.PREVIEW,
                                        timeout_seconds=max(60, min(300, request["targetDurationSeconds"] * 6)),
-                                       width=854, height=480, frame_rate=request["fps"],
+                                       width=width, height=height, frame_rate=request["fps"],
                                        engine_kind=request["engineKind"], scene_id=request["sceneId"], html_manifest=proposed_manifest)
         result = jobs.render_prospective(render_request, job.cancelled)
         try:
@@ -172,6 +184,11 @@ def run_fit(job, jobs) -> dict:
             continue
         if job.cancelled.is_set() or (directory / "dismissed").exists():
             raise FitFailure("Fit cancelled before review; accepted source and media are unchanged.")
+        saved_project = json.loads((root / "project.json").read_text(encoding="utf-8-sig"))
+        saved_scene = next(scene for scene in saved_project["scenes"] if scene["id"] == request["sceneId"])
+        # Identify the prospective source against canonical project assets and
+        # style, rather than timestamps of copies in the isolated staging tree.
+        canonical_hash = compute_render_hash(transformed, replace(render_request, scene_path=root / saved_scene["codePath"]))
         preview = root / "renders/previews/fit-proposals" / f"{request['fitId']}.mp4"
         preview.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(result.video_path, preview)
@@ -179,6 +196,7 @@ def run_fit(job, jobs) -> dict:
                     "baseCodeHash": request["baseSourceHash"], "proposedCodeHash": source_hash(transformed), "sourceCode": transformed,
                     "engineKind": request["engineKind"], "producer": producer, "fitRequest": request,
                     "pairedTiming": {"baseSpecHash": request["baseSpecHash"], "content": timing, "contentHash": digest(timing)},
+                    "timingAdjustment": adjustment,
                     "status": "needs_review", "alignmentStatus": "stale"}
         if not html:
             proposal["className"] = class_name
@@ -189,7 +207,7 @@ def run_fit(job, jobs) -> dict:
         if proposed_manifest:
             write_json(directory / "manifest.json", proposed_manifest)
         state = {"status": "needs_review", "fitId": request["fitId"], "proof": proof,
-                 "previewPath": preview.relative_to(root).as_posix(), "attempts": attempt, "previewHash": hashlib.sha256(preview.read_bytes()).hexdigest(), "renderHash": result.render_hash}
+                 "previewPath": preview.relative_to(root).as_posix(), "attempts": attempt, "previewHash": hashlib.sha256(preview.read_bytes()).hexdigest(), "renderHash": canonical_hash}
         write_json(directory / "state.json", state)
         return state
     raise FitFailure("The fit exhausted its two automatic corrections.")

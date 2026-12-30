@@ -30,6 +30,11 @@ timeline dragging or synthesizing narration.
    code-only composer; it can adjust run times and waits while preserving teaching content.
    Any required spec timeline revision is paired with the code proposal for explicit review,
    not silently installed under the old approved timing hash. Keep normal bounded repairs.
+   Source uses target / measured clip duration. A proposed plan uses target / approved-plan
+   total when generation drift makes those totals differ. Preserve plan order/lifecycle and
+   the old approved revision/hash; record both totals/ratios and show a review notice when
+   they differ by more than one frame. Missing, zero or nonfinite totals and collapsed
+   required positive intervals refuse with an ordinary-follow-up explanation (Decision 0066).
 4. A fit revision is a reviewed proposal (application-produced for HTML, model-produced for
    Manim); model/producer provenance must distinguish the two. Add a versioned application
    transform producer branch to scene-code-proposal.schema.json rather than fabricate a
