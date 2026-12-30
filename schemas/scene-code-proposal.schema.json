@@ -95,7 +95,8 @@
             "targetDurationSeconds": { "type": "number", "exclusiveMinimum": 0 },
             "authoredTimingRatio": { "type": "string", "pattern": "^[1-9][0-9]*/[1-9][0-9]*$" },
             "specTimingRatio": { "type": "string", "pattern": "^[1-9][0-9]*/[1-9][0-9]*$" },
-            "notice": { "type": "string", "minLength": 1 }
+            "notice": { "type": "string", "minLength": 1 },
+            "pacingNotice": { "type": "string", "minLength": 1 }
           },
           "additionalProperties": false
         },

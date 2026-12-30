@@ -142,6 +142,66 @@ def test_m3_fit_stops_with_a_plain_reason_when_content_keeps_changing(tmp_path, 
     assert not (tmp_path / "planning/scene-fits/fit_example/proposal.json").exists()
 
 
+def run_with_answers(tmp_path, monkeypatch, original, answers):
+    """A simulated Manim fit from six to four seconds whose render always measures four."""
+    job, path, source = setup(tmp_path, html=False)
+    source = original or source
+    path.write_text(source, encoding="utf-8", newline="")
+    project = json.loads((tmp_path / "project.json").read_text())
+    project["scenes"][0]["currentCodeHash"] = source_hash(source)
+    (tmp_path / "project.json").write_text(json.dumps(project))
+    job.params.update(currentSource=source, baseCodeHash=source_hash(source))
+    job.params["fitRequest"]["baseSourceHash"] = source_hash(source)
+    prompts, queue = [], SimulatedQueue()
+    def model(prompt, *args, **kwargs):
+        prompts.append(json.loads(prompt))
+        return SimpleNamespace(result={"sourceCode":answers(source)[min(len(prompts), len(answers(source)))-1],"summary":"Fit","assumptions":[]})
+    monkeypatch.setattr(sol, "run_engine_json", model)
+    monkeypatch.setattr(fit_runtime, "probe_frames", lambda path: {"frames":60,"durationSeconds":4,"fps":15})
+    directory = tmp_path / "planning/scene-fits/fit_example"
+    def run():
+        return fit_runtime.run_fit(job, queue)
+    return run, prompts, queue, directory
+
+
+def test_f3_displayed_run_time_consumes_an_attempt_instead_of_reaching_review(tmp_path, monkeypatch):
+    shown = "from manim import *\nclass Existing(Scene):\n    def construct(self):\n        config={'run_time': 2}\n        self.add(Text(str(config)))\n        self.wait(6)\n"
+    fitted = lambda source: source.replace("self.wait(6)", "self.wait(4)")  # noqa: E731
+    run, prompts, queue, _ = run_with_answers(tmp_path, monkeypatch, shown,
+                                              lambda source: [fitted(source).replace("'run_time': 2", "'run_time': 9"), fitted(source)])
+    assert run()["status"] == "needs_review"
+    assert len(prompts) == 2 and len(queue.requests) == 1
+    assert "also changed the scene" in prompts[1]["measuredFitFailure"] and "run_time" in prompts[1]["measuredFitFailure"]
+
+
+def test_f4_uneven_timing_is_corrected_within_the_attempts_although_the_total_fits(tmp_path, monkeypatch):
+    uneven = lambda source: source.replace("self.wait(4)", "self.wait(2)")  # noqa: E731
+    even = lambda source: source.replace("run_time=2", "run_time=4/3").replace("self.wait(4)", "self.wait(8/3)")  # noqa: E731
+    run, prompts, queue, directory = run_with_answers(tmp_path, monkeypatch, None, lambda source: [uneven(source), even(source)])
+    assert run()["status"] == "needs_review"
+    assert len(prompts) == 2 and len(queue.requests) == 1
+    assert "2 s should become 1.333 s" in prompts[1]["measuredFitFailure"]
+    assert "pacingNotice" not in json.loads((directory / "proposal.json").read_text())["timingAdjustment"]
+
+
+def test_f4_a_fit_that_stays_uneven_stops_with_a_plain_reason(tmp_path, monkeypatch):
+    run, prompts, queue, directory = run_with_answers(tmp_path, monkeypatch, None, lambda source: [source.replace("self.wait(4)", "self.wait(2)")])
+    with pytest.raises(FitFailure, match="did not scale all animations and pauses evenly.*should become.*ordinary follow-up"):
+        run()
+    assert len(prompts) == 3 and not queue.requests
+    assert not (directory / "proposal.json").exists()
+
+
+def test_f4_pacing_the_code_cannot_prove_reaches_review_with_a_notice(tmp_path, monkeypatch):
+    written = "from manim import *\nclass Existing(Scene):\n    def construct(self):\n        self.play(Write(Text('a')))\n        self.wait(4)\n"
+    run, prompts, _, directory = run_with_answers(tmp_path, monkeypatch, written, lambda source: [
+        source.replace("Write(Text('a'))", "Write(Text('a')), run_time=4/3").replace("self.wait(4)", "self.wait(8/3)")])
+    assert run()["status"] == "needs_review"
+    assert len(prompts) == 1
+    adjustment = json.loads((directory / "proposal.json").read_text())["timingAdjustment"]
+    assert "Compare the pacing of both previews" in adjustment["pacingNotice"] and "Write(Text('a'))" in adjustment["pacingNotice"]
+
+
 def test_cancellation_and_final_fps_failure_do_not_install_media(tmp_path, monkeypatch):
     job, original, source = setup(tmp_path)
     job.cancelled.set()

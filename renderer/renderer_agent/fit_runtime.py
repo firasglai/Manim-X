@@ -12,7 +12,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from renderer_agent.fit_content import content_changes
+from renderer_agent.fit_content import content_changes, timing_problems
 from renderer_agent.fit_staging import close_staging, open_staging
 from renderer_agent.scene_fitting import FitFailure, check_request, digest, normalized_spec, render_target, source_hash, transform_html, verify_duration
 from renderer_agent.rendering.models import RenderMode, RenderRequest
@@ -59,6 +59,8 @@ def manim_fit_prompt(params: dict, timing: dict, adjustment: dict) -> str:
         "When approved-plan and measured-clip totals differ, the plan uses its separately recorded specTimingRatio to end at the slot; "
         "your source MUST keep the authored target/measured-clip ratio above. Preserve all mathematical content, text, geometry, easing, "
         "object identity, engine, class and frozen style. Do not change encoded playback rate, audio or Sequence markers. "
+        "Every single duration must scale by that ratio, to within one frame; also those left at an engine default, such as wait() "
+        "or an animation without run_time. Never keep one animation unchanged and shorten a pause more to compensate. "
         "Every other token must stay identical: a syntax-tree comparison refuses any added, removed or edited content, "
         "including colors, positions, text, rate functions, lag ratios and statement order. "
         "Use measuredFitFailure to correct only timing if supplied. Return a complete source replacement.")
@@ -120,6 +122,13 @@ def run_fit(job, jobs) -> dict:
         close_staging(staging)
 
 
+def pacing_notice(unproven: list[str]) -> str:
+    lines = "; ".join(line if len(line) <= 80 else line[:79] + "…" for line in dict.fromkeys(unproven[:3]))
+    more = f" and {len(unproven) - 3} more" if len(unproven) > 3 else ""
+    return ("The code does not show whether every animation and pause was scaled evenly. "
+            f"Compare the pacing of both previews before accepting. Check: {lines}{more}.")
+
+
 def _keep_render_logs(result: Any, work: Path) -> None:
     for name in (result.stdout_path, result.stderr_path):
         if os.path.isfile(name):
@@ -178,15 +187,25 @@ def _run_attempts(job, jobs, root: Path, staging: Path) -> dict:
             write_json(work / "model-proposal.json", ordinary)
             write_json(work / "findings.json", findings)
             transformed, producer, class_name = ordinary["sourceCode"], ordinary["producer"], ordinary["className"]
-            if changes := content_changes(source, transformed):
-                write_json(work / "content-changes.json", changes)
-                listed = "; ".join(changes[:3])
-                failures.append(f"Only timing may change, but the proposal also changed the scene. {listed}")
+            changes = content_changes(source, transformed)
+            uneven: list[str] = []
+            if not changes:
+                ratio = render_target(request) / Fraction(str(request["sourceDurationSeconds"]))
+                uneven, unproven = timing_problems(source, transformed, ratio)
+            if refused := changes or uneven:
+                write_json(work / "content-changes.json", refused)
+                listed = "; ".join(refused[:3])
+                failures.append(f"Only timing may change, but the proposal also changed the scene. {listed}" if changes
+                                else f"All timing must scale evenly, but parts of the proposal do not. {listed}")
                 write_json(directory / "attempts.json", failures)
                 if attempt < 2:
                     continue
                 raise FitFailure("The AI kept changing more than the timing, so this fit was stopped and nothing changed. "
-                                 f"Last attempt: {listed}. Open an ordinary follow-up to change content and timing together.")
+                                 f"Last attempt: {listed}. Open an ordinary follow-up to change content and timing together." if changes else
+                                 "The AI did not scale all animations and pauses evenly, so this fit was stopped and nothing changed. "
+                                 f"Last attempt: {listed}. Open an ordinary follow-up to change the pacing yourself.")
+            if unproven:
+                adjustment = {**adjustment, "pacingNotice": pacing_notice(unproven)}
         staged = stage_project(root, staging / str(attempt) / "p", request["sceneId"], transformed, proposed_manifest, request, params["frozenStyle"])
         width, height = 854, 480
         if not html:

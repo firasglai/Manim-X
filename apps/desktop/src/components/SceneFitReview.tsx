@@ -11,7 +11,7 @@ export interface SceneFitDetail {
   request: { sourceDurationSeconds: number; targetDurationSeconds: number; fps: number; engineKind: string };
   state: { status: string; message?: string; previewPath?: string; attempts?: number; proof?: { frames: number; durationSeconds: number; fps: number } };
   proposal: { sourceCode: string; pairedTiming: { content: unknown }; producer: { adapter: string }; alignmentStatus: string;
-    timingAdjustment?: { notice?: string } } | null;
+    timingAdjustment?: { notice?: string; pacingNotice?: string } } | null;
   baseSource: string;
   baseSpec: unknown;
 }
@@ -96,6 +96,7 @@ export function SceneFitReview({ scene, rootPath, onAccepted, onClose, onFollowU
       {failure && <p role="alert" className="text-destructive">{failure}</p>}
       {detail?.proposal && <>
         {detail.proposal.timingAdjustment?.notice && <p role="note">{detail.proposal.timingAdjustment.notice}</p>}
+        {detail.proposal.timingAdjustment?.pacingNotice && <p role="note">{detail.proposal.timingAdjustment.pacingNotice}</p>}
         <div className="grid grid-cols-2 gap-4 my-4">
           <figure><figcaption>Accepted preview</figcaption>{scene.previewPath && <video aria-label="Accepted preview" controls src={media(scene.previewPath)} className="w-full" />}</figure>
           <figure><figcaption>Proposed fit</figcaption>{detail.state.previewPath && <video aria-label="Proposed fit preview" controls src={media(detail.state.previewPath)} className="w-full" />}</figure>
