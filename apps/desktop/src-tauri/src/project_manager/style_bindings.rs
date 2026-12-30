@@ -192,6 +192,10 @@ fn validators() -> Result<&'static HashMap<&'static str, jsonschema::Validator>,
             ("exercise-content-proposal", schema!("exercise-content-proposal")),
             ("exercise", schema!("exercise")),
             ("exercise-approval", schema!("exercise-approval")),
+            ("chapter", schema!("chapter")),
+            ("lesson", schema!("lesson")),
+            ("chapter-plan", schema!("chapter-plan")),
+            ("chapter-import-diff", schema!("chapter-import-diff")),
         ];
         fn localize(value: &mut Value, name: &str) {
             match value {
@@ -217,7 +221,8 @@ fn validators() -> Result<&'static HashMap<&'static str, jsonschema::Validator>,
             definitions.insert((*name).into(), value);
         }
         definitions.insert("style-content".into(), definitions["style-charter"]["allOf"][1]["properties"]["content"].clone());
-        sources.iter().map(|(name, _)| *name).chain(std::iter::once("style-content")).map(|name| {
+        definitions.insert("chapter-source-index".into(), definitions["chapter-plan"]["$defs"]["sourceIndex"].clone());
+        sources.iter().map(|(name, _)| *name).chain(["style-content", "chapter-source-index"]).map(|name| {
             let bundled = json!({"$schema":"https://json-schema.org/draft/2020-12/schema", "$ref":format!("#/$defs/{name}"), "$defs":definitions});
             jsonschema::validator_for(&bundled).map(|v| (name, v)).map_err(io_error)
         }).collect()
@@ -508,7 +513,7 @@ mod tests {
         let temp = Temp::new();
         let mut manager = ProjectManager::default();
         manager
-            .create(temp.0.to_str().unwrap(), "Host binding")
+            .create_legacy(temp.0.to_str().unwrap(), "Host binding")
             .unwrap();
         let mut style = fixture("native.json");
         style["projectId"] = json!(manager.document().unwrap().id);

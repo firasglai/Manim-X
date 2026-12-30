@@ -340,6 +340,15 @@ impl AgentManager {
         completed_result(self.request("prepareExerciseSources", params, Duration::from_secs(30))?)
     }
 
+    /// The sections of one approved chapter source. Text only: TeX never runs.
+    pub fn read_chapter_source(&mut self, params: Value) -> Result<Value, String> {
+        completed_result(self.request("readChapterSource", params, Duration::from_secs(60))?)
+    }
+
+    pub fn compare_chapter_sources(&mut self, params: Value) -> Result<Value, String> {
+        completed_result(self.request("compareChapterSources", params, Duration::from_secs(120))?)
+    }
+
     /// The deterministic grading check. An empty list is the only approvable answer.
     pub fn exercise_issues(&mut self, content: &Value) -> Result<Vec<Value>, String> {
         completed_result(self.request(

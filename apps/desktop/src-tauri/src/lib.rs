@@ -3,6 +3,7 @@ compile_error!("desktop-e2e instrumentation is restricted to debug test builds")
 
 mod agent_manager;
 mod app_settings;
+mod chapter_commands;
 #[cfg(feature = "desktop-e2e")]
 mod desktop_e2e;
 mod engine_api;
@@ -1293,6 +1294,7 @@ fn activate_project_style(
 #[tauri::command]
 async fn export_project(
     app: AppHandle,
+    lesson_id: Option<String>,
     style_acknowledgement: Option<StyleExportAcknowledgement>,
 ) -> Result<Value, String> {
     run_native_operation(move || {
@@ -1300,7 +1302,11 @@ async fn export_project(
         let request = project
             .lock()
             .map_err(|_| "Project state is unavailable.".to_owned())?
-            .export_request_with_style_ack(Some(300.0), style_acknowledgement.clone())?;
+            .lesson_export_request(
+                lesson_id.as_deref(),
+                Some(300.0),
+                style_acknowledgement.clone(),
+            )?;
         let agent = app.state::<AgentState>();
         let mut agent = agent
             .lock()
@@ -1326,7 +1332,7 @@ async fn export_project(
             let fresh = project
                 .lock()
                 .map_err(|_| "Project state is unavailable.".to_owned())?
-                .export_request_with_style_ack(Some(300.0), style_acknowledgement)?;
+                .lesson_export_request(lesson_id.as_deref(), Some(300.0), style_acknowledgement)?;
             if serde_json::to_value(fresh).map_err(|error| error.to_string())? != submitted {
                 return Err(
                     "The project changed during export preparation. Start export again.".into(),
@@ -1451,6 +1457,7 @@ fn create_scene(
     state: State<'_, ProjectState>,
     title: String,
     engine_kind: Option<SceneEngineKind>,
+    lesson_id: Option<String>,
 ) -> Result<ProjectSnapshot, String> {
     let mut project = state
         .lock()
@@ -1458,10 +1465,7 @@ fn create_scene(
     // Read fresh, as for a new project: the starter code must import the engine that renders it.
     let (engine_id, engine_version) = python_runtime::active_engine_identity(&app);
     project.set_active_engine(engine_id, engine_version);
-    match engine_kind {
-        Some(kind) => project.create_scene_with_engine(&title, kind),
-        None => project.create_scene(&title),
-    }
+    project.create_lesson_scene(lesson_id.as_deref(), &title, engine_kind)
 }
 
 #[tauri::command]
@@ -1721,6 +1725,7 @@ fn attach_project_soundtrack(
     agent: State<'_, AgentState>,
     project: State<'_, ProjectState>,
     source_path: String,
+    lesson_id: Option<String>,
 ) -> Result<ProjectSnapshot, String> {
     let duration = {
         let mut agent = agent
@@ -1732,7 +1737,7 @@ fn attach_project_soundtrack(
     let snapshot = project
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
-        .attach_soundtrack(&source_path, duration)?;
+        .attach_lesson_soundtrack(lesson_id.as_deref(), &source_path, duration)?;
     allow_project_media(&app, &snapshot)?;
     Ok(snapshot)
 }
@@ -1741,11 +1746,12 @@ fn attach_project_soundtrack(
 fn clear_project_soundtrack(
     app: AppHandle,
     project: State<'_, ProjectState>,
+    lesson_id: Option<String>,
 ) -> Result<ProjectSnapshot, String> {
     let snapshot = project
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
-        .clear_soundtrack()?;
+        .clear_lesson_soundtrack(lesson_id.as_deref())?;
     allow_project_media(&app, &snapshot)?;
     Ok(snapshot)
 }
@@ -1754,22 +1760,24 @@ fn clear_project_soundtrack(
 fn set_soundtrack_offset(
     project: State<'_, ProjectState>,
     offset_seconds: f64,
+    lesson_id: Option<String>,
 ) -> Result<ProjectSnapshot, String> {
     project
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
-        .set_soundtrack_offset(offset_seconds)
+        .set_lesson_soundtrack_offset(lesson_id.as_deref(), offset_seconds)
 }
 
 #[tauri::command]
 fn set_coverage_policy(
     project: State<'_, ProjectState>,
     policy: String,
+    lesson_id: Option<String>,
 ) -> Result<ProjectSnapshot, String> {
     project
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
-        .set_coverage_policy(&policy)
+        .set_lesson_coverage_policy(lesson_id.as_deref(), &policy)
 }
 
 #[tauri::command]
@@ -1801,11 +1809,12 @@ fn render_sequence_preview(
     app: AppHandle,
     agent: State<'_, AgentState>,
     project: State<'_, ProjectState>,
+    lesson_id: Option<String>,
 ) -> Result<Value, String> {
     let request = project
         .lock()
         .map_err(|_| "Project state is unavailable.".to_owned())?
-        .sequence_preview_request()?;
+        .lesson_preview_request(lesson_id.as_deref())?;
     let mut agent = agent
         .lock()
         .map_err(|_| "Renderer agent state is unavailable.".to_owned())?;
@@ -1983,6 +1992,21 @@ pub fn run() {
                 html_preview::open_html_layout_preview,
                 html_preview::close_html_layout_preview,
                 html_preview::validate_html_layout_selection,
+                chapter_commands::upgrade_project_to_chapters,
+                chapter_commands::inspect_chapter_source,
+                chapter_commands::confirm_chapter,
+                chapter_commands::inspect_chapter_update,
+                chapter_commands::chapter_update_impact,
+                chapter_commands::confirm_chapter_update,
+                chapter_commands::discard_chapter_review,
+                chapter_commands::read_chapter_plan,
+                chapter_commands::rename_chapter,
+                chapter_commands::rename_lesson,
+                chapter_commands::mark_lesson_reviewed,
+                chapter_commands::reorder_chapters,
+                chapter_commands::reorder_chapter_items,
+                chapter_commands::delete_lesson,
+                chapter_commands::delete_chapter,
                 exercise_commands::list_exercises,
                 exercise_commands::read_exercise,
                 exercise_commands::list_exercise_blocks,

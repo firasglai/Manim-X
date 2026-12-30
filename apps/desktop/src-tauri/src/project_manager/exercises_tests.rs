@@ -13,7 +13,7 @@ fn index_html() -> String {
 
 /// What the agent returns for one source with two blocks.
 fn prepared(manager: &ProjectManager) -> Vec<Value> {
-    let requests = manager.exercise_source_requests().unwrap();
+    let requests = manager.exercise_source_requests(None, None).unwrap();
     assert_eq!(requests.len(), 1);
     let source = &requests[0]["latexSource"];
     let block = |n: u8| {
@@ -87,10 +87,10 @@ fn blank(source: bool) -> (TestRoot, ProjectManager, Value) {
     let exercise = if source {
         let prepared = prepared(&manager);
         manager
-            .create_blank_exercise(&[block_id(1)], "fr", &prepared)
+            .create_blank_exercise(None, &[block_id(1)], "fr", &prepared)
             .unwrap()
     } else {
-        manager.create_blank_exercise(&[], "en", &[]).unwrap()
+        manager.create_blank_exercise(None, &[], "en", &[]).unwrap()
     };
     (temp, manager, exercise)
 }
@@ -108,6 +108,7 @@ fn edited(exercise: &Value, title: &str) -> Value {
 fn generation(exercise: Option<&str>, blocks: Vec<String>) -> GenerateExerciseRequest {
     GenerateExerciseRequest {
         exercise_id: exercise.map(str::to_owned),
+        chapter_id: None,
         block_ids: blocks,
         language: "fr".into(),
         instruction: String::new(),
@@ -325,7 +326,7 @@ fn h5_style_source_plan_and_scene_changes_mark_lineage_stale() {
         manager.read_exercise(&exercise).unwrap()["stale"],
         json!(["style", "plan"])
     );
-    assert!(manager.create_blank_exercise(&[], "en", &[]).is_err());
+    assert!(manager.create_blank_exercise(None, &[], "en", &[]).is_err());
 }
 
 #[test]
@@ -333,7 +334,10 @@ fn h5_source_exercise_becomes_stale_when_its_approved_source_changes() {
     let (_temp, mut manager, first) = blank(true);
     let exercise = id(&first);
     assert_eq!(first["stale"], json!([]));
-    let request = manager.exercise_source_requests().unwrap().remove(0);
+    let request = manager
+        .exercise_source_requests(None, None)
+        .unwrap()
+        .remove(0);
     let stored = manager.root().unwrap().join(
         request["latexSource"]["projectRelativePath"]
             .as_str()

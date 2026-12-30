@@ -1,0 +1,2052 @@
+{
+ "base": {
+  "tex": "\\documentclass{article}\n\\newcommand{\\Ec}{E_c}\n\\begin{document}\n\\chapter{Énergie et puissance}\nToutes les grandeurs sont en unités du SI.\n\\section{Vitesse}\nLa vitesse est $v = d / t$ avec $d$ en mètres.\n\\section{Énergie cinétique}\\label{sec:cin}\n\\subsection{Formule}\nOn a $\\Ec = \\frac{1}{2} m v^2$.\n\\subsection{Application}\nUne balle de deux kilogrammes roule.\n\\begin{exercice}\nCalculer $\\Ec$ pour $m = 2$ et $v = 3$.\n\\end{exercice}\n\\section{Exemples}\nUn coureur parcourt cent mètres en dix secondes.\n\\section*{Puissance}\nLa puissance est $P = E / t$ en watts.\n\\section{Exemples}\nUne ampoule consomme soixante watts chaque heure.\n\\section{Bilan}\nRetenir les trois formules du chapitre.\n\\end{document}\n",
+  "index": {
+   "normalizerVersion": "evs-tex-sections-1",
+   "suggestedTitle": "Énergie et puissance",
+   "sharedContextHash": "08e76c236a781896b00e6709769c13ed8a47e1bbb3c70f71d4efbb9b35315138",
+   "sections": [
+    {
+     "sectionId": "section_ab6acf55b510a410",
+     "ordinal": 1,
+     "title": "Vitesse",
+     "label": null,
+     "startLine": 6,
+     "endLine": 7,
+     "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+     "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+     "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+     "subsections": [],
+     "dependencies": {
+      "macros": [],
+      "references": [],
+      "unresolvedReferences": [],
+      "sharedDefinitions": 0
+     }
+    },
+    {
+     "sectionId": "section_81c8970f72f697da",
+     "ordinal": 2,
+     "title": "Énergie cinétique",
+     "label": "sec:cin",
+     "startLine": 8,
+     "endLine": 15,
+     "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
+     "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
+     "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+     "subsections": [
+      {
+       "title": "Formule",
+       "level": "subsection",
+       "startLine": 9
+      },
+      {
+       "title": "Application",
+       "level": "subsection",
+       "startLine": 11
+      }
+     ],
+     "dependencies": {
+      "macros": [
+       "Ec"
+      ],
+      "references": [],
+      "unresolvedReferences": [],
+      "sharedDefinitions": 0
+     }
+    },
+    {
+     "sectionId": "section_72c3a8cdb06e8187",
+     "ordinal": 3,
+     "title": "Exemples",
+     "label": null,
+     "startLine": 16,
+     "endLine": 17,
+     "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+     "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+     "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+     "subsections": [],
+     "dependencies": {
+      "macros": [],
+      "references": [],
+      "unresolvedReferences": [],
+      "sharedDefinitions": 0
+     }
+    },
+    {
+     "sectionId": "section_27f6494ddcff144a",
+     "ordinal": 4,
+     "title": "Puissance",
+     "label": null,
+     "startLine": 18,
+     "endLine": 19,
+     "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+     "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+     "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+     "subsections": [],
+     "dependencies": {
+      "macros": [],
+      "references": [],
+      "unresolvedReferences": [],
+      "sharedDefinitions": 0
+     }
+    },
+    {
+     "sectionId": "section_13a1705e2d54299b",
+     "ordinal": 5,
+     "title": "Exemples",
+     "label": null,
+     "startLine": 20,
+     "endLine": 21,
+     "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+     "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+     "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+     "subsections": [],
+     "dependencies": {
+      "macros": [],
+      "references": [],
+      "unresolvedReferences": [],
+      "sharedDefinitions": 0
+     }
+    },
+    {
+     "sectionId": "section_65aee44e69099e90",
+     "ordinal": 6,
+     "title": "Bilan",
+     "label": null,
+     "startLine": 22,
+     "endLine": 23,
+     "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+     "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+     "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+     "subsections": [],
+     "dependencies": {
+      "macros": [],
+      "references": [],
+      "unresolvedReferences": [],
+      "sharedDefinitions": 0
+     }
+    }
+   ],
+   "exerciseBlocks": [
+    {
+     "blockId": "block_13476f54ae2dc1f4",
+     "environment": "exercice",
+     "startLine": 13,
+     "endLine": 15,
+     "contentHash": "5f5184e1846ec3d8bd4360f439f5dc767adfe6739c2fae31d6fdeb8b8622c1c5",
+     "sectionId": "section_81c8970f72f697da"
+    }
+   ],
+   "coverage": {
+    "totalSections": 6,
+    "extractedSections": 6,
+    "truncated": false
+   },
+   "limitations": []
+  }
+ },
+ "updates": {
+  "formatting": {
+   "tex": "% relu en classe\n\\documentclass{article}\n\\newcommand{\\Ec}{E_c}\n\\begin{document}\n\\chapter{Énergie et puissance}\nToutes les grandeurs sont en  unités du SI. % rappel\n\\section{Vitesse}\nLa vitesse est $v = d / t$ avec $d$ en mètres.\n\\section{Énergie cinétique}\\label{sec:cin}\n\\subsection{Formule}\nOn a $\\Ec = \\frac{1}{2} m v^2$.\n\\subsection{Application}\nUne balle de deux kilogrammes roule.\n\\begin{exercice}\nCalculer $\\Ec$ pour $m = 2$ et $v = 3$.\n\\end{exercice}\n\\section{Exemples}\nUn coureur parcourt cent mètres en dix secondes.\n\\section*{Puissance}\nLa puissance est $P = E / t$ en watts.\n\\section{Exemples}\nUne ampoule consomme soixante watts\n  chaque heure.\n\\section{Bilan}\nRetenir les trois formules du chapitre.\n\\end{document}\n",
+   "comparison": {
+    "sharedContext": "formatting",
+    "entries": [
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_ab6acf55b510a410",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_74ddc3633630152b",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 7,
+       "endLine": 8,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_81c8970f72f697da",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
+       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
+       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_537ff4ff7ed84506",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 9,
+       "endLine": 16,
+       "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
+       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
+       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 10
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 12
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "label",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_72c3a8cdb06e8187",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_6e2229c7781e4f5f",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 17,
+       "endLine": 18,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_27f6494ddcff144a",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_3e955769e439726a",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 19,
+       "endLine": 20,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_13a1705e2d54299b",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_b4b3cac6b846b0a2",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 21,
+       "endLine": 23,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "formatting",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_65aee44e69099e90",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_1c6d5a737594c5a4",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 24,
+       "endLine": 25,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     }
+    ],
+    "nextIndex": {
+     "normalizerVersion": "evs-tex-sections-1",
+     "suggestedTitle": "Énergie et puissance",
+     "sharedContextHash": "08e76c236a781896b00e6709769c13ed8a47e1bbb3c70f71d4efbb9b35315138",
+     "sections": [
+      {
+       "sectionId": "section_74ddc3633630152b",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 7,
+       "endLine": 8,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_537ff4ff7ed84506",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 9,
+       "endLine": 16,
+       "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
+       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
+       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 10
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 12
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_6e2229c7781e4f5f",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 17,
+       "endLine": 18,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_3e955769e439726a",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 19,
+       "endLine": 20,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_b4b3cac6b846b0a2",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 21,
+       "endLine": 23,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_1c6d5a737594c5a4",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 24,
+       "endLine": 25,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      }
+     ],
+     "exerciseBlocks": [
+      {
+       "blockId": "block_44e2ecaa5a72caad",
+       "environment": "exercice",
+       "startLine": 14,
+       "endLine": 16,
+       "contentHash": "5f5184e1846ec3d8bd4360f439f5dc767adfe6739c2fae31d6fdeb8b8622c1c5",
+       "sectionId": "section_537ff4ff7ed84506"
+      }
+     ],
+     "coverage": {
+      "totalSections": 6,
+      "extractedSections": 6,
+      "truncated": false
+     },
+     "limitations": []
+    }
+   }
+  },
+  "oneSection": {
+   "tex": "\\documentclass{article}\n\\newcommand{\\Ec}{E_c}\n\\begin{document}\n\\chapter{Énergie et puissance}\nToutes les grandeurs sont en unités du SI.\n\\section{Vitesse}\nLa vitesse est $v = d / t$ avec $d$ en mètres.\n\\section{Énergie cinétique}\\label{sec:cin}\n\\subsection{Formule}\nOn a $\\Ec = \\frac{1}{2} m v^2$.\n\\subsection{Application}\nUne balle de trois kilogrammes glisse.\n\\begin{exercice}\nCalculer $\\Ec$ pour $m = 2$ et $v = 3$.\n\\end{exercice}\n\\section{Exemples}\nUn coureur parcourt cent mètres en dix secondes.\n\\section*{Puissance}\nLa puissance est $P = E / t$ en watts.\n\\section{Exemples}\nUne ampoule consomme soixante watts chaque heure.\n\\section{Bilan}\nRetenir les trois formules du chapitre.\n\\end{document}\n",
+   "comparison": {
+    "sharedContext": "none",
+    "entries": [
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_ab6acf55b510a410",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_14381376494f6646",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "changed",
+      "previous": {
+       "sectionId": "section_81c8970f72f697da",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
+       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
+       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_3b7a3637ac5a1347",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "7245106426de7b0fac2263e82d8375513024238ad48cf6a2c507a4f855f3cfbe",
+       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
+       "effectiveHash": "e3e3f99c17cfe42cf1a4736065da7988ec9dcb55e1b20fd933077bcf8bfb95d3",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "label",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "educational",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_72c3a8cdb06e8187",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_1b2675021aa9541b",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_27f6494ddcff144a",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_3b90399f6b1d6866",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_13a1705e2d54299b",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_8a41735074e61a6a",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_65aee44e69099e90",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_134615e5cf2b1f3f",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     }
+    ],
+    "nextIndex": {
+     "normalizerVersion": "evs-tex-sections-1",
+     "suggestedTitle": "Énergie et puissance",
+     "sharedContextHash": "08e76c236a781896b00e6709769c13ed8a47e1bbb3c70f71d4efbb9b35315138",
+     "sections": [
+      {
+       "sectionId": "section_14381376494f6646",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_3b7a3637ac5a1347",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "7245106426de7b0fac2263e82d8375513024238ad48cf6a2c507a4f855f3cfbe",
+       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
+       "effectiveHash": "e3e3f99c17cfe42cf1a4736065da7988ec9dcb55e1b20fd933077bcf8bfb95d3",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_1b2675021aa9541b",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_3b90399f6b1d6866",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_8a41735074e61a6a",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_134615e5cf2b1f3f",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      }
+     ],
+     "exerciseBlocks": [
+      {
+       "blockId": "block_6110764d7a92f669",
+       "environment": "exercice",
+       "startLine": 13,
+       "endLine": 15,
+       "contentHash": "5f5184e1846ec3d8bd4360f439f5dc767adfe6739c2fae31d6fdeb8b8622c1c5",
+       "sectionId": "section_3b7a3637ac5a1347"
+      }
+     ],
+     "coverage": {
+      "totalSections": 6,
+      "extractedSections": 6,
+      "truncated": false
+     },
+     "limitations": []
+    }
+   }
+  },
+  "sharedDefinition": {
+   "tex": "\\documentclass{article}\n\\newcommand{\\Ec}{E_{\\text{cin}}}\n\\begin{document}\n\\chapter{Énergie et puissance}\nToutes les grandeurs sont en unités du SI.\n\\section{Vitesse}\nLa vitesse est $v = d / t$ avec $d$ en mètres.\n\\section{Énergie cinétique}\\label{sec:cin}\n\\subsection{Formule}\nOn a $\\Ec = \\frac{1}{2} m v^2$.\n\\subsection{Application}\nUne balle de deux kilogrammes roule.\n\\begin{exercice}\nCalculer $\\Ec$ pour $m = 2$ et $v = 3$.\n\\end{exercice}\n\\section{Exemples}\nUn coureur parcourt cent mètres en dix secondes.\n\\section*{Puissance}\nLa puissance est $P = E / t$ en watts.\n\\section{Exemples}\nUne ampoule consomme soixante watts chaque heure.\n\\section{Bilan}\nRetenir les trois formules du chapitre.\n\\end{document}\n",
+   "comparison": {
+    "sharedContext": "educational",
+    "entries": [
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_ab6acf55b510a410",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_80daed32233d242d",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "changed",
+      "previous": {
+       "sectionId": "section_81c8970f72f697da",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
+       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
+       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_dec8c26e94e8a56a",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
+       "contextHash": "e3a807d14ab162d5c7355ec353cad681dd0d073b9cbd51ad4dc155c14b12829d",
+       "effectiveHash": "55c6299af2234174e6f6d8236105f211fd80dc42b8663da9c309863afd04258b",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "label",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": true
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_72c3a8cdb06e8187",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_e2a116fa3c712d58",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_27f6494ddcff144a",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_647809a1f40866d1",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_13a1705e2d54299b",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_99941e9fe07c65eb",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_65aee44e69099e90",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_c2d8df6eb96a0aa1",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     }
+    ],
+    "nextIndex": {
+     "normalizerVersion": "evs-tex-sections-1",
+     "suggestedTitle": "Énergie et puissance",
+     "sharedContextHash": "de57329b066e3497c726e160f29b7631526021faa52b9aa99860a80938d9c7cf",
+     "sections": [
+      {
+       "sectionId": "section_80daed32233d242d",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_dec8c26e94e8a56a",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
+       "contextHash": "e3a807d14ab162d5c7355ec353cad681dd0d073b9cbd51ad4dc155c14b12829d",
+       "effectiveHash": "55c6299af2234174e6f6d8236105f211fd80dc42b8663da9c309863afd04258b",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_e2a116fa3c712d58",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_647809a1f40866d1",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_99941e9fe07c65eb",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_c2d8df6eb96a0aa1",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      }
+     ],
+     "exerciseBlocks": [
+      {
+       "blockId": "block_9108e7fa1274d221",
+       "environment": "exercice",
+       "startLine": 13,
+       "endLine": 15,
+       "contentHash": "5f5184e1846ec3d8bd4360f439f5dc767adfe6739c2fae31d6fdeb8b8622c1c5",
+       "sectionId": "section_dec8c26e94e8a56a"
+      }
+     ],
+     "coverage": {
+      "totalSections": 6,
+      "extractedSections": 6,
+      "truncated": false
+     },
+     "limitations": []
+    }
+   }
+  },
+  "restructured": {
+   "tex": "\\documentclass{article}\n\\newcommand{\\Ec}{E_c}\n\\begin{document}\n\\chapter{Énergie et puissance}\nToutes les grandeurs sont en unités du SI.\n\\section*{Puissance}\nLa puissance est $P = E / t$ en watts.\n\\section{Vitesse moyenne}\nLa vitesse est $v = d / t$ avec $d$ en mètres.\n\\section{Énergie de mouvement}\\label{sec:cin}\n\\subsection{Formule}\nOn a $\\Ec = \\frac{1}{2} m v^2$.\n\\subsection{Application}\nUne balle de deux kilogrammes roule.\n\\begin{exercice}\nCalculer $\\Ec$ pour $m = 2$ et $v = 3$.\n\\end{exercice}\n\\section{Exemples}\nUn coureur parcourt deux cents mètres en vingt secondes.\n\\section{Exemples}\nUne ampoule consomme quarante watts chaque heure.\n\\section{Rendement}\nAucune machine ne restitue tout ce qu'elle reçoit.\n\\end{document}\n",
+   "comparison": {
+    "sharedContext": "none",
+    "entries": [
+     {
+      "class": "moved",
+      "previous": {
+       "sectionId": "section_27f6494ddcff144a",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_cd966f30dc3c91de",
+       "ordinal": 1,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": true,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "moved",
+      "previous": {
+       "sectionId": "section_ab6acf55b510a410",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_c864e40056b6beae",
+       "ordinal": 2,
+       "title": "Vitesse moyenne",
+       "label": null,
+       "startLine": 8,
+       "endLine": 9,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": true,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "moved",
+      "previous": {
+       "sectionId": "section_81c8970f72f697da",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
+       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
+       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_cf1aa850eeffe739",
+       "ordinal": 3,
+       "title": "Énergie de mouvement",
+       "label": "sec:cin",
+       "startLine": 10,
+       "endLine": 17,
+       "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
+       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
+       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 11
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 13
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "label",
+      "candidates": [],
+      "changes": {
+       "heading": true,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "ambiguous",
+      "previous": null,
+      "next": {
+       "sectionId": "section_bd8ddd313531eb28",
+       "ordinal": 4,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "b57e07398052749d51fb4c8b6a8175bb9c53d5017a1f94701a2121555f43a9a6",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "03ba0df5907cc00645ebeab81b951bc9edd150079afdf92606803c5303c92de0",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": null,
+      "candidates": [
+       {
+        "sectionId": "section_72c3a8cdb06e8187",
+        "title": "Exemples",
+        "score": 802
+       },
+       {
+        "sectionId": "section_13a1705e2d54299b",
+        "title": "Exemples",
+        "score": 583
+       }
+      ],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "ambiguous",
+      "previous": null,
+      "next": {
+       "sectionId": "section_aafdc658e89c6d68",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "df647a374749085b642a3e9bb3fb1f994041a738ecc7407a755199598efd1f4f",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "3a6061b25b89eebcf0540b5fcbf00a3589cdde8cb6c4899758cb611a94d2c0d2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": null,
+      "candidates": [
+       {
+        "sectionId": "section_13a1705e2d54299b",
+        "title": "Exemples",
+        "score": 900
+       },
+       {
+        "sectionId": "section_72c3a8cdb06e8187",
+        "title": "Exemples",
+        "score": 567
+       }
+      ],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "added",
+      "previous": null,
+      "next": {
+       "sectionId": "section_b269a8f0cf674ca8",
+       "ordinal": 6,
+       "title": "Rendement",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "18d4bd11e58df126f1ce6404be0fa7a5caa43b0687518ade21f729101a1e9146",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "37aaba8adffafd4da49560d82736d7a54e9baa138083663f1bfa0192f991f858",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": null,
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "ambiguous",
+      "previous": {
+       "sectionId": "section_72c3a8cdb06e8187",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": null,
+      "basis": null,
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "ambiguous",
+      "previous": {
+       "sectionId": "section_13a1705e2d54299b",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": null,
+      "basis": null,
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "removed",
+      "previous": {
+       "sectionId": "section_65aee44e69099e90",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": null,
+      "basis": null,
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     }
+    ],
+    "nextIndex": {
+     "normalizerVersion": "evs-tex-sections-1",
+     "suggestedTitle": "Énergie et puissance",
+     "sharedContextHash": "08e76c236a781896b00e6709769c13ed8a47e1bbb3c70f71d4efbb9b35315138",
+     "sections": [
+      {
+       "sectionId": "section_cd966f30dc3c91de",
+       "ordinal": 1,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_c864e40056b6beae",
+       "ordinal": 2,
+       "title": "Vitesse moyenne",
+       "label": null,
+       "startLine": 8,
+       "endLine": 9,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_cf1aa850eeffe739",
+       "ordinal": 3,
+       "title": "Énergie de mouvement",
+       "label": "sec:cin",
+       "startLine": 10,
+       "endLine": 17,
+       "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
+       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
+       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 11
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 13
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_bd8ddd313531eb28",
+       "ordinal": 4,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "b57e07398052749d51fb4c8b6a8175bb9c53d5017a1f94701a2121555f43a9a6",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "03ba0df5907cc00645ebeab81b951bc9edd150079afdf92606803c5303c92de0",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_aafdc658e89c6d68",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "df647a374749085b642a3e9bb3fb1f994041a738ecc7407a755199598efd1f4f",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "3a6061b25b89eebcf0540b5fcbf00a3589cdde8cb6c4899758cb611a94d2c0d2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_b269a8f0cf674ca8",
+       "ordinal": 6,
+       "title": "Rendement",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "18d4bd11e58df126f1ce6404be0fa7a5caa43b0687518ade21f729101a1e9146",
+       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
+       "effectiveHash": "37aaba8adffafd4da49560d82736d7a54e9baa138083663f1bfa0192f991f858",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      }
+     ],
+     "exerciseBlocks": [
+      {
+       "blockId": "block_2d39c1ad9ac67eeb",
+       "environment": "exercice",
+       "startLine": 15,
+       "endLine": 17,
+       "contentHash": "5f5184e1846ec3d8bd4360f439f5dc767adfe6739c2fae31d6fdeb8b8622c1c5",
+       "sectionId": "section_cf1aa850eeffe739"
+      }
+     ],
+     "coverage": {
+      "totalSections": 6,
+      "extractedSections": 6,
+      "truncated": false
+     },
+     "limitations": []
+    }
+   }
+  }
+ }
+}

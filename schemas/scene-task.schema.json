@@ -122,7 +122,9 @@
                                                "minimum":  1,
                                                "maximum":  1800
                                            },
-                       "targetSceneId":  {
+                       "chapterId": { "type": "string", "pattern": "^chapter_[a-f0-9]{32}$", "description": "Owning chapter (Decision 0065). Absent on tasks written before chapters; those belong to the compatibility chapter." },
+                      "lessonId": { "type": "string", "pattern": "^lesson_[a-f0-9]{32}$", "description": "Lesson that receives the scene. Absent on chapter plans and on older tasks." },
+                      "targetSceneId":  {
                                              "type":  "string",
                                              "pattern":  "^[A-Za-z0-9_-]+$"
                                          },

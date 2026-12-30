@@ -165,7 +165,7 @@ impl ProjectManager {
         }
         if task["status"] == "completed"
             && self
-                .document()?
+                .task_chapter(&task)?
                 .active_education_package
                 .as_ref()
                 .map(|p| p.task_id.as_str())
@@ -200,7 +200,7 @@ impl ProjectManager {
         if task["workflowMode"] != "project-education"
             || task["status"] != "completed"
             || self
-                .document()?
+                .task_chapter(&task)?
                 .active_education_package
                 .as_ref()
                 .map(|p| p.task_id.as_str())

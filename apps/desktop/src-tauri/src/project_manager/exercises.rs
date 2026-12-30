@@ -1,5 +1,6 @@
 //! H5 interactive exercises: teacher-owned revisions, exact approvals, frozen packages.
 //! PRD 1.1/6/7/16/18, NFR-07–10, Decision 0062. Identifiers come from this host only.
+use super::chapters::{ChapterItem, ChapterRecord};
 use super::*;
 use crate::engine_api::canonical_hash;
 use std::collections::HashSet;
@@ -105,6 +106,9 @@ pub struct GenerateExerciseRequest {
     /// Absent for a new exercise.
     #[serde(default)]
     pub exercise_id: Option<String>,
+    /// The chapter of a new exercise. Only an older project may omit it.
+    #[serde(default)]
+    pub chapter_id: Option<String>,
     /// Blocks the teacher ticked. Empty means the approved plan and scenes.
     pub block_ids: Vec<String>,
     pub language: String,
@@ -312,10 +316,21 @@ impl ProjectManager {
     fn exercise_ids(&self) -> Result<Vec<String>, String> {
         Ok(self
             .document()?
-            .implicit_chapter
-            .as_ref()
-            .map(|chapter| chapter.exercise_ids.clone())
-            .unwrap_or_default())
+            .course()
+            .into_iter()
+            .flat_map(|chapter| chapter.items)
+            .filter(|item| item.kind == "exercise")
+            .map(|item| item.id)
+            .collect())
+    }
+
+    /// The one chapter that owns an exercise. An exercise is never a lesson and never moves.
+    fn exercise_chapter(&self, exercise_id: &str) -> Result<ChapterRecord, String> {
+        self.document()?
+            .course()
+            .into_iter()
+            .find(|chapter| chapter.items.contains(&ChapterItem::exercise(exercise_id)))
+            .ok_or("This exercise does not belong to the open project.".into())
     }
 
     fn read_exercise_head(&self, exercise_id: &str) -> Result<Head, String> {
@@ -404,9 +419,9 @@ impl ProjectManager {
     }
 
     /// The approved educational plan and the LaTeX sources its source pack still lists.
-    fn active_plan(&self) -> Result<ActivePlan, String> {
-        let package = self
-            .document()?
+    /// A chapter from a `.tex` file reads its current source, which may be newer than its plan.
+    fn active_plan(&self, chapter: &ChapterRecord) -> Result<ActivePlan, String> {
+        let package = chapter
             .active_education_package
             .clone()
             .ok_or("Approve the project educational plan before creating an exercise.")?;
@@ -420,7 +435,12 @@ impl ProjectManager {
             .cloned()
             .unwrap_or_default();
         let mut sources = Vec::new();
-        for source in task["sourceRefs"].as_array().into_iter().flatten() {
+        if let Some(source) = &chapter.source {
+            latex_source::verify(self.root()?, source)?;
+            sources.push(source.clone());
+        }
+        let attached = task["sourceRefs"].as_array().into_iter().flatten();
+        for source in attached.filter(|_| chapter.source.is_none()) {
             let reference: ApprovedLatexSourceRef =
                 serde_json::from_value(source.clone()).map_err(io_error)?;
             if entries.iter().any(|entry| {
@@ -440,19 +460,39 @@ impl ProjectManager {
         })
     }
 
-    fn plan_origin(&self, plan: &ActivePlan) -> Result<Value, String> {
-        let scenes: Vec<Value> = self
-            .document()?
-            .scenes
+    fn chapter_scenes<'a>(
+        &'a self,
+        chapter: &ChapterRecord,
+    ) -> Result<Vec<&'a SceneRecord>, String> {
+        let document = self.document()?;
+        chapter
+            .lessons
             .iter()
+            .flat_map(|lesson| &lesson.scene_order)
+            .map(|id| find_scene(document, id))
+            .collect()
+    }
+
+    fn plan_origin(&self, chapter: &ChapterRecord, plan: &ActivePlan) -> Result<Value, String> {
+        let scenes: Vec<Value> = self
+            .chapter_scenes(chapter)?
+            .into_iter()
             .map(|scene| json!({"sceneId": scene.id, "codeHash": scene.current_code_hash}))
             .collect();
         Ok(json!({"kind": "approved-plan", "artifacts": plan.package.artifacts, "scenes": scenes}))
     }
 
     /// One agent request per approved source. Paths are resolved here, never by the frontend.
-    pub fn exercise_source_requests(&self) -> Result<Vec<Value>, String> {
-        let plan = self.active_plan()?;
+    pub fn exercise_source_requests(
+        &self,
+        chapter_id: Option<&str>,
+        exercise_id: Option<&str>,
+    ) -> Result<Vec<Value>, String> {
+        let chapter = match exercise_id {
+            Some(id) => self.exercise_chapter(id)?,
+            None => self.document()?.chapter(chapter_id)?,
+        };
+        let plan = self.active_plan(&chapter)?;
         plan.sources
             .iter()
             .map(|source| {
@@ -464,6 +504,7 @@ impl ProjectManager {
     /// Reasons a frozen lineage no longer matches the project. Accepted work is never erased.
     fn exercise_staleness(
         &self,
+        chapter: &ChapterRecord,
         origin: &Value,
         style: &Value,
     ) -> Result<Vec<&'static str>, String> {
@@ -472,7 +513,13 @@ impl ProjectManager {
         if *style != serde_json::to_value(&document.active_style_charter).map_err(io_error)? {
             reasons.push("style");
         }
-        let plan = self.active_plan().ok();
+        let plan = self.active_plan(chapter).ok();
+        if origin["kind"] == "source-blocks" && chapter.source.is_some() {
+            if !self.blocks_unchanged(chapter, origin).unwrap_or(false) {
+                reasons.push("source");
+            }
+            return Ok(reasons);
+        }
         if origin["kind"] == "source-blocks" {
             if !plan.is_some_and(|plan| {
                 plan.sources.iter().any(|source| {
@@ -505,7 +552,52 @@ impl ProjectManager {
         {
             reasons.push("scenes");
         }
+        // The plan and scenes can be untouched while the source they teach has moved on.
+        if chapter.lessons.iter().any(|lesson| lesson.stale.is_some()) {
+            reasons.push("source");
+        }
         Ok(reasons)
+    }
+
+    /// Whether what these blocks teach is still in the chapter. A new file checksum or shifted
+    /// lines alone change nothing: the section, or the text around sections, is compared instead.
+    fn blocks_unchanged(&self, chapter: &ChapterRecord, origin: &Value) -> Result<bool, String> {
+        let current = chapter
+            .source
+            .as_ref()
+            .ok_or("The chapter has no source.")?;
+        if origin["sourceChecksum"] == current.checksum.as_str() {
+            return Ok(true);
+        }
+        let frozen = chapter
+            .source_revisions
+            .iter()
+            .rfind(|revision| origin["sourceChecksum"] == revision.checksum.as_str())
+            .ok_or("This source revision was never part of the chapter.")?;
+        let before = self.read_chapter_plan(&chapter.chapter_id, Some(frozen.plan_revision))?;
+        let after = self.read_chapter_plan(&chapter.chapter_id, None)?;
+        fn list<'a>(plan: &'a Value, field: &str) -> impl Iterator<Item = &'a Value> {
+            plan["index"][field].as_array().into_iter().flatten()
+        }
+        Ok(origin["blocks"].as_array().is_some_and(|blocks| {
+            blocks.iter().all(|block| {
+                let Some(known) = list(&before, "exerciseBlocks")
+                    .find(|item| item["blockId"] == block["blockId"])
+                else {
+                    return false;
+                };
+                if known["sectionId"].is_null() {
+                    return before["index"]["sharedContextHash"]
+                        == after["index"]["sharedContextHash"];
+                }
+                list(&before, "sections")
+                    .find(|section| section["sectionId"] == known["sectionId"])
+                    .is_some_and(|old| {
+                        list(&after, "sections")
+                            .any(|new| new["effectiveHash"] == old["effectiveHash"])
+                    })
+            })
+        }))
     }
 
     pub fn list_exercises(&self) -> Result<Value, String> {
@@ -522,6 +614,7 @@ impl ProjectManager {
 
     fn exercise_summary(&self, exercise_id: &str) -> Result<Value, String> {
         let head = self.read_exercise_head(exercise_id)?;
+        let chapter = self.exercise_chapter(exercise_id)?;
         let current = head
             .current_revision
             .map(|revision| self.read_exercise_revision(exercise_id, revision))
@@ -535,7 +628,7 @@ impl ProjectManager {
                     "revision": accepted.revision,
                     "acceptedAt": accepted.accepted_at,
                     "packageHash": accepted.package_hash,
-                    "stale": self.exercise_staleness(&revision["origin"], &revision["styleRef"])?,
+                    "stale": self.exercise_staleness(&chapter, &revision["origin"], &revision["styleRef"])?,
                 }))
             })
             .transpose()?;
@@ -545,13 +638,14 @@ impl ProjectManager {
             .is_some_and(|approval| Some(approval.revision) == head.current_revision);
         Ok(json!({
             "exerciseId": exercise_id,
+            "chapterId": chapter.chapter_id,
             "title": current.as_ref().map(|value| value["content"]["title"].clone()),
             "language": current.as_ref().map(|value| value["content"]["language"].clone()),
             "questionCount": current.as_ref().and_then(|value| value["content"]["questions"].as_array()).map(Vec::len),
             "currentRevision": head.current_revision,
             "approved": approved,
             "stale": match &current {
-                Some(value) => self.exercise_staleness(&value["origin"], &value["styleRef"])?,
+                Some(value) => self.exercise_staleness(&chapter, &value["origin"], &value["styleRef"])?,
                 None => Vec::new(),
             },
             "accepted": accepted,
@@ -575,6 +669,7 @@ impl ProjectManager {
     /// Resolve the teacher's choice to a frozen origin. `prepared` is the agent's extraction.
     fn exercise_origin(
         &self,
+        chapter: &ChapterRecord,
         plan: &ActivePlan,
         block_ids: &[String],
         prepared: &[Value],
@@ -588,7 +683,7 @@ impl ProjectManager {
             }) {
                 return Err("Choose at least one exercise block from the approved source.".into());
             }
-            return Ok((self.plan_origin(plan)?, None));
+            return Ok((self.plan_origin(chapter, plan)?, None));
         }
         let selected: HashSet<&str> = block_ids.iter().map(String::as_str).collect();
         if selected.len() != block_ids.len() || block_ids.len() > 64 {
@@ -634,7 +729,35 @@ impl ProjectManager {
         Err("Those exercise blocks are not in one approved source. Reload the blocks and choose again.".into())
     }
 
-    fn register_exercise(&mut self) -> Result<Head, String> {
+    /// A new exercise goes after the lesson its first block belongs to, or last in its chapter.
+    fn exercise_position(&self, chapter: &ChapterRecord, origin: &Value) -> usize {
+        let index = |lesson_id: &str| {
+            let at = chapter.items.iter().position(|item| item.id == lesson_id)?;
+            let following = chapter.items[at + 1..]
+                .iter()
+                .take_while(|item| item.kind == "exercise")
+                .count();
+            Some(at + 1 + following)
+        };
+        origin["blocks"][0]["startLine"]
+            .as_u64()
+            .and_then(|line| {
+                chapter.lessons.iter().find(|lesson| {
+                    lesson
+                        .section
+                        .as_ref()
+                        .is_some_and(|link| (link.start_line..=link.end_line).contains(&line))
+                })
+            })
+            .and_then(|lesson| index(&lesson.lesson_id))
+            .unwrap_or(chapter.items.len())
+    }
+
+    fn register_exercise(
+        &mut self,
+        chapter: &ChapterRecord,
+        origin: &Value,
+    ) -> Result<Head, String> {
         let ids = self.exercise_ids()?;
         if ids.len() >= MAX_EXERCISES {
             return Err("This project already has its maximum number of exercises.".into());
@@ -657,6 +780,13 @@ impl ProjectManager {
         // project.json is the commit point: an unlisted folder is not an exercise.
         let outcome = self.write_exercise_head(&mut head).and_then(|()| {
             let mut next = self.document()?.clone();
+            if next.has_chapters() {
+                let at = self.exercise_position(chapter, origin);
+                next.chapter_mut(&chapter.chapter_id)?
+                    .items
+                    .insert(at, ChapterItem::exercise(&head.exercise_id));
+                return self.commit_course(next);
+            }
             next.implicit_chapter
                 .get_or_insert_with(ImplicitChapter::default)
                 .exercise_ids
@@ -689,15 +819,20 @@ impl ProjectManager {
         if request.instruction.chars().count() > 2000 {
             return Err("The exercise instruction must be at most 2000 characters.".into());
         }
-        let plan = self.active_plan()?;
-        let (origin, source) = self.exercise_origin(&plan, &request.block_ids, prepared)?;
+        let chapter = match &request.exercise_id {
+            Some(id) => self.exercise_chapter(id)?,
+            None => self.document()?.chapter(request.chapter_id.as_deref())?,
+        };
+        let plan = self.active_plan(&chapter)?;
+        let (origin, source) =
+            self.exercise_origin(&chapter, &plan, &request.block_ids, prepared)?;
         let mut head = match &request.exercise_id {
             Some(id) => {
                 let head = self.read_exercise_head(id)?;
                 Self::require_idle(&head)?;
                 head
             }
-            None => self.register_exercise()?,
+            None => self.register_exercise(&chapter, &origin)?,
         };
         let current = head
             .current_revision
@@ -729,7 +864,7 @@ impl ProjectManager {
             "latexSource": source.as_ref().map(agent_source),
             "plan": if blocks { Value::Null } else { json!(plan.artifacts) },
             "scenes": if blocks { json!([]) } else {
-                json!(document.scenes.iter().map(|scene| json!({"title": scene.title})).collect::<Vec<_>>())
+                json!(self.chapter_scenes(&chapter)?.iter().map(|scene| json!({"title": scene.title})).collect::<Vec<_>>())
             },
             "currentContent": current.map(|value| value["content"].clone()),
         });
@@ -763,11 +898,17 @@ impl ProjectManager {
             return Err("This exercise has its maximum number of revisions.".into());
         }
         let style_ref = serde_json::to_value(style_ref).map_err(io_error)?;
+        // Revisions written before an upgrade keep "implicit"; they are never rewritten.
+        let chapter_id = if self.document()?.has_chapters() {
+            self.exercise_chapter(&head.exercise_id)?.chapter_id
+        } else {
+            "implicit".into()
+        };
         let revision = json!({
             "schemaVersion": 1,
             "exerciseId": head.exercise_id,
             "projectId": head.project_id,
-            "chapterId": "implicit",
+            "chapterId": chapter_id,
             "revision": number,
             "parentRevision": parent,
             "contentHash": canonical_hash(&content),
@@ -879,6 +1020,7 @@ impl ProjectManager {
     /// A teacher-written exercise with one example question to replace.
     pub fn create_blank_exercise(
         &mut self,
+        chapter_id: Option<&str>,
         block_ids: &[String],
         language: &str,
         prepared: &[Value],
@@ -888,8 +1030,9 @@ impl ProjectManager {
             "fr" => ("Nouvel exercice", "Combien font $2 + 2$ ?"),
             _ => return Err("Exercises are written in English or French.".into()),
         };
-        let plan = self.active_plan()?;
-        let (origin, _) = self.exercise_origin(&plan, block_ids, prepared)?;
+        let chapter = self.document()?.chapter(chapter_id)?;
+        let plan = self.active_plan(&chapter)?;
+        let (origin, _) = self.exercise_origin(&chapter, &plan, block_ids, prepared)?;
         let content = json!({
             "title": title, "language": language, "instructions": "",
             "questions": [{
@@ -898,7 +1041,7 @@ impl ProjectManager {
             }],
         });
         let style = self.document()?.active_style_charter.clone();
-        let mut head = self.register_exercise()?;
+        let mut head = self.register_exercise(&chapter, &origin)?;
         let id = head.exercise_id.clone();
         self.append_exercise_revision(
             &mut head,
@@ -929,17 +1072,19 @@ impl ProjectManager {
             );
         }
         let base = self.read_exercise_revision(exercise_id, base_revision)?;
+        let chapter = self.exercise_chapter(exercise_id)?;
         let style = self.document()?.active_style_charter.clone();
         let mut origin = base["origin"].clone();
         if refresh_source {
             if self
-                .exercise_staleness(&origin, &base["styleRef"])?
+                .exercise_staleness(&chapter, &origin, &base["styleRef"])?
                 .contains(&"source")
+                && origin["kind"] == "source-blocks"
             {
                 return Err("The approved source changed. Choose its exercise blocks again and generate a new version.".into());
             }
             if origin["kind"] == "approved-plan" {
-                origin = self.plan_origin(&self.active_plan()?)?;
+                origin = self.plan_origin(&chapter, &self.active_plan(&chapter)?)?;
             }
         }
         if content == base["content"]
@@ -973,7 +1118,11 @@ impl ProjectManager {
             return Err("Review the latest version of this exercise before approving it.".into());
         }
         if !self
-            .exercise_staleness(&current["origin"], &current["styleRef"])?
+            .exercise_staleness(
+                &self.exercise_chapter(exercise_id)?,
+                &current["origin"],
+                &current["styleRef"],
+            )?
             .is_empty()
         {
             return Err("The project's style, plan or source changed. Update this exercise, review it again, then approve it.".into());
@@ -1289,6 +1438,9 @@ impl ProjectManager {
         }
         let root = self.root()?.to_owned();
         let mut next = self.document()?.clone();
+        for chapter in next.chapters.iter_mut().flatten() {
+            chapter.items.retain(|item| item.id != exercise_id);
+        }
         if let Some(chapter) = next.implicit_chapter.as_mut() {
             chapter.exercise_ids.retain(|id| id != exercise_id);
             if chapter.exercise_ids.is_empty() {

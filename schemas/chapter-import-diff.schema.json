@@ -1,0 +1,267 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/chapter-import-diff.schema.json",
+  "title": "Reviewable chapter import difference v1",
+  "description": "Proposal only. Nothing here changes a project until the teacher confirms an explicit decision for every section of the new source against this exact contentHash, base state and pair of sources.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "diffId",
+    "projectId",
+    "chapterId",
+    "baseStateHash",
+    "previousSource",
+    "nextSource",
+    "sharedContext",
+    "entries",
+    "nextIndex",
+    "createdAt",
+    "contentHash"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "diffId": {
+      "type": "string",
+      "pattern": "^import_[a-f0-9]{32}$"
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "chapterId": {
+      "type": "string",
+      "pattern": "^chapter_[a-f0-9]{32}$"
+    },
+    "baseStateHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "previousSource": {
+      "$ref": "scene-task.schema.json#/properties/sourceRefs/items"
+    },
+    "nextSource": {
+      "$ref": "scene-task.schema.json#/properties/sourceRefs/items"
+    },
+    "sharedContext": {
+      "enum": [
+        "none",
+        "formatting",
+        "educational"
+      ]
+    },
+    "entries": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "required": [
+          "class",
+          "lessonId",
+          "previous",
+          "next",
+          "basis",
+          "candidates",
+          "changes"
+        ],
+        "properties": {
+          "class": {
+            "enum": [
+              "added",
+              "changed",
+              "unchanged",
+              "moved",
+              "removed",
+              "ambiguous"
+            ]
+          },
+          "lessonId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "pattern": "^lesson_[a-f0-9]{32}$"
+              }
+            ]
+          },
+          "previous": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "chapter-plan.schema.json#/$defs/section"
+              }
+            ]
+          },
+          "next": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "chapter-plan.schema.json#/$defs/section"
+              }
+            ]
+          },
+          "basis": {
+            "enum": [
+              "label",
+              "content",
+              "heading",
+              null
+            ]
+          },
+          "candidates": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "required": [
+                "sectionId",
+                "lessonId",
+                "title",
+                "score"
+              ],
+              "properties": {
+                "sectionId": {
+                  "type": "string",
+                  "pattern": "^section_[a-f0-9]{16}$"
+                },
+                "lessonId": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^lesson_[a-f0-9]{32}$"
+                    }
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "changes": {
+            "type": "object",
+            "required": [
+              "heading",
+              "position",
+              "content",
+              "sharedContext"
+            ],
+            "properties": {
+              "heading": {
+                "type": "boolean"
+              },
+              "position": {
+                "type": "boolean"
+              },
+              "content": {
+                "enum": [
+                  "none",
+                  "formatting",
+                  "educational"
+                ]
+              },
+              "sharedContext": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "class": {
+                  "const": "added"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "previous": {
+                  "type": "null"
+                },
+                "next": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "class": {
+                  "const": "removed"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "previous": {
+                  "type": "object"
+                },
+                "next": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "class": {
+                  "enum": [
+                    "changed",
+                    "unchanged",
+                    "moved"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "previous": {
+                  "type": "object"
+                },
+                "next": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "nextIndex": {
+      "$ref": "chapter-plan.schema.json#/$defs/sourceIndex"
+    },
+    "createdAt": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contentHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "additionalProperties": false
+}

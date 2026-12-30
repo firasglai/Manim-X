@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/chapter.schema.json",
+  "title": "Chapter record v1",
+  "description": "A chapter owns its approved source revisions, its plan and one ordered list of lessons and exercises. A legacy chapter has no source and is never asked for one.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "chapterId",
+    "title",
+    "origin",
+    "source",
+    "planRef",
+    "sourceRevisions",
+    "activeEducationPackage",
+    "lessons",
+    "items",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "chapterId": {
+      "type": "string",
+      "pattern": "^chapter_[a-f0-9]{32}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "origin": {
+      "enum": [
+        "latex",
+        "legacy"
+      ]
+    },
+    "source": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "scene-task.schema.json#/properties/sourceRefs/items"
+        }
+      ]
+    },
+    "planRef": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "revision",
+            "contentHash"
+          ],
+          "properties": {
+            "revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "contentHash": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "sourceRevisions": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "required": [
+          "checksum",
+          "planRevision",
+          "planContentHash",
+          "approvedAt"
+        ],
+        "properties": {
+          "checksum": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "planRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "planContentHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "approvedAt": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "activeEducationPackage": {
+      "$ref": "project.schema.json#/properties/activeEducationPackage"
+    },
+    "lessons": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "$ref": "lesson.schema.json"
+      }
+    },
+    "items": {
+      "type": "array",
+      "maxItems": 2000,
+      "uniqueItems": true,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "properties": {
+              "kind": {
+                "const": "lesson"
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^lesson_[a-f0-9]{32}$"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "properties": {
+              "kind": {
+                "const": "exercise"
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^exercise_[a-f0-9]{32}$"
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "createdAt": {
+      "type": "string",
+      "minLength": 1
+    },
+    "updatedAt": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "origin": {
+            "const": "latex"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "source": {
+            "type": "object"
+          },
+          "planRef": {
+            "type": "object"
+          },
+          "sourceRevisions": {
+            "minItems": 1
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "source": {
+            "type": "null"
+          },
+          "planRef": {
+            "type": "null"
+          },
+          "sourceRevisions": {
+            "maxItems": 0
+          }
+        }
+      }
+    }
+  ]
+}

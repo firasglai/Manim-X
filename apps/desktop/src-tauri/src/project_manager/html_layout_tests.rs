@@ -34,7 +34,7 @@ impl Fixture {
         let temp = std::env::temp_dir().join(format!("evs-h4-{}", Uuid::new_v4().simple()));
         fs::create_dir_all(&temp).unwrap();
         let mut manager = ProjectManager::default();
-        manager.create(temp.to_str().unwrap(), "H4").unwrap();
+        manager.create_legacy(temp.to_str().unwrap(), "H4").unwrap();
         let created = manager
             .create_scene_with_engine("Layout", SceneEngineKind::Html)
             .unwrap();

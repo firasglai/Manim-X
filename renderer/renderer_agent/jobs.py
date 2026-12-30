@@ -4,6 +4,7 @@ import json
 import math
 import os
 import queue
+import re
 import shutil
 import subprocess
 import threading
@@ -100,6 +101,7 @@ class QueuedExport:
     timeout_seconds: float | None
     soundtrack: SequenceSoundtrack | None = None
     cancelled: bool = False
+    lesson_id: str | None = None
 
 
 @dataclass
@@ -114,6 +116,7 @@ class QueuedSequencePreview:
     frame_rate: int
     soundtrack: SequenceSoundtrack | None = None
     cancelled: bool = False
+    lesson_id: str | None = None
 
 
 class RenderJobManager:
@@ -466,6 +469,8 @@ class RenderJobManager:
                 "createdAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
                 **media,
             }
+            if job.lesson_id:
+                export_result["lessonId"] = job.lesson_id
             if job.soundtrack is not None:
                 export_result["soundtrackContentHash"] = job.soundtrack.content_hash
                 export_result["soundtrackOffsetSeconds"] = job.soundtrack.offset_seconds
@@ -510,7 +515,9 @@ class RenderJobManager:
                     "durationMs": round((time.monotonic() - started) * 1000),
                 }))
 
-            destination = job.project_path / ".cache" / "sequence-previews" / "sequence-preview.mp4"
+            # Each lesson keeps its own preview, so one lesson never replaces what another shows.
+            name = f"sequence-preview-{job.lesson_id}.mp4" if job.lesson_id else "sequence-preview.mp4"
+            destination = job.project_path / ".cache" / "sequence-previews" / name
             assemble_sequence(
                 job.clips, job_root / "assembled.mp4", job.width, job.height, job.frame_rate,
                 lambda: job.cancelled, job.soundtrack, on_progress,
@@ -527,6 +534,7 @@ class RenderJobManager:
                 "videoPath": str(destination.resolve()),
                 "durationSeconds": media["durationSeconds"],
                 "width": media["width"], "height": media["height"], "fps": media["fps"],
+                **({"lessonId": job.lesson_id} if job.lesson_id else {}),
             }))
         except ExportCancelled:
             message = failed(job.request_id, AgentError("CANCELLED", "Sequence preview was cancelled."))
@@ -691,8 +699,16 @@ def parse_export_job(request_id: str, params: Any) -> QueuedExport:
     return QueuedExport(
         request_id, job_id, project, project_id, project_title, scenes,
         width, height, fps, float(timeout) if timeout is not None else None,
-        parse_soundtrack(project, params.get("soundtrack")),
+        parse_soundtrack(project, params.get("soundtrack")), lesson_id=parse_lesson_id(params),
     )
+
+
+def parse_lesson_id(params: dict[str, Any]) -> str | None:
+    """Optional: a project without stored chapters has no lesson to name."""
+    value = params.get("lessonId")
+    if value is not None and (not isinstance(value, str) or not re.fullmatch(r"lesson_[a-f0-9]{32}", value)):
+        raise ValueError("lessonId is invalid.")
+    return value
 
 
 def parse_sequence_preview_job(request_id: str, params: Any) -> QueuedSequencePreview:
@@ -737,7 +753,7 @@ def parse_sequence_preview_job(request_id: str, params: Any) -> QueuedSequencePr
         raise ValueError("jobId must be a string.")
     return QueuedSequencePreview(
         request_id, job_id, project, project_id, clips, width, height, fps,
-        parse_soundtrack(project, params.get("soundtrack")),
+        parse_soundtrack(project, params.get("soundtrack")), lesson_id=parse_lesson_id(params),
     )
 
 

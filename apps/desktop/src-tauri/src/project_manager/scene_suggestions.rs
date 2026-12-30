@@ -10,6 +10,9 @@ pub struct StartSuggestedSceneRequest {
     pub suggestion_id: String,
     #[serde(default)]
     pub engine_kind: Option<SceneEngineKind>,
+    /// The lesson that receives the scene. Only an older project may omit it.
+    #[serde(default)]
+    pub lesson_id: Option<String>,
 }
 
 impl ProjectManager {
@@ -17,11 +20,12 @@ impl ProjectManager {
         &mut self,
         request: StartSuggestedSceneRequest,
     ) -> Result<Value, String> {
-        let package = self
-            .document()?
+        let (chapter, lesson) = self.document()?.lesson(request.lesson_id.as_deref())?;
+        let package = chapter
             .active_education_package
             .clone()
             .ok_or("Approve the project educational plan before building a suggested scene.")?;
+        self.require_current_planning(&lesson.lesson_id, None)?;
         let artifacts = read_education_package(self.root()?, &package)?;
         let curriculum = artifacts
             .iter()
@@ -130,6 +134,8 @@ impl ProjectManager {
             engine_kind: request.engine_kind,
             html_selection: None,
             html_preview_capability: None,
+            chapter_id: None,
+            lesson_id: Some(lesson.lesson_id),
         };
         let params = self.begin_scene_task_inner(scene_request, true)?;
         let task_id = params["taskId"]

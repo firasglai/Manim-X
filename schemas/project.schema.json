@@ -19,7 +19,8 @@
     "schemaVersion": {
       "enum": [
         1,
-        2
+        2,
+        3
       ]
     },
     "id": {
@@ -45,7 +46,10 @@
       ],
       "properties": {
         "name": {
-          "const": "manim-ce"
+          "enum": [
+            "manim-ce",
+            "manimgx"
+          ]
         },
         "version": {
           "type": "string"
@@ -93,14 +97,14 @@
         "type": "string",
         "pattern": "^[A-Za-z0-9_-]+$"
       },
-      "uniqueItems": true
+      "uniqueItems": true,
+      "description": "Every scene once. In version 3 it always equals the lessons' scene orders read in chapter and lesson order; lessons own the order."
     },
     "scenes": {
       "type": "array",
       "items": {
         "$ref": "scene.schema.json"
-      },
-      "minItems": 1
+      }
     },
     "templateLibrary": {
       "type": [
@@ -251,13 +255,21 @@
         }
       },
       "additionalProperties": false,
-      "description": "Ordered exercises of the project's one implicit chapter (Decision 0062). Absent until the first exercise; H6 maps it to explicit chapters."
+      "description": "Versions 1 and 2 only: ordered exercises of the one implicit chapter (Decision 0062). An upgrade attaches them to Chapter 1."
     },
     "defaultSceneEngine": {
       "enum": [
         "manim",
         "html"
       ]
+    },
+    "chapters": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "$ref": "chapter.schema.json"
+      },
+      "description": "Ordered chapters (Decision 0065). Present only in version 3; an older project shows one compatibility chapter in memory until the teacher confirms its upgrade."
     }
   },
   "allOf": [
@@ -271,8 +283,17 @@
       },
       "then": {
         "not": {
-          "required": [
-            "defaultSceneEngine"
+          "anyOf": [
+            {
+              "required": [
+                "defaultSceneEngine"
+              ]
+            },
+            {
+              "required": [
+                "chapters"
+              ]
+            }
           ]
         },
         "properties": {
@@ -283,7 +304,8 @@
                   "schemaVersion"
                 ]
               }
-            }
+            },
+            "minItems": 1
           }
         }
       }
@@ -299,7 +321,51 @@
       "then": {
         "required": [
           "defaultSceneEngine"
-        ]
+        ],
+        "properties": {
+          "scenes": {
+            "minItems": 1
+          }
+        },
+        "not": {
+          "required": [
+            "chapters"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schemaVersion": {
+            "const": 3
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "defaultSceneEngine",
+          "chapters"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "implicitChapter"
+              ]
+            },
+            {
+              "required": [
+                "soundtrack"
+              ]
+            },
+            {
+              "required": [
+                "activeEducationPackage"
+              ]
+            }
+          ]
+        }
       }
     }
   ]

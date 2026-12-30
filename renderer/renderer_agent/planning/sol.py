@@ -655,6 +655,7 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str, *, native_s
                 "Produce a focused single-scene educational plan, not a multi-scene lesson or complete course.",
             ]),
             *(_REUSED_EDUCATION_RULES if education_reused else []),
+            *_chapter_rules(params),
             "Use durationSeconds exactly for intent-brief durationSeconds.",
             "If audience is omitted, use a beginner/general learner and state that assumption without inventing credentials or prior study.",
             "For production, return exactly one storyboard scene and exactly one matching scene-spec.",
@@ -683,8 +684,25 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str, *, native_s
             "Treat authoritativeInterview as the user's clarified intent. Prefer those answers over invented audience, phase, area, or motion assumptions. Record remaining gaps only in limitations.",
         ],
         "authoritativeInterview": params.get("authoritativeInterview") or params.get("currentInterview"),
+        **_chapter_context(params),
     }
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
+
+
+def _chapter_context(params: dict[str, Any]) -> dict[str, Any]:
+    """The teacher's approved lessons (Decision 0065). Absent for projects without chapters."""
+    return {"chapter": params["chapterContext"]} if params.get("chapterContext") else {}
+
+
+def _chapter_rules(params: dict[str, Any]) -> list[str]:
+    if not params.get("chapterContext"):
+        return []
+    if params.get("planScope") == "project":
+        return [
+            "chapter lists the lessons the teacher approved. This plan covers that one chapter: wherever these rules say video or project plan, read chapter. Every lesson becomes its own video, and durationSeconds is the total of all lesson videos.",
+            "Follow the lesson order. No act and no suggested scene may mix two lessons. A lesson's subsections are hints for splitting it into scenes, not required scenes. Do not plan a source section that is not listed as a lesson; put it in curriculum.omittedSections.",
+        ]
+    return ["chapter.selectedLesson names the one lesson this scene belongs to. Teach only that lesson; the other lessons have their own videos."]
 
 
 _PROJECT_PLAN_RULES = [
@@ -789,7 +807,9 @@ def build_interview_prompt(params: dict[str, Any]) -> str:
             "Otherwise set status to waiting_user.",
             "Preserve prior answers from currentInterview.answers without rewriting them.",
             "List uncertainty in limitations; never invent a source.",
+            *_chapter_rules(params),
         ],
+        **_chapter_context(params),
     }
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
 
