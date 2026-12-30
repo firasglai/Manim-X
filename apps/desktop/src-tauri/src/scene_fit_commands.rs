@@ -1,7 +1,7 @@
 //! Identifier-only H7 commands, restricted to the main authoring webview.
 use crate::{
-    ensure_agent, ground_scene_code_params, html_preview::require_main, run_native_operation,
-    AgentState, ProjectState,
+    ensure_agent, ground_scene_code_params, html_preview::require_main,
+    project_manager::ProjectManager, run_native_operation, AgentState, ProjectState,
 };
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
@@ -16,6 +16,14 @@ pub(crate) async fn fit_scene_to_slot(
     run_native_operation(move || {
         let project_state = app.state::<ProjectState>();
         let agent_state = app.state::<AgentState>();
+        // A finished fit from before a restart is reviewed before a new one is made.
+        if let Some(id) = project_state
+            .lock()
+            .map_err(|_| "Project state is unavailable.")?
+            .resume_scene_fit(&scene_id)?
+        {
+            return Ok(json!({"fitId":id,"resumed":true}));
+        }
         let (root, scene) = project_state
             .lock()
             .map_err(|_| "Project state is unavailable.")?
@@ -33,31 +41,28 @@ pub(crate) async fn fit_scene_to_slot(
             .as_str()
             .ok_or("Fit ID is missing.")?
             .to_owned();
-        if scene.kind() == crate::project_manager::SceneEngineKind::Manim {
-            let task_id = params["taskId"]
-                .as_str()
-                .ok_or("Fit planning lineage is missing.")?
-                .to_owned();
-            let grounded = ground_scene_code_params(
-                &app,
-                &agent_state,
-                &project_state,
-                &task_id,
-                params.clone(),
-            )?;
-            for key in ["apiGrounding", "engineVersion", "engineId"] {
-                if let Some(value) = grounded.get(key) {
-                    params[key] = value.clone();
+        let launched = (|| {
+            if scene.kind() == crate::project_manager::SceneEngineKind::Manim {
+                let task_id = params["fitTaskId"]
+                    .as_str()
+                    .ok_or("Fit planning lineage is missing.")?
+                    .to_owned();
+                let grounded = ground_scene_code_params(
+                    &app,
+                    &agent_state,
+                    &project_state,
+                    &task_id,
+                    params.clone(),
+                )?;
+                for key in ["apiGrounding", "engineVersion", "engineId"] {
+                    if let Some(value) = grounded.get(key) {
+                        params[key] = value.clone();
+                    }
                 }
             }
-        }
-        if let Err(error) = ensure_agent(app.clone(), &agent_state)?.fit_scene_to_slot(params) {
-            project_state
-                .lock()
-                .map_err(|_| "Project state is unavailable.")?
-                .dismiss_scene_fit(&id, true)?;
-            return Err(error);
-        }
+            ensure_agent(app.clone(), &agent_state)?.fit_scene_to_slot(params)
+        })();
+        ProjectManager::settle_fit_launch(&project_state, &id, launched)?;
         Ok(json!({"fitId":id}))
     })
     .await
@@ -103,11 +108,18 @@ pub(crate) async fn dismiss_scene_fit(
 ) -> Result<Value, String> {
     require_main(&webview)?;
     run_native_operation(move || {
-        ensure_agent(app.clone(), &app.state::<AgentState>())?.cancel_planning(&fit_id)?;
-        app.state::<ProjectState>()
+        // The host record is the authority, so dismissal works even when the agent is gone.
+        let state = app
+            .state::<ProjectState>()
             .lock()
             .map_err(|_| "Project state is unavailable.")?
-            .dismiss_scene_fit(&fit_id, true)
+            .dismiss_scene_fit(&fit_id, true)?;
+        if let Ok(mut agent) = app.state::<AgentState>().lock() {
+            if agent.is_running() {
+                let _ = agent.cancel_planning(&fit_id);
+            }
+        }
+        Ok(state)
     })
     .await
 }

@@ -434,6 +434,8 @@ pub struct ProjectManager {
     /// Host-resolved HTML runtime API corpus root (H3). Never set from a request.
     html_api_root: Option<PathBuf>,
     html_previews: html_layout::HtmlPreviews,
+    /// Tasks (ID, `updatedAt`) whose job died with an earlier app or agent process (H7).
+    orphaned_tasks: std::collections::HashMap<String, String>,
 }
 
 impl ProjectManager {
@@ -600,6 +602,7 @@ impl ProjectManager {
         self.active_root = Some(root);
         self.project = Some(value);
         self.reconcile_exercise_jobs("The project was closed before generation finished.");
+        self.reconcile_scene_fits("The project was closed before this fit finished. The accepted scene is unchanged; start the fit again.");
         self.snapshot()
     }
 

@@ -1,6 +1,10 @@
 //! H7 host authority. All ownership lookups live here until H6 adds lesson scope.
 use super::*;
 
+fn read_json(path: &Path) -> Result<Value, String> {
+    serde_json::from_slice(&fs::read(path).map_err(io_error)?).map_err(io_error)
+}
+
 fn hash_value(value: &Value) -> Result<String, String> {
     Ok(sha256(&serde_json::to_vec(value).map_err(io_error)?))
 }
@@ -168,7 +172,7 @@ impl ProjectManager {
                         | "planningProduction"
                         | "planningInterview"
                 )
-            )
+            ) && !self.is_orphaned_task(task)
         }) {
             return Err("Finish or cancel the active scene task before fitting.".into());
         }
@@ -215,22 +219,9 @@ impl ProjectManager {
                 "The target slot must be a positive whole-frame timeline at 15 FPS.".into(),
             );
         }
-        let mut params = if let Some(parent) = parent
-            .as_ref()
-            .filter(|_| scene.kind() == SceneEngineKind::Manim)
-        {
-            self.scene_code_request(
-                parent["taskId"]
-                    .as_str()
-                    .ok_or("Planning task ID is missing.")?,
-                None,
-            )?
-        } else {
-            json!({"projectPath":self.root()?.to_string_lossy(),"projectId":self.document()?.id,"renderSettings":self.document()?.render_settings})
-        };
-        params["fitRequest"] = request.clone();
-        params["currentSource"] = json!(source);
-        params["baseSpec"] = spec;
+        let mut params = json!({"projectPath":self.root()?.to_string_lossy(),"projectId":self.document()?.id,
+            "renderSettings":self.document()?.render_settings,"currentSource":source,"baseSpec":spec});
+        params["fitRequest"] = request;
         params["frozenStyle"] = style;
         params["htmlManifest"] = html_manifest.unwrap_or(Value::Null);
         params["durationSeconds"] = json!(target);
@@ -246,57 +237,234 @@ impl ProjectManager {
             &directory.join("state.json"),
             &json!({"fitId":id,"status":"running"}),
         )?;
-        if let Some(parent) = parent {
-            // A real code-only task records the frozen fit branch, rather than fabricating a model run for HTML.
-            let task_id = format!("task_{}", Uuid::new_v4().simple());
-            let mut task = parent.clone();
-            task["schemaVersion"] = json!(6);
-            task["operation"] = json!("modify");
-            task["engineKind"] = json!(scene.engine_kind_label());
-            task["videoCategory"] = parent
-                .get("videoCategory")
-                .cloned()
-                .unwrap_or_else(|| json!("General"));
-            for key in [
-                "htmlSelection",
-                "htmlPreviewCapability",
-                "visualQaStatus",
-                "latestVisualQaRunId",
-                "latestVisualQa",
-                "visualFocus",
-            ] {
-                task.as_object_mut()
-                    .ok_or("Invalid parent task.")?
-                    .remove(key);
-            }
-            task["taskId"] = json!(task_id);
-            task["runId"] = json!(task_id);
-            task["workflowMode"] = json!("code-follow-up");
-            task["prompt"] = params["changeRequest"].clone();
-            task["repairAttempts"] = json!(0);
-            task["pendingRepairAttempt"] = Value::Null;
-            task["repairHistory"] = json!([]);
-            task["lastRenderFailure"] = Value::Null;
-            task["parentTaskId"] = parent["taskId"].clone();
-            task["planningSourceTaskId"] = parent
-                .get("planningSourceTaskId")
-                .cloned()
-                .unwrap_or_else(|| parent["taskId"].clone());
-            task["fitRequest"] = request;
-            task["status"] = json!("generatingCode");
-            task["latestProposal"] = Value::Null;
-            task["durationSeconds"] = json!(target);
-            task["createdAt"] = json!(timestamp());
-            task["updatedAt"] = json!(timestamp());
-            task["latestJobId"] = Value::Null;
-            task["renderJobId"] = Value::Null;
-            fs::create_dir_all(self.root()?.join("planning/tasks").join(&task_id))
-                .map_err(io_error)?;
-            write_scene_task(self.root()?, &task)?;
-            params["fitTaskId"] = json!(task_id);
-            write_json_atomic(&directory.join("request.json"), &params)?;
+        let written = self.write_fit_task(&scene, parent, &mut params);
+        if let Err(error) = written {
+            self.fail_scene_fit(&id, &error)?;
+            return Err(error);
         }
         Ok(params)
+    }
+
+    /// Record the frozen fit as a real code-only task, then build the Manim request from that
+    /// task. API grounding, diagnostics and failures must never land on the accepted parent.
+    fn write_fit_task(
+        &self,
+        scene: &SceneRecord,
+        parent: Option<Value>,
+        params: &mut Value,
+    ) -> Result<(), String> {
+        let Some(parent) = parent else {
+            return Ok(());
+        };
+        let task_id = format!("task_{}", Uuid::new_v4().simple());
+        let mut task = parent.clone();
+        task["schemaVersion"] = json!(6);
+        task["operation"] = json!("modify");
+        task["engineKind"] = json!(scene.engine_kind_label());
+        task["videoCategory"] = parent
+            .get("videoCategory")
+            .cloned()
+            .unwrap_or_else(|| json!("General"));
+        for key in [
+            "htmlSelection",
+            "htmlPreviewCapability",
+            "visualQaStatus",
+            "latestVisualQaRunId",
+            "latestVisualQa",
+            "visualFocus",
+            // Evidence and failure records belong to the parent's own directory and attempts.
+            "apiEvidenceRefs",
+            "lastFailedJobId",
+            "manualFixAttempts",
+            "manualFixes",
+        ] {
+            task.as_object_mut()
+                .ok_or("Invalid parent task.")?
+                .remove(key);
+        }
+        task["taskId"] = json!(task_id);
+        task["runId"] = json!(task_id);
+        task["workflowMode"] = json!("code-follow-up");
+        task["prompt"] = params["changeRequest"].clone();
+        task["repairAttempts"] = json!(0);
+        task["pendingRepairAttempt"] = Value::Null;
+        task["repairHistory"] = json!([]);
+        task["lastRenderFailure"] = Value::Null;
+        task["diagnostics"] = json!([]);
+        task["parentTaskId"] = parent["taskId"].clone();
+        task["planningSourceTaskId"] = parent
+            .get("planningSourceTaskId")
+            .cloned()
+            .unwrap_or_else(|| parent["taskId"].clone());
+        task["fitRequest"] = params["fitRequest"].clone();
+        task["status"] = json!("generatingCode");
+        task["latestProposal"] = Value::Null;
+        task["durationSeconds"] = params["durationSeconds"].clone();
+        task["createdAt"] = json!(timestamp());
+        task["updatedAt"] = json!(timestamp());
+        task["latestJobId"] = Value::Null;
+        task["renderJobId"] = Value::Null;
+        fs::create_dir_all(
+            self.root()?
+                .join("planning/tasks")
+                .join(&task_id)
+                .join("retrieval-evidence"),
+        )
+        .map_err(io_error)?;
+        // Name the task first: a failure or crash after this line can then always settle it.
+        let request_path = self
+            .fit_directory(
+                params["fitRequest"]["fitId"]
+                    .as_str()
+                    .ok_or("Fit ID is missing.")?,
+            )?
+            .join("request.json");
+        params["fitTaskId"] = json!(task_id);
+        write_json_atomic(&request_path, params)?;
+        write_scene_task(self.root()?, &task)?;
+        if scene.kind() == SceneEngineKind::Manim {
+            let mut composed = self.scene_code_request(&task_id, None)?;
+            for (key, value) in params.as_object().ok_or("Invalid fit request.")? {
+                composed[key] = value.clone();
+            }
+            *params = composed;
+            write_json_atomic(&request_path, params)?;
+        }
+        Ok(())
+    }
+
+    /// Start a prepared fit. Any failure settles the fit and its task, so it cannot block later fits.
+    pub(crate) fn settle_fit_launch<T>(
+        project: &std::sync::Mutex<ProjectManager>,
+        fit_id: &str,
+        launched: Result<T, String>,
+    ) -> Result<T, String> {
+        launched.map_err(|error| {
+            let settled = project
+                .lock()
+                .map_err(|_| "Project state is unavailable.".to_owned())
+                .and_then(|mut manager| manager.fail_scene_fit(fit_id, &error));
+            match settled {
+                Ok(()) => error,
+                Err(settle) => format!("{error}; the fit could not be closed: {settle}"),
+            }
+        })
+    }
+
+    fn fail_scene_fit(&mut self, id: &str, message: &str) -> Result<(), String> {
+        self.close_scene_fit(id, "failed", Some(message))
+    }
+
+    /// The marker comes first: an agent child that is still finishing sees it and stops.
+    fn close_scene_fit(&self, id: &str, status: &str, message: Option<&str>) -> Result<(), String> {
+        let directory = self.fit_directory(id)?;
+        write_text_atomic(&directory.join("dismissed"), "dismissed")?;
+        let mut state = json!({"fitId":id,"status":status});
+        if let Some(message) = message {
+            state["message"] = json!(message);
+        }
+        write_json_atomic(&directory.join("state.json"), &state)?;
+        // A request that never named a task has nothing else to settle.
+        match read_json(&directory.join("request.json")) {
+            Ok(params) => self.set_fit_task_status(&params, status),
+            Err(_) => Ok(()),
+        }
+    }
+
+    fn is_orphaned_task(&self, task: &Value) -> bool {
+        task["taskId"]
+            .as_str()
+            .and_then(|id| self.orphaned_tasks.get(id))
+            .is_some_and(|updated| task["updatedAt"].as_str() == Some(updated))
+    }
+
+    /// After the project opens or the agent exits, no job from before can still be running.
+    /// Settle unfinished fits, keep finished ones reviewable and remember which other tasks were
+    /// left behind. Those tasks keep their status: they only stop blocking new fits. If a job is
+    /// in fact still alive, the agent's single model slot refuses the fit instead.
+    pub(crate) fn reconcile_scene_fits(&mut self, reason: &str) {
+        self.orphaned_tasks = self
+            .list_scene_tasks()
+            .unwrap_or_default()
+            .iter()
+            .filter(|task| task["status"] != "rendering")
+            .filter_map(|task| {
+                Some((
+                    task["taskId"].as_str()?.to_owned(),
+                    task["updatedAt"].as_str()?.to_owned(),
+                ))
+            })
+            .collect();
+        for id in self.fit_ids() {
+            let Ok(directory) = self.fit_directory(&id) else {
+                continue;
+            };
+            let Ok(state) = read_json(&directory.join("state.json")) else {
+                continue;
+            };
+            let status = state["status"].as_str().unwrap_or("");
+            if status == "running" {
+                let _ = self.close_scene_fit(&id, "failed", Some(reason));
+            } else if status == "needs_review" && directory.join("dismissed").exists() {
+                let _ = self.close_scene_fit(&id, "cancelled", None);
+            } else {
+                let _ = self.read_scene_fit(&id);
+            }
+        }
+    }
+
+    fn fit_ids(&self) -> Vec<String> {
+        let Ok(root) = self.root() else {
+            return Vec::new();
+        };
+        fs::read_dir(root.join("planning/scene-fits"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.path().is_dir())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|id| fit_id(id).is_ok())
+            .collect()
+    }
+
+    /// A finished fit nobody reviewed (the app closed first) is offered again while every frozen
+    /// input still matches. A stale one is dismissed. Nothing here can accept a fit.
+    pub fn resume_scene_fit(&mut self, scene_id: &str) -> Result<Option<String>, String> {
+        let mut found = None;
+        for id in self.fit_ids() {
+            let directory = self.fit_directory(&id)?;
+            let (Ok(state), Ok(params)) = (
+                read_json(&directory.join("state.json")),
+                read_json(&directory.join("request.json")),
+            ) else {
+                continue;
+            };
+            if state["status"] != "needs_review"
+                || params["fitRequest"]["sceneId"].as_str() != Some(scene_id)
+            {
+                continue;
+            }
+            let ready = !directory.join("dismissed").exists()
+                && self.validate_scene_fit(&id).is_ok()
+                && self.fit_preview_matches(&id, &state);
+            if ready && found.is_none() {
+                found = Some(id);
+            } else {
+                self.close_scene_fit(
+                    &id,
+                    "cancelled",
+                    Some("This earlier fit no longer matches the scene, slot or style."),
+                )?;
+            }
+        }
+        Ok(found)
+    }
+
+    fn fit_preview_matches(&self, id: &str, state: &Value) -> bool {
+        self.root()
+            .and_then(|root| safe_join(root, &format!("renders/previews/fit-proposals/{id}.mp4")))
+            .and_then(|path| fs::read(path).map_err(io_error))
+            .is_ok_and(|bytes| state["previewHash"].as_str() == Some(&sha256(&bytes)))
     }
 
     fn validate_scene_fit(&self, id: &str) -> Result<(Value, Value, Value), String> {
@@ -375,6 +543,9 @@ impl ProjectManager {
     fn set_fit_task_status(&self, params: &Value, status: &str) -> Result<(), String> {
         if let Some(task_id) = params["fitTaskId"].as_str() {
             let mut task = self.read_scene_task(task_id)?;
+            if task["status"] == status {
+                return Ok(());
+            }
             task["status"] = json!(status);
             task["updatedAt"] = json!(timestamp());
             write_scene_task(self.root()?, &task)?;
@@ -391,15 +562,9 @@ impl ProjectManager {
         if prior["status"] == "accepted" {
             return Ok(prior);
         }
-        write_text_atomic(&directory.join("dismissed"), "dismissed")?;
-        let params: Value = serde_json::from_str(
-            &fs::read_to_string(directory.join("request.json")).map_err(io_error)?,
-        )
-        .map_err(io_error)?;
-        let state = json!({"fitId":id,"status":if cancelled {"cancelled"} else {"rejected"}});
-        write_json_atomic(&directory.join("state.json"), &state)?;
-        self.set_fit_task_status(&params, if cancelled { "cancelled" } else { "rejected" })?;
-        Ok(state)
+        let status = if cancelled { "cancelled" } else { "rejected" };
+        self.close_scene_fit(id, status, None)?;
+        read_json(&directory.join("state.json"))
     }
 
     pub fn accept_scene_fit(&mut self, id: &str) -> Result<ProjectSnapshot, String> {
@@ -592,8 +757,189 @@ mod tests {
         .unwrap();
         manifest["sceneId"] = json!(scene.id);
         manifest["sourceHash"] = json!(scene.current_code_hash);
-        let _ = snapshot;
+        write_plan(&manager, "task_fit_parent", &scene.id, json!({}));
         (temp, manager, scene.id, manifest)
+    }
+
+    /// An accepted, approved planning task: six seconds, two ordered steps.
+    fn write_plan(manager: &ProjectManager, task_id: &str, scene_id: &str, changes: Value) {
+        let scene = find_scene(manager.document().unwrap(), scene_id).unwrap();
+        let mut artifacts = serde_json::Map::new();
+        for kind in ARTIFACT_TYPES {
+            let content = if kind == "scene-spec" {
+                json!({"sceneClass":"Scene","phases":[{"phaseNumber":1,"name":"Intro","description":"Show it","durationSeconds":6}],
+                    "objects":[{"id":"c","kind":"Circle","specification":{}}],
+                    "timeline":[{"step":1,"action":"Create the circle","targetIds":["c"],"phaseNumber":1,"seconds":2,"lifecycle":"enter"},
+                        {"step":2,"action":"Read","targetIds":["c"],"phaseNumber":1,"seconds":4,"lifecycle":"persist"}]})
+            } else {
+                json!({})
+            };
+            artifacts.insert(kind.into(), json!({"artifactId":format!("artifact_{}",kind.replace('-',"_")),"artifactType":kind,
+                "revision":1,"contentHash":hash_value(&content).unwrap(),"status":"approved","content":content}));
+        }
+        let mut task = json!({"schemaVersion":6,"taskId":task_id,"runId":task_id,"projectId":manager.document().unwrap().id,
+            "operation":"create","prompt":"Create the original scene","durationSeconds":6.0,"targetSceneId":scene_id,"status":"completed",
+            "createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","approvalGates":{"educational":"approved","production":"approved"},
+            "artifacts":artifacts,"repairAttempts":2,"latestProposal":{"status":"accepted","proposedCodeHash":scene.current_code_hash},
+            "videoCategory":"General","engineKind":scene.engine_kind_label(),"styleMode":"bootstrap","diagnostics":[]});
+        for (key, value) in changes.as_object().unwrap() {
+            task[key] = value.clone();
+        }
+        fs::create_dir_all(manager.root().unwrap().join("planning/tasks").join(task_id)).unwrap();
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+    }
+
+    fn reopen(manager: &mut ProjectManager) {
+        let root = manager.root().unwrap().to_string_lossy().to_string();
+        manager.open(&root).unwrap();
+    }
+
+    /// A ready Manim scene with an accepted plan in a ManimGX project.
+    fn setup_gx() -> (Project, ProjectManager, String) {
+        let (temp, mut manager, _, _) = setup();
+        let scene = manager.document().unwrap().scene_order[0].clone();
+        let record = find_scene_mut(manager.document_mut().unwrap(), &scene).unwrap();
+        record.duration_seconds = Some(6.0);
+        record.status = "ready".into();
+        record.preview_path = Some("renders/previews/retained.mp4".into());
+        manager.persist().unwrap();
+        write_plan(&manager, "task_gx_parent", &scene, json!({}));
+        manager.set_engine_api_root(Some(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../resources/engine-api"),
+        ));
+        (temp, manager, scene)
+    }
+
+    #[test]
+    fn h1_fit_interrupted_by_closing_the_app_never_blocks_the_next_fit() {
+        let (_temp, mut manager, scene, manifest) = setup();
+        let first = manager
+            .prepare_scene_fit(&scene, Some(manifest.clone()))
+            .unwrap();
+        let blocked = manager
+            .prepare_scene_fit(&scene, Some(manifest.clone()))
+            .unwrap_err();
+        assert!(blocked.contains("active scene task"), "{blocked}");
+        reopen(&mut manager);
+        let id = first["fitRequest"]["fitId"].as_str().unwrap();
+        let detail = manager.read_scene_fit(id).unwrap();
+        assert_eq!(detail["state"]["status"], "failed");
+        assert!(detail["state"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("closed"));
+        assert_eq!(
+            manager
+                .read_scene_task(first["fitTaskId"].as_str().unwrap())
+                .unwrap()["status"],
+            "failed"
+        );
+        assert!(manager.accept_scene_fit(id).is_err());
+        manager.prepare_scene_fit(&scene, Some(manifest)).unwrap();
+    }
+
+    #[test]
+    fn h1_task_orphaned_by_a_closed_app_is_left_alone_but_does_not_block_fits() {
+        let (_temp, mut manager, scene, manifest) = setup();
+        write_plan(
+            &manager,
+            "task_orphan",
+            &scene,
+            json!({"status":"generatingCode","latestProposal":null}),
+        );
+        assert!(manager
+            .prepare_scene_fit(&scene, Some(manifest.clone()))
+            .is_err());
+        reopen(&mut manager);
+        manager
+            .prepare_scene_fit(&scene, Some(manifest.clone()))
+            .unwrap();
+        assert_eq!(
+            manager.read_scene_task("task_orphan").unwrap()["status"],
+            "generatingCode"
+        );
+        // The same task blocks again once it is really restarted in this session.
+        let (_temp, mut manager, scene, manifest) = setup();
+        write_plan(
+            &manager,
+            "task_orphan",
+            &scene,
+            json!({"status":"generatingCode","latestProposal":null}),
+        );
+        reopen(&mut manager);
+        let mut task = manager.read_scene_task("task_orphan").unwrap();
+        task["updatedAt"] = json!("2030-01-01T00:00:00Z");
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        assert!(manager.prepare_scene_fit(&scene, Some(manifest)).is_err());
+    }
+
+    #[test]
+    fn h1_finished_unreviewed_fit_reopens_for_review_and_is_never_auto_accepted() {
+        let (_temp, mut manager, scene, manifest) = setup();
+        let source = manager.read_scene_code(&scene).unwrap();
+        let (id, _) = stage(&mut manager, &scene, manifest);
+        reopen(&mut manager);
+        assert_eq!(manager.read_scene_code(&scene).unwrap(), source);
+        assert_eq!(
+            manager.resume_scene_fit(&scene).unwrap().as_deref(),
+            Some(id.as_str())
+        );
+        manager.accept_scene_fit(&id).unwrap();
+
+        let (_temp, mut manager, scene, manifest) = setup();
+        let (id, params) = stage(&mut manager, &scene, manifest);
+        reopen(&mut manager);
+        manager.set_scene_slot_start(&scene, 2.0).unwrap();
+        assert_eq!(manager.resume_scene_fit(&scene).unwrap(), None);
+        let detail = manager.read_scene_fit(&id).unwrap();
+        assert_eq!(detail["state"]["status"], "cancelled");
+        assert!(detail["state"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("no longer matches"));
+        assert_eq!(
+            manager
+                .read_scene_task(params["fitTaskId"].as_str().unwrap())
+                .unwrap()["status"],
+            "cancelled"
+        );
+    }
+
+    #[test]
+    fn h2_failed_launch_settles_the_fit_and_the_next_fit_can_start() {
+        let (_temp, mut manager, scene) = setup_gx();
+        let parent = manager.read_scene_task("task_gx_parent").unwrap();
+        let params = manager.prepare_scene_fit(&scene, None).unwrap();
+        let id = params["fitRequest"]["fitId"].as_str().unwrap();
+        let project = std::sync::Mutex::new(manager);
+        let error =
+            ProjectManager::settle_fit_launch::<()>(&project, id, Err("API is offline".into()))
+                .unwrap_err();
+        assert_eq!(error, "API is offline");
+        let mut manager = project.into_inner().unwrap();
+        assert_eq!(
+            manager
+                .read_scene_task(params["fitTaskId"].as_str().unwrap())
+                .unwrap()["status"],
+            "failed"
+        );
+        assert_eq!(manager.read_scene_task("task_gx_parent").unwrap(), parent);
+        manager.prepare_scene_fit(&scene, None).unwrap();
+    }
+
+    #[test]
+    fn h2_manimgx_fit_grounds_its_own_task_and_never_touches_the_accepted_parent() {
+        let (_temp, mut manager, scene) = setup_gx();
+        assert_eq!(manager.document().unwrap().engine.name, "manimgx");
+        let parent = manager.read_scene_task("task_gx_parent").unwrap();
+        let params = manager.prepare_scene_fit(&scene, None).unwrap();
+        assert_eq!(params["taskId"], params["fitTaskId"]);
+        let task_id = params["taskId"].as_str().unwrap();
+        assert!(matches!(
+            manager.api_preparation(task_id, None).unwrap(),
+            ApiPreparation::Prepare(_)
+        ));
+        assert_eq!(manager.read_scene_task("task_gx_parent").unwrap(), parent);
     }
 
     fn stage(manager: &mut ProjectManager, scene: &str, manifest: Value) -> (String, Value) {
@@ -666,23 +1012,7 @@ mod tests {
     #[test]
     fn fit_from_create_task_uses_modify_branch_and_new_repair_budget() {
         let (_temp, mut manager, scene, manifest) = setup();
-        let mut artifacts = serde_json::Map::new();
-        for kind in ARTIFACT_TYPES {
-            artifacts.insert(kind.into(), json!({"artifactId":format!("artifact_{}",kind.replace('-',"_")),"artifactType":kind,
-                "revision":1,"contentHash":"a".repeat(64),"status":"approved","content":{}}));
-        }
-        let parent = json!({"schemaVersion":6,"taskId":"task_fit_parent","runId":"task_fit_parent","projectId":manager.document().unwrap().id,
-            "operation":"create","prompt":"Create the original scene","durationSeconds":6.0,"targetSceneId":scene,"status":"completed",
-            "createdAt":timestamp(),"updatedAt":timestamp(),"approvalGates":{"educational":"approved","production":"approved"},
-            "artifacts":artifacts,"repairAttempts":2,"latestProposal":{"status":"accepted"},"videoCategory":"General","engineKind":"html","styleMode":"bootstrap"});
-        fs::create_dir_all(
-            manager
-                .root()
-                .unwrap()
-                .join("planning/tasks/task_fit_parent"),
-        )
-        .unwrap();
-        write_scene_task(manager.root().unwrap(), &parent).unwrap();
+        let parent = manager.read_scene_task("task_fit_parent").unwrap();
         let params = manager.prepare_scene_fit(&scene, Some(manifest)).unwrap();
         let task = manager
             .read_scene_task(params["fitTaskId"].as_str().unwrap())
