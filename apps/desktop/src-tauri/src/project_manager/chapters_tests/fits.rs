@@ -43,6 +43,11 @@ pub(super) fn planned(manager: &ProjectManager, scene_id: &str) {
     write_scene_task(manager.root().unwrap(), &task).unwrap();
 }
 
+/// The plan that a fit proposes. It is a complete timed plan, so the next fit can start from it.
+fn fitted_timing(id: &str, seconds: f64) -> Value {
+    json!({"fitted": id, "phases": [{"durationSeconds": seconds}]})
+}
+
 /// A fit that waits for review, as the agent leaves it.
 fn pending(manager: &mut ProjectManager, scene_id: &str) -> (String, Value) {
     let scene = find_scene(manager.document().unwrap(), scene_id)
@@ -63,7 +68,7 @@ fn pending(manager: &mut ProjectManager, scene_id: &str) -> (String, Value) {
     let id = request["fitId"].as_str().unwrap().to_owned();
     let mark = if html { "<!-- fitted -->" } else { "# fitted" };
     let source = format!("{}\n{mark}\n", params["currentSource"].as_str().unwrap());
-    let timing = json!({"fitted": id});
+    let timing = fitted_timing(&id, request["targetDurationSeconds"].as_f64().unwrap());
     let mut proposal = json!({"schemaVersion": 4, "proposalId": format!("proposal_{id}"), "sceneId": scene_id,
         "baseCodeHash": request["baseSourceHash"], "proposedCodeHash": sha256(source.as_bytes()), "sourceCode": source,
         "engineKind": request["engineKind"], "fitRequest": request, "status": "needs_review", "alignmentStatus": "stale",
@@ -396,7 +401,7 @@ fn an_upgrade_keeps_accepted_fits_and_asks_for_a_fresh_one_when_a_review_was_ope
     let lesson = &snapshot.course.chapters[0].lessons[0].lesson_id;
     assert_eq!(next["fitRequest"]["lessonId"], lesson.as_str());
     assert_eq!(next["baseSpec"], params["baseSpec"]);
-    assert_eq!(next["baseSpec"], json!({"fitted": first}));
+    assert_eq!(next["baseSpec"], fitted_timing(&first, 6.0));
     manager.accept_scene_fit(&fresh).unwrap();
 }
 
@@ -505,4 +510,315 @@ fn an_interrupted_fit_changes_nothing_when_the_project_cannot_be_read() {
             assert_eq!(files(&root), before, "{damage}, step {step}");
         }
     }
+}
+
+/// The same scene in every kind of project: not upgraded, upgraded after the plan was approved,
+/// and in the second lesson of a chapter.
+fn kinds(engine: SceneEngineKind) -> Vec<(&'static str, TestRoot, ProjectManager, String)> {
+    let mut found = Vec::new();
+    for name in ["older", "upgraded"] {
+        let temp = TestRoot::new();
+        let mut manager = ProjectManager::default();
+        manager
+            .create_legacy(temp.0.to_str().unwrap(), "Older")
+            .unwrap();
+        for title in ["Fitted", "Tail"] {
+            manager.create_scene_with_engine(title, engine).unwrap();
+        }
+        let order = manager.document().unwrap().scene_order.clone();
+        let (scene, tail) = (
+            order[order.len() - 2].clone(),
+            order[order.len() - 1].clone(),
+        );
+        let document = manager.document_mut().unwrap();
+        document
+            .scenes
+            .retain(|record| record.id == scene || record.id == tail);
+        document.scene_order = vec![scene.clone(), tail.clone()];
+        manager.persist().unwrap();
+        for id in [&scene, &tail] {
+            rendered(&mut manager, id);
+        }
+        planned(&manager, &scene);
+        if name == "upgraded" {
+            manager.upgrade_to_chapters().unwrap();
+        }
+        found.push((name, temp, manager, scene));
+    }
+    let mut course = Course::new();
+    let lesson = course.lesson(1).lesson_id;
+    for title in ["Fitted", "Tail"] {
+        course
+            .manager
+            .create_lesson_scene(Some(&lesson), title, Some(engine))
+            .unwrap();
+    }
+    let order = course.lesson(1).scene_order;
+    for id in &order {
+        rendered(&mut course.manager, id);
+    }
+    planned(&course.manager, &order[0]);
+    found.push(("lesson", course.temp, course.manager, order[0].clone()));
+    found
+}
+
+/// Accept new source for the scene through the ordinary code review.
+fn accept_code(manager: &mut ProjectManager, scene: &str, task_id: &str, workflow: &str) {
+    let base = manager.read_scene_code(scene).unwrap();
+    let source = format!("{base}\n# {task_id}");
+    let mut task = manager
+        .read_scene_task(&format!("task_plan_{scene}"))
+        .unwrap();
+    let class = &find_scene(manager.document().unwrap(), scene)
+        .unwrap()
+        .class_name;
+    task["taskId"] = json!(task_id);
+    task["runId"] = json!(task_id);
+    task["workflowMode"] = json!(workflow);
+    task["status"] = json!("waitingCodeReview");
+    task["latestProposal"] = json!({"proposalId": format!("proposal_{task_id}"), "sceneId": scene, "status": "needs_review",
+        "className": class, "sourceCode": source,
+        "baseCodeHash": sha256(base.as_bytes()), "proposedCodeHash": sha256(source.as_bytes())});
+    let folder = manager.root().unwrap().join("planning/tasks").join(task_id);
+    for child in ["reviews", "source-revisions"] {
+        fs::create_dir_all(folder.join(child)).unwrap();
+    }
+    write_scene_task(manager.root().unwrap(), &task).unwrap();
+    manager.accept_scene_code_proposal(task_id).unwrap();
+    // The preview that follows an acceptance completes the task and confirms the kept timing.
+    let video = manager
+        .root()
+        .unwrap()
+        .join(format!("renders/previews/{scene}.mp4"));
+    manager
+        .record_render_result(RenderRecordRequest {
+            scene_id: scene.into(),
+            job_id: None,
+            mode: "preview".into(),
+            video_path: video.to_string_lossy().into(),
+            thumbnail_path: None,
+            render_hash: "c".repeat(64),
+            duration_seconds: Some(6.0),
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_fit_starts_from_the_plan_of_the_current_source_in_every_kind_of_project() {
+    for (name, _temp, mut manager, scene) in kinds(SceneEngineKind::Manim) {
+        let (first, params) = pending(&mut manager, &scene);
+        let approved = params["baseSpec"].clone();
+        manager.accept_scene_fit(&first).unwrap();
+        if name == "older" {
+            // The fit is accepted first, the project is upgraded after it.
+            manager.upgrade_to_chapters().unwrap();
+        }
+        let fitted = fitted_timing(
+            &first,
+            params["fitRequest"]["targetDurationSeconds"]
+                .as_f64()
+                .unwrap(),
+        );
+        accept_code(&mut manager, &scene, "task_follow", "code-follow-up");
+        let (open, next) = pending(&mut manager, &scene);
+        assert_eq!(next["baseSpec"], fitted, "{name}");
+        let task = manager
+            .read_scene_task(next["fitTaskId"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(task["parentTaskId"], "task_follow", "{name}");
+        manager.dismiss_scene_fit(&open, false).unwrap();
+
+        accept_code(&mut manager, &scene, "task_new_plan", "plan");
+        let (_, next) = pending(&mut manager, &scene);
+        assert_eq!(next["baseSpec"], approved, "{name}");
+        let task = manager
+            .read_scene_task(next["fitTaskId"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(task["parentTaskId"], "task_new_plan", "{name}");
+    }
+}
+
+#[test]
+fn opening_any_kind_of_project_closes_unfinished_fits_and_offers_finished_ones() {
+    for (name, _temp, mut manager, scene) in kinds(SceneEngineKind::Manim) {
+        let root = manager.active_path().unwrap();
+        let running = manager.prepare_scene_fit(&scene, None).unwrap();
+        manager.open(&root).unwrap();
+        let id = running["fitRequest"]["fitId"].as_str().unwrap();
+        let state = manager.read_scene_fit(id).unwrap()["state"].clone();
+        assert_eq!(state["status"], "failed", "{name}");
+        assert_eq!(manager.resume_scene_fit(&scene).unwrap(), None, "{name}");
+
+        let (open, _) = pending(&mut manager, &scene);
+        let code = code_hash(&manager, &scene);
+        manager.open(&root).unwrap();
+        assert_eq!(code_hash(&manager, &scene), code, "{name}");
+        assert_eq!(
+            manager.resume_scene_fit(&scene).unwrap().as_ref(),
+            Some(&open),
+            "{name}"
+        );
+        manager.accept_scene_fit(&open).unwrap();
+    }
+}
+
+#[test]
+fn a_clip_rounded_up_to_one_frame_exports_in_every_kind_of_project() {
+    for (name, _temp, mut manager, scene) in kinds(SceneEngineKind::Html) {
+        let document = manager.document().unwrap();
+        let (_, lesson) = document.lesson_of_scene(&scene).unwrap();
+        let tail = lesson.scene_order[1].clone();
+        let id = document.has_chapters().then_some(lesson.lesson_id);
+        manager.set_scene_slot_start(&scene, 0.0).unwrap();
+        manager.set_scene_slot_start(&tail, 3.85).unwrap();
+        // 3.85 s is not a whole number of 15 FPS frames; 58 frames are the nearest.
+        for (clip, fits) in [
+            (58.0 / 15.0, true),
+            (3.85 + 1.0 / 15.0, true),
+            (3.95, false),
+        ] {
+            find_scene_mut(manager.document_mut().unwrap(), &scene)
+                .unwrap()
+                .duration_seconds = Some(clip);
+            manager.persist().unwrap();
+            let preview = manager.lesson_preview_request(id.as_deref()).unwrap();
+            assert_eq!(preview.scenes[0].slot_duration_seconds, 3.85, "{name}");
+            assert_eq!(preview.scenes[1].slot_start_seconds, 3.85, "{name}");
+            let export = manager.lesson_export_request(id.as_deref(), None, None);
+            match export {
+                Ok(export) => {
+                    assert!(fits, "{name} {clip}");
+                    assert_eq!(export.scenes[0].slot_duration_seconds, 3.85, "{name}");
+                    assert_eq!(export.scenes[1].slot_start_seconds, 3.85, "{name}");
+                }
+                Err(error) => {
+                    assert!(!fits, "{name} {clip}: {error}");
+                    assert!(error.contains("longer than its sequence slot"), "{error}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_failed_undo_pauses_every_chapter_change_until_the_project_is_reopened() {
+    type Change = (&'static str, fn(&mut Mixed) -> Result<(), String>);
+    let changes: [Change; 12] = [
+        ("rename chapter", |mixed| {
+            let id = mixed.course.chapter.clone();
+            mixed.course.manager.rename_chapter(&id, "Autre").map(drop)
+        }),
+        ("rename lesson", |mixed| {
+            let id = mixed.lessons[1].clone();
+            mixed.course.manager.rename_lesson(&id, "Autre").map(drop)
+        }),
+        ("reorder items", |mixed| {
+            let mut items = mixed.course.chapter().items;
+            items.reverse();
+            let id = mixed.course.chapter.clone();
+            mixed
+                .course
+                .manager
+                .reorder_chapter_items(&id, items)
+                .map(drop)
+        }),
+        ("delete lesson", |mixed| {
+            let id = mixed.course.lesson(2).lesson_id;
+            mixed.course.manager.delete_lesson(&id).map(drop)
+        }),
+        ("new scene", |mixed| {
+            let id = mixed.lessons[1].clone();
+            mixed
+                .course
+                .manager
+                .create_lesson_scene(Some(&id), "Nouvelle", None)
+                .map(drop)
+        }),
+        ("scene source", |mixed| {
+            let scene = mixed.scenes[1].clone();
+            mixed
+                .course
+                .manager
+                .write_scene_code(&scene, "# later\n")
+                .map(drop)
+        }),
+        ("soundtrack", |mixed| {
+            let id = mixed.lessons[1].clone();
+            let audio = mixed.course.temp.0.join("autre.mp3");
+            fs::write(&audio, "other").unwrap();
+            mixed
+                .course
+                .manager
+                .attach_lesson_soundtrack(Some(&id), audio.to_str().unwrap(), 9.0)
+                .map(drop)
+        }),
+        ("soundtrack removed", |mixed| {
+            let id = mixed.lessons[1].clone();
+            mixed
+                .course
+                .manager
+                .clear_lesson_soundtrack(Some(&id))
+                .map(drop)
+        }),
+        ("marker", |mixed| {
+            let id = mixed.tails[1].clone();
+            mixed
+                .course
+                .manager
+                .set_scene_slot_start(&id, 15.0)
+                .map(drop)
+        }),
+        ("scene plan", |mixed| {
+            start_scene(&mut mixed.course, 1).map(drop)
+        }),
+        ("chapter plan", |mixed| mixed.course.start_plan().map(drop)),
+        ("another fit", |mixed| {
+            let id = mixed.scenes[1].clone();
+            mixed.course.manager.prepare_scene_fit(&id, None).map(drop)
+        }),
+    ];
+    let mut paused = 0;
+    for step in 1..=12 {
+        let mut mixed = mixed();
+        let scene = mixed.scenes[0].clone();
+        // The source update is reviewed before the pause and confirmed during it.
+        let mut import = Course::proposal(&mixed.course.review("oneSection"));
+        import.impact = Some(mixed.course.manager.chapter_import_impact(&import).unwrap());
+        let Some(folder) = interrupted(&mut mixed.course.manager, &scene, step) else {
+            continue;
+        };
+        paused += 1;
+        let root = mixed.course.manager.root().unwrap().to_owned();
+        let before = files(&root);
+        for (name, change) in &changes {
+            let error = change(&mut mixed).unwrap_err();
+            assert!(error.contains("Saving is paused"), "{name}: {error}");
+            assert_eq!(files(&root), before, "{name}, step {step}");
+        }
+        let error = mixed
+            .course
+            .manager
+            .confirm_chapter_import(import)
+            .unwrap_err();
+        assert!(error.contains("Saving is paused"), "source update: {error}");
+        assert_eq!(files(&root), before, "source update, step {step}");
+
+        let mut reopened = ProjectManager::default();
+        let snapshot = reopened.open(root.to_str().unwrap()).unwrap();
+        assert!(!folder.join("accepting.json").exists(), "step {step}");
+        let lessons = &snapshot.course.chapters[0].lessons;
+        for (index, scene) in mixed.scenes.iter().enumerate() {
+            assert_eq!(
+                lessons[index].scene_order,
+                [scene.clone(), mixed.tails[index].clone()]
+            );
+            let record = find_scene(&snapshot.project, scene).unwrap();
+            assert_eq!(record.duration_seconds, Some(6.0), "step {step}");
+        }
+        reopened
+            .rename_lesson(&mixed.lessons[1], "Writable")
+            .unwrap();
+        drop(reopened);
+    }
+    assert!(paused >= 5, "{paused}");
 }

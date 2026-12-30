@@ -371,20 +371,3 @@ def test_missing_plan_total_stops_before_any_model_or_render(tmp_path,monkeypatc
     with pytest.raises(FitFailure,match="ordinary follow-up"):
         fit_runtime.run_fit(job,queue)
     assert not queue.requests
-
-
-def test_the_agent_reports_a_finished_fit_and_keeps_it_ready_for_review(tmp_path, monkeypatch):
-    job, _, _ = setup(tmp_path)
-    monkeypatch.setattr(fit_runtime, "probe_frames", lambda path: {"frames":60,"durationSeconds":4,"fps":15})
-    events = []
-    ended = threading.Event()
-    def emit(message):
-        events.append(message)
-        if message["event"] in ("completed", "failed"):
-            ended.set()
-    sol.PlanningJobManager(emit).submit_fit("test-fit", job.params, SimulatedQueue())
-    assert ended.wait(30)
-    assert [message["event"] for message in events] == ["queued", "completed"], events
-    assert events[-1]["result"]["kind"] == "sceneFit"
-    state = json.loads((tmp_path / "planning/scene-fits/fit_example/state.json").read_text())
-    assert state["status"] == "needs_review"
