@@ -54,41 +54,68 @@ impl ProjectManager {
             .then_some(fit))
     }
 
-    /// An ordinary follow-up replaced fitted source. It edits the same plan, so the fitted timing
-    /// still applies until a preview shows otherwise. A newly approved plan is never replaced.
-    pub(super) fn carry_accepted_fit(&self, previous: &SceneRecord, task: &Value, hash: &str) {
-        if task["workflowMode"] != "code-follow-up" {
-            return;
-        }
-        // Losing the carry only means that the next fit starts from the historical plan, with a notice.
-        if let (Ok(Some(mut fit)), Ok(path)) = (
-            self.accepted_fit(previous),
-            self.accepted_fit_path(&previous.id),
-        ) {
-            fit["carriedCodeHash"] = json!(hash);
-            let _ = write_json_atomic(&path, &fit);
-        }
-    }
-
-    /// Newly planned code was accepted: its plan counts from now on, even when the source stayed
-    /// byte for byte the same. Only this active binding is marked; the fit's own record in its
-    /// directory stays as it was. Returns the previous text so a failed acceptance can undo it.
-    pub(super) fn supersede_accepted_fit(
+    /// What accepting a task's code makes of the scene's fitted timing, as one more file of that
+    /// acceptance. An ordinary follow-up edits the same plan, so the timing still applies until a
+    /// preview shows otherwise. Newly planned code brings its own plan, which counts from now on
+    /// even when the source stayed byte for byte the same. Only this active binding changes; the
+    /// fit's own record in its directory stays as it was.
+    pub(super) fn fit_binding_after(
         &self,
-        scene: &SceneRecord,
+        previous: &SceneRecord,
         task: &Value,
-    ) -> Result<Option<(PathBuf, String)>, String> {
-        if task["workflowMode"] == "code-follow-up" {
-            return Ok(None);
-        }
-        let Some(mut fit) = self.accepted_fit(scene)? else {
+        hash: &str,
+    ) -> Result<Option<(String, String)>, String> {
+        let Some(mut fit) = self.accepted_fit(previous)? else {
             return Ok(None);
         };
-        let path = self.accepted_fit_path(&scene.id)?;
-        let previous = fs::read_to_string(&path).map_err(io_error)?;
-        fit["supersededByTaskId"] = task["taskId"].clone();
-        write_json_atomic(&path, &fit)?;
-        Ok(Some((path, previous)))
+        if task["workflowMode"] == "code-follow-up" {
+            fit["carriedCodeHash"] = json!(hash);
+        } else {
+            fit["supersededByTaskId"] = task["taskId"].clone();
+        }
+        Ok(Some((
+            format!("planning/scene-fits/accepted/{}.json", previous.id),
+            json_text(&fit)?,
+        )))
+    }
+
+    /// Replace `files` and one scene record together under a journal in `directory`. On failure
+    /// everything is put back; when that is impossible, or the open document is no longer what is
+    /// saved, saving pauses until the project is reopened. A stop at any point is undone then.
+    pub(super) fn install_acceptance(
+        &mut self,
+        what: &str,
+        directory: &Path,
+        record: SceneRecord,
+        files: &[(String, String)],
+        prepare: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let root = self.root()?.to_owned();
+        let previous_document = self.document()?.clone();
+        let result = prepare()
+            .and_then(|()| fit_journal::Journal::begin(&root, directory, &record, files))
+            .and_then(|journal| {
+                for (path, text) in files {
+                    write_text_atomic(&safe_join(&root, path)?, text)?;
+                }
+                let scene_id = record.id.clone();
+                *find_scene_mut(self.document_mut()?, &scene_id)? = record;
+                self.persist()?;
+                journal.commit(directory)
+            });
+        let Err(error) = result else {
+            return Ok(());
+        };
+        let outcome = fit_journal::roll_back(&root, directory, &previous_document);
+        self.project = Some(previous_document);
+        let paused = fit_journal::ensure_writable(&root)
+            .err()
+            .unwrap_or_default();
+        Err(match outcome {
+            Ok(fit_journal::Recovery::SetAside) => format!("The {what} was not accepted: {error} Another program changed this project at the same moment, so its newer work was left alone. {paused}"),
+            Ok(_) => format!("The {what} was not accepted and nothing changed: {error}"),
+            Err(restore) => format!("The {what} was not accepted, and undoing it also failed: {error} {restore} {paused}"),
+        })
     }
 
     /// A follow-up may change timing on purpose. Its measured preview decides.
@@ -605,7 +632,7 @@ impl ProjectManager {
     }
 
     pub fn accept_scene_fit(&mut self, id: &str) -> Result<ProjectSnapshot, String> {
-        self.ensure_writable()?;
+        fit_journal::ensure_current(self.root()?, self.document()?)?;
         if self.fit_directory(id)?.join("dismissed").exists() {
             return Err("This fit was cancelled or rejected.".into());
         }
@@ -674,15 +701,11 @@ impl ProjectManager {
         }
         let previous_source = self.read_scene_code(scene_id)?;
         let root = self.root()?.to_owned();
-        fs::create_dir_all(root.join("planning/scene-fits/accepted")).map_err(io_error)?;
-        fit_journal::store(
-            &directory.join(if scene.kind() == SceneEngineKind::Html {
-                "previous.html"
-            } else {
-                "previous.py"
-            }),
-            previous_source.as_bytes(),
-        )?;
+        let backup = directory.join(if scene.kind() == SceneEngineKind::Html {
+            "previous.html"
+        } else {
+            "previous.py"
+        });
         let relative_preview = format!("renders/previews/{scene_id}-{id}.mp4");
         let installed_preview = safe_join(&root, &relative_preview)?;
 
@@ -728,43 +751,17 @@ impl ProjectManager {
             ));
         }
 
-        let previous_document = self.document()?.clone();
-        let known = [
-            fit_journal::saved_document(&root)?,
-            fit_journal::comparable(&previous_document)?,
-        ];
-        let result = fit_journal::store(&installed_preview, &bytes)
-            .and_then(|()| fit_journal::Journal::begin(&root, &directory, &record, &files))
-            .and_then(|journal| {
-                for (path, text) in &files {
-                    write_text_atomic(&safe_join(&root, path)?, text)?;
-                }
-                *find_scene_mut(self.document_mut()?, scene_id)? = record;
-                self.persist()?;
-                journal.commit(&directory)
-            });
-        if let Err(error) = result {
-            self.project = Some(previous_document);
-            let outcome = fit_journal::roll_back(&root, &directory, &known);
-            let paused = fit_journal::ensure_writable(&root)
-                .err()
-                .unwrap_or_default();
-            return Err(match outcome {
-                Ok(fit_journal::Recovery::SetAside) => format!("The fit was not accepted: {error} Another program changed this project at the same moment, so its newer work was left alone. {paused}"),
-                Ok(_) => {
-                    let _ = fs::remove_file(&installed_preview);
-                    format!("The fit was not accepted and nothing changed: {error}")
-                }
-                Err(restore) => format!("The fit was not accepted, and undoing it also failed: {error} {restore} {paused}"),
-            });
+        let result = self.install_acceptance("fit", &directory, record, &files, || {
+            fs::create_dir_all(root.join("planning/scene-fits/accepted")).map_err(io_error)?;
+            fit_journal::store(&backup, previous_source.as_bytes())?;
+            fit_journal::store(&installed_preview, &bytes)
+        });
+        if result.is_err() && !fit_journal::is_blocked(&root) {
+            let _ = fs::remove_file(&installed_preview);
         }
+        result?;
         self.snapshot()
     }
-}
-
-/// The exact text that `write_json_atomic` stores.
-fn json_text(value: &Value) -> Result<String, String> {
-    Ok(serde_json::to_string_pretty(value).map_err(io_error)? + "\n")
 }
 
 #[cfg(test)]
@@ -1886,6 +1883,156 @@ mod tests {
             };
             assert!(text.contains(kept), "{moved}");
         }
+    }
+
+    /// Another program renames the scene in the saved project; the open document does not know.
+    fn rename_outside(manager: &ProjectManager, scene: &str) {
+        let path = manager.root().unwrap().join("project.json");
+        let mut value = read_json(&path).unwrap();
+        let scenes = value["scenes"].as_array_mut().unwrap();
+        scenes.iter_mut().find(|s| s["id"] == *scene).unwrap()["title"] = json!("Newer title");
+        fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+    }
+
+    fn assert_newer_title_is_safe(manager: &mut ProjectManager, scene: &str, case: &str) {
+        let title = |manager: &ProjectManager| {
+            let value = read_json(&manager.root().unwrap().join("project.json")).unwrap();
+            let scenes = value["scenes"].as_array().unwrap().clone();
+            scenes.iter().find(|s| s["id"] == *scene).unwrap()["title"].clone()
+        };
+        let saved = manager.save();
+        assert_eq!(title(manager), "Newer title", "{case}");
+        assert!(saved.unwrap_err().contains("Saving is paused"), "{case}");
+        reopen(manager);
+        manager.save().unwrap();
+        assert_eq!(title(manager), "Newer title", "{case}");
+    }
+
+    /// The outside edit is already there when the acceptance starts. Whether the acceptance
+    /// fails before its journal exists, at the end, or would have worked: nothing may later
+    /// write the older open document over it.
+    #[test]
+    fn a_outside_edit_before_accepting_a_fit_is_never_overwritten() {
+        for step in [1, 2, 3, 4, ACCEPT_WRITES, 99] {
+            let (_temp, mut manager, scene, manifest) = setup();
+            let (id, _) = stage(&mut manager, &scene, manifest);
+            rename_outside(&manager, &scene);
+            fit_journal::faults::fail_step(step, false);
+            let result = manager.accept_scene_fit(&id);
+            fit_journal::faults::clear();
+            assert!(result.is_err(), "{step}");
+            assert_newer_title_is_safe(&mut manager, &scene, &format!("fit, write {step}"));
+            manager.accept_scene_fit(&id).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_outside_edit_before_accepting_planned_code_is_never_overwritten() {
+        for step in [1, 3, 5, 99] {
+            let (_temp, mut manager, scene) = setup_gx();
+            write_plan(&manager, "task_new_plan", &scene, json!({}));
+            propose_source(&mut manager, &scene, "task_new_plan", "plan", "# new\n");
+            rename_outside(&manager, &scene);
+            fit_journal::faults::fail_step(step, false);
+            let result = manager.accept_scene_code_proposal("task_new_plan");
+            fit_journal::faults::clear();
+            assert!(result.is_err(), "{step}");
+            assert_newer_title_is_safe(&mut manager, &scene, &format!("code, write {step}"));
+            manager.accept_scene_code_proposal("task_new_plan").unwrap();
+        }
+    }
+
+    /// Opening refreshes the hashes of sources edited outside. That alone is no conflict.
+    #[test]
+    fn a_source_edited_outside_before_opening_does_not_pause_saving() {
+        let (_temp, mut manager, scene, manifest) = setup();
+        let tail = add_tail(&mut manager, &scene);
+        let code = &find_scene(manager.document().unwrap(), &tail)
+            .unwrap()
+            .code_path;
+        let path = manager.root().unwrap().join(code);
+        let text = fs::read_to_string(&path).unwrap() + "# outside\n";
+        fs::write(&path, text).unwrap();
+        reopen(&mut manager);
+        let (id, _) = stage(&mut manager, &scene, manifest);
+        fit_journal::faults::fail_step(ACCEPT_WRITES, false);
+        manager.accept_scene_fit(&id).unwrap_err();
+        fit_journal::faults::clear();
+        manager.save().unwrap();
+        manager.accept_scene_fit(&id).unwrap();
+    }
+
+    /// The process stops before each write of accepting code, and the project is reopened: it is
+    /// either entirely as before or entirely accepted, with the matching plan.
+    #[test]
+    fn f_code_acceptance_stopped_at_any_write_is_undone_when_the_project_is_reopened() {
+        for workflow in ["plan", "code-follow-up"] {
+            for same_source in [true, false] {
+                let mut writes = 0;
+                for step in 1.. {
+                    let (_temp, mut manager, scene) = setup_gx();
+                    accept_fit(&mut manager, &scene);
+                    let mut source = manager.read_scene_code(&scene).unwrap();
+                    if !same_source {
+                        source += "\n# new";
+                    }
+                    write_plan(&manager, "task_new", &scene, json!({}));
+                    propose_source(&mut manager, &scene, "task_new", workflow, &source);
+                    let mut before = contents(&manager);
+                    let fitted = owner(&manager, &scene).1;
+                    fit_journal::faults::fail_step(step, true);
+                    let result = manager.accept_scene_code_proposal("task_new");
+                    if !fit_journal::faults::clear() {
+                        result.unwrap();
+                        break;
+                    }
+                    writes = step;
+                    let root = manager.root().unwrap().to_owned();
+                    drop(manager);
+                    let mut manager = ProjectManager::default();
+                    manager.open(&root.to_string_lossy()).unwrap();
+                    let mut after = contents(&manager);
+                    // Only the backup of the previous source may remain.
+                    before.retain(|name, _| !name.contains("/source-revisions/"));
+                    after.retain(|name, _| !name.contains("/source-revisions/"));
+                    assert_unchanged(&before, &after);
+                    assert_eq!(owner(&manager, &scene).1, fitted, "{workflow}/{step}");
+                    manager.accept_scene_code_proposal("task_new").unwrap();
+                    let kept = owner(&manager, &scene).1 == fitted;
+                    assert_eq!(kept, workflow == "code-follow-up");
+                }
+                assert!(writes >= 6, "{writes}");
+            }
+        }
+    }
+
+    /// The preview of a follow-up shows new timing, but the app stops before the fitted timing
+    /// is dropped. Reopening must not go on using it.
+    #[test]
+    fn f_render_recorded_before_a_stop_still_ends_the_carried_timing() {
+        let (_temp, mut manager, scene) = setup_gx();
+        accept_fit(&mut manager, &scene);
+        write_plan(&manager, "task_follow", &scene, json!({}));
+        accept_code(&mut manager, &scene, "task_follow", "code-follow-up");
+        fit_journal::faults::fail_step(2, true);
+        let video = manager
+            .root()
+            .unwrap()
+            .join("renders/previews/retained.mp4");
+        let _ = manager.record_render_result(RenderRecordRequest {
+            scene_id: scene.clone(),
+            job_id: None,
+            mode: "preview".into(),
+            video_path: video.to_string_lossy().into(),
+            thumbnail_path: None,
+            render_hash: "c".repeat(64),
+            duration_seconds: Some(9.0),
+        });
+        assert!(fit_journal::faults::clear());
+        reopen(&mut manager);
+        let record = find_scene(manager.document().unwrap(), &scene).unwrap();
+        assert_eq!(record.duration_seconds, Some(9.0));
+        assert!(manager.accepted_fit(record).unwrap().is_none());
     }
 
     /// The real persistent agent, started and spoken to as `AgentManager` does it.
