@@ -18,6 +18,14 @@ Fit to slot SHALL take the current accepted scene revision and the current slot 
 - **WHEN** the target is nonpositive, nonfinite or cannot be represented by a valid frame timeline
 - **THEN** fitting reports the bounds problem, creates no accepted replacement and leaves source, slot and retained media unchanged
 
+#### Scenario: The measured clip differs from its approved timing plan
+- **WHEN** a 16-second accepted clip has a 15-second approved plan and is fitted to a 12-second or 24-second slot
+- **THEN** source timing uses target divided by 16, the proposed plan uniformly uses target divided by 15 and ends within one frame of the target with order/lifecycle kept, the proposal records both totals and ratios, and review shows a plain notice before acceptance without changing the old approved plan/hash
+
+#### Scenario: The approved timing total cannot be normalized
+- **WHEN** the approved plan total is missing, zero or nonfinite, or scaling would collapse a required positive duration
+- **THEN** fitting refuses with an ordinary-follow-up explanation and preserves the accepted source/spec and retained media
+
 ### Requirement: HTML and Manim fitting use their supported revision paths
 
 A supported HTML authored timeline SHALL be retimed deterministically without a model call, including every declared beat/action time rather than only beat lengths. A Manim scene SHALL use a bounded code-only AI follow-up with the same ratio/content constraints and normal proposal review. Unsupported timing constructs SHALL produce a specific limitation rather than a partial fit. Neither path SHALL silently switch engines or move Sequence markers.

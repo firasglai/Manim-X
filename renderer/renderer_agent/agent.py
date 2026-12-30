@@ -161,6 +161,8 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                     writer.emit(completed(request_id, compare_chapter_sources(params)))
                 elif method == "generateExerciseContent":
                     planning.submit_exercise(request_id, params)
+                elif method == "fitSceneToSlot":
+                    planning.submit_fit(request_id, params, jobs)
                 elif method == "buildExerciseHtml":
                     writer.emit(completed(request_id, build_exercise(params)))
                 elif method == "validateExerciseContent":

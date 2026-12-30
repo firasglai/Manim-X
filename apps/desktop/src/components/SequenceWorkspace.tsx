@@ -16,6 +16,8 @@ import { Button } from "./ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "./ui/menu";
 import { SurfaceContext } from "@/theme/surface";
 import { useTheme } from "@/theme/themeStore";
+import { SceneFitReview } from "./SceneFitReview";
+import type { ProjectSnapshot } from "../types/project";
 
 interface Props {
   projectTitle: string;
@@ -45,6 +47,8 @@ interface Props {
   onRenderScene: (sceneId: string) => void;
   onClose: () => void;
   onCoveragePolicy?: (policy: "block" | "hold" | "silentTail") => void;
+  onFitAccepted?: (snapshot: ProjectSnapshot) => void | Promise<void>;
+  onSceneFollowUp?: (sceneId: string) => void;
 }
 
 const REORDER_THRESHOLD_PX = 4;
@@ -72,6 +76,7 @@ const transitions: Array<{ id: TransitionType; label: string }> = [
 ];
 
 export function SequenceWorkspace(props: Props) {
+  const [fitScene, setFitScene] = useState<SceneRecord | null>(null);
   const { onPlaybackError, onRenderPreview } = props;
   const theme = useTheme();
   const ordered = useMemo(
@@ -573,6 +578,7 @@ export function SequenceWorkspace(props: Props) {
               </button>
               {holdWidth > 0 && <span className="sequence-hold" style={{ width: `${holdWidth}%` }} title="Hold last frame" />}
               {!block.hasPreview && <button type="button" className="sequence-render-scene" onClick={() => props.onRenderScene(block.sceneId)}>Render this scene</button>}
+              {props.onFitAccepted && <button type="button" className="sequence-fit-scene" disabled={rendererLocked || !block.hasPreview || Boolean(fitScene)} aria-label={`Fit ${block.title} to slot`} onClick={() => setFitScene(ordered.find((scene) => scene.id === block.sceneId) ?? null)}>Fit to slot</button>}
               {index < layout.blocks.length - 1 && <button type="button" className={`sequence-gutter ${selectedJoin === index ? "is-open" : ""} ${block.transitionOut === "cut" ? "" : "has-transition"}`} aria-expanded={selectedJoin === index} aria-label={`Join after ${block.title}: ${block.transitionOut}`} onClick={() => setSelectedJoin(selectedJoin === index ? null : index)} />}
             </div>;
           })}
@@ -628,6 +634,7 @@ export function SequenceWorkspace(props: Props) {
         </>}
       </div>}
     </div>
+    {fitScene && props.rootPath && props.onFitAccepted && <SceneFitReview scene={fitScene} rootPath={props.rootPath} onAccepted={props.onFitAccepted} onClose={() => setFitScene(null)} onFollowUp={() => props.onSceneFollowUp?.(fitScene.id)} />}
   </section></SurfaceContext.Provider>;
 }
 

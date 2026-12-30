@@ -1,0 +1,313 @@
+{
+  "platform": "Windows AMD64",
+  "python": "3.13.15 (main, Sep  1 2026, 14:16:48) [MSC v.1944 64 bit (AMD64)]",
+  "ffmpeg": "ffmpeg version 7.1-essentials_build-www.gyan.dev Copyright (c) 2000-2024 the FFmpeg developers",
+  "renderer": {
+    "runtimeId": "papermorph",
+    "runtimeRevision": "d4b436b81f733fcae8f7adf9214fd1df7b20b771",
+    "runtimeHash": "1764cfcb99a9a7cafd4d24bae6e26806f571bbf6a8011d02f71a22007e4c5b7c",
+    "browserVersion": "161.0.8219.4",
+    "browserBuild": "1260",
+    "browserHash": "2a78aa0bf6c9fbd84668c5965f17c806d0ed40111a867784ce4c37a82fef77f1",
+    "playwrightVersion": "1.66.1",
+    "policyVersion": "evs-html-policy-1",
+    "captureVersion": "evs-html-capture-1",
+    "clockVersion": "papermorph-seek-1",
+    "encoderVersion": "ffmpeg version 7.1-essentials_build-www.gyan.dev Copyright (c) 2000-2024 the FFmpeg developers",
+    "encoderHash": "711d731f528a65b792ced712daacc6d92fab358772fd2debe6ee6d962d2fee63",
+    "fontHash": "743cad711338f1504f1fbec2c702a6deebc8cff960c5f45ea85f8aecbdab01ce",
+    "adapterHash": "c5d5aca7e7cc3c691eede61bd2b8983aff13ec0c2accf79554fbe604ccf3d9f9"
+  },
+  "html": [
+    {
+      "engine": "html",
+      "sourceSeconds": 6,
+      "targetSeconds": 4,
+      "ratio": "4/6",
+      "preview": {
+        "frames": 60,
+        "fps": 15.0,
+        "durationSeconds": 4.0
+      },
+      "final": [
+        {
+          "frames": 96,
+          "fps": 24.0,
+          "durationSeconds": 4.0
+        },
+        {
+          "frames": 120,
+          "fps": 30.0,
+          "durationSeconds": 4.0
+        },
+        {
+          "frames": 240,
+          "fps": 60.0,
+          "durationSeconds": 4.0
+        }
+      ],
+      "unchangedAcceptedSource": true,
+      "producer": {
+        "adapter": "application-transform",
+        "transformVersion": "evs-fit-1"
+      },
+      "alignmentStatus": "stale"
+    },
+    {
+      "engine": "html",
+      "sourceSeconds": 6,
+      "targetSeconds": 8,
+      "ratio": "8/6",
+      "preview": {
+        "frames": 120,
+        "fps": 15.0,
+        "durationSeconds": 8.0
+      },
+      "final": [
+        {
+          "frames": 192,
+          "fps": 24.0,
+          "durationSeconds": 8.0
+        },
+        {
+          "frames": 240,
+          "fps": 30.0,
+          "durationSeconds": 8.0
+        },
+        {
+          "frames": 480,
+          "fps": 60.0,
+          "durationSeconds": 8.0
+        }
+      ],
+      "unchangedAcceptedSource": true,
+      "producer": {
+        "adapter": "application-transform",
+        "transformVersion": "evs-fit-1"
+      },
+      "alignmentStatus": "stale"
+    },
+    {
+      "engine": "html",
+      "sourceSeconds": 6,
+      "targetSeconds": 6,
+      "ratio": "6/6",
+      "preview": {
+        "frames": 90,
+        "fps": 15.0,
+        "durationSeconds": 6.0
+      },
+      "final": [
+        {
+          "frames": 144,
+          "fps": 24.0,
+          "durationSeconds": 6.0
+        },
+        {
+          "frames": 180,
+          "fps": 30.0,
+          "durationSeconds": 6.0
+        },
+        {
+          "frames": 360,
+          "fps": 60.0,
+          "durationSeconds": 6.0
+        }
+      ],
+      "unchangedAcceptedSource": true,
+      "producer": {
+        "adapter": "application-transform",
+        "transformVersion": "evs-fit-1"
+      },
+      "alignmentStatus": "stale"
+    }
+  ],
+  "htmlUnchangedDurationControl": [
+    {
+      "engine": "html",
+      "sourceSeconds": 6,
+      "targetSeconds": 6,
+      "ratio": "6/6",
+      "preview": {
+        "frames": 90,
+        "fps": 15.0,
+        "durationSeconds": 6.0
+      },
+      "final": [
+        {
+          "frames": 144,
+          "fps": 24.0,
+          "durationSeconds": 6.0
+        },
+        {
+          "frames": 180,
+          "fps": 30.0,
+          "durationSeconds": 6.0
+        },
+        {
+          "frames": 360,
+          "fps": 60.0,
+          "durationSeconds": 6.0
+        }
+      ],
+      "unchangedAcceptedSource": true,
+      "producer": {
+        "adapter": "application-transform",
+        "transformVersion": "evs-fit-1"
+      },
+      "alignmentStatus": "stale"
+    }
+  ],
+  "manim": [
+    {
+      "engine": "manim-ce",
+      "engineVersion": "0.22.0",
+      "caseName": "manim-4-d95bd2",
+      "proposedSourceHash": "a30484a128d76301b212caaa0d03cd56f490490f674f9158f9a4950afee0ada9",
+      "sourceSeconds": 6,
+      "targetSeconds": 4,
+      "preview": {
+        "frames": 60,
+        "fps": 15.0,
+        "durationSeconds": 4.0
+      },
+      "final": [
+        {
+          "frames": 96,
+          "fps": 24.0,
+          "durationSeconds": 4.0
+        },
+        {
+          "frames": 120,
+          "fps": 30.0,
+          "durationSeconds": 4.0
+        },
+        {
+          "frames": 240,
+          "fps": 60.0,
+          "durationSeconds": 4.0
+        }
+      ],
+      "unchangedAcceptedSource": true,
+      "producer": {
+        "adapter": "codex-cli",
+        "model": "gpt-6.1-sol",
+        "reasoningEffort": "medium",
+        "promptTemplateVersion": "phase7-v22-neutral-style"
+      },
+      "automaticCorrections": 0
+    },
+    {
+      "engine": "manim-ce",
+      "engineVersion": "0.22.0",
+      "caseName": "manim-8-931368",
+      "proposedSourceHash": "d3be911bf600e1c21ef23956481ace4a8a41e623461018c0872397a3bcf1effa",
+      "sourceSeconds": 6,
+      "targetSeconds": 8,
+      "preview": {
+        "frames": 120,
+        "fps": 15.0,
+        "durationSeconds": 8.0
+      },
+      "final": [
+        {
+          "frames": 192,
+          "fps": 24.0,
+          "durationSeconds": 8.0
+        },
+        {
+          "frames": 240,
+          "fps": 30.0,
+          "durationSeconds": 8.0
+        },
+        {
+          "frames": 480,
+          "fps": 60.0,
+          "durationSeconds": 8.0
+        }
+      ],
+      "unchangedAcceptedSource": true,
+      "producer": {
+        "adapter": "codex-cli",
+        "model": "gpt-6.1-sol",
+        "reasoningEffort": "medium",
+        "promptTemplateVersion": "phase7-v22-neutral-style"
+      },
+      "automaticCorrections": 0
+    }
+  ],
+  "manimContentControl": [
+    {
+      "targetSeconds": 4,
+      "nonTimingAstUnchanged": true
+    },
+    {
+      "targetSeconds": 8,
+      "nonTimingAstUnchanged": true
+    }
+  ],
+  "nativeCancellation": [
+    {
+      "engine": "html",
+      "fps": 15,
+      "nativeChildStarted": true,
+      "status": "cancelled",
+      "sourceAndRetainedMediaUnchanged": true
+    },
+    {
+      "engine": "html",
+      "fps": 24,
+      "nativeChildStarted": true,
+      "status": "cancelled",
+      "sourceAndRetainedMediaUnchanged": true
+    },
+    {
+      "engine": "html",
+      "fps": 30,
+      "nativeChildStarted": true,
+      "status": "cancelled",
+      "sourceAndRetainedMediaUnchanged": true
+    },
+    {
+      "engine": "html",
+      "fps": 60,
+      "nativeChildStarted": true,
+      "status": "cancelled",
+      "sourceAndRetainedMediaUnchanged": true
+    },
+    {
+      "engine": "manim",
+      "fps": 15,
+      "nativeChildStarted": true,
+      "status": "cancelled",
+      "sourceAndRetainedMediaUnchanged": true
+    },
+    {
+      "engine": "manim",
+      "fps": 24,
+      "nativeChildStarted": true,
+      "status": "cancelled",
+      "sourceAndRetainedMediaUnchanged": true
+    },
+    {
+      "engine": "manim",
+      "fps": 30,
+      "nativeChildStarted": true,
+      "status": "cancelled",
+      "sourceAndRetainedMediaUnchanged": true
+    },
+    {
+      "engine": "manim",
+      "fps": 60,
+      "nativeChildStarted": true,
+      "status": "cancelled",
+      "sourceAndRetainedMediaUnchanged": true
+    }
+  ],
+  "limits": [
+    "Native ManimCE 0.22.0 only; no native ManimGX claim",
+    "Synthetic unbound-style composition controls",
+    "No desktop-window click acceptance or macOS claim",
+    "Post-H6 lesson ownership remains downstream pending"
+  ]
+}

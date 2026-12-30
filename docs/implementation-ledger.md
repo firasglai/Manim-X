@@ -3593,3 +3593,56 @@ The re-review found the five fixes above resolved and one regression from the la
 Checks on Windows, worktree `.venv` first on PATH: `pnpm check` passed as one command in 632 s (ESLint 0 errors and 7 warnings, none new; TypeScript; Vitest 405 in 46 files; pytest
 1337 passed and 23 skipped); `cargo fmt --check` and clippy with `-D warnings` passed; `cargo test` 270 passed and 3 ignored; strict OpenSpec validation passed; the two H6 native
 tests passed in 180 s. A first `pnpm check` was cut off because the computer went to sleep during it; the result above is a complete second run. The app window test was not repeated.
+
+## H7 - Reviewed Fit to slot (implemented and verified at current project scope, 2026-12-30)
+
+Scope: add-fit-scene-to-slot; FR-070..081/108..118 (FR-111), RE-06/11/12,
+EX-04/07/08 and NFR-08/09/10; Decision 0066. Transform identity: evs-fit-1.
+
+Fit now creates a deterministic HTML timing proposal or bounded Manim code-only
+follow-up, measures its isolated prospective preview through the existing FIFO
+renderer, and requires teacher review of source/timing and old/new previews.
+The host freezes source/spec/style/engine/slot/manifest identity, rejects stale
+acceptance, and transactionally installs the timing/source pair with rollback and
+project-open recovery. Prior source and media remain recoverable. Final export
+independently counts frames and checks its own FPS before installing final media.
+No fit changes encoded playback rate, soundtrack or Sequence markers.
+
+Approved-plan drift is normalized explicitly: source uses target/measured clip,
+while proposed plan timing uses target/approved-plan total. Proposals record both
+totals/ratios and review shows a plain notice for a discrepancy above one frame.
+The old approved spec/hash stays immutable; missing/zero/nonfinite totals and
+collapsed positive durations refuse with an ordinary-follow-up explanation.
+Targeted normalization regressions passed (32 Python cases, 4 UI tests), including
+16-second clips with 15-second plans fitted to 12 and 24 seconds for both engines.
+Mathematical object quantities, plan order and lifecycle remain unchanged.
+
+Native Windows HTML and live Codex/ManimCE controls fitted 6 seconds to 4 and 8
+seconds at preview 15 and final 24/30/60 FPS, with exact measured targets; HTML's
+6-second control also passed. Manim non-timing AST was unchanged and each live
+successful fit needed zero automatic corrections. The real Rust/Python/Chromium
+host acceptance/stale-slot/active-child-cancel regression passed separately.
+
+The final unchanged-input batch exited 0: pnpm check (lint zero errors/seven
+existing warnings, TypeScript passed, 387 frontend tests/44 files passed, 1265
+Python passed/23 skipped in 397.88 seconds), cargo fmt --check, cargo clippy
+--all-targets --all-features -- -D warnings, cargo test (246 passed/2 ignored),
+the separately invoked native host regression (1 passed in 74.43 seconds),
+native HTML/live ManimCE cases, content and eight cancellation controls, and
+strict OpenSpec validation. The expanded SHA-256 input list remained unchanged
+throughout all gates; only result documentation/checklist changed afterward.
+C: had 13.03 GiB free before Cargo. Native media and model controls are real;
+simulated queue/model regressions remain explicitly labelled automated evidence.
+
+Guide: [Scene slot fitting](scene-slot-fitting.md). Exact checks, native identities,
+frame counts, source controls and limitations: [H7 verification](evidence/h7-verification.md).
+Native evidence is ManimCE and host/subprocess coverage; native ManimGX, desktop
+window clicks, macOS and release packaging are not claimed.
+No native Manim case with a real approved project style has run; live cases use
+an explicitly synthetic legacy unbound-style fixture.
+H6 is not merged: project ownership is centralized in scene_fits.rs, and the post-H6 lesson
+ownership regression remains pending downstream. H8 generation remains out of scope.
+Sibling merge points are the scene-task fit branch, project-manager hooks,
+Sequence/App callbacks and this ledger append; preserve H8 alignment invalidation.
+The HTML per-beat hold adapter changes the optional isolation-setup hash and
+requires refreshing that setup. No push, PR, merge, workflow edit or archive.

@@ -440,6 +440,15 @@ impl AgentManager {
         )?)
     }
 
+    pub fn fit_scene_to_slot(&mut self, params: Value) -> Result<Value, String> {
+        let response = self.request("fitSceneToSlot", params, Duration::from_secs(15))?;
+        if response.get("event").and_then(Value::as_str) == Some("queued") {
+            Ok(response["result"].clone())
+        } else {
+            response_result(response)
+        }
+    }
+
     pub fn render_scene(&mut self, params: Value) -> Result<Value, String> {
         self.verify_frozen_style_bindings(&params)?;
         let response = self.request("renderScene", params, Duration::from_secs(10))?;
@@ -753,6 +762,10 @@ fn spawn_reader(
             }
             if message.pointer("/result/kind").and_then(Value::as_str) == Some("exercise") {
                 forward_exercise_event(&app, message);
+                continue;
+            }
+            if message.pointer("/result/kind").and_then(Value::as_str) == Some("sceneFit") {
+                let _ = app.emit("scene-fit://event", message);
                 continue;
             }
             if is_job_event(&message) {

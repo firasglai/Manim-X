@@ -1650,6 +1650,38 @@ class PlanningJobManager:
         threading.Thread(target=self._run_exercise, args=(job,), name=f"exercise-{job.job_id}", daemon=True).start()
         return job.job_id
 
+    def submit_fit(self, request_id: str, params: Any, render_jobs: Any) -> str:
+        """Fit shares the same single model-child slot; HTML never launches a model."""
+        from renderer_agent.scene_fitting import check_request
+        check_request(params["fitRequest"], params["currentSource"], params["baseSpec"],
+                      params["frozenStyle"], params["fitRequest"]["slotHash"], params.get("htmlManifest"))
+        with self._lock:
+            if self._closed or self._active is not None:
+                raise ValueError("Another planning/composition job is active or the agent is shutting down.")
+            job = PlanningJob(request_id, params["fitRequest"]["fitId"], dict(params))
+            self._active = job
+        self._emit(event(request_id, "queued", {"jobId": job.job_id, "kind": "sceneFit"}))
+        threading.Thread(target=self._run_fit, args=(job, render_jobs), name=job.job_id, daemon=True).start()
+        return job.job_id
+
+    def _run_fit(self, job: PlanningJob, render_jobs: Any) -> None:
+        from renderer_agent.fit_runtime import run_fit, write_json
+        directory = Path(job.params["projectPath"]) / "planning/scene-fits" / job.job_id
+        try:
+            result = run_fit(job, render_jobs)
+            self._emit(completed(job.request_id, {"jobId": job.job_id, "kind": "sceneFit", **result}))
+        except Exception as exc:
+            state = {"fitId": job.job_id, "status": "cancelled" if job.cancelled.is_set() else "failed", "message": str(exc)[:4000]}
+            write_json(directory / "state.json", state)
+            message = failed(job.request_id, AgentError("CANCELLED" if job.cancelled.is_set() else "FIT_FAILED", state["message"]))
+            message["result"] = {"jobId": job.job_id, "kind": "sceneFit"}
+            self._emit(message)
+        finally:
+            job.process = None
+            with self._lock:
+                if self._active is job:
+                    self._active = None
+
     def _run_exercise(self, job: PlanningJob) -> None:
         from renderer_agent.exercises import ExerciseFailure
         from renderer_agent.planning.exercise_composer import compose

@@ -1,0 +1,182 @@
+"""H7 orchestration tests with explicit simulated media/model results, not native evidence."""
+import json
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from renderer_agent import fit_runtime
+from renderer_agent.planning import sol
+from renderer_agent.scene_fitting import FitFailure, digest, source_hash
+from renderer_agent.rendering.models import RenderResult
+from test_scene_fitting import authored, request
+from test_scene_composer import params as composer_params
+
+
+@pytest.fixture(autouse=True)
+def simulated_cache_identity(monkeypatch):
+    # These tests simulate the renderer and ffprobe; native hash/readiness proof
+    # is exercised by the explicitly labelled native harness and host test.
+    monkeypatch.setattr(fit_runtime,"compute_render_hash",lambda source,request:source_hash(source))
+
+
+def setup(tmp_path, html=True):
+    source, manifest = authored()
+    if not html:
+        source = "from manim import *\nclass Existing(Scene):\n    def construct(self):\n        c=Circle()\n        self.play(Create(c), run_time=2)\n        self.wait(4)\n"
+    scene_id = "scene_example"
+    relative = f"scenes/{scene_id}.{'html' if html else 'py'}"
+    (tmp_path / "scenes").mkdir()
+    (tmp_path / relative).write_text(source, encoding="utf-8", newline="")
+    (tmp_path / "project.json").write_text(json.dumps({"id":"project_example", "scenes":[{"id":scene_id,"codePath":relative,"currentCodeHash":source_hash(source),"engineKind":"html" if html else "manim"}],"sceneOrder":[scene_id]}))
+    spec = {"phases":[{"durationSeconds":6}], "timeline":[{"seconds":2,"lifecycle":"enter"},{"seconds":4,"lifecycle":"persist"}]}
+    req = request(baseSourceHash=source_hash(source), baseSpecHash=digest(spec), styleHash=digest(None),
+                  htmlManifestHash=digest(manifest), sourceDurationSeconds=6, targetDurationSeconds=4, fps=15)
+    if not html:
+        req["engineKind"] = "manim"
+        req.pop("htmlManifestHash")
+    values = {**composer_params(), "projectPath":str(tmp_path), "projectId":"project_example", "currentSource":source, "baseCodeHash":source_hash(source),
+              "fitRequest":req, "baseSpec":spec, "frozenStyle":None, "htmlManifest":manifest if html else None,
+              "engineKind":req["engineKind"], "targetSceneId":scene_id,"durationSeconds":4,"model":"gpt-6.1-sol"}
+    directory = tmp_path / "planning/scene-fits" / req["fitId"]
+    directory.mkdir(parents=True)
+    job = sol.PlanningJob("test-fit", req["fitId"], values)
+    return job, tmp_path / relative, source
+
+
+class SimulatedQueue:
+    def __init__(self): self.requests = []
+    def render_prospective(self, request, cancelled):
+        self.requests.append(request)
+        path = request.output_root / "fixture.mp4"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"simulated media; never native proof")
+        return RenderResult(request.job_id,"completed","preview",0,str(path),"a"*64,"stdout","stderr")
+
+
+def test_html_fit_never_calls_model_and_preserves_accepted_source(tmp_path, monkeypatch):
+    job, original, source = setup(tmp_path)
+    monkeypatch.setattr(sol, "run_engine_json", lambda *a, **k: pytest.fail("HTML fit called a model"))
+    monkeypatch.setattr(fit_runtime, "probe_frames", lambda path: {"frames":60,"durationSeconds":4,"fps":15})
+    queue = SimulatedQueue()
+    paths = []
+    def canonical_hash(source, render):
+        paths.append(render.scene_path)
+        return source_hash(source)
+    monkeypatch.setattr(fit_runtime,"compute_render_hash",canonical_hash)
+    state = fit_runtime.run_fit(job, queue)
+    assert original.read_text() == source
+    assert state["status"] == "needs_review"
+    proposal = json.loads((tmp_path / "planning/scene-fits/fit_example/proposal.json").read_text())
+    assert proposal["producer"]["adapter"] == "application-transform"
+    assert proposal["alignmentStatus"] == "stale"
+    assert proposal["pairedTiming"]["content"]["phases"][0]["durationSeconds"] == 4
+    assert len(queue.requests) == 1
+    assert paths == [original]
+    assert state["renderHash"] == proposal["proposedCodeHash"]
+    assert "notice" not in proposal["timingAdjustment"]
+
+
+def test_manim_uniform_prompt_and_two_measured_corrections_then_later_prompt(tmp_path, monkeypatch):
+    job, original, source = setup(tmp_path, html=False)
+    job.params["renderSettings"] = {"width":1080,"height":1920,"fps":30}
+    prompts = []
+    proposed = source.replace("run_time=2", "run_time=1.333333333333").replace("self.wait(4)", "self.wait(2.666666666667)")
+    def model(prompt, *args, **kwargs):
+        prompts.append(json.loads(prompt))
+        return SimpleNamespace(result={"sourceCode":proposed,"summary":"Uniform fit","assumptions":[]})
+    monkeypatch.setattr(sol, "run_engine_json", model)
+    monkeypatch.setattr(fit_runtime, "probe_frames", lambda path: {"frames":90,"durationSeconds":6,"fps":15})
+    queue = SimulatedQueue()
+    with pytest.raises(FitFailure, match="one-frame"):
+        fit_runtime.run_fit(job, queue)
+    assert len(prompts) == 3 and len(queue.requests) == 3
+    assert all((render.width,render.height) == (270,480) for render in queue.requests)
+    assert "2/3" in prompts[0]["rules"][-1]
+    assert prompts[1]["measuredFitFailure"]
+    assert original.read_text() == source
+    # A fresh teacher request gets its own correction budget; no persistent quota.
+    later = tmp_path / "later"
+    later.mkdir()
+    job2, _, _ = setup(later, html=False)
+    monkeypatch.setattr(fit_runtime, "probe_frames", lambda path: {"frames":60,"durationSeconds":4,"fps":15})
+    assert fit_runtime.run_fit(job2, SimulatedQueue())["status"] == "needs_review"
+
+
+def test_cancellation_and_final_fps_failure_do_not_install_media(tmp_path, monkeypatch):
+    job, original, source = setup(tmp_path)
+    job.cancelled.set()
+    with pytest.raises(FitFailure, match="cancelled"):
+        fit_runtime.run_fit(job, SimulatedQueue())
+    assert original.read_text() == source
+    accepted = tmp_path / "planning/scene-fits/accepted/scene_example.json"
+    accepted.parent.mkdir()
+    accepted.write_text(json.dumps({"proposedCodeHash":source_hash(source),"fitRequest":job.params["fitRequest"]}))
+    movie = tmp_path / "retained.mp4"
+    movie.write_bytes(b"old accepted movie")
+    monkeypatch.setattr(fit_runtime, "probe_frames", lambda path: {"frames":90,"durationSeconds":6,"fps":30})
+    with pytest.raises(FitFailure, match="one-frame"):
+        fit_runtime.revalidate_final_fit(tmp_path,"scene_example",original,movie,30)
+    assert movie.read_bytes() == b"old accepted movie"
+
+
+@pytest.mark.parametrize("html", [True,False])
+@pytest.mark.parametrize("target", [12,24])
+def test_clip_and_plan_drift_are_separately_scaled_reviewable_and_not_installed(tmp_path, monkeypatch, html, target):
+    job, original, source = setup(tmp_path,html=html)
+    if html:
+        data = {"beats":[{"id":"intro","preSeconds":0.3,"durationSeconds":15.1,"holdSeconds":0.6,
+                          "actions":[{"id":"reveal","startSeconds":0.3,"durationSeconds":1.5}]}],
+                "resources":[],"objects":[{"id":"title"}]}
+        source = source.replace('"durationSeconds": 5.1','"durationSeconds": 15.1').replace('dur:5.1','dur:15.1')
+        job.params["htmlManifest"].update(sourceHash=source_hash(source),beats=data["beats"])
+    else:
+        source = source.replace("self.wait(4)","self.wait(14)")
+    original.write_text(source,encoding="utf-8",newline="")
+    project = json.loads((tmp_path / "project.json").read_text())
+    project["scenes"][0]["currentCodeHash"] = source_hash(source)
+    (tmp_path / "project.json").write_text(json.dumps(project))
+    spec = {"phases":[{"durationSeconds":15}],"timeline":[{"seconds":5,"lifecycle":"enter"},{"seconds":10,"lifecycle":"persist"}]}
+    spec_hash = digest(spec)
+    job.params.update(currentSource=source,baseCodeHash=source_hash(source),baseSpec=spec,durationSeconds=target)
+    req = job.params["fitRequest"]
+    req.update(baseSourceHash=source_hash(source),baseSpecHash=spec_hash,sourceDurationSeconds=16,targetDurationSeconds=target)
+    if html:
+        req["htmlManifestHash"] = digest(job.params["htmlManifest"])
+    prompts = []
+    def model(prompt, *args, **kwargs):
+        assert not html, "HTML must not call a model"
+        prompts.append(json.loads(prompt))
+        fitted = source.replace("run_time=2",f"run_time={2*target/16}").replace("self.wait(14)",f"self.wait({14*target/16})")
+        return SimpleNamespace(result={"sourceCode":fitted,"summary":"Uniform fit","assumptions":[]})
+    monkeypatch.setattr(sol,"run_engine_json",model)
+    monkeypatch.setattr(fit_runtime,"probe_frames",lambda path:{"frames":target*15,"durationSeconds":target,"fps":15})
+    assert fit_runtime.run_fit(job,SimulatedQueue())["status"] == "needs_review"
+    proposal = json.loads((tmp_path / "planning/scene-fits/fit_example/proposal.json").read_text())
+    adjustment = proposal["timingAdjustment"]
+    assert adjustment["authoredTimingRatio"] == ("3/4" if target == 12 else "3/2")
+    assert adjustment["specTimingRatio"] == ("4/5" if target == 12 else "8/5")
+    assert "approved plan said 15 s but the current clip is 16 s" in adjustment["notice"]
+    assert sum(item["seconds"] for item in proposal["pairedTiming"]["content"]["timeline"]) == pytest.approx(target)
+    assert proposal["pairedTiming"]["baseSpecHash"] == spec_hash == digest(spec)
+    assert original.read_bytes() == source.encode()
+    assert not (tmp_path / "planning/scene-fits/accepted/scene_example.json").exists()
+    if html:
+        manifest = json.loads((tmp_path / "planning/scene-fits/fit_example/manifest.json").read_text())
+        assert manifest["beats"][0]["actions"][0]["durationSeconds"] == pytest.approx(round(1.5*target/16*15)/15)
+    else:
+        assert prompts[0]["timingAdjustment"] == adjustment
+        assert adjustment["authoredTimingRatio"] in prompts[0]["rules"][-1]
+
+
+@pytest.mark.parametrize("html", [True,False])
+def test_missing_plan_total_stops_before_any_model_or_render(tmp_path,monkeypatch,html):
+    job, _, _ = setup(tmp_path,html=html)
+    job.params["baseSpec"] = {}
+    job.params["fitRequest"]["baseSpecHash"] = digest({})
+    monkeypatch.setattr(sol,"run_engine_json",lambda *a,**k:pytest.fail("invalid plan reached model"))
+    queue = SimulatedQueue()
+    with pytest.raises(FitFailure,match="ordinary follow-up"):
+        fit_runtime.run_fit(job,queue)
+    assert not queue.requests

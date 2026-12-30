@@ -190,6 +190,8 @@ fn definitions() -> Result<&'static Schemas, String> {
                 ("html-selection", schema!("html-selection")),
                 ("layout-report", schema!("layout-report")),
                 ("scene-task", schema!("scene-task")),
+                ("scene-fit-request", schema!("scene-fit-request")),
+                ("scene-code-proposal", schema!("scene-code-proposal")),
                 ("project", schema!("project")),
                 ("scene", schema!("scene")),
                 (

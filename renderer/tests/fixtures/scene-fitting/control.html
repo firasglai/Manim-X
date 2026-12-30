@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>H7 native control</title><link rel="stylesheet" href="runtime/engine.css"></head><body>
+<script type="application/json" id="evs-scene">
+{"beats":[{"id":"intro","preSeconds":0.3,"durationSeconds":5.1,"holdSeconds":0.6,"actions":[{"id":"reveal","startSeconds":0.3,"durationSeconds":1.5}]}],"resources":[],"objects":[{"id":"title"}]}
+</script><script src="runtime/engine.js"></script><script>
+const CHAPTER={number:1,title:'H7 native control',minutes:1,language:'en',lead:false};
+const BEATS=[{id:'intro',title:'Intro',pre:0.3,dur:5.1,lead:false,run:()=>{
+const p=panel(0);const t=T(p,'2 + 2 = 4',{x:800,y:450,size:64,anchor:'middle',o:0});
+t.setAttribute('data-evs-id','title');tw(t,{o:1},0.3,1.5,io);
+}}];boot();</script></body></html>
