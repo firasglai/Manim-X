@@ -180,6 +180,38 @@ def test_html_uses_measured_source_ratio_even_when_declared_total_is_one_frame_a
     assert sum(beat[k] for k in ("preSeconds","durationSeconds","holdSeconds")) == pytest.approx(358/15)
 
 
+@pytest.mark.parametrize("target,frames", [(3.8, 57), (4.2, 63), (3.83, 57), (3.85, 58), (4.19, 63), (0.034, 1)])
+def test_h4_any_marker_renders_to_the_nearest_whole_frame(target, frames):
+    source, manifest = authored()
+    req = request(baseSourceHash=source_hash(source), baseSpecHash=digest({}), styleHash=digest(None), htmlManifestHash=digest(manifest),
+                  sourceDurationSeconds=6, targetDurationSeconds=target)
+    assert check_request(req, source, {}, None, req["slotHash"], manifest) == Fraction(frames, 15) / 6
+    if frames == 1:
+        return  # legal request; the authored beats collapse with their own explanation
+    _, changed = transform_html(source, req, manifest)
+    beat = changed["beats"][0]
+    assert sum(beat[k] for k in ("preSeconds", "durationSeconds", "holdSeconds")) == pytest.approx(frames/15)
+    spec = {"phases":[{"durationSeconds":2},{"durationSeconds":4}]}
+    timing, adjustment = normalized_spec(spec, req)
+    assert sum(p["durationSeconds"] for p in timing["phases"]) == pytest.approx(frames/15)
+    # The request and the record keep the teacher's real slot, never the rounded one.
+    assert adjustment["targetDurationSeconds"] == target
+    proposal = fit_proposal()
+    proposal["timingAdjustment"] = adjustment
+    assert validate("scene-code-proposal.schema.json", proposal)["valid"]
+    verify_duration({"frames":frames, "durationSeconds":frames/15, "fps":15}, target, 15)
+    with pytest.raises(FitFailure, match="one-frame"):
+        verify_duration({"frames":frames+2, "durationSeconds":(frames+2)/15, "fps":15}, target, 15)
+
+
+def test_h4_slot_shorter_than_half_a_frame_is_refused_plainly():
+    source, manifest = authored()
+    req = request(baseSourceHash=source_hash(source), baseSpecHash=digest({}), styleHash=digest(None), htmlManifestHash=digest(manifest),
+                  sourceDurationSeconds=6, targetDurationSeconds=0.03)
+    with pytest.raises(FitFailure, match="shorter than one video frame"):
+        check_request(req, source, {}, None, req["slotHash"], manifest)
+
+
 @pytest.mark.parametrize("old,new", [("0.3,1.5,io", "0.3,Math.max(1,2),io"), ("tw(t", "pop(t"), ("run:()=>", "run:(m)=>")])
 def test_unsupported_custom_timing_refuses(old, new):
     source, manifest = authored()

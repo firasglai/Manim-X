@@ -931,6 +931,7 @@ fn spawn_reader(
                 "The renderer process exited before this preview job reached a terminal state.",
             );
             project.reconcile_exercise_jobs("The AI process stopped before generation finished.");
+            project.reconcile_scene_fits("The renderer stopped before this fit finished. The accepted scene is unchanged; start the fit again.");
         }
         let _ = app.emit(
             "render://agent-exited",

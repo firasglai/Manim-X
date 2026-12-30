@@ -46,6 +46,15 @@ describe("sequence layout", () => {
     expect(layout.blockedSceneIds).toEqual(["a"]);
   });
 
+  it("h4: accepts a clip rounded up by at most one preview frame", () => {
+    const blocked = (clip: number) => buildSequenceLayout([
+      scene("a", "Fitted", { slotStartSeconds: 0, clipDurationSeconds: clip, durationSeconds: clip }),
+      scene("b", "Next", { slotStartSeconds: 3.85, clipDurationSeconds: 2, durationSeconds: 2 }),
+    ]).blockedSceneIds;
+    expect(blocked(58 / 15)).toEqual([]);
+    expect(blocked(60 / 15)).toEqual(["a"]);
+  });
+
   it("extends the last slot to the soundtrack when coverage is not a silent tail", () => {
     const layout = buildSequenceLayout(
       [scene("a", "Only", { clipDurationSeconds: 4, durationSeconds: 4 })],

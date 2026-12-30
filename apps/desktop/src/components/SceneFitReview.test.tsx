@@ -51,6 +51,18 @@ describe("reviewed scene fit", () => {
     expect(invoke).not.toHaveBeenCalledWith("accept_scene_fit", expect.anything());
   });
 
+  it("says when it reopened an earlier unreviewed fit and still waits for the teacher (H1)", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "fit_scene_to_slot") return {fitId:"fit_old",resumed:true};
+      if (command === "get_scene_fit") return {request:{sourceDurationSeconds:6,targetDurationSeconds:4,fps:15,engineKind:"html"},
+        state:{status:"needs_review"},proposal:{sourceCode:"new",pairedTiming:{content:{}}},baseSource:"old",baseSpec:{}};
+      return {};
+    });
+    render(<SceneFitReview scene={scene} rootPath="C:/disposable" onAccepted={vi.fn()} onClose={vi.fn()} onFollowUp={vi.fn()} />);
+    expect(await screen.findByRole("note")).toHaveTextContent("finished earlier but not reviewed");
+    expect(invoke).not.toHaveBeenCalledWith("accept_scene_fit", expect.anything());
+  });
+
   it("preserves accepted media on failure and offers an ordinary follow-up", async () => {
     const follow = vi.fn();
     vi.mocked(invoke).mockRejectedValue("Unsupported custom timing: camera");

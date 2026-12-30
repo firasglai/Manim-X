@@ -19,6 +19,7 @@ pub(crate) mod chapters;
 #[cfg(test)]
 mod chapters_tests;
 pub(crate) mod exercises;
+mod fit_journal;
 pub(crate) mod html_layout;
 mod legacy_upgrade;
 mod scene_fits;
@@ -49,6 +50,9 @@ const PREVIEW_TIMEOUT_FLOOR_SECONDS: f64 = 60.0;
 const PREVIEW_TIMEOUT_CEILING_SECONDS: f64 = 300.0;
 const PREVIEW_TIMEOUT_SECONDS_PER_SCENE_SECOND: f64 = 6.0;
 const ALLOWED_TRANSITIONS: [&str; 3] = ["cut", "fade", "crossfade"];
+/// One 15 FPS preview frame. A clip fitted to the nearest whole frame may exceed its slot by
+/// this much; assembly trims the extra, so no later scene moves (Decision 0066).
+const SLOT_OVERRUN_TOLERANCE: f64 = 1.0 / 15.0 + 0.001;
 const ALLOWED_COVERAGE_POLICIES: [&str; 3] = ["block", "hold", "silentTail"];
 const ALLOWED_AUDIO_EXTENSIONS: [&str; 8] =
     ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "wma"];
@@ -456,6 +460,8 @@ pub struct ProjectManager {
     /// Host-resolved HTML runtime API corpus root (H3). Never set from a request.
     html_api_root: Option<PathBuf>,
     html_previews: html_layout::HtmlPreviews,
+    /// Tasks (ID, `updatedAt`) whose job died with an earlier app or agent process (H7).
+    orphaned_tasks: std::collections::HashMap<String, String>,
 }
 
 impl ProjectManager {
@@ -603,7 +609,7 @@ impl ProjectManager {
             .map_err(|e| format!("Project folder was not found: {e}"))?;
         // A record this version cannot read is refused before fit recovery writes anything.
         legacy_upgrade::read_project(&root)?;
-        scene_fits::recover_pending(&root)?;
+        fit_journal::recover_all(&root);
         let mut value = legacy_upgrade::read_project(&root)?;
         validate_project(&root, &value)?;
         for scene in &mut value.scenes {
@@ -619,6 +625,7 @@ impl ProjectManager {
         self.active_root = Some(root);
         self.project = Some(value);
         self.reconcile_exercise_jobs("The project was closed before generation finished.");
+        self.reconcile_scene_fits("The project was closed before this fit finished. The accepted scene is unchanged; start the fit again.");
         self.snapshot()
     }
 
@@ -1016,7 +1023,7 @@ impl ProjectManager {
                 .map(|slot| (slot.1, slot.2))
                 .ok_or_else(|| format!("Scene {} is missing a sequence slot.", scene.title))?;
             let clip = scene.duration_seconds;
-            if clip.unwrap_or(0.0) > duration + 0.001 {
+            if clip.unwrap_or(0.0) > duration + SLOT_OVERRUN_TOLERANCE {
                 return Err(format!(
                     "Scene {} is longer than its sequence slot. Shorten the scene or move the marker.",
                     scene.title
@@ -1220,6 +1227,7 @@ impl ProjectManager {
     }
 
     pub fn export_scene_preview_to_project(&self, scene_id: &str) -> Result<String, String> {
+        self.ensure_writable()?;
         let root = self.root()?.to_owned();
         let scene = find_scene(self.document()?, scene_id)?;
         let relative_preview = scene
@@ -1424,6 +1432,7 @@ impl ProjectManager {
         source_paths: Vec<String>,
         category: &str,
     ) -> Result<Vec<String>, String> {
+        self.ensure_writable()?;
         if !["images", "audio", "fonts", "data", "sources"].contains(&category) {
             return Err("Asset category is not allowed.".into());
         }
@@ -1507,6 +1516,7 @@ impl ProjectManager {
         duration_seconds: f64,
     ) -> Result<ProjectSnapshot, String> {
         let (_, lesson) = self.document()?.lesson(lesson_id)?;
+        self.ensure_writable()?;
         if !duration_seconds.is_finite() || duration_seconds <= 0.0 {
             return Err("The soundtrack duration could not be measured.".into());
         }
@@ -1600,6 +1610,7 @@ impl ProjectManager {
         &mut self,
         lesson_id: Option<&str>,
     ) -> Result<ProjectSnapshot, String> {
+        self.ensure_writable()?;
         let previous = self
             .document_mut()?
             .edit_lesson(lesson_id, |lesson| Ok(lesson.soundtrack.take()))?;
@@ -2381,6 +2392,7 @@ impl ProjectManager {
     }
 
     pub fn delete_scene_task(&mut self, task_id: &str) -> Result<Vec<Value>, String> {
+        self.ensure_writable()?;
         validate_task_id(task_id)?;
         let root = self.root()?.to_owned();
         let task = self.read_scene_task(task_id)?;
@@ -2434,6 +2446,10 @@ impl ProjectManager {
         live_job_ids: &[String],
         reason: &str,
     ) -> Result<ProjectSnapshot, String> {
+        if fit_journal::is_blocked(self.root()?) {
+            // The project still opens; its tasks are settled once it can be saved again.
+            return self.snapshot();
+        }
         for mut task in self.list_scene_tasks()? {
             if task["status"] != "rendering" {
                 continue;
@@ -3206,6 +3222,7 @@ impl ProjectManager {
         &mut self,
         task_id: &str,
     ) -> Result<ProjectSnapshot, String> {
+        self.ensure_writable()?;
         let mut task = self.read_scene_task(task_id)?;
         validate_reused_task_style(self.root()?, &task)?;
         if task["status"] != "waitingProductionApproval" {
@@ -4258,6 +4275,7 @@ impl ProjectManager {
 
     #[allow(dead_code)] // Retained for historical migration tests; the Tauri mutation is disabled.
     pub fn apply_scene_plan(&mut self, job_id: &str) -> Result<ProjectSnapshot, String> {
+        self.ensure_writable()?;
         if self.document()?.has_chapters() {
             return Err("Whole-project scene plans belong to older projects only.".into());
         }
@@ -4614,7 +4632,12 @@ impl ProjectManager {
         self.project.as_ref().ok_or("No project is open.".into())
     }
     fn document_mut(&mut self) -> Result<&mut ProjectDocument, String> {
+        self.ensure_writable()?;
         self.project.as_mut().ok_or("No project is open.".into())
+    }
+    /// Refuse to change files directly while a half-accepted fit waits for repair (H7).
+    fn ensure_writable(&self) -> Result<(), String> {
+        fit_journal::ensure_writable(self.root()?)
     }
     pub fn snapshot(&self) -> Result<ProjectSnapshot, String> {
         Ok(ProjectSnapshot {
@@ -5512,6 +5535,7 @@ fn write_immutable_bytes(path: &Path, value: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(io_error)?;
     }
+    fit_journal::ensure_writable(path)?;
     let temporary = path.with_extension(format!("{}.tmp", Uuid::new_v4().simple()));
     fs::write(&temporary, value).map_err(io_error)?;
     fs::rename(temporary, path).map_err(io_error)
@@ -5981,9 +6005,8 @@ fn safe_join(root: &Path, relative: &str) -> Result<PathBuf, String> {
     Ok(parent.join(path.file_name().ok_or("Invalid project path.")?))
 }
 fn write_text_atomic(path: &Path, text: &str) -> Result<(), String> {
-    let temp = path.with_extension("tmp");
-    fs::write(&temp, text).map_err(io_error)?;
-    replace_file(&temp, path)
+    fit_journal::ensure_writable(path)?;
+    fit_journal::store(path, text.as_bytes())
 }
 fn write_json_atomic(path: &Path, value: &Value) -> Result<(), String> {
     let text = serde_json::to_string_pretty(value).map_err(io_error)? + "\n";

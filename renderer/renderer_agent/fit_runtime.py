@@ -4,14 +4,18 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
+import re
 import shutil
 import subprocess
+import time
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
-from renderer_agent.scene_fitting import FitFailure, check_request, digest, normalized_spec, source_hash, transform_html, verify_duration
+from renderer_agent.scene_fitting import FitFailure, check_request, digest, normalized_spec, render_target, source_hash, transform_html, verify_duration
 from renderer_agent.rendering.models import RenderMode, RenderRequest
 from renderer_agent.rendering import compute_render_hash
 from renderer_agent.rendering.engine import build_render_environment, strip_windows_extended_prefix
@@ -43,14 +47,15 @@ def probe_frames(path: Path) -> dict:
 def manim_fit_prompt(params: dict, timing: dict, adjustment: dict) -> str:
     from renderer_agent.planning.composer import build_scene_code_prompt
     request = params["fitRequest"]
-    ratio = Fraction(str(request["targetDurationSeconds"])) / Fraction(str(request["sourceDurationSeconds"]))
+    target = render_target(request)
+    ratio = target / Fraction(str(request["sourceDurationSeconds"]))
     payload = json.loads(build_scene_code_prompt(params))
     payload["fitRequest"] = request
     payload["pairedTimingSpec"] = timing
     payload["timingAdjustment"] = adjustment
     payload["rules"].append(
         f"H7 FIT: uniformly multiply ALL action starts, run_time values, waits, pauses, holds, lifecycle and key times by {ratio.numerator}/{ratio.denominator}. "
-        f"Render target is {request['targetDurationSeconds']} seconds at {request['fps']} FPS, within ONE frame. "
+        f"Render target is {float(target):.6g} seconds ({target * request['fps']} frames) at {request['fps']} FPS, within ONE frame. "
         "The pairedTimingSpec is proposed for explicit teacher approval with your source. "
         "When approved-plan and measured-clip totals differ, the plan uses its separately recorded specTimingRatio to end at the slot; "
         "your source MUST keep the authored target/measured-clip ratio above. Preserve all mathematical content, text, geometry, easing, "
@@ -101,18 +106,61 @@ def stage_project(root: Path, destination: Path, scene_id: str, source: str, man
     return path
 
 
+STAGING_NAME = re.compile(r"[0-9a-f]{12}")
+
+
+def open_staging(root: Path) -> Path:
+    """A short, private directory in the project's cache for one fit's copies and renders.
+
+    A preset background alone needs 116 characters, so staging below the fit's own record
+    would exceed the Windows path limit in ordinary project folders. Directories left by a
+    crash are removed after a day; nothing that this function did not name is touched.
+    """
+    area = root / ".cache" / "f"
+    area.mkdir(parents=True, exist_ok=True)
+    if area.resolve() != area:
+        raise FitFailure("The project's cache area is redirected elsewhere; fitting needs it inside the project.")
+    for leftover in area.iterdir():
+        if STAGING_NAME.fullmatch(leftover.name) and time.time() - leftover.stat().st_mtime > 86_400:
+            close_staging(leftover)
+    staging = area / uuid4().hex[:12]
+    staging.mkdir()
+    return staging
+
+
+def close_staging(staging: Path) -> None:
+    # rmtree never follows links; a directory swapped for one is left alone. A file that a
+    # dying child still holds open is left for the next sweep.
+    if STAGING_NAME.fullmatch(staging.name) and staging.resolve() == staging:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
 def run_fit(job, jobs) -> dict:
     """Runs under PlanningJobManager's single model slot; renders use its sibling FIFO queue."""
+    # Rust canonical paths on Windows carry \\?\; external encoder shims do
+    # not accept that spelling as cwd. Keep the same canonical host directory
+    # in the existing subprocess-compatible Win32 spelling.
+    root = Path(strip_windows_extended_prefix(Path(job.params["projectPath"]).resolve(strict=True)))
+    staging = open_staging(root)
+    try:
+        return _run_attempts(job, jobs, root, staging)
+    finally:
+        close_staging(staging)
+
+
+def _keep_render_logs(result: Any, work: Path) -> None:
+    for name in (result.stdout_path, result.stderr_path):
+        if os.path.isfile(name):
+            shutil.copyfile(name, work / Path(name).name)
+
+
+def _run_attempts(job, jobs, root: Path, staging: Path) -> dict:
     from renderer_agent.planning import sol
     from renderer_agent.planning.composer import ComposerFailure, materialize_scene_code, gx_producer_output_schema, _output_branch
     from renderer_agent.planning.pre_proposal_repair import REPAIRABLE_CODES
     from renderer_agent.html_gate import run_html_gate
     params = job.params
     request = params["fitRequest"]
-    # Rust canonical paths on Windows carry \\?\; external encoder shims do
-    # not accept that spelling as cwd. Keep the same canonical host directory
-    # in the existing subprocess-compatible Win32 spelling.
-    root = Path(strip_windows_extended_prefix(Path(params["projectPath"]).resolve(strict=True)))
     directory = root / "planning/scene-fits" / request["fitId"]
     source = params["currentSource"]
     spec = params["baseSpec"]
@@ -158,7 +206,7 @@ def run_fit(job, jobs) -> dict:
             write_json(work / "model-proposal.json", ordinary)
             write_json(work / "findings.json", findings)
             transformed, producer, class_name = ordinary["sourceCode"], ordinary["producer"], ordinary["className"]
-        staged = stage_project(root, work / "project", request["sceneId"], transformed, proposed_manifest, request, params["frozenStyle"])
+        staged = stage_project(root, staging / str(attempt) / "p", request["sceneId"], transformed, proposed_manifest, request, params["frozenStyle"])
         width, height = 854, 480
         if not html:
             settings = params.get("renderSettings", {})
@@ -166,7 +214,7 @@ def run_fit(job, jobs) -> dict:
             scale = min(854 / final_width, 480 / final_height)
             width = max(2, (int(final_width * scale) + 1) // 2 * 2)
             height = max(2, (int(final_height * scale) + 1) // 2 * 2)
-        render_request = RenderRequest(staged, class_name, work / "renders", RenderMode.PREVIEW,
+        render_request = RenderRequest(staged, class_name, staging / str(attempt) / "r", RenderMode.PREVIEW, job_id=f"{staging.name}{attempt}",
                                        timeout_seconds=max(60, min(300, request["targetDurationSeconds"] * 6)),
                                        width=width, height=height, frame_rate=request["fps"],
                                        engine_kind=request["engineKind"], scene_id=request["sceneId"], html_manifest=proposed_manifest)
@@ -177,6 +225,7 @@ def run_fit(job, jobs) -> dict:
             proof = probe_frames(Path(result.video_path))
             verify_duration(proof, request["targetDurationSeconds"], request["fps"])
         except FitFailure as exc:
+            _keep_render_logs(result, work)
             failures.append(str(exc))
             write_json(directory / "attempts.json", failures)
             if html or attempt == 2:
@@ -220,4 +269,6 @@ def revalidate_final_fit(project: Path, scene_id: str, code_path: Path, video: P
     record = json.loads(accepted.read_text(encoding="utf-8"))
     if hashlib.sha256(code_path.read_bytes()).hexdigest() != record["proposedCodeHash"]:
         return
-    verify_duration(probe_frames(video), record["fitRequest"]["targetDurationSeconds"], fps)
+    # The accepted timeline ends on a whole preview frame, up to half such a frame from the
+    # marker. That is more than one frame at 60 FPS, so compare with the timeline that was accepted.
+    verify_duration(probe_frames(video), float(render_target(record["fitRequest"])), fps)

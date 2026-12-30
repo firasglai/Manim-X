@@ -23,8 +23,9 @@ export function SceneFitReview({ scene, rootPath, onAccepted, onClose, onFollowU
   const [detail, setDetail] = useState<SceneFitDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [resumed, setResumed] = useState(false);
   const [view, setView] = useState<"source" | "timing">("source");
-  const starting = useRef<Promise<{ fitId: string }> | null>(null);
+  const starting = useRef<Promise<{ fitId: string; resumed?: boolean }> | null>(null);
   const lease = useRef(0);
 
   useEffect(() => {
@@ -41,11 +42,12 @@ export function SceneFitReview({ scene, rootPath, onAccepted, onClose, onFollowU
         if (result.state.status === "running") timer = setTimeout(() => void poll(id), 600);
       } catch (reason) { if (!closed) setError(String(reason)); }
     };
-    starting.current ??= invoke<{ fitId: string }>("fit_scene_to_slot", { sceneId: scene.id });
+    starting.current ??= invoke<{ fitId: string; resumed?: boolean }>("fit_scene_to_slot", { sceneId: scene.id });
     void starting.current.then((result) => {
       ownedId = result.fitId;
       if (closed) { dismissIfCurrent(result.fitId); return; }
       setFitId(result.fitId);
+      setResumed(Boolean(result.resumed));
       void poll(result.fitId);
     }).catch((reason: unknown) => { if (!closed) setError(String(reason)); });
     return () => {
@@ -78,6 +80,7 @@ export function SceneFitReview({ scene, rootPath, onAccepted, onClose, onFollowU
       <DialogDescription>Review animation and pauses at the new timing, then accept the source and timing revision together.</DialogDescription>
       {!detail && !failure && <p role="status">Preparing a prospective {scene.engineKind ?? "manim"} fit…</p>}
       {detail && <p>{detail.request.sourceDurationSeconds.toFixed(2)}s → {detail.request.targetDurationSeconds.toFixed(2)}s · ratio {(detail.request.targetDurationSeconds / detail.request.sourceDurationSeconds).toFixed(4)} · {detail.request.engineKind === "html" ? "Deterministic authored timing" : "Reviewed AI follow-up"}</p>}
+      {resumed && status === "needs_review" && <p role="note">This fit was finished earlier but not reviewed. Reject it to start a new one.</p>}
       {status === "running" && <p role="status">Preparing and measuring the isolated preview…</p>}
       {failure && <p role="alert" className="text-destructive">{failure}</p>}
       {detail?.proposal && <>
