@@ -26,19 +26,71 @@ impl ProjectManager {
         scene: &SceneRecord,
         params: &mut Value,
     ) -> Result<(), String> {
-        let path = self
-            .root()?
-            .join("planning/scene-fits/accepted")
-            .join(format!("{}.json", scene.id));
-        if path.is_file() {
-            let fit: Value =
-                serde_json::from_slice(&fs::read(path).map_err(io_error)?).map_err(io_error)?;
-            if fit["proposedCodeHash"].as_str() == Some(&scene.current_code_hash) {
-                params["acceptedTimingRevision"] = fit["pairedTiming"].clone();
-            }
+        if let Some(fit) = self.accepted_fit(scene)? {
+            params["acceptedTimingRevision"] = fit["pairedTiming"].clone();
         }
         Ok(())
     }
+
+    fn accepted_fit_path(&self, scene_id: &str) -> Result<PathBuf, String> {
+        Ok(self
+            .root()?
+            .join("planning/scene-fits/accepted")
+            .join(format!("{scene_id}.json")))
+    }
+
+    /// The accepted fit whose reviewed timing still describes the scene's current source: the
+    /// fitted source itself, or follow-ups that started from it and kept its timing.
+    fn accepted_fit(&self, scene: &SceneRecord) -> Result<Option<Value>, String> {
+        let path = self.accepted_fit_path(&scene.id)?;
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let fit = read_json(&path)?;
+        let current = Some(scene.current_code_hash.as_str());
+        Ok((fit["proposedCodeHash"].as_str() == current
+            || fit["carriedCodeHash"].as_str() == current)
+            .then_some(fit))
+    }
+
+    /// An ordinary follow-up replaced fitted source. It edits the same plan, so the fitted timing
+    /// still applies until a preview shows otherwise. A newly approved plan is never replaced.
+    pub(super) fn carry_accepted_fit(&self, previous: &SceneRecord, task: &Value, hash: &str) {
+        if task["workflowMode"] != "code-follow-up" {
+            return;
+        }
+        // Losing the carry only means that the next fit starts from the historical plan, with a notice.
+        if let (Ok(Some(mut fit)), Ok(path)) = (
+            self.accepted_fit(previous),
+            self.accepted_fit_path(&previous.id),
+        ) {
+            fit["carriedCodeHash"] = json!(hash);
+            let _ = write_json_atomic(&path, &fit);
+        }
+    }
+
+    /// A follow-up may change timing on purpose. Its measured preview decides.
+    pub(super) fn check_carried_fit(&self, scene: &SceneRecord) {
+        let (Ok(Some(mut fit)), Ok(path), Some(measured)) = (
+            self.accepted_fit(scene),
+            self.accepted_fit_path(&scene.id),
+            scene.duration_seconds,
+        ) else {
+            return;
+        };
+        let target = fit["fitRequest"]["targetDurationSeconds"]
+            .as_f64()
+            .map(|target| (target * FIT_FPS).round() / FIT_FPS);
+        if fit["proposedCodeHash"].as_str() != Some(&scene.current_code_hash)
+            && target.is_none_or(|target| (measured - target).abs() > 1.0 / FIT_FPS + 1e-6)
+        {
+            if let Some(fields) = fit.as_object_mut() {
+                fields.remove("carriedCodeHash");
+            }
+            let _ = write_json_atomic(&path, &fit);
+        }
+    }
+
     fn fit_directory(&self, id: &str) -> Result<PathBuf, String> {
         fit_id(id)?;
         safe_join(self.root()?, &format!("planning/scene-fits/{id}"))
@@ -54,20 +106,37 @@ impl ProjectManager {
     }
 
     /// One project-scoped ownership lookup; replace this helper when H6 integrates.
+    ///
+    /// The parent is the task whose accepted source the scene shows now. After manual edits no
+    /// task matches; then the most recently finished one owns the plan. A fit that was cancelled
+    /// or failed accepted nothing and never counts.
     fn fit_owner(&self, scene: &SceneRecord) -> Result<(Option<Value>, Value), String> {
-        let tasks = self.list_scene_tasks()?;
-        let parent = tasks.into_iter().find(|task| {
+        let accepted_fit = self.accepted_fit(scene)?;
+        let mut tasks = self.list_scene_tasks()?;
+        tasks.retain(|task| {
             task["targetSceneId"].as_str() == Some(&scene.id)
-                && task
-                    .pointer("/approvalGates/production")
-                    .and_then(Value::as_str)
-                    == Some("approved")
-                && (task
-                    .pointer("/latestProposal/status")
-                    .and_then(Value::as_str)
-                    == Some("accepted")
-                    || task.get("fitRequest").is_some())
+                && task["approvalGates"]["production"] == "approved"
+                && if task.get("fitRequest").is_some() {
+                    task["status"] == "completed"
+                } else {
+                    task["latestProposal"]["status"] == "accepted"
+                }
         });
+        tasks.sort_by(|a, b| b["updatedAt"].as_str().cmp(&a["updatedAt"].as_str()));
+        let fit_id = accepted_fit.as_ref().map(|fit| &fit["fitRequest"]["fitId"]);
+        let parent = tasks
+            .iter()
+            .find(|task| {
+                task["latestProposal"]["proposedCodeHash"].as_str()
+                    == Some(&scene.current_code_hash)
+            })
+            .or_else(|| {
+                tasks
+                    .iter()
+                    .find(|task| fit_id.is_some_and(|id| &task["fitRequest"]["fitId"] == id))
+            })
+            .or_else(|| tasks.first())
+            .cloned();
         let mut spec = Value::Object(Default::default());
         if let Some(task) = &parent {
             let source_id = task["planningSourceTaskId"]
@@ -80,17 +149,8 @@ impl ProjectManager {
                 .cloned()
                 .ok_or("The approved timing/spec is missing.")?;
         }
-        let accepted = self
-            .root()?
-            .join("planning/scene-fits/accepted")
-            .join(format!("{}.json", scene.id));
-        if accepted.is_file() {
-            let prior: Value =
-                serde_json::from_str(&fs::read_to_string(accepted).map_err(io_error)?)
-                    .map_err(io_error)?;
-            if prior["proposedCodeHash"].as_str() == Some(&scene.current_code_hash) {
-                spec = prior["pairedTiming"]["content"].clone();
-            }
+        if let Some(fit) = accepted_fit {
+            spec = fit["pairedTiming"]["content"].clone();
         }
         Ok((parent, spec))
     }
@@ -121,8 +181,13 @@ impl ProjectManager {
             return Err("Finish or cancel the active scene task before fitting.".into());
         }
         let (parent, spec) = self.fit_owner(&scene)?;
-        if scene.kind() == SceneEngineKind::Manim && parent.is_none() {
-            return Err("Manim fitting needs the scene's approved planning package. Use an ordinary follow-up first.".into());
+        let timed = |field: &str| {
+            spec[field]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+        };
+        if parent.is_none() || !(timed("phases") || timed("timeline")) {
+            return Err("Fitting needs an approved plan with timing for this scene. Plan it with the AI first; until then, change its timing by hand or with an ordinary follow-up.".into());
         }
         let (start, target) = scene_slots(self.document()?)?
             .into_iter()
@@ -986,6 +1051,157 @@ mod tests {
         }
     }
 
+    const FITTED: &str = r#"{"phases":[{"phaseNumber":1,"durationSeconds":4}],"timeline":[{"phaseNumber":1,"seconds":4,"lifecycle":"persist"}]}"#;
+
+    /// Accept a fit whose reviewed plan is `FITTED` (four seconds in a six-second slot frame).
+    fn accept_fit(manager: &mut ProjectManager, scene: &str) -> Value {
+        let (id, params) = stage(manager, scene, None);
+        let path = manager.fit_directory(&id).unwrap().join("proposal.json");
+        let mut proposal = read_json(&path).unwrap();
+        let content: Value = serde_json::from_str(FITTED).unwrap();
+        proposal["pairedTiming"]["contentHash"] = json!(hash_value(&content).unwrap());
+        proposal["pairedTiming"]["content"] = content;
+        write_json_atomic(&path, &proposal).unwrap();
+        manager.accept_scene_fit(&id).unwrap();
+        params
+    }
+
+    /// Accept a code proposal of one task through the ordinary review.
+    fn accept_code(manager: &mut ProjectManager, scene: &str, task_id: &str, workflow: &str) {
+        let base = manager.read_scene_code(scene).unwrap();
+        let class_name = find_scene(manager.document().unwrap(), scene)
+            .unwrap()
+            .class_name
+            .clone();
+        let source = format!("{base}\n# {task_id}");
+        let mut task = manager.read_scene_task(task_id).unwrap();
+        task["workflowMode"] = json!(workflow);
+        task["status"] = json!("waitingCodeReview");
+        task["latestProposal"] = json!({"proposalId":format!("proposal_{task_id}"),"sceneId":scene,"status":"needs_review",
+            "className":class_name,"sourceCode":source,
+            "baseCodeHash":sha256(base.as_bytes()),"proposedCodeHash":sha256(source.as_bytes())});
+        let directory = manager.root().unwrap().join("planning/tasks").join(task_id);
+        for child in ["reviews", "source-revisions"] {
+            fs::create_dir_all(directory.join(child)).unwrap();
+        }
+        write_scene_task(manager.root().unwrap(), &task).unwrap();
+        manager.accept_scene_code_proposal(task_id).unwrap();
+    }
+
+    fn rendered(manager: &mut ProjectManager, scene: &str, seconds: f64) {
+        let video = manager
+            .root()
+            .unwrap()
+            .join("renders/previews/retained.mp4");
+        manager
+            .record_render_result(RenderRecordRequest {
+                scene_id: scene.into(),
+                job_id: None,
+                mode: "preview".into(),
+                video_path: video.to_string_lossy().into(),
+                thumbnail_path: None,
+                render_hash: "c".repeat(64),
+                duration_seconds: Some(seconds),
+            })
+            .unwrap();
+    }
+
+    fn owner(manager: &ProjectManager, scene: &str) -> (String, Value) {
+        let record = find_scene(manager.document().unwrap(), scene).unwrap();
+        let (parent, spec) = manager.fit_owner(record).unwrap();
+        (parent.unwrap()["taskId"].as_str().unwrap().into(), spec)
+    }
+
+    #[test]
+    fn m5_follow_ups_keep_the_fitted_plan_until_a_preview_shows_new_timing() {
+        let fitted: Value = serde_json::from_str(FITTED).unwrap();
+        for (measured, kept) in [(6.0, true), (6.0 + 1.0 / 15.0, true), (6.5, false)] {
+            let (_temp, mut manager, scene) = setup_gx();
+            accept_fit(&mut manager, &scene);
+            assert_eq!(owner(&manager, &scene).1, fitted);
+            // Two follow-ups in a row: the second one starts from carried, not fitted, source.
+            for task_id in ["task_follow_one", "task_follow_two"] {
+                write_plan(
+                    &manager,
+                    task_id,
+                    &scene,
+                    json!({"operation":"modify","parentTaskId":"task_gx_parent","planningSourceTaskId":"task_gx_parent"}),
+                );
+                accept_code(&mut manager, &scene, task_id, "code-follow-up");
+                assert_eq!(owner(&manager, &scene), (task_id.into(), fitted.clone()));
+                let record = find_scene(manager.document().unwrap(), &scene)
+                    .unwrap()
+                    .clone();
+                let mut params = json!({});
+                manager
+                    .attach_accepted_fit_timing(&record, &mut params)
+                    .unwrap();
+                assert_eq!(params["acceptedTimingRevision"]["content"], fitted);
+            }
+            rendered(&mut manager, &scene, measured);
+            assert_eq!(owner(&manager, &scene).1 == fitted, kept, "{measured}");
+        }
+    }
+
+    #[test]
+    fn m5_a_newly_approved_plan_replaces_the_fitted_one() {
+        let (_temp, mut manager, scene) = setup_gx();
+        accept_fit(&mut manager, &scene);
+        write_plan(&manager, "task_new_plan", &scene, json!({}));
+        accept_code(&mut manager, &scene, "task_new_plan", "plan");
+        let (parent, spec) = owner(&manager, &scene);
+        assert_eq!(parent, "task_new_plan");
+        assert_eq!(spec["phases"][0]["durationSeconds"], 6);
+    }
+
+    /// The plan is older than the fit, but its scene was accepted after the fit.
+    #[test]
+    fn l1_the_plan_of_the_current_source_wins_over_a_more_recent_fit_task() {
+        let (_temp, mut manager, scene) = setup_gx();
+        write_plan(
+            &manager,
+            "task_older_plan",
+            &scene,
+            json!({"latestProposal":null,"createdAt":"2026-01-02T00:00:00Z"}),
+        );
+        let fit_task = accept_fit(&mut manager, &scene)["fitTaskId"].clone();
+        assert_eq!(owner(&manager, &scene).0, fit_task.as_str().unwrap());
+        accept_code(&mut manager, &scene, "task_older_plan", "plan");
+        assert_eq!(owner(&manager, &scene).0, "task_older_plan");
+    }
+
+    /// A fit that was cancelled or failed never accepted anything.
+    #[test]
+    fn l1_an_abandoned_fit_task_is_never_the_parent() {
+        let (_temp, mut manager, scene, manifest) = setup();
+        let (id, _) = stage(&mut manager, &scene, manifest.clone());
+        manager.dismiss_scene_fit(&id, true).unwrap();
+        assert_eq!(owner(&manager, &scene).0, "task_fit_parent");
+        let second = manager.prepare_scene_fit(&scene, Some(manifest)).unwrap();
+        let task = manager
+            .read_scene_task(second["fitTaskId"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(task["parentTaskId"], "task_fit_parent");
+    }
+
+    #[test]
+    fn l2_scene_without_an_approved_timed_plan_is_refused_before_anything_starts() {
+        for spec in [None, Some(json!({"objects":[]}))] {
+            let (_temp, mut manager, scene, manifest) = setup();
+            let mut task = manager.read_scene_task("task_fit_parent").unwrap();
+            match spec {
+                Some(content) => task["artifacts"]["scene-spec"]["content"] = content,
+                None => task["approvalGates"]["production"] = json!("pending"),
+            }
+            write_scene_task(manager.root().unwrap(), &task).unwrap();
+            let error = manager
+                .prepare_scene_fit(&scene, Some(manifest))
+                .unwrap_err();
+            assert!(error.contains("approved plan with timing"), "{error}");
+            assert!(manager.fit_ids().is_empty());
+        }
+    }
+
     #[test]
     fn h2_failed_launch_settles_the_fit_and_the_next_fit_can_start() {
         let (_temp, mut manager, scene) = setup_gx();
@@ -1023,18 +1239,34 @@ mod tests {
         assert_eq!(manager.read_scene_task("task_gx_parent").unwrap(), parent);
     }
 
-    fn stage(manager: &mut ProjectManager, scene: &str, manifest: Value) -> (String, Value) {
-        let params = manager.prepare_scene_fit(scene, Some(manifest)).unwrap();
+    fn stage(
+        manager: &mut ProjectManager,
+        scene: &str,
+        manifest: impl Into<Option<Value>>,
+    ) -> (String, Value) {
+        let params = manager.prepare_scene_fit(scene, manifest.into()).unwrap();
         let id = params["fitRequest"]["fitId"].as_str().unwrap().to_owned();
+        let html = params["fitRequest"]["engineKind"] == "html";
         let source = format!(
-            "{}\n<!-- fit revision -->",
-            params["currentSource"].as_str().unwrap()
+            "{}\n{}",
+            params["currentSource"].as_str().unwrap(),
+            if html {
+                "<!-- fit revision -->"
+            } else {
+                "# fit revision"
+            }
         );
-        let proposal = json!({"schemaVersion":4,"proposalId":format!("proposal_{id}"),"sceneId":scene,
+        let mut proposal = json!({"schemaVersion":4,"proposalId":format!("proposal_{id}"),"sceneId":scene,
             "baseCodeHash":params["fitRequest"]["baseSourceHash"],"proposedCodeHash":sha256(source.as_bytes()),
             "sourceCode":source,"engineKind":"html","producer":{"adapter":"application-transform","transformVersion":"evs-fit-1"},
             "fitRequest":params["fitRequest"],"pairedTiming":{"baseSpecHash":params["fitRequest"]["baseSpecHash"],"content":{},"contentHash":hash_value(&json!({})).unwrap()},
             "status":"needs_review","alignmentStatus":"stale"});
+        if !html {
+            let record = find_scene(manager.document().unwrap(), scene).unwrap();
+            proposal["engineKind"] = json!("manim");
+            proposal["className"] = json!(record.class_name);
+            proposal["producer"] = json!({"adapter":"codex-cli","model":"gpt-6.1-sol","reasoningEffort":"medium","promptTemplateVersion":"phase7-v1"});
+        }
         let directory = manager.fit_directory(&id).unwrap();
         write_json_atomic(&directory.join("proposal.json"), &proposal).unwrap();
         let video = manager
