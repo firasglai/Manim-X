@@ -3480,3 +3480,12 @@ WebView. The mobile client stays deferred. Answer keys are readable in the expor
 
 Archived as `openspec/changes/archive/2026-12-30-add-interactive-exercises`; its four requirements are now the main spec
 `openspec/specs/interactive-exercises`.
+
+
+## H7 - Reviewed Fit to slot (in progress, 2026-12-30)
+
+Scope: add-fit-scene-to-slot; FR-070..081/108..118 (FR-111), RE-06/11/12, EX-04/07/08, NFR-08/09/10; Decision 0066. Transform identity: evs-fit-1.
+
+Contracts and deterministic HTML authored timing are implemented. Requests freeze source/spec/style/slot/manifest identity. Proposal v4 distinguishes application transforms from model producers; manifest v2 permits explicit scaled holds while v1 keeps 0.6-second holds. Parser-range transforms preserve geometry/content/easing and refuse unsupported custom clocks. The first ten automated Python tests pass.
+
+Guide: [Scene slot fitting](scene-slot-fitting.md). Exact checks, native results and acceptance limits: [H7 verification](evidence/h7-verification.md). Native verification is pending. H6 is not merged; the centralized project ownership lookup is the future lesson extension point, and post-H6 ownership regression remains pending downstream.

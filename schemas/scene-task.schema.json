@@ -349,6 +349,7 @@
                            "items": { "$ref": "planning-artifact.schema.json#/$defs/retrievalEvidenceReference" },
                            "uniqueItems": true
                        },
+                       "fitRequest": { "$ref": "scene-fit-request.schema.json" },
                        "htmlSelection": {
                            "description": "H4: frozen semantic selection on a user-submitted HTML follow-up. The host verifies the accepted source hash and registry membership before freezing it.",
                            "$ref": "html-selection.schema.json"
@@ -360,6 +361,7 @@
                    },
     "additionalProperties":  false,
     "allOf":  [
+                  {"if": {"required": ["fitRequest"]}, "then": {"required": ["workflowMode", "engineKind"], "properties": {"workflowMode": {"const": "code-follow-up"}, "operation": {"const": "modify"}}}},
                   {
                     "if": { "required": ["htmlSelection"] },
                     "then": {

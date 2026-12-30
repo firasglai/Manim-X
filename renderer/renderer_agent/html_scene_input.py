@@ -123,7 +123,7 @@ def prepare_html_scene(params: Any) -> dict[str, Any]:
     data = _declarations(source, root / manifest_path, scene_id)
     binding = scene_binding(source_path, "html")
     manifest = {
-        "schemaVersion": 1,
+        "schemaVersion": 2 if any(beat.get("holdSeconds") != 0.6 for beat in data["beats"]) else 1,
         "sceneId": scene_id,
         "sourceHash": source_hash,
         "entryPoint": "BEATS",
