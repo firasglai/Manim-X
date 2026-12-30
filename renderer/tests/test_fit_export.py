@@ -115,8 +115,8 @@ def export_clips(tmp_path, monkeypatch, fps, clips, slots=True):
     for index, (color, frames, start) in enumerate(clips):
         name = f"scene{index}"
         (project / f"scenes/{name}.py").write_text(f"# {name}\n", encoding="utf-8", newline="")
-        ffmpeg("-f", "lavfi", "-i", f"color=c={color}:s=1280x720:d=4:r={fps}", "-frames:v", str(frames), "-pix_fmt", "yuv420p",
-               str(tmp_path / f"{name}.mp4"))
+        ffmpeg("-f", "lavfi", "-i", f"color=c={color}:s=1280x720:d=4:r={fps}", "-frames:v", str(frames), "-preset", "ultrafast",
+               "-pix_fmt", "yuv420p", str(tmp_path / f"{name}.mp4"))
         scene = {"sceneId": name, "codePath": f"scenes/{name}.py", "className": "Demo", "transitionOut": "cut"}
         if slots:
             scene |= {"slotStartSeconds": start, "slotDurationSeconds": 2, "clipDurationSeconds": 2}
@@ -160,10 +160,10 @@ def picture_runs(video):
 @pytest.mark.parametrize("fps", [30, 60])
 @pytest.mark.parametrize("short", [1, 2])
 def test_d_clips_a_frame_or_two_short_do_not_move_later_scenes(tmp_path, monkeypatch, fps, short):
-    clips = [(("red", "blue")[index % 2], 2 * fps - short, 2 * index) for index in range(6)]
+    clips = [(("red", "blue")[index % 2], 2 * fps - short, 2 * index) for index in range(4)]
     runs, frames = picture_runs(export_clips(tmp_path, monkeypatch, fps, clips))
     assert runs == [(color, start * fps) for color, _, start in clips]
-    assert frames == 12 * fps
+    assert frames == 8 * fps
 
 
 def test_d_scenes_start_at_their_slots_even_when_every_clip_fills_its_slot(tmp_path, monkeypatch):

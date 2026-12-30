@@ -212,14 +212,15 @@ def test_f2_a_directory_swapped_during_deletion_never_exposes_other_data(root, t
         keep = target / inner / "0/p/keep.txt"
     original, tried = fit_staging._delete_content, []
 
-    def racing(directory, *descriptor):
-        try:
-            os.rename(victim, tmp_path / "moved")
-            link(target, victim, "junction" if os.name == "nt" else "symlink")
-            tried.append("swapped")
-        except OSError:
-            tried.append("refused")
-        original(directory, *descriptor)
+    def racing(directory, *arguments):
+        if not tried:  # nested directories come through here as well
+            try:
+                os.rename(victim, tmp_path / "moved")
+                link(target, victim, "junction" if os.name == "nt" else "symlink")
+                tried.append("swapped")
+            except OSError:
+                tried.append("refused")
+        original(directory, *arguments)
     monkeypatch.setattr(fit_staging, "_delete_content", racing)
     close_staging(staging)
     assert tried == ["refused" if os.name == "nt" else "swapped"]
