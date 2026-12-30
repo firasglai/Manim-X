@@ -14,12 +14,17 @@ interface Props {
   onOpenTask?:(taskId:string)=>void;
   defaultSceneEngine?:SceneEngineKind;
   onCreateManualScene?:(engineKind:SceneEngineKind,title?:string)=>void;
+  /** The chapter's lessons. A built scene goes to the lesson chosen here. */
+  lessons?:Array<{id:string;title:string}>;
+  lessonId?:string;
 }
 
-export function ProjectSceneSuggestions({task,sceneTasks,activeEducationPackage,busy,onBuild,onOpenTask,defaultSceneEngine,onCreateManualScene}:Props) {
+export function ProjectSceneSuggestions({task,sceneTasks,activeEducationPackage,busy,onBuild,onOpenTask,defaultSceneEngine,onCreateManualScene,lessons=[],lessonId}:Props) {
   const [pending,setPending]=useState<string|null>(null);
   const [error,setError]=useState<string|null>(null);
   const [chosenEngine,setChosenEngine]=useState<SceneEngineKind>();
+  const [chosenLesson,setChosenLesson]=useState<string>();
+  const targetLesson=lessons.some(lesson=>lesson.id===chosenLesson)?chosenLesson:lessonId;
   const engine=chosenEngine ?? defaultSceneEngine ?? "manim";
   const curriculum=task.artifacts.curriculum;
   const scenes=curriculum?.content.suggestedScenes as SuggestedScene[]|undefined;
@@ -31,14 +36,15 @@ export function ProjectSceneSuggestions({task,sceneTasks,activeEducationPackage,
   const build=async (id:string)=>{
     if (!onBuild || pending) return;
     setPending(id);setError(null);
-    try { await onBuild({curriculumArtifactId:curriculum.artifactId,curriculumRevision:curriculum.revision,curriculumContentHash:curriculum.contentHash,suggestionId:id,engineKind:engine}); }
+    try { await onBuild({curriculumArtifactId:curriculum.artifactId,curriculumRevision:curriculum.revision,curriculumContentHash:curriculum.contentHash,suggestionId:id,engineKind:engine,...(targetLesson?{lessonId:targetLesson}:{})}); }
     catch (caught) { setError(String(caught)); }
     finally {setPending(null);}
   };
   return <section className="project-scene-suggestions" aria-label="Suggested scenes">
     <header><Clapperboard size={16}/><div><h3>Suggested scenes</h3><p>{scenes.length} scenes · {scenes.reduce((sum,scene)=>sum+scene.estimatedSeconds,0)} seconds total</p></div></header>
-    {!current && <p className="suggestions-note">Approve this project plan to build its suggested scenes. Existing scene chats keep their approved plan revision.</p>}
+    {!current && <p className="suggestions-note">Approve this teaching plan to build its suggested scenes. Existing scene chats keep their approved plan revision.</p>}
     {current && onCreateManualScene && <SceneEnginePicker value={engine} onChange={setChosenEngine} disabled={Boolean(pending)}/>}
+    {current && lessons.length>1 && <label><span>Lesson for built scenes</span>{" "}<select value={targetLesson} disabled={Boolean(pending)} onChange={event=>setChosenLesson(event.target.value)}>{lessons.map(lesson=><option key={lesson.id} value={lesson.id}>{lesson.title}</option>)}</select></label>}
     {coverage && <div className="suggestions-coverage"><p>{coverage.coveredSections} of {coverage.totalSections} source sections assigned · {coverage.omittedSections} not assigned</p><small>Assignment records the planned coverage; headings alone do not establish that every detail is explained.</small>{Boolean(coverage.outlineOnlySections) && <p>{coverage.outlineOnlySections} assigned sections have outline context only; their scene builds will retrieve focused source excerpts.</p>}{coverage.truncated && <p role="status">The source outline was truncated to fit the context budget. Whole-document coverage is incomplete.</p>}</div>}
     {Boolean(omitted?.length) && <details><summary>Sections left out ({omitted!.length})</summary><ul>{omitted!.map(item=><li key={item.sectionId}><strong>{item.sectionPath?.join(" › ") || "Document section"}</strong>: {item.reason}</li>)}</ul></details>}
     <ol>{scenes.map((scene,index)=>{

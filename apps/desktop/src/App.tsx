@@ -26,8 +26,13 @@ import { HtmlLayoutPreview } from "./components/HtmlLayoutPreview";
 import { revokeHtmlLayoutPreview, useHtmlLayoutStore } from "./state/htmlLayoutStore";
 import { AskDialog } from "./components/AskDialog";
 import { useAsk } from "./hooks/useAsk";
-import { ProjectSidebar } from "./components/ProjectSidebar";
+import { ProjectSidebar, type ChapterActions } from "./components/ProjectSidebar";
 import { SequenceWorkspace } from "./components/SequenceWorkspace";
+import { ChapterPlanDialog } from "./chapters/ChapterPlanDialog";
+import { ChapterSourceDialog } from "./chapters/ChapterSourceDialog";
+import { chapterOfPlanTask, latestExportOf, lessonNotice, lessonPlaces, orderedLessons, placeOfLesson, placeOfScene, placeOfTask, planTaskOf } from "./chapters/course";
+import type { CourseView, LessonRecord } from "./types/chapter";
+import type { ExerciseSummary } from "./types/exercise";
 import { ExerciseWorkspace } from "./exercises/ExerciseWorkspace";
 import { hasExerciseDrafts } from "./exercises/content";
 import { StylesPanel } from "./components/StylesPanel";
@@ -49,7 +54,7 @@ import { useStudioStore } from "./state/studioStore";
 import { resolveSceneConversation } from "./sceneConversation";
 import { confirmStyleExport } from "./styleExportConfirmation";
 import { onlyPrimaryModifier } from "./lib/platform";
-import type { ProjectSnapshot, ProjectStyleState, SceneEngineKind } from "./types/project";
+import type { ExportResult, ProjectSnapshot, ProjectStyleState, SceneEngineKind } from "./types/project";
 import { isHtmlRenderError, withoutRuntimePaths } from "./state/failureEvidence";
 import { normalizeSettings } from "./settings/modelCatalog";
 import { Button } from "./components/ui/button";
@@ -57,11 +62,19 @@ import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import { isHtmlReady, MAX_MANUAL_FIX_ATTEMPTS, type AiModel, type AppSettings, type CodexDoctor, type EngineDoctor, type PlanningExecution, type RenderError, type SceneTask, type StartSceneTaskRequest, type StartSuggestedSceneRequest } from "./types/agent";
 import type { FixWithAiPayload } from "./components/RejectedCodeView";
 import {
+  deleteChapter, deleteLesson, listExercises, markLessonReviewed, readOpenProject, renameChapter, renameLesson, reorderChapterItems, reorderChapters, upgradeProjectToChapters,
   acceptSceneCodeProposal, approveEducationalAndContinue, approveProductionAndGenerate, attachProjectSoundtrack, cancelExport, cancelPlanningJob, cancelRender, checkClaudeCode, checkCodex, getAppSettings, updateAppSettings, clearProjectSoundtrack, createProject, createScene, deleteScene, exportScenePreviewToProject, exportProject, getPlanningExecution, inspectProjectFolder, probeModelHealth, projectMediaPath, revealProjectPath,
   getProjectStyle, selectProjectPlanPreset, applyProjectPlanPreset, isDesktopRuntime, listenToExportEvents, listenToRenderEvents, listenToSequencePreviewEvents, listExportHistory, listRecentProjects, removeProjectFromRecents, renderScene, renderSequencePreview,
   deleteSceneTask, listSceneTasks, listenToPlanningEvents, localMediaUrl, openProject, readSceneCode, recordExportResult, recordRenderResult, regenerateSceneTask, rejectSceneCodeProposal, repairSceneCode, fixRejectedSceneCode, retrySceneCodeGeneration, retrySceneTaskRender,
   reorderScenes, saveProject, setCoveragePolicy, setDefaultSceneEngine, setSceneSlotStart, setSceneTransition, setSoundtrackOffset, startSceneTask, startSuggestedScene, answerSceneTaskInterview, finishSceneTaskInterview, reviseSceneTaskPlan, updateRenderSettings, updateScene, writeSceneCode, revealExport,
 } from "./services/tauriCommands";
+
+const NO_COURSE: CourseView = { upgradeRequired: false, chapters: [], lessonsNeedingPlan: [] };
+/** A lesson's scenes in its own order. */
+const scenesOf = <T extends { id: string }>(scenes: T[], lesson: LessonRecord | null | undefined): T[] =>
+  lesson?.sceneOrder.flatMap((id) => scenes.find((scene) => scene.id === id) ?? []) ?? [];
+const titlesOf = (items: ExerciseSummary[]) => Object.fromEntries(items.map((item) => [item.exerciseId, item.title ?? "Untitled exercise"]));
+const AUDIO_FILES = [{ name: "Audio", extensions: ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "wma"] }];
 
 const RECENT_KEY = "evs.recent-projects.v1";
 const jobFailureNotice = (prefix: string, error: { message?: string; details?: string | null } | undefined) => {
@@ -128,6 +141,11 @@ export default function App() {
   const licence = useLicense();
   const { request: askRequest, ask, confirm, promptText, settle: settleAsk } = useAsk();
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
+  /** What the whole window works on. The host stores no selection. */
+  const [selection, setSelection] = useState<{ chapterId: string | null; lessonId: string | null }>({ chapterId: null, lessonId: null });
+  const [chapterDialog, setChapterDialog] = useState<{ kind: "add" } | { kind: "update" | "review"; chapterId: string } | null>(null);
+  const [exerciseTitles, setExerciseTitles] = useState<Record<string, string>>({});
+  const [exportResults, setExportResults] = useState<ExportResult[]>([]);
   const [creatingScene, setCreatingScene] = useState<{ engine: SceneEngineKind; title?: string } | null>(null);
   const [savingDefaultEngine, setSavingDefaultEngine] = useState(false);
   const [submittingPreview, setSubmittingPreview] = useState(false);
@@ -139,7 +157,9 @@ export default function App() {
   const [parametersOpen, setParametersOpen] = useState(false);
   const [parametersSection, setParametersSection] = useState<"models" | "video">("models");
   const [sequenceOpen, setSequenceView] = useState(false);
-  const [exercisesOpen, setExercisesOpen] = useState(false);
+  const [exercisesOpen, setExercisesView] = useState(false);
+  const [exerciseId, setExerciseId] = useState<string | null>(null);
+  const setExercisesOpen = (open: boolean) => { setExercisesView(open); if (!open) setExerciseId(null); };
   /** Every navigation goes through here, so opening or leaving the editor also leaves the exercises. */
   const setSequenceOpen = (open: boolean) => { setSequenceView(open); setExercisesOpen(false); };
   // The editor has its own sidebar state, so leaving it shows the sidebar as it was before.
@@ -148,11 +168,16 @@ export default function App() {
   const [sequencePreviewUrl, setSequencePreviewUrl] = useState<string | null>(null);
   const sequenceRevision = useRef(0);
   const previewRequestRevision = useRef<number | null>(null);
+  const course = project?.course ?? NO_COURSE;
+  const selectedLesson = placeOfLesson(course, selection.lessonId);
+  const chapter = selectedLesson?.chapter ?? course.chapters.find((item) => item.chapterId === selection.chapterId) ?? course.chapters[0] ?? null;
+  const lesson = selectedLesson?.lesson ?? (chapter ? orderedLessons(chapter)[0] : null) ?? null;
+  const lessonId = lesson?.lessonId ?? null;
   useEffect(() => {
-    // Also covers scene-render/save/settings snapshots that bypass timeline edits.
+    // Also covers scene-render/save/settings snapshots that bypass timeline edits, and another lesson.
     sequenceRevision.current += 1;
     setSequencePreviewUrl(null);
-  }, [project]);
+  }, [project, lessonId]);
   const [sequencePreviewJob, setSequencePreviewJob] = useState<{jobId:string;elapsedMs:number;stage:string|null;sceneIndex:number;totalScenes:number;percentage:number}|null>(null);
   const [sceneSessionId, setSceneSessionId] = useState<string | null>(null);
   const [sceneSwitching, setSceneSwitching] = useState(false);
@@ -178,7 +203,8 @@ export default function App() {
   const [recentPaths, setRecentPaths] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as string[]; } catch { return []; }
   });
-  const active = studio.scenes.find((scene) => scene.id === studio.activeSceneId) ?? studio.scenes[0];
+  const lessonScenes = useMemo(() => scenesOf(studio.scenes, lesson), [studio.scenes, lesson]);
+  const active = lessonScenes.find((scene) => scene.id === studio.activeSceneId) ?? lessonScenes[0];
   const defaultSceneEngine = project?.project.defaultSceneEngine ?? "manim";
   const hostHtml = runtime.status?.html;
   const agentHtml = dependencies.report?.html;
@@ -192,13 +218,9 @@ export default function App() {
   // Manual "Fix with AI" (Decision 0050): offered only while the scene has rejected-code evidence, no AI job is running and the per-task limit is not spent.
   const fixesLeft = Math.max(0, MAX_MANUAL_FIX_ATTEMPTS - (codeTask?.manualFixAttempts ?? 0));
   const canFixRejected = Boolean(rejectedCode && codeTask && !planningJobId && fixesLeft > 0);
-  // Decision 0035: the whole-video plan is a task of its own, shown beside the scene chats, never inside one.
-  const latestProjectPlanTask = sceneTasks.filter((task) => task.workflowMode === "project-education").sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0] ?? null;
-  const projectPlanStatus: "none" | "working" | "review" | "approved" = project?.project.activeEducationPackage
-    ? "approved"
-    : !latestProjectPlanTask ? "none"
-    : latestProjectPlanTask.status === "waitingEducationalApproval" || latestProjectPlanTask.status === "waitingInterview" ? "review" : "working";
-  const segments = useMemo(() => buildTimelineSegments(studio.scenes, playback.mediaDurations), [studio.scenes, playback.mediaDurations]);
+  // Decision 0035: a chapter's teaching plan is a task of its own, shown beside the scene chats, never inside one.
+  const chapterPlanTask = planTaskOf(course, sceneTasks, chapter?.chapterId);
+  const segments = useMemo(() => buildTimelineSegments(lessonScenes, playback.mediaDurations), [lessonScenes, playback.mediaDurations]);
   const activeSegment = segments.find((segment) => segment.sceneId === active?.id) ?? null;
 
   useEffect(() => {
@@ -225,7 +247,7 @@ export default function App() {
           if (mediaDurationSeconds) usePlaybackStore.getState().reconcileDuration(result.sceneId!, mediaDurationSeconds);
           if (useStudioStore.getState().activeSceneId === result.sceneId) {
             const record = snapshot.project.scenes.find((scene) => scene.id === result.sceneId);
-            const currentSegments = buildTimelineSegments(useStudioStore.getState().scenes, usePlaybackStore.getState().mediaDurations);
+            const currentSegments = buildTimelineSegments(scenesOf(useStudioStore.getState().scenes, placeOfScene(snapshot.course, result.sceneId)?.lesson), usePlaybackStore.getState().mediaDurations);
             const segment = currentSegments.find((item) => item.sceneId === result.sceneId);
             usePlaybackStore.getState().selectScene({
               sceneId: result.sceneId!,
@@ -299,6 +321,7 @@ export default function App() {
         }));
         void recordExportResult({ projectId: result.projectId, finalRenders, export: result.export }).then((snapshot) => {
           setProject(snapshot);
+          setExportResults((results) => [...results, result.export!]);
           useStudioStore.getState().syncSceneRecords(snapshot.project.scenes);
           setNotice("All scenes were exported successfully.", "success");
         }).catch((error) => setNotice(`MP4 created, but export history could not be saved: ${String(error)}`, "error"));
@@ -391,7 +414,7 @@ export default function App() {
     if (exportActive) { setNotice("Wait for or cancel the active export before changing projects."); return false; }
     return !studio.dirtySceneIds.length || await confirm({ title: "Discard unsaved edits?", message: "Your unsaved scene edits will be lost when you change projects.", confirmLabel: "Discard edits", danger: true });
   };
-  const loadSnapshot = async (snapshot: ProjectSnapshot, preferredSceneId?: string, resetRender = true) => {
+  const loadSnapshot = async (snapshot: ProjectSnapshot, preferredSceneId?: string, resetRender = true, preferredLessonId?: string | null) => {
     revokeHtmlLayoutPreview();
     sequenceRevision.current += 1;
     const entries = await Promise.all(snapshot.project.scenes.map(async (scene) => [scene.id, await readSceneCode(scene.id)] as const));
@@ -405,7 +428,7 @@ export default function App() {
     if (carryPrompt) {
       openNewChat();
       moveDraft(HOME_CHAT, chatDraftKey(snapshot.project.id, `new-${lastChatKey.current}`));
-      setNotice("Your prompt is in a new scene chat. Check the options, then send it.");
+      setNotice(lessonPlaces(snapshot.course).length ? "Your prompt is in a new scene chat. Check the options, then send it." : "Your prompt is kept. Add a chapter to use it.");
     }
     setProject(snapshot);
     setProjectStyle(null);
@@ -416,21 +439,29 @@ export default function App() {
       setActivePlanningTaskId(execution?.status === "running" && execution.runId.startsWith("task_") ? execution.runId : null);
       setPlanningJobId(execution?.status === "running" ? execution.jobId : null);
     } catch { setPlanningExecution(null); setActivePlanningTaskId(null); setPlanningJobId(null); }
+    let openTask: SceneTask | null = null;
     try {
       const tasks = await listSceneTasks();
       setSceneTasks(tasks);
-      setActiveTaskId((current) => !resetRender && current && tasks.some((task) => task.taskId === current) ? current : carryPrompt ? null : tasks[0]?.taskId ?? null);
+      openTask = carryPrompt || !resetRender ? null : tasks[0] ?? null;
+      setActiveTaskId((current) => !resetRender && current && tasks.some((task) => task.taskId === current) ? current : openTask?.taskId ?? null);
     } catch { setSceneTasks([]); setActiveTaskId(null); }
-    const selectedId = useStudioStore.getState().activeSceneId;
+    // The lesson that was asked for, else the one of the open chat or scene, else the first one.
+    const { course: nextCourse } = snapshot;
+    const planChapter = openTask?.workflowMode === "project-education" ? nextCourse.chapters.find((item) => item.chapterId === chapterOfPlanTask(nextCourse, openTask!)) : undefined;
+    const nextLesson = placeOfLesson(nextCourse, preferredLessonId)?.lesson
+      ?? (planChapter ? orderedLessons(planChapter)[0] : openTask ? placeOfTask(nextCourse, openTask)?.lesson : undefined)
+      ?? placeOfScene(nextCourse, useStudioStore.getState().activeSceneId)?.lesson ?? lessonPlaces(nextCourse)[0]?.lesson ?? null;
+    setSelection({ chapterId: planChapter?.chapterId ?? placeOfLesson(nextCourse, nextLesson?.lessonId)?.chapter.chapterId ?? null, lessonId: nextLesson?.lessonId ?? null });
+    const nextScenes = scenesOf(useStudioStore.getState().scenes, nextLesson);
+    if (nextScenes.length && !nextScenes.some((scene) => scene.id === useStudioStore.getState().activeSceneId)) studio.selectScene(nextScenes[0].id);
+    const selectedId = nextScenes.length ? useStudioStore.getState().activeSceneId : "";
     const selected = snapshot.project.scenes.find((scene) => scene.id === selectedId);
-    const loadedSegments = buildTimelineSegments(useStudioStore.getState().scenes);
+    const loadedSegments = buildTimelineSegments(nextScenes);
     const selectedSegment = loadedSegments.find((segment) => segment.sceneId === selectedId);
-    try {
-      const history = await listExportHistory();
-      const latest = history.exports[history.exports.length - 1];
-      useExportStore.getState().reset();
-      if (latest) useExportStore.getState().applyEvent({ id: "export-history", event: "completed", result: { export: latest } });
-    } catch { useExportStore.getState().reset(); }
+    try { setExportResults((await listExportHistory()).exports); } catch { setExportResults([]); }
+    if (resetRender) useExportStore.getState().reset();
+    void refreshExerciseTitles();
     usePlaybackStore.getState().selectScene({
       sceneId: selectedId,
       path: projectMediaPath(snapshot.rootPath, selected?.previewPath),
@@ -466,13 +497,6 @@ export default function App() {
       const snapshot = await createProject(folder, title, kind === "empty");
       await loadSnapshot(snapshot);
       setNotice(`Project "${title}" created.`, "success");
-      if (await confirm({ title: "Attach a soundtrack?", message: "You can skip this and add one later from Sequence.", confirmLabel: "Choose audio file", cancelLabel: "Skip" })) {
-        const source = await open({ multiple: false, title: "Choose a project soundtrack", filters: [{ name: "Audio", extensions: ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "wma"] }] });
-        if (typeof source === "string") {
-          const withAudio = await attachProjectSoundtrack(source);
-          await loadSnapshot(withAudio, snapshot.project.sceneOrder[0], false);
-        }
-      }
     } catch (error) { setNotice(String(error), "error"); }
   };
   const openLocalPath = async (path: string) => {
@@ -494,11 +518,29 @@ export default function App() {
     if (choice === null) return;
     await (choice === "open" ? openLocal() : createLocal());
   };
+  const selectLesson = (nextLessonId: string) => {
+    const place = placeOfLesson(course, nextLessonId);
+    if (!place) return;
+    setSelection({ chapterId: place.chapter.chapterId, lessonId: nextLessonId });
+    openNewChat();
+    if (place.lesson.sceneOrder.length) selectScene(place.lesson.sceneOrder[0]);
+    else playback.reset();
+  };
+  /** Exercises and the teaching plan belong to a chapter, so they keep a lesson that is already open in it. */
+  const selectChapter = (chapterId: string) => {
+    if (chapterId === chapter?.chapterId) return;
+    const target = course.chapters.find((item) => item.chapterId === chapterId);
+    const first = target && orderedLessons(target)[0];
+    if (first) selectLesson(first.lessonId);
+    else setSelection({ chapterId, lessonId: null });
+  };
   const selectScene = (sceneId: string, openCode = false, localSeconds = 0) => {
     studio.selectScene(sceneId, openCode);
     setFinalVideoOpen(false);
     setSequenceOpen(false);
-    const segment = segments.find((item) => item.sceneId === sceneId);
+    const place = placeOfScene(course, sceneId);
+    if (place) setSelection({ chapterId: place.chapter.chapterId, lessonId: place.lesson.lessonId });
+    const segment = (place && place.lesson.lessonId !== lessonId ? buildTimelineSegments(scenesOf(studio.scenes, place.lesson), playback.mediaDurations) : segments).find((item) => item.sceneId === sceneId);
     const summary = studio.scenes.find((scene) => scene.id === sceneId);
     const record = project?.project.scenes.find((scene) => scene.id === sceneId);
     const sceneTime = segment ? clampSceneTime(segment, localSeconds) : 0;
@@ -526,10 +568,10 @@ export default function App() {
     } catch (error) { setNotice(String(error), "error"); }
   };
   const requestExport = async () => {
-    if (!project || exportActive) return;
+    if (!project || !lesson || exportActive) return;
     try {
-      const dirtyIds = [...useStudioStore.getState().dirtySceneIds];
-      if (dirtyIds.length && !await confirm({ title: "Save and export?", message: `Save ${dirtyIds.length} edited scene${dirtyIds.length === 1 ? "" : "s"} and export the full project?`, confirmLabel: "Save and export" })) return;
+      const dirtyIds = useStudioStore.getState().dirtySceneIds.filter((id) => lesson.sceneOrder.includes(id));
+      if (dirtyIds.length && !await confirm({ title: "Save and export?", message: `Save ${dirtyIds.length} edited scene${dirtyIds.length === 1 ? "" : "s"} and export “${lesson.title}”?`, confirmLabel: "Save and export" })) return;
       for (const sceneId of dirtyIds) {
         const scene = useStudioStore.getState().scenes.find((item) => item.id === sceneId);
         if (!scene) throw new Error(`Scene ${sceneId} is no longer available.`);
@@ -547,10 +589,14 @@ export default function App() {
       setProject(snapshot);
       studio.syncSceneRecords(snapshot.project.scenes);
       useExportStore.getState().reset();
-      const acknowledgement = await confirmStyleExport(getProjectStyle, confirm, snapshot.project.scenes);
+      const acknowledgement = await confirmStyleExport(async () => {
+        const state = await getProjectStyle();
+        // One lesson is exported, so other lessons' themes do not matter.
+        return { ...state, mismatchedSceneIds: state.mismatchedSceneIds.filter((id) => lesson.sceneOrder.includes(id)) };
+      }, confirm, snapshot.project.scenes);
       if (acknowledgement === null) return;
       setHtmlProjectError(null);
-      await exportProject(acknowledgement);
+      await exportProject(acknowledgement, lesson.lessonId);
       setNotice(`Final export started at ${snapshot.project.renderSettings.width}x${snapshot.project.renderSettings.height} and ${snapshot.project.renderSettings.fps} FPS.`);
     } catch (error) {
       useExportStore.getState().reset();
@@ -583,12 +629,14 @@ export default function App() {
     if (!project) return;
     setPendingDelete(null);
     try {
-      const index = studio.scenes.findIndex((scene) => scene.id === id);
+      const owner = placeOfScene(course, id)?.lesson;
+      const index = owner?.sceneOrder.indexOf(id) ?? 0;
       const title = studio.scenes.find((scene) => scene.id === id)?.title ?? "Scene";
       await releaseProjectMedia();
       const snapshot = await deleteScene(id);
-      const fallback = snapshot.project.scenes[Math.min(Math.max(index, 0), Math.max(snapshot.project.scenes.length - 1, 0))]?.id;
-      await loadSnapshot(snapshot, id === studio.activeSceneId ? fallback : studio.activeSceneId, false);
+      const rest = placeOfLesson(snapshot.course, owner?.lessonId)?.lesson.sceneOrder ?? [];
+      const fallback = rest[Math.min(Math.max(index, 0), Math.max(rest.length - 1, 0))];
+      await loadSnapshot(snapshot, id === studio.activeSceneId ? fallback : studio.activeSceneId, false, id === studio.activeSceneId ? owner?.lessonId : lessonId);
       setNotice(`"${title}" was deleted and moved to the Recycle Bin.`, "success");
     } catch (error) { setNotice(String(error), "error"); }
   };
@@ -644,7 +692,9 @@ export default function App() {
         throw new Error("The HTML selection is no longer current. Open the live HTML preview and select the object again.");
       }
     }
-    const result = await startSceneTask(request);
+    const result = await startSceneTask({
+      ...request, ...(request.projectPlan ? { chapterId: chapter?.chapterId } : request.operation === "create" ? { lessonId: lessonId ?? undefined } : {}),
+    });
     if (request.htmlSelection && request.htmlPreviewCapability) {
       const state = useHtmlLayoutStore.getState();
       if (state.activeCapability === request.htmlPreviewCapability) {
@@ -664,6 +714,8 @@ export default function App() {
   const beginSuggestedScene = async (request: StartSuggestedSceneRequest) => {
     if (!project) throw new Error("Open a project first.");
     const result = await startSuggestedScene(request);
+    const target = placeOfLesson(course, request.lessonId);
+    if (target) setSelection({ chapterId: target.chapter.chapterId, lessonId: target.lesson.lessonId });
     setSceneTasks(tasks=>[result.task,...tasks.filter(task=>task.taskId!==result.task.taskId)]);
     setActiveTaskId(result.task.taskId); setProjectPlanOpen(false); setSequenceOpen(false);
     setSceneSessionId(studio.scenes.some(scene=>scene.id===result.task.targetSceneId)?result.task.targetSceneId:null);
@@ -700,11 +752,11 @@ export default function App() {
   const approveEducational = async (taskId: string) => {
     const result = await approveEducationalAndContinue(taskId);
     if (!result.job && result.task.workflowMode === "project-education") {
-      // Approving a project plan only activates it; each scene plans its own production later.
+      // Approving a teaching plan only activates it; each scene plans its own production later.
       setSceneTasks((tasks) => tasks.map((task) => task.taskId === taskId ? result.task : task));
       if (result.snapshot) applyProjectSnapshot(result.snapshot);
       setProjectStyle(await getProjectStyle());
-      setNotice("Project plan approved. New scenes reuse it and start at their production review.", "success");
+      setNotice("Teaching plan approved. New scenes reuse it and start at their production review.", "success");
       return;
     }
     if (!result.job) throw new Error("Production planning did not start.");
@@ -819,21 +871,22 @@ export default function App() {
     const clamped = clampSceneTime(activeSegment, localSeconds);
     playback.reportMediaTime(active.id, activeSegment.startSeconds + clamped, clamped);
   };
-  const completedExportPath = exporting.result?.path && project
-    ? (/^(?:[A-Za-z]:[\\/]|\\\\)/.test(exporting.result.path) ? exporting.result.path : projectMediaPath(project.rootPath, exporting.result.path))
+  const lessonExport = useMemo(() => latestExportOf(course, exportResults, lessonId), [course, exportResults, lessonId]);
+  const completedExportPath = lessonExport?.path && project
+    ? (/^(?:[A-Za-z]:[\\/]|\\\\)/.test(lessonExport.path) ? lessonExport.path : projectMediaPath(project.rootPath, lessonExport.path))
     : null;
-  const exportVideoUrl = completedExportPath && isDesktopRuntime() ? localMediaUrl(completedExportPath, exporting.result?.renderHash ?? null) : null;
+  const exportVideoUrl = completedExportPath && isDesktopRuntime() ? localMediaUrl(completedExportPath, lessonExport?.renderHash ?? null) : null;
   useEffect(() => {
     if (!exportVideoUrl) setFinalVideoOpen(false);
   }, [exportVideoUrl]);
   const toggleFinalVideo = () => {
-    if (!exportVideoUrl || !exporting.result) return;
+    if (!exportVideoUrl || !lessonExport) return;
     playback.setPlaying(false);
     setFinalVideoOpen((value) => !value);
   };
   const revealLatestExport = async () => {
-    if (!exporting.result?.exportId) return;
-    try { await revealExport(exporting.result.exportId); }
+    if (!lessonExport?.exportId) return;
+    try { await revealExport(lessonExport.exportId); }
     catch (error) { setNotice(String(error), "error"); }
   };
   const togglePreview = () => {
@@ -875,8 +928,10 @@ export default function App() {
     setProjectPlanOpen(false); setActiveTaskId(null); setSceneSessionId(null); setNewChatKey(++lastChatKey.current); setSequenceOpen(false);
     studio.setActiveTab("chat");
   }
-  const openProjectPlan = () => {
-    setProjectPlanOpen(true); setActiveTaskId(latestProjectPlanTask?.taskId ?? null); setSceneSessionId(null); setSequenceOpen(false);
+  const openProjectPlan = (chapterId = chapter?.chapterId) => {
+    if (!chapterId) return;
+    selectChapter(chapterId);
+    setProjectPlanOpen(true); setActiveTaskId(planTaskOf(course, sceneTasks, chapterId)?.taskId ?? null); setSceneSessionId(null); setSequenceOpen(false);
     setNewChatKey(++lastChatKey.current); studio.setActiveTab("chat");
   };
   const openTaskHistory = (taskId: string) => {
@@ -885,6 +940,9 @@ export default function App() {
     if (task && studio.scenes.some((scene) => scene.id === task.targetSceneId)) {
       if (active?.id !== task.targetSceneId) setSceneSwitching(true);
       selectScene(task.targetSceneId);
+    } else if (task) {
+      const place = placeOfTask(course, task);
+      if (place && place.lesson.lessonId !== lessonId) selectLesson(place.lesson.lessonId);
     }
     setActiveTaskId(taskId); setSceneSessionId(task && studio.scenes.some((scene) => scene.id === task.targetSceneId) ? task.targetSceneId : null); setSequenceOpen(false); studio.setActiveTab("chat");
   };
@@ -921,8 +979,8 @@ export default function App() {
     setNotice("Project style updated. New scenes inherit it; existing scenes keep their accepted style.", "success");
   };
   const createManualScene = async (title: string, kind: SceneEngineKind) => {
-    if (!project) throw new Error("Open a project first.");
-    const snapshot = await createScene(title, kind);
+    if (!project || !lesson) throw new Error("Open a lesson first.");
+    const snapshot = await createScene(title, kind, lesson.lessonId);
     const created = snapshot.project.scenes.find((scene) => !project.project.scenes.some((existing) => existing.id === scene.id));
     applyProjectSnapshot(snapshot);
     if (!created) return;
@@ -931,7 +989,7 @@ export default function App() {
       studio.appendScene(created, code);
       openNewChat();
       openSceneSource(created.id);
-      const next = buildTimelineSegments(useStudioStore.getState().scenes, usePlaybackStore.getState().mediaDurations);
+      const next = buildTimelineSegments(scenesOf(useStudioStore.getState().scenes, placeOfScene(snapshot.course, created.id)?.lesson), usePlaybackStore.getState().mediaDurations);
       playback.selectScene({ sceneId: created.id, path: null, renderHash: null, outdated: false }, next.find((item) => item.sceneId === created.id)?.startSeconds ?? 0);
     } catch (error) {
       setNotice(`Scene created, but its source could not be opened. Reopen the project to load it: ${String(error)}`, "error");
@@ -951,17 +1009,17 @@ export default function App() {
   };
   const attachSoundtrack = async () => {
     if (!isDesktopRuntime()) { setNotice("Soundtrack import is available in the Tauri desktop window."); return; }
-    const source = await open({ multiple: false, title: "Choose a project soundtrack", filters: [{ name: "Audio", extensions: ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "wma"] }] });
-    if (typeof source !== "string") return;
-    try { applyProjectSnapshot(await attachProjectSoundtrack(source)); setNotice("Soundtrack copied into the project.", "success"); }
+    const source = await open({ multiple: false, title: "Choose a soundtrack for this lesson", filters: AUDIO_FILES });
+    if (typeof source !== "string" || !lessonId) return;
+    try { applyProjectSnapshot(await attachProjectSoundtrack(source, lessonId)); setNotice("Soundtrack copied into the project for this lesson.", "success"); }
     catch (error) { setNotice(String(error), "error"); }
   };
   const clearSoundtrack = async () => {
-    try { applyProjectSnapshot(await clearProjectSoundtrack()); }
+    try { applyProjectSnapshot(await clearProjectSoundtrack(lessonId ?? undefined)); }
     catch (error) { setNotice(String(error), "error"); }
   };
   const changeOffset = async (offsetSeconds: number) => {
-    try { applyProjectSnapshot(await setSoundtrackOffset(offsetSeconds)); }
+    try { applyProjectSnapshot(await setSoundtrackOffset(offsetSeconds, lessonId ?? undefined)); }
     catch (error) { setNotice(String(error), "error"); }
   };
   const changeTransition = async (fromSceneId: string, transition: "cut" | "fade" | "crossfade") => {
@@ -978,12 +1036,11 @@ export default function App() {
       let snapshot = await reorderScenes(sceneIds);
       // Explicit slot starts are absolute sequence times, so a reorder on its own would leave pinned
       // scenes at their old positions and contradict the order the user just dropped them into.
-      if (snapshot.project.scenes.some((scene) => scene.slotStartSeconds != null)) {
+      const reordered = scenesOf(snapshot.project.scenes, placeOfLesson(snapshot.course, lessonId)?.lesson);
+      if (reordered.some((scene) => scene.slotStartSeconds != null)) {
         let cursor = 0;
-        for (const sceneId of snapshot.project.sceneOrder) {
-          const scene = snapshot.project.scenes.find((item) => item.id === sceneId);
-          if (!scene) continue;
-          snapshot = await setSceneSlotStart(sceneId, cursor);
+        for (const scene of reordered) {
+          snapshot = await setSceneSlotStart(scene.id, cursor);
           cursor += Math.max(scene.durationSeconds ?? 0, 0);
         }
       }
@@ -991,11 +1048,11 @@ export default function App() {
     } catch (error) { setNotice(String(error), "error"); }
   };
   const changeCoveragePolicy = async (policy: "block" | "hold" | "silentTail") => {
-    try { applyProjectSnapshot(await setCoveragePolicy(policy)); }
+    try { applyProjectSnapshot(await setCoveragePolicy(policy, lessonId ?? undefined)); }
     catch (error) { setNotice(String(error), "error"); }
   };
   const startSequencePreview = async () => {
-    if (!project) return;
+    if (!project || !lesson) return;
     setHtmlProjectError(null);
     previewRequestRevision.current = sequenceRevision.current;
     try {
@@ -1005,10 +1062,10 @@ export default function App() {
         elapsedMs: 0,
         stage: "queued",
         sceneIndex: 1,
-        totalScenes: project.project.scenes.length,
+        totalScenes: lesson.sceneOrder.length,
         percentage: 0,
       });
-      await renderSequencePreview();
+      await renderSequencePreview(lesson.lessonId);
     } catch (error) {
       setSequencePreviewJob(null);
       setNotice(String(error), "error");
@@ -1056,6 +1113,58 @@ export default function App() {
       }
       setNotice(moveToOsTrash ? `"${name}" was moved to the Recycle Bin.` : `"${name}" was removed from Studio. The folder is still on disk.`, "success");
     } catch (error) { setNotice(String(error), "error"); }
+  };
+  const refreshExerciseTitles = async () => {
+    try { setExerciseTitles(titlesOf(await listExercises())); } catch { setExerciseTitles({}); }
+  };
+  const courseRef = useRef(course);
+  courseRef.current = course;
+  /** A new or deleted exercise changes its chapter's items, which only the host knows. */
+  const exercisesChanged = useCallback((items: ExerciseSummary[]) => {
+    setExerciseTitles(titlesOf(items));
+    const known = courseRef.current.chapters.flatMap((item) => item.items).filter((item) => item.kind === "exercise").map((item) => item.id).sort();
+    if (JSON.stringify(known) !== JSON.stringify(items.map((item) => item.exerciseId).sort())) void readOpenProject().then(setProject).catch((error) => setNotice(String(error), "error"));
+  }, []);
+  const changeCourse = async (action: () => Promise<ProjectSnapshot>, done?: string) => {
+    try { applyProjectSnapshot(await action()); if (done) setNotice(done, "success"); }
+    catch (error) { setNotice(String(error), "error"); }
+  };
+  const renameWith = async (title: string, label: string, current: string, action: (next: string) => Promise<ProjectSnapshot>) => {
+    const next = await promptText({ title, message: "Only the title changes. Scenes, audio and history stay as they are.", label, initialValue: current, confirmLabel: "Rename" });
+    if (next && next !== current) await changeCourse(() => action(next));
+  };
+  const chapterActions: ChapterActions = {
+    add: () => setChapterDialog({ kind: "add" }),
+    review: (chapterId) => setChapterDialog({ kind: "review", chapterId }),
+    update: (chapterId) => setChapterDialog({ kind: "update", chapterId }),
+    upgrade: () => void (async () => {
+      if (await confirm({
+        title: "Upgrade this project to chapters?",
+        message: "Your current scenes, audio and exercises become Chapter 1, Lesson 1. No file is moved or deleted, and the current project file is kept as a backup in planning/upgrades. Older versions of the app cannot open the project afterwards.",
+        confirmLabel: "Upgrade project",
+      })) await changeCourse(upgradeProjectToChapters, "Project upgraded. You can now add chapters.");
+    })(),
+    renameChapter: (chapterId, title) => void renameWith("Rename chapter", "Chapter title", title, (next) => renameChapter(chapterId, next)),
+    renameLesson: (id, title) => void renameWith("Rename lesson", "Lesson title", title, (next) => renameLesson(id, next)),
+    reorderChapters: (ids) => void changeCourse(() => reorderChapters(ids)),
+    reorderItems: (chapterId, items) => void changeCourse(() => reorderChapterItems(chapterId, items)),
+    markReviewed: (id) => void changeCourse(() => markLessonReviewed(id), "Lesson marked as reviewed."),
+    deleteLesson: (id) => void (async () => {
+      if (await confirm({ title: "Delete lesson?", message: "This lesson has no scenes. Its section in the source is not changed.", confirmLabel: "Delete lesson", danger: true })) await changeCourse(() => deleteLesson(id));
+    })(),
+    deleteChapter: (id) => void (async () => {
+      if (await confirm({ title: "Delete chapter?", message: "This chapter has no scenes or exercises. Its approved source copy and plan history stay in the project folder.", confirmLabel: "Delete chapter", danger: true })) await changeCourse(() => deleteChapter(id));
+    })(),
+  };
+  const chapterConfirmed = (snapshot: ProjectSnapshot, created: boolean) => {
+    const added = created ? snapshot.course.chapters.find((item) => !course.chapters.some((known) => known.chapterId === item.chapterId)) : undefined;
+    applyProjectSnapshot(snapshot);
+    if (!added) { setNotice("Chapter source updated.", "success"); return; }
+    // An unsent prompt in an empty project waits for its first lesson, so its chat stays open.
+    const waiting = !lesson && activeTaskId === null;
+    setSelection({ chapterId: added.chapterId, lessonId: orderedLessons(added)[0]?.lessonId ?? null });
+    if (!waiting) { openNewChat(); playback.reset(); }
+    setNotice(`Chapter "${added.title}" added.`, "success");
   };
   const rendererBusy = submittingPreview || exportActive || render.status === "rendering" || render.status === "queued" || Boolean(sequencePreviewJob);
   const htmlRuntime = {
@@ -1105,6 +1214,8 @@ export default function App() {
 
   const chatKey = activeTaskId ?? (projectPlanOpen ? `project-plan-${newChatKey}` : sceneSessionId ? `scene-${sceneSessionId}-${newChatKey}` : `new-${newChatKey}`);
   const outputScene = project ? active : undefined;
+  const notice = chapter && lesson ? lessonNotice(course, { chapter, lesson }) : null;
+  const dialogChapter = chapterDialog && chapterDialog.kind !== "add" ? course.chapters.find((item) => item.chapterId === chapterDialog.chapterId) : undefined;
 
   return <><main tabIndex={-1} className={`app-shell ${sidebarVisible ? "" : "sidebar-collapsed"}`}>
     <div className="app-banners"><LicenseBanner status={licence.status}/><UpdateBanner {...appUpdate}/></div>
@@ -1120,15 +1231,21 @@ export default function App() {
       projectOpen={Boolean(project)}
       sequenceActive={sequenceOpen}
       exercisesActive={exercisesOpen}
-      onOpenExercises={() => {
+      activeExerciseId={exerciseId}
+      onOpenExercises={(chapterId, id) => {
+        selectChapter(chapterId);
         playback.setPlaying(false);
-        setProjectPlanOpen(false); setSequenceOpen(false); setExercisesOpen(true);
+        setProjectPlanOpen(false); setSequenceOpen(false); setExercisesOpen(true); setExerciseId(id ?? null);
       }}
+      course={course}
+      lessonId={lessonId}
+      exerciseTitles={exerciseTitles}
+      onSelectLesson={selectLesson}
+      chapterActions={chapterActions}
       recentPaths={recentPaths}
       scenes={studio.scenes}
       tasks={sceneTasks}
       activeWorkTaskIds={activeWorkTaskIds}
-      projectPlanStatus={projectPlanStatus}
       projectPlanActive={projectPlanOpen}
       onOpenProjectPlan={openProjectPlan}
       onCreateProject={() => void createLocal()}
@@ -1150,19 +1267,20 @@ export default function App() {
           setEditorSidebarOpen(false);
         }
         setSequenceOpen(true);
-        if (!sequencePreviewUrl && !sequencePreviewJob && !rendererBusy && dependencies.report?.readyForRendering && project?.project.scenes.length) void startSequencePreview();
+        if (!sequencePreviewUrl && !sequencePreviewJob && !rendererBusy && dependencies.report?.readyForRendering && lesson?.sceneOrder.length) void startSequencePreview();
       }}
       onRemoveProject={(path) => setPendingDelete({ kind: "project", path, name: path.split(/[\\/]/).filter(Boolean).slice(-1)[0] || path })}
       onOpenSettings={() => { setSequenceOpen(false); setParametersSection("models"); setParametersOpen(true); }}
     />
 
     <section className="studio-shell">
-      {project && sequenceOpen ? <div className="editor-layout"><SequenceWorkspace
-        projectTitle={project.project.title}
+      {project && lesson && sequenceOpen ? <div className="editor-layout"><SequenceWorkspace
+        key={lesson.lessonId}
+        projectTitle={lesson.title}
         aspectRatio={project.project.renderSettings.aspectRatio}
         rootPath={project?.rootPath ?? null}
-        scenes={project?.project.scenes ?? []}
-        soundtrack={project?.project.soundtrack ?? null}
+        scenes={scenesOf(project.project.scenes, lesson)}
+        soundtrack={lesson.soundtrack}
         rendererReady={Boolean(dependencies.report?.readyForRendering)}
         rendererBusy={rendererBusy}
         sequencePreviewUrl={sequencePreviewUrl}
@@ -1170,7 +1288,7 @@ export default function App() {
         sequencePreviewProgress={sequencePreviewJob ?? undefined}
         playRequest={sequencePlayRequest}
         finalVideoUrl={exportVideoUrl}
-        finalVideoResult={exporting.result}
+        finalVideoResult={lessonExport}
         onRevealExport={() => void revealLatestExport()}
         onPlaybackError={(message) => setNotice(message, "error")}
         onAttachSoundtrack={() => void attachSoundtrack()}
@@ -1186,24 +1304,39 @@ export default function App() {
         onClose={() => setSequenceOpen(false)}
       />
       <StylesPanel
-        planTask={latestProjectPlanTask}
+        planTask={chapterPlanTask}
         activePreset={projectStyle?.active?.content.visualPreset ?? null}
         runningTaskId={activePlanningTaskId}
         onSelect={selectProjectPreset}
         onApply={applyProjectPreset}
-        onOpenProjectPlan={openProjectPlan}
-      /></div> : project && exercisesOpen ? <ExerciseWorkspace
-        key={project.project.id}
-        hasPlan={Boolean(project.project.activeEducationPackage)}
+        onOpenProjectPlan={() => openProjectPlan()}
+      /></div> : project && chapter && exercisesOpen ? <ExerciseWorkspace
+        key={`${project.project.id}:${chapter.chapterId}`}
+        chapterId={chapter.chapterId}
+        chapterTitle={chapter.title}
+        exerciseId={exerciseId}
+        onSelect={setExerciseId}
+        onListChanged={exercisesChanged}
+        hasPlan={Boolean(chapter.activeEducationPackage)}
         model={activeRoleModels?.composition}
         reasoningEffort={appSettings?.reasoningEffort}
         confirm={confirm}
         onNotice={setNotice}
-        onOpenProjectPlan={openProjectPlan}
+        onOpenProjectPlan={() => openProjectPlan()}
       /> : <><div className={`studio-top${finalVideoOpen ? " final-video-open" : ""}${!previewOpen || !outputScene ? " preview-hidden" : ""}`}>
         <div className="workbench-panel">
-          {project && studio.activeTab === "code" ? <CodeWorkspace
-            scenes={studio.scenes}
+          {project && notice && lesson && studio.activeTab !== "code" && <div className="lesson-notice" role="note" aria-label={notice.short}>
+            <span><strong>{notice.short}.</strong> {notice.text}</span>
+            {course.lessonsNeedingPlan.includes(lesson.lessonId) && !projectPlanOpen && <Button size="sm" onClick={() => openProjectPlan()}>Open teaching plan</Button>}
+            {notice.canMark && <Button size="sm" variant="outline" onClick={() => chapterActions.markReviewed(lesson.lessonId)}>Mark as reviewed</Button>}
+          </div>}
+          {project && !lesson && !projectPlanOpen ? <section className="chapter-start" aria-label="Start with a chapter">
+            {chapter ? <><h1>“{chapter.title}” has no lessons</h1><p>Update its source to choose which sections become lessons.</p>
+              <Button variant="default" onClick={() => chapterActions.update(chapter.chapterId)}>Update source…</Button></>
+              : <><h1>Start with a chapter</h1><p>Choose the .tex file of a chapter. Its sections become lessons, and each lesson becomes one video with its own scenes and audio.</p>
+                <Button variant="default" onClick={chapterActions.add}>Add a chapter</Button></>}
+          </section> : project && studio.activeTab === "code" ? <CodeWorkspace
+            scenes={lessonScenes}
             activeSceneId={studio.activeSceneId}
             detailOpen={studio.codeDetailOpen}
             dirtySceneIds={studio.dirtySceneIds}
@@ -1230,17 +1363,20 @@ export default function App() {
             themeOutdated={Boolean(activeSceneConversation.sceneId && projectStyle?.mismatchedSceneIds.includes(activeSceneConversation.sceneId))}
             onSelectProjectPreset={selectProjectPreset}
             onApplyProjectPreset={applyProjectPreset}
-            hasProjectPlan={Boolean(project?.project.activeEducationPackage)}
-            activeEducationPackage={project?.project.activeEducationPackage}
+            hasProjectPlan={Boolean(chapter?.activeEducationPackage)}
+            activeEducationPackage={chapter?.activeEducationPackage}
+            chapterSource={chapter?.source}
+            lessons={chapter ? orderedLessons(chapter).map((item) => ({ id: item.lessonId, title: item.title })) : undefined}
+            lessonId={lessonId ?? undefined}
             sceneTasks={sceneTasks}
             onBuildSuggestedScene={beginSuggestedScene}
             onOpenSuggestedScene={openTaskHistory}
-            onOpenProjectPlan={openProjectPlan}
+            onOpenProjectPlan={() => openProjectPlan()}
             projectOpen={Boolean(project)}
             defaultModel={activeRoleModels?.planning}
             defaultCompositionModel={activeRoleModels?.composition}
             defaultReasoningEffort={appSettings?.reasoningEffort}
-            scenes={studio.scenes}
+            scenes={lessonScenes}
             activeTask={activeTask}
             sceneTaskHistory={activeSceneConversation.tasks}
             previewOpen={previewOpen}
@@ -1253,8 +1389,8 @@ export default function App() {
             renderPercentage={render.percentage}
             renderElapsedMs={render.elapsedMs}
             currentPreviewTimeSeconds={playback.sceneTimeSeconds}
-            soundtrack={project?.project.soundtrack ?? null}
-            projectScenes={project?.project.scenes ?? []}
+            soundtrack={lesson?.soundtrack ?? null}
+            projectScenes={scenesOf(project?.project.scenes ?? [], lesson)}
             onStart={beginPlanning}
             onAnswerInterview={answerInterview}
             onFinishInterview={finishInterview}
@@ -1276,8 +1412,8 @@ export default function App() {
         </div>
 
         {project && active && previewOpen && <aside className="media-code-column" aria-label="Scene output">
-          {finalVideoOpen && exporting.result && exportVideoUrl
-            ? <FinalVideoPreview result={exporting.result} videoUrl={exportVideoUrl} onPlaybackError={(message) => setNotice(message, "error")} onReveal={() => void revealLatestExport()}/>
+          {finalVideoOpen && lessonExport && exportVideoUrl
+            ? <FinalVideoPreview result={lessonExport} videoUrl={exportVideoUrl} onPlaybackError={(message) => setNotice(message, "error")} onReveal={() => void revealLatestExport()}/>
             : <PreviewPanel
               scene={active}
               aspectRatio={studio.settings.aspectRatio}
@@ -1301,7 +1437,7 @@ export default function App() {
               onCancel={() => render.activeJobId && void cancelRender(render.activeJobId)}
               onPlaybackError={(message) => setNotice(message, "error")}
             />}
-          {active.engineKind === "html" && !(finalVideoOpen && exporting.result && exportVideoUrl) && <HtmlLayoutPreview
+          {active.engineKind === "html" && !(finalVideoOpen && lessonExport && exportVideoUrl) && <HtmlLayoutPreview
             scene={active}
             projectKey={`${project.project.id}:${project.rootPath}`}
             sourceHash={project.project.scenes.find((scene) => scene.id === active.id)?.currentCodeHash ?? ""}
@@ -1347,14 +1483,17 @@ export default function App() {
       }}
     />}
     {creatingScene && <CreateSceneDialog initialEngine={creatingScene.engine} initialTitle={creatingScene.title} onClose={() => setCreatingScene(null)} onCreate={createManualScene}/>}
+    {project && chapterDialog?.kind === "add" && <ChapterSourceDialog onClose={() => setChapterDialog(null)} onConfirmed={chapterConfirmed}/>}
+    {project && dialogChapter && chapterDialog?.kind === "update" && <ChapterSourceDialog key={dialogChapter.chapterId} chapter={dialogChapter} onClose={() => setChapterDialog(null)} onConfirmed={chapterConfirmed}/>}
+    {project && dialogChapter && chapterDialog?.kind === "review" && <ChapterPlanDialog chapter={dialogChapter} onClose={() => setChapterDialog(null)} onUpdate={() => setChapterDialog({ kind: "update", chapterId: dialogChapter.chapterId })}/>}
     {askRequest && <AskDialog request={askRequest} onSettle={settleAsk}/>}
     <Dialog open={parametersOpen} onOpenChange={setParametersOpen}>
       <DialogContent aria-describedby={undefined}>
         <DialogTitle className="sr-only">Settings</DialogTitle>
         <SettingsWorkspace initialSection={parametersSection} defaultSceneEngine={project ? defaultSceneEngine : undefined} onDefaultSceneEngineChange={savingDefaultEngine ? undefined : (kind) => void changeDefaultSceneEngine(kind)} htmlRuntime={htmlRuntime} aspectRatio={studio.settings.aspectRatio} doctor={codexDoctor} claudeDoctor={claudeDoctor} appSettings={appSettings} onCheckClaudeCode={refreshClaudeCode} onSaveAppSettings={saveAppSettings} execution={planningExecution} exportWidth={project?.project.renderSettings.width ?? 1920} exportHeight={project?.project.renderSettings.height ?? 1080} exportFps={project?.project.renderSettings.fps ?? 30} onCheckCodex={refreshCodex} onProbeModel={probeSelectedModel} onAspectRatioChange={(value) => void changeAspect(value)} onExportQualityChange={(value) => void changeExportQuality(value)} onExportFpsChange={(value) => void changeExportFps(value)} onClose={() => setParametersOpen(false)} footer={<>
           <Button disabled={!project || !studio.dirtySceneIds.length} onClick={() => void saveActive()}><Save size={13}/>Save scene</Button>
-          {exportVideoUrl && exporting.result && <Button onClick={toggleFinalVideo}><MonitorPlay size={13}/>Final video</Button>}
-          <Button disabled={!project || !dependencies.report?.readyForRendering || rendererBusy} onClick={() => void requestExport()}><Download size={13}/>{exportActive ? "Exporting…" : "Export final video"}</Button>
+          {exportVideoUrl && lessonExport && <Button onClick={toggleFinalVideo}><MonitorPlay size={13}/>Final video</Button>}
+          <Button disabled={!lesson?.sceneOrder.length || !dependencies.report?.readyForRendering || rendererBusy} onClick={() => void requestExport()}><Download size={13}/>{exportActive ? "Exporting…" : "Export final video"}</Button>
         </>}/>
       </DialogContent>
     </Dialog>

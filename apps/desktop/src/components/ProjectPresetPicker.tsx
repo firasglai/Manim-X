@@ -17,7 +17,7 @@ const choices = [
 export const presetName = (preset: VisualPreset): string => choices.find((choice) => choice.id === preset.id)?.name ?? preset.name;
 export const presetPreview = (preset: VisualPreset): string | undefined => choices.find((choice) => choice.id === preset.id)?.preview;
 
-/** What a Project plan task allows. The chat and the editor share these rules. */
+/** What a Teaching plan task allows. The chat and the editor share these rules. */
 export function presetRules(task: SceneTask, active: VisualPreset | null | undefined, runningTaskId: string | null | undefined) {
   return {
     selected: task.presetSelectionApplied === false ? task.presetSelection : active,
@@ -62,7 +62,7 @@ export function ProjectPresetPicker({selected, applied, disabled, approvedPlan, 
           <span className="px-0.5 pb-0.5 text-[11px] leading-4 text-muted">{choice.description}</span>
         </button>)}
       </div>
-      {selected && <p role="status" className="m-0 text-[12px] leading-[1.55] text-muted">{applied ? "Project style" : "Selected for this project"}: <strong className="font-medium text-foreground">{selectedName}</strong>{applied ? ". New scenes reuse it." : approvedPlan ? ". Apply to use it for new scenes." : ". Takes effect when you approve the project plan."}</p>}
+      {selected && <p role="status" className="m-0 text-[12px] leading-[1.55] text-muted">{applied ? "Project style" : "Selected for this project"}: <strong className="font-medium text-foreground">{selectedName}</strong>{applied ? ". New scenes reuse it." : approvedPlan ? ". Apply to use it for new scenes." : ". Takes effect when you approve the teaching plan."}</p>}
       {approvedPlan && !applied && selected && <p className="m-0 text-[12px] leading-[1.55] text-muted">Existing scenes keep their accepted style. Restyle them individually through Modify.</p>}
       {error && <p role="alert" className="m-0 text-[12px] text-danger">{error}</p>}
     </CardContent>

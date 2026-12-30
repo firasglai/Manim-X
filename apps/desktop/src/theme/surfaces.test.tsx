@@ -6,6 +6,7 @@ import { ComposerPopover, ComposerSelect, ComposerTooltipButton } from "../compo
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "../components/ui/menu";
 import { createProject, openProject } from "../services/tauriCommands";
+import { legacySnapshot } from "../test/course";
 import type { ProjectSnapshot } from "../types/project";
 import { SurfaceContext } from "./surface";
 import { useThemeStore, type SurfaceName } from "./themeStore";
@@ -48,12 +49,12 @@ describe("popups keep the token group of the region that opened them", () => {
 });
 
 describe("changing the theme while working", () => {
-  const snapshot: ProjectSnapshot = { rootPath: "/Users/me/Physics", project: {
+  const snapshot: ProjectSnapshot = legacySnapshot({ rootPath: "/Users/me/Physics", project: {
     schemaVersion: 1, id: "project_1", title: "Physics", createdAt: "", updatedAt: "", engine: { name: "manim-ce", version: "0.22.0" },
     renderSettings: { aspectRatio: "16:9", width: 1920, height: 1080, fps: 30, backgroundColor: "#000000" },
     sceneOrder: ["scene-1"], scenes: [{ id: "scene-1", title: "Energy", order: 0, durationSeconds: 4, className: "GenScene", codePath: "scenes/1.py", previewPath: null, finalPath: null,
       thumbnailPath: null, currentCodeHash: "", lastRenderHash: null, status: "empty", createdAt: "", updatedAt: "" }],
-  } };
+  } });
 
   beforeEach(() => {
     localStorage.setItem("evs.recent-projects.v1", JSON.stringify([snapshot.rootPath]));

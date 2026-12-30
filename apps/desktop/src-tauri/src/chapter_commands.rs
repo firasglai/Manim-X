@@ -19,6 +19,15 @@ async fn change(
     run_native_operation(move || with_project(&app, operation)).await
 }
 
+/// The open project as it is now. Used after an exercise joins or leaves a chapter.
+#[tauri::command]
+pub(crate) async fn read_open_project(
+    app: AppHandle,
+    webview: Webview,
+) -> Result<ProjectSnapshot, String> {
+    change(app, webview, |project| project.snapshot()).await
+}
+
 /// Called only from the upgrade confirmation. The previous project file is kept as a backup.
 #[tauri::command]
 pub(crate) async fn upgrade_project_to_chapters(

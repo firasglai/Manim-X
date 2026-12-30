@@ -443,7 +443,7 @@ impl ProjectManager {
             Ok(())
         } else {
             Err(format!(
-                "LESSON_SOURCE_CHANGED: The source of \"{}\" changed after its plan was approved. Approve a new chapter plan, or mark the lesson as reviewed.",
+                "LESSON_SOURCE_CHANGED: The source of \"{}\" changed after its plan was approved. Approve a new teaching plan, or mark the lesson as reviewed.",
                 lesson.title
             ))
         }
@@ -614,7 +614,7 @@ impl ProjectManager {
         if let Some(source) = &chapter.source {
             if task["sourceRefs"][0]["checksum"] != source.checksum.as_str() {
                 return Err(format!(
-                    "The source of \"{}\" changed after this plan was started. Start a new chapter plan.",
+                    "The source of \"{}\" changed after this plan was started. Start a new teaching plan.",
                     chapter.title
                 ));
             }

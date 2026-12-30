@@ -114,7 +114,7 @@ export function EducationalReviewCard({
   onApprove: () => void;
 }) {
   const approved = task.approvalGates.educational === "approved";
-  const title = isProjectPlanTask ? "Project educational plan" : "Educational review";
+  const title = isProjectPlanTask ? "Chapter teaching plan" : "Educational review";
   const objective = Array.isArray(intent.learningObjectives)
     ? intent.learningObjectives.map(String).join("; ")
     : String(intent.coreClaim ?? "");
@@ -128,7 +128,7 @@ export function EducationalReviewCard({
       footer={waiting ? (
         <>
           <Button variant="default" disabled={running} onClick={onApprove}>
-            {isProjectPlanTask ? "Approve project plan" : "Approve & continue"}
+            {isProjectPlanTask ? "Approve teaching plan" : "Approve & continue"}
           </Button>
           {planRevisionWaiting && (
             <p className="m-0 w-full text-[11px] leading-4 text-muted">Reply in chat to update this draft, then approve.</p>

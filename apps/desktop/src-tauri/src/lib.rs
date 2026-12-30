@@ -1992,6 +1992,7 @@ pub fn run() {
                 html_preview::open_html_layout_preview,
                 html_preview::close_html_layout_preview,
                 html_preview::validate_html_layout_selection,
+                chapter_commands::read_open_project,
                 chapter_commands::upgrade_project_to_chapters,
                 chapter_commands::inspect_chapter_source,
                 chapter_commands::confirm_chapter,

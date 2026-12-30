@@ -1,3 +1,4 @@
+import type { ChapterDraft, ChapterImportDiff, ChapterItem, ChapterPlan, ConfirmChapterRequest, ConfirmImportRequest, ImportImpact } from "../types/chapter";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { StartSuggestedSceneRequest } from "../types/agent";
@@ -28,17 +29,17 @@ export async function stopRenderAgent(): Promise<void> { await invoke("stop_rend
 export async function renderScene(request: RenderRequest): Promise<{ jobId: string; sceneId: string }> { return invoke("render_scene", { request }); }
 export async function cancelRender(jobId: string): Promise<{ jobId: string; accepted: boolean; previousState: string }> { return invoke("cancel_render", { jobId }); }
 export async function listenToRenderEvents(handler: (event: RenderEvent) => void): Promise<UnlistenFn> { return listen<RenderEvent>("render://job-event", ({ payload }) => handler(payload)); }
-export async function exportProject(styleAcknowledgement?:StyleExportAcknowledgement): Promise<{jobId:string;kind:"export";projectId:string}> { return invoke("export_project", {styleAcknowledgement}); }
+export async function exportProject(styleAcknowledgement?:StyleExportAcknowledgement,lessonId?:string): Promise<{jobId:string;kind:"export";projectId:string}> { return invoke("export_project", {styleAcknowledgement,lessonId}); }
 export async function cancelExport(jobId:string): Promise<{jobId:string;accepted:boolean;previousState:string}> { return invoke("cancel_export", {jobId}); }
 export async function listenToExportEvents(handler:(event:ExportEvent)=>void):Promise<UnlistenFn> { return listen<ExportEvent>("export://job-event", ({payload})=>handler(payload)); }
 export async function listenToSequencePreviewEvents(handler:(event:SequencePreviewEvent)=>void):Promise<UnlistenFn> { return listen<SequencePreviewEvent>("sequence://job-event", ({payload})=>handler(payload)); }
-export async function attachProjectSoundtrack(sourcePath:string):Promise<ProjectSnapshot> { return invoke("attach_project_soundtrack", { sourcePath }); }
-export async function clearProjectSoundtrack():Promise<ProjectSnapshot> { return invoke("clear_project_soundtrack"); }
-export async function setSoundtrackOffset(offsetSeconds:number):Promise<ProjectSnapshot> { return invoke("set_soundtrack_offset", { offsetSeconds }); }
-export async function setCoveragePolicy(policy:"block"|"hold"|"silentTail"):Promise<ProjectSnapshot> { return invoke("set_coverage_policy", { policy }); }
+export async function attachProjectSoundtrack(sourcePath:string,lessonId?:string):Promise<ProjectSnapshot> { return invoke("attach_project_soundtrack", { sourcePath, lessonId }); }
+export async function clearProjectSoundtrack(lessonId?:string):Promise<ProjectSnapshot> { return invoke("clear_project_soundtrack", { lessonId }); }
+export async function setSoundtrackOffset(offsetSeconds:number,lessonId?:string):Promise<ProjectSnapshot> { return invoke("set_soundtrack_offset", { offsetSeconds, lessonId }); }
+export async function setCoveragePolicy(policy:"block"|"hold"|"silentTail",lessonId?:string):Promise<ProjectSnapshot> { return invoke("set_coverage_policy", { policy, lessonId }); }
 export async function setSceneTransition(fromSceneId:string, transition:"cut"|"fade"|"crossfade"):Promise<ProjectSnapshot> { return invoke("set_scene_transition", { fromSceneId, transition }); }
 export async function setSceneSlotStart(sceneId:string, startSeconds:number):Promise<ProjectSnapshot> { return invoke("set_scene_slot_start", { sceneId, startSeconds }); }
-export async function renderSequencePreview():Promise<{jobId:string;kind:"sequencePreview";projectId?:string}> { return invoke("render_sequence_preview"); }
+export async function renderSequencePreview(lessonId?:string):Promise<{jobId:string;kind:"sequencePreview";projectId?:string}> { return invoke("render_sequence_preview", { lessonId }); }
 export async function listRecentProjects():Promise<string[]> { return invoke("list_recent_projects"); }
 export async function removeProjectFromRecents(projectPath:string, moveToOsTrash:boolean):Promise<string[]> {
   return invoke("remove_project_from_recents", { request: { projectPath, moveToOsTrash: moveToOsTrash === true } });
@@ -58,11 +59,28 @@ export async function closeHtmlLayoutPreview(capability: string): Promise<void> 
 export async function listenToHtmlLayoutPreviewRevoked(handler: (event: { capability: string; sceneId: string; reason: string }) => void): Promise<UnlistenFn> {
   return listen("html-layout://revoked", ({ payload }) => handler(payload as { capability: string; sceneId: string; reason: string }));
 }
+// Chapters and lessons (H6). Identifiers, titles and explicit review decisions only.
+export async function readOpenProject(): Promise<ProjectSnapshot> { return invoke("read_open_project"); }
+export async function upgradeProjectToChapters(): Promise<ProjectSnapshot> { return invoke("upgrade_project_to_chapters"); }
+export async function inspectChapterSource(source: ApprovedLatexSourceRef): Promise<ChapterDraft> { return invoke("inspect_chapter_source", { source }); }
+export async function confirmChapter(request: ConfirmChapterRequest): Promise<ProjectSnapshot> { return invoke("confirm_chapter", { request }); }
+export async function inspectChapterUpdate(chapterId: string, source: ApprovedLatexSourceRef): Promise<ChapterImportDiff> { return invoke("inspect_chapter_update", { chapterId, source }); }
+export async function chapterUpdateImpact(request: ConfirmImportRequest): Promise<ImportImpact> { return invoke("chapter_update_impact", { request }); }
+export async function confirmChapterUpdate(request: ConfirmImportRequest): Promise<ProjectSnapshot> { return invoke("confirm_chapter_update", { request }); }
+export async function discardChapterReview(reviewId: string): Promise<void> { await invoke("discard_chapter_review", { reviewId }); }
+export async function readChapterPlan(chapterId: string): Promise<ChapterPlan> { return invoke("read_chapter_plan", { chapterId }); }
+export async function renameChapter(chapterId: string, title: string): Promise<ProjectSnapshot> { return invoke("rename_chapter", { chapterId, title }); }
+export async function renameLesson(lessonId: string, title: string): Promise<ProjectSnapshot> { return invoke("rename_lesson", { lessonId, title }); }
+export async function markLessonReviewed(lessonId: string): Promise<ProjectSnapshot> { return invoke("mark_lesson_reviewed", { lessonId }); }
+export async function reorderChapters(chapterIds: string[]): Promise<ProjectSnapshot> { return invoke("reorder_chapters", { chapterIds }); }
+export async function reorderChapterItems(chapterId: string, items: ChapterItem[]): Promise<ProjectSnapshot> { return invoke("reorder_chapter_items", { chapterId, items }); }
+export async function deleteLesson(lessonId: string): Promise<ProjectSnapshot> { return invoke("delete_lesson", { lessonId }); }
+export async function deleteChapter(chapterId: string): Promise<ProjectSnapshot> { return invoke("delete_chapter", { chapterId }); }
 // Interactive exercises (H5). Identifiers and teacher content only; the host owns every path.
 export async function listExercises(): Promise<ExerciseSummary[]> { return invoke("list_exercises"); }
 export async function readExercise(exerciseId: string): Promise<ExerciseDetail> { return invoke("read_exercise", { exerciseId }); }
-export async function listExerciseBlocks(): Promise<ExerciseSource[]> { return invoke("list_exercise_blocks"); }
-export async function createExercise(blockIds: string[], language: ExerciseLanguage): Promise<ExerciseDetail> { return invoke("create_exercise", { blockIds, language }); }
+export async function listExerciseBlocks(chapterId?: string): Promise<ExerciseSource[]> { return invoke("list_exercise_blocks", { chapterId }); }
+export async function createExercise(blockIds: string[], language: ExerciseLanguage, chapterId?: string): Promise<ExerciseDetail> { return invoke("create_exercise", { blockIds, language, chapterId }); }
 export async function generateExercise(request: GenerateExerciseRequest): Promise<ExerciseDetail> { return invoke("generate_exercise", { request }); }
 export async function saveExercise(exerciseId: string, baseRevision: number, content: ExerciseContent, refreshSource: boolean): Promise<ExerciseDetail> { return invoke("save_exercise", { exerciseId, baseRevision, content, refreshSource }); }
 export async function approveExercise(exerciseId: string, revision: number, contentHash: string): Promise<ExerciseDetail> { return invoke("approve_exercise", { exerciseId, revision, contentHash }); }
@@ -134,7 +152,7 @@ export async function inspectProjectFolder(folderPath: string): Promise<"project
 export async function openProject(projectPath: string): Promise<ProjectSnapshot> { return invoke("open_project", { projectPath }); }
 export async function saveProject(): Promise<ProjectSnapshot> { return invoke("save_project"); }
 export async function updateRenderSettings(settings: RenderSettings): Promise<ProjectSnapshot> { return invoke("update_render_settings", { settings }); }
-export async function createScene(title: string, engineKind?: SceneEngineKind): Promise<ProjectSnapshot> { return invoke("create_scene", { title, ...(engineKind ? { engineKind } : {}) }); }
+export async function createScene(title: string, engineKind?: SceneEngineKind, lessonId?: string): Promise<ProjectSnapshot> { return invoke("create_scene", { title, lessonId, ...(engineKind ? { engineKind } : {}) }); }
 export async function setDefaultSceneEngine(engineKind: SceneEngineKind): Promise<ProjectSnapshot> { return invoke("set_default_scene_engine", { engineKind }); }
 export async function updateScene(sceneId: string, update: SceneUpdate): Promise<ProjectSnapshot> { return invoke("update_scene", { sceneId, update }); }
 export async function duplicateScene(sceneId: string): Promise<ProjectSnapshot> { return invoke("duplicate_scene", { sceneId }); }

@@ -5,6 +5,7 @@ import * as commands from "./services/tauriCommands";
 import { usePlaybackStore } from "./state/playbackStore";
 import { useRenderStore } from "./state/renderStore";
 import { useStudioStore } from "./state/studioStore";
+import { LEGACY_LESSON, legacySnapshot } from "./test/course";
 import type { ProjectSnapshot, SceneRecord } from "./types/project";
 import type { HtmlRendererIdentity, HtmlRuntimeReadiness } from "./types/agent";
 
@@ -39,12 +40,12 @@ const html: SceneRecord = {
   ...base, id: "scene-demo", title: "Demo", order: 1, schemaVersion: 2, engineKind: "html", entryPoint: "BEATS",
   codePath: "scenes/demo/scene.html", manifestPath: "scenes/demo/manifest.json",
 };
-const snapshot: ProjectSnapshot = { rootPath: "/projects/Mixed", project: {
+const snapshot: ProjectSnapshot = legacySnapshot({ rootPath: "/projects/Mixed", project: {
   schemaVersion: 1, id: "project_mixed", title: "Mixed", createdAt: "", updatedAt: "", engine: { name: "manim-ce", version: "0.22.0" },
   renderSettings: { aspectRatio: "16:9", width: 1920, height: 1080, fps: 30, backgroundColor: "#000000" },
   sceneOrder: [manim.id], scenes: [manim],
-} };
-const mixedWith = (kind: "manim" | "html", scenes = [manim, html]): ProjectSnapshot => ({
+} });
+const mixedWith = (kind: "manim" | "html", scenes = [manim, html]): ProjectSnapshot => legacySnapshot({
   ...snapshot, project: { ...snapshot.project, schemaVersion: 2, defaultSceneEngine: kind, scenes, sceneOrder: scenes.map((scene) => scene.id) },
 });
 const identity: HtmlRendererIdentity = {
@@ -88,7 +89,7 @@ describe("HTML scene frontend", () => {
     fireEvent.change(dialog.getByRole("combobox", { name: "New scene engine" }), { target: { value: "html" } });
     fireEvent.click(dialog.getByRole("button", { name: "Create scene" }));
     expect(await screen.findByRole("textbox", { name: "html source editor" })).toHaveValue("<main>Demo</main>");
-    expect(commands.createScene).toHaveBeenCalledWith("Demo", "html");
+    expect(commands.createScene).toHaveBeenCalledWith("Demo", "html", LEGACY_LESSON);
     expect(screen.getByText("Entry point: BEATS")).toBeInTheDocument();
     expect(screen.queryByLabelText("Rendered class")).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Scene task prompt" })).not.toBeInTheDocument();

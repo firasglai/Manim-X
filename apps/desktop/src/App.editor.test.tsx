@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { useStudioStore } from "./state/studioStore";
 import type { SceneTask } from "./types/agent";
+import { legacySnapshot } from "./test/course";
 import type { ProjectSnapshot } from "./types/project";
 
 // Every host command goes through here, so a command nobody thought of still shows up in the test.
@@ -23,13 +24,13 @@ const scene = (id: string, title: string, order: number) => ({
   id, title, order, durationSeconds: 4, className: "GenScene", codePath: `scenes/${id}.py`, previewPath: `renders/${id}.mp4`, finalPath: null,
   thumbnailPath: null, currentCodeHash: "a", lastRenderHash: "b", status: "ready" as const, createdAt: "", updatedAt: "",
 });
-const snapshot: ProjectSnapshot = { rootPath: "/Users/me/Physics", project: {
+const snapshot: ProjectSnapshot = legacySnapshot({ rootPath: "/Users/me/Physics", project: {
   schemaVersion: 1, id: "project_1", title: "Physics", createdAt: "", updatedAt: "", engine: { name: "manim-ce", version: "0.22.0" },
   renderSettings: { aspectRatio: "9:16", width: 1080, height: 1920, fps: 30, backgroundColor: "#000000" },
   sceneOrder: ["scene-energy", "scene-vector"], scenes: [scene("scene-energy", "Energy equation", 0), scene("scene-vector", "Vector explanation", 1)],
   soundtrack: { relativePath: "assets/audio/a.mp3", contentHash: "c", durationSeconds: 5, offsetSeconds: 0, originalFilename: "voice.mp3" },
-} };
-const silent: ProjectSnapshot = { ...snapshot, project: { ...snapshot.project, soundtrack: null } };
+} });
+const silent: ProjectSnapshot = legacySnapshot({ ...snapshot, project: { ...snapshot.project, soundtrack: null } });
 const task = (value: object) => ({
   createdAt: "2026-08-13T10:00:00Z", updatedAt: "2026-08-13T10:00:00Z", operation: "create", status: "completed",
   approvalGates: { educational: "approved", production: "approved" }, artifacts: {}, repairAttempts: 0, diagnostics: [], ...value,
@@ -142,13 +143,13 @@ describe("the editor", () => {
     await waitFor(() => expect(commands().filter((name) => !LOCAL.includes(name))).toEqual([]));
   });
 
-  it("opens the Project plan chat from Styles without starting anything", async () => {
+  it("opens the Teaching plan chat from Styles without starting anything", async () => {
     host.invoke.mockImplementation(async (name: string) => name === "open_project" ? snapshot : name === "read_scene_code" ? "" : name === "list_scene_tasks" ? [] : null);
     await openProject();
     openEditor();
     host.invoke.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "Open Project plan" }));
-    expect(screen.getByRole("heading", { name: "Plan the whole video" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open Teaching plan" }));
+    expect(screen.getByRole("heading", { name: "Plan the whole chapter" })).toBeInTheDocument();
     expect(commands().filter((name) => !LOCAL.includes(name))).toEqual([]);
   });
 });

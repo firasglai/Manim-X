@@ -1,13 +1,18 @@
 import type { SceneSummary } from "../state/studioStore";
 import type { SceneTask } from "../types/agent";
+import type { ChapterRecord, CourseView } from "../types/chapter";
 import type { SceneEngineKind } from "../types/project";
+import { lessonNotice, orderedLessons, placeOfTask, planTaskOf } from "../chapters/course";
 
 export type PlanStatus = "none" | "working" | "review" | "approved";
 
-/** One node per real item. Chapter, lesson and exercise kinds (H6) can nest here later. */
+/** One node per real item. */
 export type SidebarNode =
   | { kind: "project"; id: string; title: string; path: string; active: boolean; children: SidebarNode[] }
-  | { kind: "plan"; id: string; title: string; status: PlanStatus }
+  | { kind: "chapter"; id: string; title: string; chapter: ChapterRecord; children: SidebarNode[] }
+  | { kind: "lesson"; id: string; title: string; chapterId: string; notice: string | null; empty: boolean; children: SidebarNode[] }
+  | { kind: "exercise"; id: string; title: string; chapterId: string }
+  | { kind: "plan"; id: string; title: string; chapterId: string; status: PlanStatus }
   | { kind: "scene"; id: string; title: string; engine: SceneEngineKind; status: string; tone: "neutral" | "working" | "danger"; working: boolean; taskId: string | null }
   | { kind: "draft"; id: string; title: string; status: string; working: boolean };
 export type ProjectNode = Extract<SidebarNode, { kind: "project" }>;
@@ -19,8 +24,8 @@ interface TreeInput {
   scenes: SceneSummary[];
   tasks: SceneTask[];
   activeWorkTaskIds: string[];
-  /** Undefined when the plan cannot be opened. */
-  planStatus?: PlanStatus;
+  course: CourseView;
+  exerciseTitles?: Record<string, string>;
 }
 
 const SCENE_STATUS: Record<SceneSummary["status"], string> = {
@@ -33,6 +38,14 @@ const timestamp = (value?: string) => {
   const parsed = value ? Date.parse(value) : Number.NaN;
   return Number.isFinite(parsed) ? parsed : 0;
 };
+
+/** How far one chapter's teaching plan is. */
+export function planStatusOf(course: CourseView, tasks: SceneTask[], chapter: ChapterRecord): PlanStatus {
+  if (chapter.activeEducationPackage) return "approved";
+  const task = planTaskOf(course, tasks, chapter.chapterId);
+  if (!task) return "none";
+  return task.status === "waitingEducationalApproval" || task.status === "waitingInterview" ? "review" : "working";
+}
 
 export function buildSidebarTree(input: TreeInput): ProjectNode[] {
   const activeWork = new Set(input.activeWorkTaskIds);
@@ -49,6 +62,7 @@ export function buildSidebarTree(input: TreeInput): ProjectNode[] {
     const working = isWorking(task);
     const running = working || scene.status === "queued" || scene.status === "rendering";
     return {
+      lessonId: input.course.chapters.flatMap((chapter) => chapter.lessons).find((lesson) => lesson.sceneOrder.includes(scene.id))?.lessonId,
       createdAt: task?.createdAt ?? scene.createdAt,
       node: {
         kind: "scene", id: scene.id, title: scene.title, engine: scene.engineKind ?? "manim", working, taskId: task?.taskId ?? null,
@@ -59,29 +73,52 @@ export function buildSidebarTree(input: TreeInput): ProjectNode[] {
   const drafts = [...latest.values()].filter((task) => !knownScenes.has(task.targetSceneId)).map((task) => {
     const working = isWorking(task);
     return {
+      lessonId: placeOfTask(input.course, task)?.lesson.lessonId,
       createdAt: task.createdAt as string | undefined,
       node: { kind: "draft", id: task.taskId, title: task.prompt.split(/\r?\n/, 1)[0] || "Draft scene", status: working ? "Working" : "Draft", working } satisfies SidebarNode as SidebarNode,
     };
   });
   // Array sort is stable, so equal dates keep scene order, then drafts.
-  const chats = [...scenes, ...drafts].sort((left, right) => timestamp(right.createdAt) - timestamp(left.createdAt)).map((item) => item.node);
+  const chats = [...scenes, ...drafts].sort((left, right) => timestamp(right.createdAt) - timestamp(left.createdAt))
+    .reduce((byLesson, { lessonId, node }) => lessonId ? byLesson.set(lessonId, [...byLesson.get(lessonId) ?? [], node]) : byLesson, new Map<string, SidebarNode[]>());
+  const chapters = input.course.chapters.map((chapter): SidebarNode => {
+    const lessons = new Map(orderedLessons(chapter).map((lesson) => [lesson.lessonId, lesson]));
+    return {
+      kind: "chapter", id: chapter.chapterId, title: chapter.title, chapter,
+      children: [
+        { kind: "plan", id: `plan-${chapter.chapterId}`, title: "Teaching plan", chapterId: chapter.chapterId, status: planStatusOf(input.course, input.tasks, chapter) },
+        ...chapter.items.flatMap((item): SidebarNode[] => {
+          if (item.kind === "exercise") return [{ kind: "exercise", id: item.id, title: input.exerciseTitles?.[item.id] ?? "Exercise", chapterId: chapter.chapterId }];
+          const lesson = lessons.get(item.id);
+          return lesson ? [{
+            kind: "lesson", id: lesson.lessonId, title: lesson.title, chapterId: chapter.chapterId, empty: lesson.sceneOrder.length === 0,
+            notice: lessonNotice(input.course, { chapter, lesson })?.short ?? null, children: chats.get(lesson.lessonId) ?? [],
+          }] : [];
+        }),
+      ],
+    };
+  });
 
   const paths = new Set([input.activePath, ...input.recentPaths].filter((path): path is string => Boolean(path)));
   return [...paths].map((path) => {
     const active = path === input.activePath;
-    const plan: SidebarNode[] = input.planStatus ? [{ kind: "plan", id: "plan", title: "Project plan", status: input.planStatus }] : [];
-    return { kind: "project", id: path, path, active, title: active ? input.activeProject : projectName(path), children: active ? [...plan, ...chats] : [] };
+    return { kind: "project", id: path, path, active, title: active ? input.activeProject : projectName(path), children: active ? chapters : [] };
   });
 }
 
-/** Keeps projects that match by name or path whole, and otherwise only their matching scenes and drafts. */
+/** Keeps items that match by name (projects also by path) whole, and otherwise only their matching contents. */
 export function filterSidebarTree(tree: ProjectNode[], query: string): ProjectNode[] {
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return tree;
   const matches = (text: string) => text.toLocaleLowerCase().includes(needle);
+  const keep = (nodes: SidebarNode[]): SidebarNode[] => nodes.flatMap((node): SidebarNode[] => {
+    if (node.kind === "plan") return [];
+    if (matches(node.title)) return [node];
+    const children = "children" in node ? keep(node.children) : [];
+    return children.length ? [{ ...node, children } as SidebarNode] : [];
+  });
   return tree.flatMap((project) => {
-    if (matches(project.title) || matches(project.path)) return [project];
-    const children = project.children.filter((node) => node.kind !== "plan" && matches(node.title));
-    return children.length ? [{ ...project, children }] : [];
+    if (matches(project.path)) return [project];
+    return keep([project]) as ProjectNode[];
   });
 }
