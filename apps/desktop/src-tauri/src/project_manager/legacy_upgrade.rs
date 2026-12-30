@@ -143,6 +143,8 @@ impl ProjectManager {
         if self.document()?.has_chapters() {
             return Err("This project already uses chapters.".into());
         }
+        // An acceptance that could not be undone must be repaired against the file it changed.
+        self.ensure_writable()?;
         let root = self.root()?.to_owned();
         let path = root.join("project.json");
         let original = fs::read(&path).map_err(io_error)?;

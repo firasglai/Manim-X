@@ -400,43 +400,109 @@ fn an_upgrade_keeps_accepted_fits_and_asks_for_a_fresh_one_when_a_review_was_ope
     manager.accept_scene_fit(&fresh).unwrap();
 }
 
-/// The files of an acceptance that stopped after everything was written but before it was final.
-fn interrupted(manager: &mut ProjectManager, scene: &str) -> (PathBuf, String) {
+/// Accept a fit while the disk refuses everything from one step on. Returns the fit folder when
+/// the acceptance left its journal behind, or nothing once the step is past the last write.
+fn interrupted(manager: &mut ProjectManager, scene: &str, step: u32) -> Option<PathBuf> {
     let (id, _) = pending(manager, scene);
     let folder = manager
         .root()
         .unwrap()
         .join("planning/scene-fits")
         .join(&id);
-    let read = |name: &str| -> Value {
-        serde_json::from_slice(&fs::read(folder.join(name)).unwrap()).unwrap()
-    };
-    let source = manager.read_scene_code(scene).unwrap();
-    let journal = json!({"committed": false, "sceneId": scene, "source": source,
-        "project": manager.document().unwrap(), "proposal": read("proposal.json"), "state": read("state.json"),
-        "task": null, "accepted": null});
-    manager.accept_scene_fit(&id).unwrap();
-    write_json_atomic(&folder.join("accepting.json"), &journal).unwrap();
-    (folder, source)
+    fit_journal::faults::fail_step(step, true);
+    let accepted = manager.accept_scene_fit(&id).is_ok();
+    assert_ne!(accepted, fit_journal::faults::clear(), "step {step}");
+    folder.join("accepting.json").exists().then_some(folder)
+}
+
+/// Every step of an acceptance after which its journal is still on the disk.
+fn interruptions() -> Vec<(u32, TestRoot, ProjectManager, String, PathBuf)> {
+    let found: Vec<_> = (1..=12)
+        .filter_map(|step| {
+            let (temp, mut manager, scene) = older();
+            let folder = interrupted(&mut manager, &scene, step)?;
+            Some((step, temp, manager, scene, folder))
+        })
+        .collect();
+    assert!(found.len() >= 5, "{}", found.len());
+    found
 }
 
 #[test]
-fn a_leftover_fit_note_changes_nothing_when_the_project_cannot_be_read() {
-    for damage in ["newer", "damaged"] {
-        let (_temp, mut manager, scene) = older();
-        interrupted(&mut manager, &scene);
+fn an_upgrade_waits_until_an_interrupted_fit_is_repaired() {
+    for (step, _temp, mut manager, scene, folder) in interruptions() {
         let root = manager.root().unwrap().to_owned();
-        let path = root.join("project.json");
-        if damage == "newer" {
-            let mut value: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-            value["schemaVersion"] = json!(4);
-            write_json_atomic(&path, &value).unwrap();
-        } else {
-            fs::write(&path, b"{").unwrap();
-        }
         let before = files(&root);
-        let mut fresh = ProjectManager::default();
-        assert!(fresh.open(root.to_str().unwrap()).is_err());
-        assert_eq!(files(&root), before, "{damage}");
+        let error = manager.upgrade_to_chapters().unwrap_err();
+        assert!(error.contains("Saving is paused"), "step {step}: {error}");
+        assert_eq!(files(&root), before, "step {step}");
+
+        let mut reopened = ProjectManager::default();
+        reopened.open(root.to_str().unwrap()).unwrap();
+        assert!(!folder.join("accepting.json").exists(), "step {step}");
+        let record = find_scene(reopened.document().unwrap(), &scene).unwrap();
+        assert_eq!(record.duration_seconds, Some(6.0), "step {step}");
+        assert_eq!(record.status, "ready", "step {step}");
+        let snapshot = reopened.upgrade_to_chapters().unwrap();
+        assert_eq!(snapshot.project.schema_version, 3);
+    }
+}
+
+#[test]
+fn recovering_a_fit_keeps_the_chapters_and_edits_made_after_it() {
+    for edited in [false, true] {
+        for (step, _temp, manager, scene, folder) in interruptions() {
+            // The upgrade happens while the journal is out of sight, as with a restored folder.
+            let root = manager.active_path().unwrap();
+            let journal = folder.join("accepting.json");
+            let hidden = folder.join("hidden.json");
+            fs::rename(&journal, &hidden).unwrap();
+            let mut manager = ProjectManager::default();
+            manager.open(&root).unwrap();
+            manager.upgrade_to_chapters().unwrap();
+            let chapter = manager.document().unwrap().course()[0].chapter_id.clone();
+            manager.rename_chapter(&chapter, "Kept").unwrap();
+            let mut code = manager.read_scene_code(&scene).unwrap();
+            if edited {
+                code += "<!-- later -->\n";
+                manager.write_scene_code(&scene, &code).unwrap();
+            }
+            fs::rename(&hidden, &journal).unwrap();
+
+            let mut reopened = ProjectManager::default();
+            let snapshot = reopened.open(&root).unwrap();
+            assert_eq!(snapshot.project.schema_version, 3, "step {step}");
+            assert_eq!(snapshot.course.chapters[0].title, "Kept", "step {step}");
+            assert!(!journal.exists(), "step {step}");
+            let kept = reopened.read_scene_code(&scene).unwrap();
+            if edited {
+                assert_eq!(kept, code, "step {step}");
+            }
+            let record = find_scene(reopened.document().unwrap(), &scene).unwrap();
+            assert_eq!(record.current_code_hash, sha256(kept.as_bytes()));
+            let lesson = snapshot.course.chapters[0].lessons[0].lesson_id.clone();
+            reopened.rename_lesson(&lesson, "Writable").unwrap();
+        }
+    }
+}
+
+#[test]
+fn an_interrupted_fit_changes_nothing_when_the_project_cannot_be_read() {
+    for damage in ["newer", "damaged"] {
+        for (step, _temp, manager, _, _) in interruptions() {
+            let root = manager.root().unwrap().to_owned();
+            let path = root.join("project.json");
+            if damage == "newer" {
+                let mut value: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+                value["schemaVersion"] = json!(4);
+                fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+            } else {
+                fs::write(&path, b"{").unwrap();
+            }
+            let before = files(&root);
+            let mut fresh = ProjectManager::default();
+            assert!(fresh.open(root.to_str().unwrap()).is_err());
+            assert_eq!(files(&root), before, "{damage}, step {step}");
+        }
     }
 }
