@@ -20,8 +20,11 @@ The result is a `scene-code-proposal` v4. HTML records an
 the actual CLI/model producer. A paired timing/spec content revision is reviewed
 with the source and has its own hash and base-spec hash. Nothing changes accepted
 source, markers, soundtrack or retained previews while work runs. Acceptance must
-recheck every frozen identity and install the source and timing pair together,
-with rollback on a failed write. Old source, spec and successful media remain
+recheck every frozen identity and install the source and timing pair together.
+A journal holds the exact previous text and the hash of each replacement. A failed
+write is undone at once; if that fails too, saving pauses and reopening the project
+finishes the undo. A journal that no longer matches the files on disk is renamed to
+`set-aside-<id>.json` in the fit directory and changes nothing. Opening always works. Old source, spec and successful media remain
 recoverable. Future word-alignment proof is explicitly stale after a fit.
 
 All authored timing scales together. For a 12-second scene fitted to 8 seconds,
@@ -37,8 +40,10 @@ the ratio is 2/3; the corresponding exact 30 FPS examples are:
 | lifecycle/key boundary | 6 | 4 | 120 |
 
 Use rational arithmetic and shared absolute boundaries when quantizing: a start
-and its endpoint determine a duration. The target must be a representable frame
-timeline; a required positive interval may not collapse. Preview and final are
+and its endpoint determine a duration. The slot may end anywhere: the
+fit renders the nearest whole number of 15 FPS frames while the request keeps the
+real slot. An action's boundaries are rounded on the same clock as its beat, so an
+action that ends with its beat still does. A required positive interval may not collapse. Preview and final are
 independent proofs: ffprobe must count decoded video frames and report a finite
 duration at the requested FPS, each within one frame of the target. A model's
 declared duration is never proof. Final export rechecks at its own FPS before
@@ -56,10 +61,19 @@ available. The transform preserves geometry, text, easing and object IDs. It
 does not alter MP4 timestamps, encoded playback rate, audio speed or markers.
 Manim follows the existing frozen planning/style/engine composer and safety gate;
 at most two automatic corrections belong to one fit run, while later teacher
-prompts start a new run.
+prompts start a new run. `fit_content.py` compares the accepted and proposed syntax
+trees with timing blanked; a proposal that changes anything else is corrected within
+those attempts or refused. The review marks every changed line.
 
-Generated clips may differ from their approved timing plan. Source timing always
-uses target / measured clip duration; the proposed plan separately uses target /
+Copies and prospective renders are staged in `.cache/f/<12 hex digits>` inside the
+project, because a preset background needs 116 characters below the staging root and
+Windows stops at 260. The directory is removed when the fit ends. Attempts, findings,
+the model's proposal and the logs of a failed render stay in the fit directory.
+Leftovers of a crash are removed by a later fit after one day.
+
+Generated clips may differ from their approved timing plan. Manim source timing
+uses target / measured clip duration; HTML uses target / declared total once that total
+and the measured clip agree within one frame, and is refused otherwise; the proposed plan separately uses target /
 approved-plan total. For a 16-second clip with a 15-second plan, fitting to 12
 seconds uses source ratio 3/4 and plan ratio 4/5; fitting to 24 seconds uses 3/2
 and 8/5. The plan keeps its order and lifecycle, while mathematical object

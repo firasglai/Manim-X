@@ -11,6 +11,7 @@ from renderer_agent.html_gate import SCENE_DATA_ATTRIBUTES, run_html_gate
 from renderer_agent.html_runtime import BROWSER_BUILD, BROWSER_VERSION, MANIFEST_HASH, PACKAGE_PINS, REVISION
 from renderer_agent.html_readiness import check_html_readiness
 from renderer_agent.planning.validation import validate, validate_property
+from renderer_agent.scene_contracts import TIMING_NOISE
 
 ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 FORBIDDEN_IDENTITY = (
@@ -107,7 +108,7 @@ def _validate_beat_timing(beats: Any, timing_version: int = 1) -> None:
         if timing_version == 1 and beat["holdSeconds"] != 0.6:
             raise HtmlCompositionFailure("HTML_TIMING_INVALID", "beats/0/holdSeconds: 0.6 was expected for legacy authored timing.")
         for action in beat["actions"]:
-            if action["startSeconds"] + action["durationSeconds"] > beat["durationSeconds"]:
+            if action["startSeconds"] + action["durationSeconds"] > beat["durationSeconds"] + TIMING_NOISE:
                 raise HtmlCompositionFailure("HTML_TIMING_INVALID", f"Action {action['id']} ends after beat {beat['id']}.")
 
 

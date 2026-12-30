@@ -20,7 +20,10 @@ a scene to a Sequence slot. Current FR-111 holds short clips and blocks oversize
   constructs fail with a reason. Manim uses an ordinary bounded code-only AI proposal.
 - Pair required timing/spec changes with source proposals for explicit review. Keep accepted
   source and media until a replacement is accepted. Recheck the base source and slot at commit.
-- The authored source ratio is target / measured clip duration. If the approved plan's total
+- The authored source ratio is target / measured clip duration for Manim. For HTML it is
+  target / declared total once the declared total and the measured clip agree within one
+  frame; a larger difference refuses the fit. Capture rounds a scene to whole frames, so
+  scaling by the measurement would carry that rounding into the result. If the approved plan's total
   differs, normalize its proposed timing uniformly by target / approved-plan total, retaining
   order and lifecycle. Both proposed timelines end within one frame of the target. Never
   edit the old approved plan or its hash; the new plan is installed only on acceptance.
@@ -35,6 +38,34 @@ a scene to a Sequence slot. Current FR-111 holds short clips and blocks oversize
   This clarifies authored retiming and does not repeal FR-111's media-stretch prohibition.
 - Later H8 word-alignment proof becomes stale after a timing transform; a reusable soundtrack
   hash alone does not establish continued synchrony.
+
+### Clarifications after independent review (2026-12-30)
+
+- **Slots between two frames.** Any marker is accepted. The fit renders the nearest whole
+  number of 15 FPS frames and the frozen request keeps the teacher's real slot; the marker
+  never moves. Final export compares the video with that whole-frame timeline, because half
+  a preview frame is already more than one frame at 60 FPS.
+- **One-frame overrun in Sequence and export (FR-111).** A clip rounded up may be up to one
+  preview frame longer than its slot. Export, assembly and the Sequence view therefore block
+  a clip only when it exceeds its slot by more than 1/15 s (previously 0.001 s). Assembly
+  trims the extra frame, so later scenes and the soundtrack do not move. This applies to every
+  clip, not only fitted ones.
+- **Timing only.** A Manim proposal is compared with the accepted source as syntax trees with
+  timing values blanked. Anything else that changed becomes the correction reason within the
+  same two automatic attempts; then the fit fails with an explanation and the ordinary
+  follow-up. Names, attributes and helper parameters count as timing only if nothing else
+  reads them. Speeds inside updaters are content, so scenes that need them changed are refused.
+- **Acceptance and recovery.** Accepting replaces several files and one scene record under a
+  journal. Undo runs only while each of them holds exactly the old or the new content;
+  otherwise the journal is set aside and nothing is touched. If undoing fails, saving pauses
+  until the project is opened again. Opening always succeeds, and recovery never accepts a fit.
+- **Closing the app.** An unfinished fit is closed as failed. A finished, unreviewed fit is
+  offered for review again while all its frozen inputs still match, and dismissed otherwise.
+  Other tasks left behind keep their status but do not block a new fit.
+- **Lineage.** Code-only follow-ups that start from fitted source keep its reviewed timing
+  until a preview differs from the slot by more than one frame. The parent plan is the task
+  whose accepted source the scene shows. Without an approved plan with timing, the host
+  refuses before anything starts.
 
 ## Alternatives rejected
 

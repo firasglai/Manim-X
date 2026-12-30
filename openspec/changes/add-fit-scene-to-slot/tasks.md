@@ -2,6 +2,8 @@
 
 Implementation evidence is in docs/evidence/h7-verification.md and the implementation
 ledger. Native checks and the post-H6 ownership regression are tracked separately.
+An independent review on 2026-12-30 found that 2.2, 2.3, 3.1, 3.2 and 5.2 had been
+checked off with more than was proven; section 6 lists what was missing and its tests.
 
 ## 1. Schemas
 
@@ -31,7 +33,8 @@ ledger. Native checks and the post-H6 ownership regression are tracked separatel
 Current-scope native evidence is in `docs/evidence/h7-verification.md`: Windows
 Chromium and ManimCE 0.22.0 with FFmpeg 7.1, plus the real Rust/Python/Chromium
 host test. Native ManimGX and desktop window clicks are not claimed. The native
-Manim controls in that file use a synthetic unbound-style fixture.
+Manim matrix uses a synthetic unbound-style fixture; one further native fit uses the
+bundled Fractions preset as a frozen project style (6.5).
 
 The post-H6 lesson ownership regression has run on the H6 + H7 integration branch:
 two lessons with different slots, one HTML and one Manim scene. The automated cases
@@ -41,3 +44,11 @@ the Manim fit, with an approved preset style. Results are in the ledger entry
 "H6 and H7 together". The complete verification of the combined code is still open.
 - [x] 5.3 Run `pnpm check` with the repository `.venv` on PATH and `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test` in `apps/desktop/src-tauri`; run `openspec validate add-fit-scene-to-slot --strict --no-interactive` and record actual results.
 - [x] 5.4 Update `docs/implementation-ledger.md` with FR-070..081/108..118, Decision 0066, transform identity and measured frame/ratio/proposal/native outcomes.
+
+## 6. Corrections after independent review
+
+- [x] 6.1 Interrupted fits (H1), fits grounded on their own task (H2) and the agent's completion report; verify a closed app never blocks or accepts a fit, a failed launch settles it, and `PlanningJobManager.submit_fit` ends as `needs_review`.
+- [x] 6.2 Exact float parsing (H3), slots between frames (H4), retimed actions inside their beats (M1) and the declared HTML total (M2); verify stored hashes stay valid and a clip rounded up can be exported without moving later scenes.
+- [x] 6.3 Short staging directory (H5); verify a preset style in a 60-character project root for both engines, safe cleanup and a redirected cache area.
+- [x] 6.4 Acceptance journal (H6, M4); verify a failure at every write, a failed undo at every write, newer edits, unreadable journals and that the project always opens.
+- [x] 6.5 Timing-only check and highlighted review (M3), fitted timing across follow-ups (M5), parent plan (L1) and early refusal without a timed plan (L2); run native HTML and Manim fits through the persistent agent, including 3.8, 4.2 and 3.85 second slots and a real preset style.

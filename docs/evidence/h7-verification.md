@@ -3,19 +3,27 @@
 Requirements: FR-070..081/108..118 (FR-111), RE-06/11/12, EX-04/07/08,
 NFR-08/09/10 and Decision 0066. Transform: `evs-fit-1`.
 
-Automated evidence recorded while implementing:
+> **Corrected after an independent review (2026-12-30).** The first version of this
+> document claimed more than was proven. In particular:
+>
+> - No fit started from the app could finish: the agent reported a completed fit as
+>   failed because `sol.py` used a function it did not import. The native controls
+>   called `run_fit` directly, so they did not show it.
+> - "Rollback and recovery" was covered by one handmade journal and one failure that
+>   did not reach the writes it named. A damaged journal could stop a project from
+>   opening, and recovery could overwrite newer work.
+> - "Every duration equals its target exactly" held only because every target was a
+>   whole number of seconds. Fits into slots between two frames could be refused.
+> - The timing-only rule for Manim was checked on the control outputs only; the
+>   product itself did not enforce it.
+> - Long project folders, preset styles and fits interrupted by closing the app had
+>   not been tried and did not work reliably.
+>
+> The corrections and their tests are listed under "Review corrections".
 
-- Python 3.13.15 worktree environment, dependencies installed with
-  `python -m pip install -e "./renderer[dev,render]"`; pinned Playwright is an
-  additional native HTML verification dependency.
-- `renderer/tests/test_scene_fitting.py`: 10 passed after the contract and
-  deterministic transform increment. Legacy producer/manifests, invalid/stale
-  inputs, 6-second scenes fitted to 4/6/8 seconds, action starts/durations,
-  beat/pre/hold/lifecycle timing, tiny targets and one-frame tolerance.
-- Initial `cargo check --tests`: passed. TypeScript passes after correcting two
-  nullable media-path type errors. The final frontend suite has 387 passing tests
-  in 44 files, including review/acceptance, normalization notice, failure follow-up
-  and StrictMode ownership.
+Automated evidence: Python 3.13.15 worktree environment, dependencies installed with
+`python -m pip install -e "./renderer[dev,render]"`; pinned Playwright is an
+additional native HTML verification dependency.
 
 Native Windows results, using the installed **FFmpeg/FFprobe 7.1 essentials
 (gyan.dev)** and copied pinned Chromium headless shell 161.0.8219.4, Playwright
@@ -26,35 +34,84 @@ Native Windows results, using the installed **FFmpeg/FFprobe 7.1 essentials
 | HTML 6 → 4 seconds | 60 frames | 96 frames | 120 frames | 240 frames |
 | HTML 6 → 8 seconds | 120 frames | 192 frames | 240 frames | 480 frames |
 | HTML 6 → 6 seconds | 90 frames | 144 frames | 180 frames | 360 frames |
+| HTML 6 → 3.8 seconds | 57 frames | 91 frames | 114 frames | 228 frames |
+| HTML 6 → 4.2 seconds | 63 frames | 101 frames | 126 frames | 252 frames |
+| HTML 6 → 3.85 seconds | 58 frames | 93 frames | 116 frames | 232 frames |
 | Manim 6 → 4 seconds | 60 frames | 96 frames | 120 frames | 240 frames |
 | Manim 6 → 8 seconds | 120 frames | 192 frames | 240 frames | 480 frames |
+| Manim 6 → 3.8 seconds | 57 frames | 91 frames | 114 frames | 228 frames |
+| Manim 6 → 4.2 seconds | 63 frames | 101 frames | 126 frames | 252 frames |
 
-Every measured stream duration equals its target exactly. Manim used the user's
-existing Codex CLI session (`gpt-6.1-sol`, medium); each successful control needed
-zero automatic corrections. AST comparison confirms the live Manim outputs only
-change `run_time` and `wait` values. All accepted originals remain byte-for-byte
+A slot is rendered to its nearest whole 15 FPS frame, so 3.85 seconds becomes 58
+frames (3.867 seconds). Every preview has exactly that frame count, and every final
+is within one frame of it at its own rate: 24 FPS cannot represent 3.8 or 4.2 seconds
+exactly (3.792 and 4.208 seconds). The Sequence keeps the real slot and trims the
+excess. Manim used the user's existing Codex CLI session (`gpt-6.1-sol`, medium);
+each control needed zero automatic corrections. AST comparison confirms these Manim
+outputs only change timing values. All accepted originals remain byte-for-byte
 unchanged while proposals are prepared. HTML records the application transform
 producer and stale alignment evidence. Exact machine identities and measured
 reports: [native outcomes](h7-native-outcomes.json). Disposable projects and the
 copied browser live under an owned `evs-h7-native-*` temporary directory; teacher
 projects and recordings were not used.
 
-The final host regression passed with `EVS_H7_PYTHON` pointing at this worktree's
-Python and `cargo test native_html_fit_acceptance_stale_slot_and_active_child_cancel
--- --ignored --nocapture`: **1 passed**, 74.43 seconds. It creates a disposable
-Rust project, renders the accepted base through real Python/Chromium, rejects a
-fit after a slot change, cancels a started native child, then accepts a new
-measured fit (60 frames / 4 seconds) while retaining the old preview. This is
-native host/subprocess evidence, not desktop window clicks.
-Its approved-plan metadata is an explicitly synthetic unbound-style fixture;
-the Rust host, Python queue, Chromium rendering, frame proof and media are real.
+Native host tests, both through the real Rust host (`EVS_H7_PYTHON` points at this
+worktree's Python; run with `-- --ignored --nocapture`):
+
+- `native_html_fit_acceptance_stale_slot_and_active_child_cancel`: 1 passed, 79.44 seconds. It
+  renders the accepted base through real Python/Chromium, rejects a fit after a slot
+  change, cancels a started native child, and finally submits a fit for a 3.85-second
+  slot to the **real persistent agent** over JSONL, then accepts the 58-frame result
+  while retaining the old preview.
+- `native_manim_preset_fit_runs_through_the_persistent_agent`: 1 passed, 39.81 seconds. A live
+  Codex fit of a scene using the bundled Fractions preset as a frozen project style,
+  in a 93-character project root, for a 4.2-second slot: 63 frames, zero corrections,
+  staging area empty afterwards. A first run failed because the host's default model
+  `gpt-5.6-sol` is not available to this account; the test plan now names
+  `gpt-6.1-sol`. That default predates H7 and was not changed.
+
+This is native host/subprocess evidence, not desktop window clicks. The HTML case's
+approved-plan metadata is an explicitly synthetic unbound-style fixture.
 Eight further native controls cancel started HTML and Manim children at
 15/24/30/60 FPS and assert unchanged accepted source and retained-media hashes.
 
-Automated checks also cover stale source/style, duration mismatches, at most two
-automatic corrections and later independent prompts, source/spec rollback and
-recovery on project-open after interrupted acceptance. Simulated media/model
-tests in `test_fit_runtime.py` are explicitly automated evidence, not native.
+## Review corrections
+
+| Finding | Correction | Tests |
+| --- | --- | --- |
+| H1 | A fit or task left by a closed app no longer blocks fits; a finished, unreviewed fit reopens for review and is never accepted automatically | `h1_*` (Rust), one review UI test |
+| H2 | A ManimGX fit is grounded on its own task; a failed launch settles the fit | `h2_*` |
+| H3 | `serde_json` `float_roundtrip`: fractional times keep their value and hash; hashes stored earlier stay valid | `h3_*` |
+| H4 | Nearest whole frame, real slot kept, markers never move, one-frame tolerance | `h4_*`, `test_h4_*` |
+| H5 | Short staging directory in the project cache with guarded cleanup | `test_h5_*` |
+| H6 | Restore only on matching hashes, set other journals aside, pause saving after a failed undo, always open the project | `h6_*` |
+| M1, M2 | Actions stay inside their beat; scale by the declared total when it agrees within one frame | `test_m1_*`, `test_m2_*` |
+| M3 | Proposals that change more than timing are refused within the two attempts; review highlights changed lines | `test_fit_content.py`, `test_m3_*`, `lineDiff.test.ts`, review UI test |
+| M4 | A failure injected at each of the ten writes of a commit, and a failed undo at each | `m4_*` |
+| M5 | Follow-ups keep the fitted plan until a preview shows new timing | `m5_*` |
+| L1, L2 | The plan of the current source is used; a scene without a timed plan is refused early | `l1_*`, `l2_*` |
+| Completion | The agent reports a finished fit as completed, and an error while reporting cannot overwrite it | `test_h8_*` in `test_fit_runtime.py` |
+
+Most of these tests were seen failing before the fix. The exceptions are the H2 resume
+and launch-failure tests (added with the fix), the M4 tests (they need a new fault
+hook), and the guards `h3_hashes_stored_by_the_older_float_parser_stay_valid` and
+`test_h4_clip_more_than_one_preview_frame_too_long_still_blocks` (true before and after).
+
+Simulated media/model tests in `test_fit_runtime.py` are explicitly automated
+evidence, not native.
+
+Known behavior after the corrections:
+
+- The one-frame overrun tolerance applies to every clip in the Sequence and export,
+  not only fitted ones (Decision 0066, FR-111).
+- Manual source edits do not carry fitted timing; the next fit shows the plan notice.
+- Updater speeds count as content, and `run_time` passed through `**kwargs` cannot be
+  recognised as timing; such fits are refused and offer the ordinary follow-up.
+- While saving is paused after a failed undo there is no banner; the explanation
+  appears on the first save attempt.
+- If a failed fit's state file cannot be written, the event reports the failure but the
+  stored state stays "running" until the fit is dismissed or the project is reopened.
+- An interrupted repair can leave an unreferenced preview copy in `renders/previews`.
 
 Verification found and fixed: missing fit directories before atomic writes,
 Windows newline changes in the verification harness, insufficient literal
@@ -64,55 +121,25 @@ native control failed closed at the existing platform-containment check; the
 isolated control rerun passed. No containment check or test assertion was relaxed.
 The unnecessary rolling FFmpeg ZIP was deleted without extraction or execution;
 all reported renders used installed 7.1.
-The normalization-era native host fixture initially omitted the review's status
-poll, so a completed fit's task still appeared active before retrying. The
-fixture now performs the real bounded read, asserts the resulting review/cancel
-status and explicitly rejects the stale fit before retrying. It passed alone in
-86.55 seconds, then in the complete final batch in 74.43 seconds; no assertion
-was removed or relaxed.
-
 Limits: native ManimGX, native desktop clicks, macOS and release packaging have
-not been verified. The native model controls intentionally use a synthetic legacy
-unbound-style fixture; frozen style and engine provenance are covered by the
-host/composer regressions. No native Manim case with a real approved project
-style has run; that remains **not verified**. Post-H6 lesson ownership regression remains pending
-downstream because H6 is not merged. H8 alignment generation remains out of scope.
+not been verified. The native Manim matrix intentionally uses a synthetic legacy
+unbound-style fixture; one native Manim fit used a real preset style, as above. The
+post-H6 lesson ownership regression remains pending downstream because H6 is not
+merged. H8 alignment generation remains out of scope.
 
-Repository checks:
+Repository checks on the corrected code (commit 27af2ad; later commits change
+documentation and the evidence collector's wording only):
 
 - `cargo fmt --check`: exit 0.
 - `cargo clippy --all-targets --all-features -- -D warnings`: exit 0.
-- `cargo test`: exit 0, 246 passed, 2 ignored; the H7 ignored native regression
-  passed separately as recorded above. The other ignored test belongs to H5.
-  MSVC emitted its existing linker-library creation message during compilation.
+- `cargo test`: exit 0, 264 passed, 0 failed, 3 ignored. Two of the ignored tests are
+  the native H7 tests above; the third belongs to H5.
 - `openspec validate add-fit-scene-to-slot --strict --no-interactive`: valid, exit 0.
-- `pnpm check`, with this worktree's `.venv/Scripts` first on PATH: exit 0.
-  Lint: zero errors / seven existing warnings; TypeScript: passed; frontend:
-  387 tests / 44 files passed; Python: **1,265 passed / 23 skipped** in 397.88
-  seconds. PowerShell captured each native `$LASTEXITCODE` explicitly.
-- The complete final batch exited 0, including all repository gates above,
-  the separately invoked native host test, native HTML/Manim/content/cancellation
-  controls and evidence collection. Its SHA-256 input checks covered every edited
-  implementation, schema and test file and remained unchanged throughout the
-  run. No code changed afterward; only these result documents/checklist were
-  finalized. C: had 13.03 GiB free before Cargo, above the 8 GiB stop limit.
-  Retained [process exits](h7-final-checks.json) record each stage, including
-  `frozenInputsUnchanged: true`.
-- The added normalization regressions passed: 32 targeted Python cases and
-  four review UI tests. A 16-second clip with a 15-second plan fits to 12 and
-  24 seconds using separate, recorded source/spec ratios for both engines,
-  without installing old source/spec changes; equal totals have no notice.
-  Missing, zero, nonfinite and collapsed positive timings refuse with the
-  ordinary-follow-up explanation. Mathematical object quantities remain content.
-  These are automated regressions; the native matrix above uses six-second
-  sources with equal source/spec totals.
-
-Earlier full UI runs also exposed an existing preview-authority timing failure
-and a loaded-run timeout in `App.html.test.tsx`; all their assertions passed in
-the subsequent full runs, including the final 387-test run. No existing tests, time budgets or assertions
-were weakened or skipped. Final code review added coverage for converting an
-original Create task into a timing-only Modify task with a fresh repair budget,
-and for fitting accepted H4 edits without replaying their old selected-frame lease.
+- `pnpm check` as one command, with this worktree's `.venv/Scripts` first on PATH:
+  exit 0. Lint 0 errors/7 warnings, TypeScript passed, 393 frontend tests in 45
+  files, 1,320 Python tests passed/23 skipped in 382.83 seconds.
+- [Process exits](h7-final-checks.json) records each stage. The stages ran as separate
+  commands, partly in parallel, not as one frozen-input batch.
 
 Merge notes: preserve both sibling additions to `scene-task.schema.json`, the
 small `project_manager.rs` hooks, Sequence/App callbacks and the ledger append.

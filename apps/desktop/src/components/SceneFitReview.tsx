@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { ProjectSnapshot, SceneRecord } from "../types/project";
 import { localMediaUrl, projectMediaPath } from "../services/tauriCommands";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Button } from "./ui/button";
+import { lineDiff, type DiffLine } from "../sequence/lineDiff";
 
 export interface SceneFitDetail {
   fitId: string;
@@ -13,6 +14,14 @@ export interface SceneFitDetail {
     timingAdjustment?: { notice?: string } } | null;
   baseSource: string;
   baseSpec: unknown;
+}
+
+function DiffPane({ title, label, lines }: { title: string; label: string; lines: DiffLine[] }) {
+  return <div><h3>{title}</h3><pre aria-label={label} className="text-xs overflow-auto max-h-64 p-2 border rounded">
+    {lines.map((line, index) => line.changed
+      ? <mark key={index} className="block bg-amber-500/25 text-inherit">{line.text}{"\n"}</mark>
+      : <span key={index}>{line.text}{"\n"}</span>)}
+  </pre></div>;
 }
 
 export function SceneFitReview({ scene, rootPath, onAccepted, onClose, onFollowUp }: {
@@ -70,6 +79,8 @@ export function SceneFitReview({ scene, rootPath, onAccepted, onClose, onFollowU
   };
   const before = view === "source" ? detail?.baseSource : JSON.stringify(detail?.baseSpec, null, 2);
   const after = view === "source" ? detail?.proposal?.sourceCode : JSON.stringify(detail?.proposal?.pairedTiming.content, null, 2);
+  const diff = useMemo(() => lineDiff(before ?? "", after ?? ""), [before, after]);
+  const changedLines = [...diff.before, ...diff.after].filter((line) => line.changed).length;
   const status = detail?.state.status;
   const failure = error ?? detail?.state.message;
   const media = (relative: string) => { const path = projectMediaPath(rootPath, relative); return path ? localMediaUrl(path) : undefined; };
@@ -91,7 +102,11 @@ export function SceneFitReview({ scene, rootPath, onAccepted, onClose, onFollowU
         </div>
         {detail.state.proof && <p>Measured {detail.state.proof.frames} frames · {detail.state.proof.durationSeconds.toFixed(3)}s at {detail.state.proof.fps} FPS. Final export rechecks its own FPS.</p>}
         <div className="flex gap-2 my-2"><Button variant="outline" onClick={() => setView("source")}>Source diff</Button><Button variant="outline" onClick={() => setView("timing")}>Timing/spec diff</Button></div>
-        <div className="grid grid-cols-2 gap-3"><div><h3>Accepted {view}</h3><pre aria-label={`Accepted ${view}`} className="text-xs overflow-auto max-h-64 p-2 border rounded">{before}</pre></div><div><h3>Proposed {view}</h3><pre aria-label={`Proposed ${view}`} className="text-xs overflow-auto max-h-64 p-2 border rounded">{after}</pre></div></div>
+        <p className="text-xs">{changedLines === 1 ? "1 changed line is highlighted." : `${changedLines} changed lines are highlighted.`}</p>
+        <div className="grid grid-cols-2 gap-3">
+          <DiffPane title={`Accepted ${view}`} label={`Accepted ${view}`} lines={diff.before} />
+          <DiffPane title={`Proposed ${view}`} label={`Proposed ${view}`} lines={diff.after} />
+        </div>
       </>}
       <div className="flex justify-end gap-2 mt-4">
         <Button variant="outline" disabled={pending} onClick={onClose}>{status === "running" || !detail ? "Cancel fit" : "Reject and close"}</Button>

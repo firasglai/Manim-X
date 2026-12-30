@@ -1327,8 +1327,10 @@ impl ProjectManager {
         scene.duration_seconds = request.duration_seconds;
         scene.status = "ready".into();
         scene.updated_at = timestamp();
+        let rendered = scene.clone();
         self.persist()?;
         if request.mode == "preview" {
+            self.check_carried_fit(&rendered);
             self.mark_scene_task_completed(&request.scene_id, request.job_id.as_deref())?;
         }
         self.snapshot()
@@ -3713,6 +3715,7 @@ impl ProjectManager {
         if let Some(reference) = &active_style {
             self.read_project_style(reference)?;
         }
+        let previous_scene = scene.clone();
         let previous_document = self.document()?.clone();
         let previous_task = task.clone();
         let source_path = safe_join(self.root()?, &scene.code_path)?;
@@ -3769,6 +3772,7 @@ impl ProjectManager {
                 Err(restore) => format!("{error}; accepted source rollback failed: {restore}"),
             });
         }
+        self.carry_accepted_fit(&previous_scene, &previous_task, &sha256(source.as_bytes()));
         self.snapshot()
     }
 

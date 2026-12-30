@@ -3,12 +3,14 @@
   "cargoFmt": 0,
   "cargoClippy": 0,
   "cargoTest": 0,
-  "nativeHost": 0,
+  "nativeHostHtmlThroughAgent": 0,
+  "nativeHostManimPresetThroughAgent": 0,
   "nativeHtml": 0,
   "nativeManim": 0,
   "nativeContent": 0,
   "nativeCancel": 0,
   "collectEvidence": 0,
   "openspecStrict": 0,
-  "frozenInputsUnchanged": true
+  "codeCommit": "27af2ad",
+  "ranAsOneFrozenInputBatch": false
 }

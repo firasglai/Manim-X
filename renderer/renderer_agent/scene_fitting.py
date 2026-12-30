@@ -53,11 +53,19 @@ def render_target(request: dict) -> Fraction:
     return target
 
 
-def normalized_spec(spec: dict, request: dict) -> tuple[dict, dict]:
+def declared_total(beats: list, request: dict) -> Fraction:
+    """The authored HTML length. Capture rounds it to whole frames, so the measurement only confirms it."""
+    total = sum((Fraction(str(b[k])) for b in beats for k in ("preSeconds", "durationSeconds", "holdSeconds")), Fraction())
+    if abs(float(total) - request["sourceDurationSeconds"]) > 1 / request["fps"]:
+        raise FitFailure("Declared HTML duration disagrees with the measured source duration.")
+    return total
+
+
+def normalized_spec(spec: dict, request: dict, manifest: dict | None = None) -> tuple[dict, dict]:
     """Propose a plan ending at the slot without rewriting the approved revision.
 
-    Clip and approved-plan totals can drift during generation. Source still uses
-    target / measured clip; this separate, explicit plan ratio is reviewable.
+    Clip and approved-plan totals can drift during generation. Source uses target / clip
+    (measured for Manim, declared for HTML); this separate, explicit plan ratio is reviewable.
     """
     field, key = ("phases", "durationSeconds") if "phases" in spec else ("timeline", "seconds")
     intervals = spec.get(field)
@@ -78,7 +86,8 @@ def normalized_spec(spec: dict, request: dict) -> tuple[dict, dict]:
         raise FitFailure(reason)
     target = render_target(request)
     measured = Fraction(str(request["sourceDurationSeconds"]))
-    authored_ratio, spec_ratio = target / measured, target / total
+    authored = declared_total(manifest["beats"], request) if manifest else measured
+    authored_ratio, spec_ratio = target / authored, target / total
     try:
         timing = paired_spec(spec, spec_ratio, request["fps"])
     except FitFailure as exc:
@@ -89,6 +98,8 @@ def normalized_spec(spec: dict, request: dict) -> tuple[dict, dict]:
         "authoredTimingRatio": f"{authored_ratio.numerator}/{authored_ratio.denominator}",
         "specTimingRatio": f"{spec_ratio.numerator}/{spec_ratio.denominator}",
     }
+    if manifest:
+        adjustment["declaredSourceDurationSeconds"] = float(authored)
     if abs(total - measured) > Fraction(1, request["fps"]):
         adjustment["notice"] = (f"The approved plan said {float(total):g} s but the current clip is {float(measured):g} s. "
                                 f"The new plan is adjusted to match the {request['targetDurationSeconds']:g} s slot.")
@@ -173,11 +184,8 @@ def transform_html(source: str, request: dict, manifest: dict) -> tuple[str, dic
     data = parse_authored_scene(source)
     if data["beats"] != manifest["beats"] or manifest["sourceHash"] != source_hash(source):
         raise FitFailure("HTML source declarations disagree with the frozen manifest.")
-    ratio = render_target(request) / Fraction(str(request["sourceDurationSeconds"]))
     fps = request["fps"]
-    total = sum((Fraction(str(b[k])) for b in data["beats"] for k in ("preSeconds", "durationSeconds", "holdSeconds")), Fraction())
-    if abs(float(total) - request["sourceDurationSeconds"]) > 1 / fps:
-        raise FitFailure("Declared HTML duration disagrees with the measured source duration.")
+    ratio = render_target(request) / declared_total(data["beats"], request)
     if re.search(r"\b(?:animation|transition)\s*:|@keyframes", source, re.I):
         raise FitFailure("Unsupported custom timing: CSS animation/transition.")
     scripts = list(re.finditer(r"<script\b([^>]*)>([\s\S]*?)</script\s*>", source, re.I))
@@ -273,7 +281,10 @@ def transform_html(source: str, request: dict, manifest: dict) -> tuple[str, dic
             start, length = literal(args[start_index]), literal(args[duration_index])
             if (start, length) != (Fraction(str(action["startSeconds"])), Fraction(str(action["durationSeconds"]))):
                 raise FitFailure("HTML action timing disagrees with manifest.")
-            new_start, new_length = q(start), q(start + length) - q(start)
+            # Actions run after the beat's pre-pause: round their absolute boundaries like the
+            # beat's own, so an action that ends with its beat still does.
+            new_start = q(pre + start) - new_pre
+            new_length = min(q(pre + start + length) - new_pre, new_dur) - new_start
             if length > 0 and new_length <= 0:
                 raise FitFailure("Target collapses a required positive animation.")
             edit(args[start_index], new_start)

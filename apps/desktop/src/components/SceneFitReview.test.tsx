@@ -51,6 +51,25 @@ describe("reviewed scene fit", () => {
     expect(invoke).not.toHaveBeenCalledWith("accept_scene_fit", expect.anything());
   });
 
+  it("highlights exactly the lines a fit changes, in both views (M3)", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "fit_scene_to_slot") return {fitId:"fit_diff"};
+      if (command === "get_scene_fit") return {request:{sourceDurationSeconds:6,targetDurationSeconds:4,fps:15,engineKind:"manim"},
+        state:{status:"needs_review"},proposal:{sourceCode:"a = Circle()\nself.wait(4)\nb = Dot()\nself.wait(1)",pairedTiming:{content:{keep:1,seconds:4}}},
+        baseSource:"a = Circle()\nself.wait(6)\nb = Dot()",baseSpec:{keep:1,seconds:6}};
+      return {};
+    });
+    render(<SceneFitReview scene={scene} rootPath="C:/disposable" onAccepted={vi.fn()} onClose={vi.fn()} onFollowUp={vi.fn()} />);
+    const marked = (label: string) => Array.from(screen.getByLabelText(label).querySelectorAll("mark"), (node) => node.textContent?.trim());
+    await screen.findByLabelText("Proposed source");
+    expect(marked("Accepted source")).toEqual(["self.wait(6)"]);
+    expect(marked("Proposed source")).toEqual(["self.wait(4)", "self.wait(1)"]);
+    expect(screen.getByText("3 changed lines are highlighted.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name:"Timing/spec diff"}));
+    expect(marked("Accepted timing")).toEqual(['"seconds": 6']);
+    expect(marked("Proposed timing")).toEqual(['"seconds": 4']);
+  });
+
   it("says when it reopened an earlier unreviewed fit and still waits for the teacher (H1)", async () => {
     vi.mocked(invoke).mockImplementation(async (command) => {
       if (command === "fit_scene_to_slot") return {fitId:"fit_old",resumed:true};

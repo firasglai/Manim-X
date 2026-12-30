@@ -172,12 +172,84 @@ def test_plan_normalization_refuses_collapsing_positive_phase():
                         request(sourceDurationSeconds=16,targetDurationSeconds=1/15))
 
 
-def test_html_uses_measured_source_ratio_even_when_declared_total_is_one_frame_away():
+def test_m2_html_ends_on_the_slot_when_the_measured_clip_is_one_frame_off_its_declaration():
+    # The capture rounds to whole frames: 6 authored seconds may measure 6.03. The authored
+    # total is what gets scaled, so using the measurement would miss the 24 s slot by 2 frames.
     source, manifest = authored()
-    _, changed = transform_html(source,request(sourceDurationSeconds=6.03,targetDurationSeconds=24,fps=15),manifest)
-    # No alternate target/authored-total ratio: that would produce 24 seconds.
+    req = request(sourceDurationSeconds=6.03,targetDurationSeconds=24,fps=15)
+    _, changed = transform_html(source,req,manifest)
     beat = changed["beats"][0]
-    assert sum(beat[k] for k in ("preSeconds","durationSeconds","holdSeconds")) == pytest.approx(358/15)
+    assert sum(beat[k] for k in ("preSeconds","durationSeconds","holdSeconds")) == pytest.approx(24)
+    _, adjustment = normalized_spec({"phases":[{"durationSeconds":6}]},req,manifest)
+    assert adjustment["authoredTimingRatio"] == "4/1"
+    assert adjustment["measuredSourceDurationSeconds"] == 6.03
+    assert adjustment["declaredSourceDurationSeconds"] == 6
+    proposal = fit_proposal()
+    proposal["timingAdjustment"] = adjustment
+    assert validate("scene-code-proposal.schema.json",proposal)["valid"]
+    with pytest.raises(FitFailure,match="disagrees with the measured"):
+        transform_html(source,request(sourceDurationSeconds=6.07,targetDurationSeconds=24,fps=15),manifest)
+
+
+def authored_with(beats):
+    """The control scene with one title and one reveal per beat: (pre, start, length, slack, hold) in tenths."""
+    declared, code = [], []
+    for index, (pre, start, length, slack, hold) in enumerate(beats):
+        pre, start, length, dur, hold = (value/10 for value in (pre, start, length, start+length+slack, hold))
+        declared.append({"id":f"b{index}","preSeconds":pre,"durationSeconds":dur,"holdSeconds":hold,
+                         "actions":[{"id":f"a{index}","startSeconds":start,"durationSeconds":length}]})
+        code.append(f"{{id:'b{index}',title:'B',pre:{pre},dur:{dur},evsHold:{hold},lead:false,run:()=>{{const p=panel(0);const t=T(p,'Content',{{x:800,y:450}});tw(t,{{o:1}},{start},{length},io);}}}}")
+    data = {"timingVersion":2,"beats":declared,"resources":[],"objects":[{"id":"title"}]}
+    source = ('<!doctype html><html><head><title>Content</title></head><body><script type="application/json" id="evs-scene">'+json.dumps(data)+'</script>'
+              '<script src="runtime/engine.js"></script><script>const CHAPTER={number:1};const BEATS=['+",".join(code)+'];boot();</script></body></html>')
+    _, manifest = authored()
+    manifest.update(schemaVersion=2, sourceHash=source_hash(source), beats=declared)
+    return source, manifest
+
+
+def test_m1_retimed_actions_always_stay_inside_their_beat():
+    import random
+    from renderer_agent.scene_contracts import validate_html_manifest
+    chance = random.Random(7)
+    checked = 0
+    for _ in range(150):
+        beats = [(chance.randint(1,9),chance.randint(0,30),chance.randint(4,30),chance.choice([0,0,1,5]),chance.randint(2,9)) for _ in range(3)]
+        source, manifest = authored_with(beats)
+        validate_html_manifest(manifest,source.encode(),manifest["sceneId"])
+        total = sum(map(sum,beats))/10
+        target = round(total*chance.uniform(0.7,1.6),2)
+        req = request(sourceDurationSeconds=total,targetDurationSeconds=target,fps=15)
+        try:
+            changed, retimed = transform_html(source,req,manifest)
+        except FitFailure as exc:
+            assert "collapses" in str(exc)
+            continue
+        validate_html_manifest(retimed,changed.encode(),retimed["sceneId"])
+        end = sum(beat[k] for beat in retimed["beats"] for k in ("preSeconds","durationSeconds","holdSeconds"))
+        assert abs(end-target) <= 0.5/15+1e-6
+        # A fit can be fitted again: its own frame times are legal authored input.
+        again, twice = transform_html(changed,request(sourceDurationSeconds=end,targetDurationSeconds=total,fps=15),retimed)
+        validate_html_manifest(twice,again.encode(),twice["sceneId"])
+        checked += 1
+    assert checked > 100
+
+
+def test_m1_last_digit_noise_is_not_an_overrun_but_a_real_one_is():
+    from renderer_agent.planning.html_composition import HtmlCompositionFailure, _validate_beat_timing
+    from renderer_agent.scene_contracts import validate_html_manifest
+    noisy = next((a/15,b/15,(a+b)/15) for a in range(1,200) for b in range(1,200) if a/15+b/15 > (a+b)/15)
+    for (start, length, dur), valid in ((noisy,True),((1.0,1.0,1.99),False)):
+        _, manifest = authored()
+        beats = [{"id":"intro","preSeconds":0.3,"durationSeconds":dur,"holdSeconds":0.6,"actions":[{"id":"a","startSeconds":start,"durationSeconds":length}]}]
+        manifest.update(beats=beats,sourceHash=source_hash("x"))
+        if valid:
+            validate_html_manifest(manifest,b"x",manifest["sceneId"])
+            _validate_beat_timing(beats)
+        else:
+            with pytest.raises(ValueError,match="exceeds its beat"):
+                validate_html_manifest(manifest,b"x",manifest["sceneId"])
+            with pytest.raises(HtmlCompositionFailure,match="ends after beat"):
+                _validate_beat_timing(beats)
 
 
 @pytest.mark.parametrize("target,frames", [(3.8, 57), (4.2, 63), (3.83, 57), (3.85, 58), (4.19, 63), (0.034, 1)])

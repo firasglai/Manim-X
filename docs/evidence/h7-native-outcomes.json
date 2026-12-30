@@ -16,13 +16,14 @@
     "encoderVersion": "ffmpeg version 7.1-essentials_build-www.gyan.dev Copyright (c) 2000-2024 the FFmpeg developers",
     "encoderHash": "711d731f528a65b792ced712daacc6d92fab358772fd2debe6ee6d962d2fee63",
     "fontHash": "743cad711338f1504f1fbec2c702a6deebc8cff960c5f45ea85f8aecbdab01ce",
-    "adapterHash": "c5d5aca7e7cc3c691eede61bd2b8983aff13ec0c2accf79554fbe604ccf3d9f9"
+    "adapterHash": "405a1b59027e8408dec5f0e7df95bfc91308c22720f108b5fe91122ad0841999"
   },
   "html": [
     {
       "engine": "html",
       "sourceSeconds": 6,
       "targetSeconds": 4,
+      "renderTargetFrames": 60,
       "ratio": "4/6",
       "preview": {
         "frames": 60,
@@ -57,6 +58,7 @@
       "engine": "html",
       "sourceSeconds": 6,
       "targetSeconds": 8,
+      "renderTargetFrames": 120,
       "ratio": "8/6",
       "preview": {
         "frames": 120,
@@ -91,6 +93,7 @@
       "engine": "html",
       "sourceSeconds": 6,
       "targetSeconds": 6,
+      "renderTargetFrames": 90,
       "ratio": "6/6",
       "preview": {
         "frames": 90,
@@ -120,6 +123,111 @@
         "transformVersion": "evs-fit-1"
       },
       "alignmentStatus": "stale"
+    },
+    {
+      "engine": "html",
+      "sourceSeconds": 6,
+      "targetSeconds": 3.8,
+      "renderTargetFrames": 57,
+      "ratio": "3.8/6",
+      "preview": {
+        "frames": 57,
+        "fps": 15.0,
+        "durationSeconds": 3.8
+      },
+      "final": [
+        {
+          "frames": 91,
+          "fps": 24.0,
+          "durationSeconds": 3.791667
+        },
+        {
+          "frames": 114,
+          "fps": 30.0,
+          "durationSeconds": 3.8
+        },
+        {
+          "frames": 228,
+          "fps": 60.0,
+          "durationSeconds": 3.8
+        }
+      ],
+      "unchangedAcceptedSource": true,
+      "producer": {
+        "adapter": "application-transform",
+        "transformVersion": "evs-fit-1"
+      },
+      "alignmentStatus": "stale"
+    },
+    {
+      "engine": "html",
+      "sourceSeconds": 6,
+      "targetSeconds": 4.2,
+      "renderTargetFrames": 63,
+      "ratio": "4.2/6",
+      "preview": {
+        "frames": 63,
+        "fps": 15.0,
+        "durationSeconds": 4.2
+      },
+      "final": [
+        {
+          "frames": 101,
+          "fps": 24.0,
+          "durationSeconds": 4.208333
+        },
+        {
+          "frames": 126,
+          "fps": 30.0,
+          "durationSeconds": 4.2
+        },
+        {
+          "frames": 252,
+          "fps": 60.0,
+          "durationSeconds": 4.2
+        }
+      ],
+      "unchangedAcceptedSource": true,
+      "producer": {
+        "adapter": "application-transform",
+        "transformVersion": "evs-fit-1"
+      },
+      "alignmentStatus": "stale"
+    },
+    {
+      "engine": "html",
+      "sourceSeconds": 6,
+      "targetSeconds": 3.85,
+      "renderTargetFrames": 58,
+      "ratio": "3.85/6",
+      "preview": {
+        "frames": 58,
+        "fps": 15.0,
+        "durationSeconds": 3.866667
+      },
+      "final": [
+        {
+          "frames": 93,
+          "fps": 24.0,
+          "durationSeconds": 3.875
+        },
+        {
+          "frames": 116,
+          "fps": 30.0,
+          "durationSeconds": 3.866667
+        },
+        {
+          "frames": 232,
+          "fps": 60.0,
+          "durationSeconds": 3.866667
+        }
+      ],
+      "unchangedAcceptedSource": true,
+      "producer": {
+        "adapter": "application-transform",
+        "transformVersion": "evs-fit-1"
+      },
+      "alignmentStatus": "stale"
     }
   ],
   "htmlUnchangedDurationControl": [
@@ -127,6 +235,7 @@
       "engine": "html",
       "sourceSeconds": 6,
       "targetSeconds": 6,
+      "renderTargetFrames": 90,
       "ratio": "6/6",
       "preview": {
         "frames": 90,
@@ -162,10 +271,11 @@
     {
       "engine": "manim-ce",
       "engineVersion": "0.22.0",
-      "caseName": "manim-4-d95bd2",
+      "caseName": "manim-4-56b022",
       "proposedSourceHash": "a30484a128d76301b212caaa0d03cd56f490490f674f9158f9a4950afee0ada9",
       "sourceSeconds": 6,
       "targetSeconds": 4,
+      "renderTargetFrames": 60,
       "preview": {
         "frames": 60,
         "fps": 15.0,
@@ -200,10 +310,11 @@
     {
       "engine": "manim-ce",
       "engineVersion": "0.22.0",
-      "caseName": "manim-8-931368",
+      "caseName": "manim-8-6d39be",
       "proposedSourceHash": "d3be911bf600e1c21ef23956481ace4a8a41e623461018c0872397a3bcf1effa",
       "sourceSeconds": 6,
       "targetSeconds": 8,
+      "renderTargetFrames": 120,
       "preview": {
         "frames": 120,
         "fps": 15.0,
@@ -234,6 +345,84 @@
         "promptTemplateVersion": "phase7-v22-neutral-style"
       },
       "automaticCorrections": 0
+    },
+    {
+      "engine": "manim-ce",
+      "engineVersion": "0.22.0",
+      "caseName": "manim-3p8-7fc761",
+      "proposedSourceHash": "7f4df42e9ec74aab197275fea6b234bfc98f7bddbebb67dd4b2848baff74eca0",
+      "sourceSeconds": 6,
+      "targetSeconds": 3.8,
+      "renderTargetFrames": 57,
+      "preview": {
+        "frames": 57,
+        "fps": 15.0,
+        "durationSeconds": 3.8
+      },
+      "final": [
+        {
+          "frames": 91,
+          "fps": 24.0,
+          "durationSeconds": 3.791667
+        },
+        {
+          "frames": 114,
+          "fps": 30.0,
+          "durationSeconds": 3.8
+        },
+        {
+          "frames": 228,
+          "fps": 60.0,
+          "durationSeconds": 3.8
+        }
+      ],
+      "unchangedAcceptedSource": true,
+      "producer": {
+        "adapter": "codex-cli",
+        "model": "gpt-6.1-sol",
+        "reasoningEffort": "medium",
+        "promptTemplateVersion": "phase7-v22-neutral-style"
+      },
+      "automaticCorrections": 0
+    },
+    {
+      "engine": "manim-ce",
+      "engineVersion": "0.22.0",
+      "caseName": "manim-4p2-efc07c",
+      "proposedSourceHash": "d0bde31470326f7ec077701985e3fb311a383166d19d2b525a96412b88a6bfb1",
+      "sourceSeconds": 6,
+      "targetSeconds": 4.2,
+      "renderTargetFrames": 63,
+      "preview": {
+        "frames": 63,
+        "fps": 15.0,
+        "durationSeconds": 4.2
+      },
+      "final": [
+        {
+          "frames": 101,
+          "fps": 24.0,
+          "durationSeconds": 4.208333
+        },
+        {
+          "frames": 126,
+          "fps": 30.0,
+          "durationSeconds": 4.2
+        },
+        {
+          "frames": 252,
+          "fps": 60.0,
+          "durationSeconds": 4.2
+        }
+      ],
+      "unchangedAcceptedSource": true,
+      "producer": {
+        "adapter": "codex-cli",
+        "model": "gpt-6.1-sol",
+        "reasoningEffort": "medium",
+        "promptTemplateVersion": "phase7-v22-neutral-style"
+      },
+      "automaticCorrections": 0
     }
   ],
   "manimContentControl": [
@@ -243,6 +432,14 @@
     },
     {
       "targetSeconds": 8,
+      "nonTimingAstUnchanged": true
+    },
+    {
+      "targetSeconds": 3.8,
+      "nonTimingAstUnchanged": true
+    },
+    {
+      "targetSeconds": 4.2,
       "nonTimingAstUnchanged": true
     }
   ],
@@ -306,7 +503,7 @@
   ],
   "limits": [
     "Native ManimCE 0.22.0 only; no native ManimGX claim",
-    "Synthetic unbound-style composition controls",
+    "This matrix uses synthetic unbound-style controls; the preset-style fit is a separate host test",
     "No desktop-window click acceptance or macOS claim",
     "Post-H6 lesson ownership remains downstream pending"
   ]
