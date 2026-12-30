@@ -212,14 +212,15 @@ def test_f2_a_directory_swapped_during_deletion_never_exposes_other_data(root, t
         keep = target / inner / "0/p/keep.txt"
     original, tried = fit_staging._delete_content, []
 
-    def racing(directory, *descriptor):
-        try:
-            os.rename(victim, tmp_path / "moved")
-            link(target, victim, "junction" if os.name == "nt" else "symlink")
-            tried.append("swapped")
-        except OSError:
-            tried.append("refused")
-        original(directory, *descriptor)
+    def racing(directory, *arguments):
+        if not tried:  # nested directories come through here as well
+            try:
+                os.rename(victim, tmp_path / "moved")
+                link(target, victim, "junction" if os.name == "nt" else "symlink")
+                tried.append("swapped")
+            except OSError:
+                tried.append("refused")
+        original(directory, *arguments)
     monkeypatch.setattr(fit_staging, "_delete_content", racing)
     close_staging(staging)
     assert tried == ["refused" if os.name == "nt" else "swapped"]
@@ -272,3 +273,59 @@ def test_f2_parallel_fits_do_not_disturb_each_other(root):
     [thread.start() for thread in threads]
     [thread.join() for thread in threads]
     assert failures == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="elsewhere deletion works on opened directories")
+@pytest.mark.parametrize("child", ["0", "0/p"])
+@pytest.mark.parametrize("moment", ["before", "after"])
+def test_c_a_nested_directory_swapped_during_deletion_never_exposes_other_data(root, tmp_path, monkeypatch, child, moment):
+    """Another program replaces a nested directory by a junction just before or just after it is held."""
+    import contextlib
+    staging = left_behind(root)
+    keep = sentinel(tmp_path / "outside" / ("p" if child == "0" else ""))
+    victim, tried = staging / child, []
+
+    def swap():
+        if tried:
+            return
+        try:
+            os.rename(victim, tmp_path / "moved")
+            link(tmp_path / "outside", victim, "junction")
+            tried.append("swapped")
+        except OSError:
+            tried.append("refused")
+    held, walk = fit_staging._held, shutil._rmtree_unsafe
+
+    @contextlib.contextmanager
+    def racing_hold(directory):
+        if Path(directory) == victim and moment == "before":
+            swap()
+        with held(directory) as descriptor:
+            if Path(directory) == victim:
+                swap()
+            yield descriptor
+
+    def racing_walk(path, *arguments):  # what an unprotected recursive deletion would go through
+        swap()
+        walk(path, *arguments)
+    monkeypatch.setattr(fit_staging, "_held", racing_hold)
+    monkeypatch.setattr(shutil, "_rmtree_unsafe", racing_walk)
+    close_staging(staging)
+    assert tried == ["swapped" if moment == "before" else "refused"]
+    assert keep.read_text() == "precious"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="uses Windows sharing rules")
+def test_c_a_nested_directory_that_cannot_be_held_is_left_in_place(root, monkeypatch):
+    staging, held = left_behind(root), fit_staging._held
+
+    def refusing(directory):
+        if Path(directory).name == "p":
+            raise PermissionError(13, "simulated")
+        return held(directory)
+    monkeypatch.setattr(fit_staging, "_held", refusing)
+    close_staging(staging)
+    assert (staging / "0/p/keep.txt").is_file() and (staging / fit_staging.RECORD).is_file()
+    monkeypatch.undo()
+    close_staging(staging)
+    assert not staging.exists()

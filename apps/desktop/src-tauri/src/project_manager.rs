@@ -612,19 +612,15 @@ impl ProjectManager {
         fit_journal::recover_all(&root);
         let mut value = legacy_upgrade::read_project(&root)?;
         validate_project(&root, &value)?;
-        for scene in &mut value.scenes {
-            let code = fs::read_to_string(scene_source_path(&root, scene)?).map_err(io_error)?;
-            let current = sha256(code.as_bytes());
-            if current != scene.current_code_hash {
-                scene.current_code_hash = current;
-                scene.status = "modified".into();
-                scene.updated_at = timestamp();
-            }
-        }
+        refresh_source_hashes(&root, &mut value)?;
         self.revoke_all_html_previews("project-changed");
         self.active_root = Some(root);
         self.project = Some(value);
         self.reconcile_exercise_jobs("The project was closed before generation finished.");
+        // The app may have stopped between recording a render and judging the timing it shows.
+        for scene in self.document()?.scenes.clone() {
+            self.check_carried_fit(&scene);
+        }
         self.reconcile_scene_fits("The project was closed before this fit finished. The accepted scene is unchanged; start the fit again.");
         self.snapshot()
     }
@@ -3645,6 +3641,7 @@ impl ProjectManager {
         if task["status"] != "waitingCodeReview" {
             return Err("No code proposal is waiting for review.".into());
         }
+        let saved_project = fit_journal::ensure_current(self.root()?, self.document()?)?;
         let proposal = task["latestProposal"].clone();
         self.verify_proposal_api_provenance(task_id, &proposal)?;
         let scene_id = proposal["sceneId"]
@@ -3716,67 +3713,40 @@ impl ProjectManager {
             self.read_project_style(reference)?;
         }
         let previous_scene = scene.clone();
-        let previous_document = self.document()?.clone();
-        let previous_task = task.clone();
-        let source_path = safe_join(self.root()?, &scene.code_path)?;
+        let hash = sha256(source.as_bytes());
+        let mut record = previous_scene.clone();
+        record.current_code_hash.clone_from(&hash);
+        if !html {
+            record.class_name = class_name;
+        }
+        record.style_charter_ref = active_style;
+        record.status = "modified".into();
+        record.updated_at = timestamp();
         task["latestProposal"]["status"] = Value::String("accepted".into());
         task["status"] = Value::String("rendering".into());
         task["updatedAt"] = Value::String(timestamp());
+        check_scene_task(self.root()?, &task)?;
         let review = json!({"proposalId":proposal["proposalId"],"decision":"accepted","decidedAt":timestamp()});
-        let review_path = self
-            .root()?
-            .join("planning/tasks")
-            .join(task_id)
-            .join("reviews")
-            .join(format!(
-                "{}.json",
-                proposal["proposalId"].as_str().unwrap_or("proposal")
-            ));
-        let prior_review = if review_path.exists() {
-            Some(fs::read(&review_path).map_err(io_error)?)
-        } else {
-            None
-        };
-        let superseded = self.supersede_accepted_fit(&previous_scene, &previous_task)?;
-        let result = (|| {
-            write_json_atomic(&review_path, &review)?;
-            write_scene_task(self.root()?, &task)?;
-            write_text_atomic(&source_path, source)?;
-            let scene = find_scene_mut(self.document_mut()?, &scene_id)?;
-            scene.current_code_hash = sha256(source.as_bytes());
-            if !html {
-                scene.class_name = class_name;
-            }
-            scene.style_charter_ref = active_style;
-            scene.status = "modified".into();
-            scene.updated_at = timestamp();
-            self.persist()
-        })();
-        if let Err(error) = result {
-            self.project = Some(previous_document);
-            let restored = (|| {
-                if fs::read_to_string(&source_path).map_err(io_error)? != previous {
-                    write_text_atomic(&source_path, &previous)?;
-                }
-                if self.read_scene_task(task_id)? != previous_task {
-                    write_scene_task(self.root()?, &previous_task)?;
-                }
-                if let Some((path, text)) = &superseded {
-                    write_text_atomic(path, text)?;
-                }
-                Ok(())
-            })();
-            let review_restore = match prior_review {
-                Some(bytes) => fs::write(&review_path, bytes).map_err(io_error),
-                None if review_path.is_file() => fs::remove_file(&review_path).map_err(io_error),
-                None => Ok(()),
-            };
-            return Err(match restored.and(review_restore) {
-                Ok(()) => error,
-                Err(restore) => format!("{error}; accepted source rollback failed: {restore}"),
-            });
-        }
-        self.carry_accepted_fit(&previous_scene, &previous_task, &sha256(source.as_bytes()));
+        let directory = self.root()?.join("planning/tasks").join(task_id);
+        let reviews = directory.join("reviews");
+        let mut files = vec![
+            (
+                format!(
+                    "planning/tasks/{task_id}/reviews/{}.json",
+                    proposal["proposalId"].as_str().unwrap_or("proposal")
+                ),
+                json_text(&review)?,
+            ),
+            (
+                format!("planning/tasks/{task_id}/task.json"),
+                json_text(&task)?,
+            ),
+            (previous_scene.code_path.clone(), source.to_owned()),
+        ];
+        files.extend(self.fit_binding_after(&previous_scene, &task, &hash)?);
+        self.install_acceptance("code", &saved_project, &directory, record, &files, || {
+            fs::create_dir_all(&reviews).map_err(io_error)
+        })?;
         self.snapshot()
     }
 
@@ -5196,7 +5166,7 @@ fn validate_task_id(task_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn write_scene_task(root: &Path, task: &Value) -> Result<(), String> {
+fn check_scene_task(root: &Path, task: &Value) -> Result<(), String> {
     let task_id = task["taskId"].as_str().ok_or("Scene task ID is missing.")?;
     validate_task_id(task_id)?;
     if task.get("htmlSelection").is_some() || task.get("fitRequest").is_some() {
@@ -5210,6 +5180,12 @@ fn write_scene_task(root: &Path, task: &Value) -> Result<(), String> {
             return Err("The frozen HTML selection of a scene task cannot change.".into());
         }
     }
+    Ok(())
+}
+
+fn write_scene_task(root: &Path, task: &Value) -> Result<(), String> {
+    check_scene_task(root, task)?;
+    let task_id = task["taskId"].as_str().ok_or("Scene task ID is missing.")?;
     write_json_atomic(
         &root.join("planning/tasks").join(task_id).join("task.json"),
         task,
@@ -6000,6 +5976,20 @@ fn valid_identifier(value: &str) -> bool {
     matches!(chars.next(), Some(c) if c == '_' || c.is_ascii_alphabetic())
         && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
 }
+/// Sources may have been edited outside since the project was saved.
+fn refresh_source_hashes(root: &Path, document: &mut ProjectDocument) -> Result<(), String> {
+    for scene in &mut document.scenes {
+        let code = fs::read_to_string(scene_source_path(root, scene)?).map_err(io_error)?;
+        let current = sha256(code.as_bytes());
+        if current != scene.current_code_hash {
+            scene.current_code_hash = current;
+            scene.status = "modified".into();
+            scene.updated_at = timestamp();
+        }
+    }
+    Ok(())
+}
+
 fn safe_join(root: &Path, relative: &str) -> Result<PathBuf, String> {
     let path = root.join(relative);
     let parent = path
@@ -6016,9 +6006,12 @@ fn write_text_atomic(path: &Path, text: &str) -> Result<(), String> {
     fit_journal::ensure_writable(path)?;
     fit_journal::store(path, text.as_bytes())
 }
+/// The exact text that `write_json_atomic` stores.
+fn json_text(value: &Value) -> Result<String, String> {
+    Ok(serde_json::to_string_pretty(value).map_err(io_error)? + "\n")
+}
 fn write_json_atomic(path: &Path, value: &Value) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(value).map_err(io_error)? + "\n";
-    write_text_atomic(path, &text)
+    write_text_atomic(path, &json_text(value)?)
 }
 fn replace_file(temp: &Path, target: &Path) -> Result<(), String> {
     if !target.exists() {

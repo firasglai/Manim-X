@@ -32,7 +32,7 @@ Fit to slot SHALL take the current accepted scene revision and the current slot 
 
 ### Requirement: HTML and Manim fitting use their supported revision paths
 
-A supported HTML authored timeline SHALL be retimed deterministically without a model call, including every declared beat/action time rather than only beat lengths. A Manim scene SHALL use a bounded code-only AI follow-up with the same ratio/content constraints and normal proposal review. Unsupported timing constructs SHALL produce a specific limitation rather than a partial fit. Neither path SHALL silently switch engines or move Sequence markers.
+A supported HTML authored timeline SHALL be retimed deterministically without a model call, including every declared beat/action time rather than only beat lengths. A Manim scene SHALL use a bounded code-only AI follow-up with the same ratio/content constraints and normal proposal review. The automatic check of these constraints is a safeguard against model mistakes, not a proof against deliberately hostile code; the review SHALL therefore show every changed line and no fit SHALL be installed without the teacher's approval. Unsupported timing constructs SHALL produce a specific limitation rather than a partial fit. Neither path SHALL silently switch engines or move Sequence markers.
 
 #### Scenario: An HTML scene has both beat and action times
 - **WHEN** deterministic fitting is requested
@@ -41,6 +41,14 @@ A supported HTML authored timeline SHALL be retimed deterministically without a 
 #### Scenario: A Manim proposal changes more than timing
 - **WHEN** the proposed source adds, removes or edits anything other than timing values
 - **THEN** the change is the correction reason within the two automatic attempts, and if it persists the fit fails with an explanation, offers the ordinary follow-up and never reaches review
+
+#### Scenario: Another object has a method named like a scene method
+- **WHEN** the proposal changes an argument of `wait`, `play` or `pause` on anything that is not provably the scene itself
+- **THEN** the change counts as content
+
+#### Scenario: An engine animation is imported under another name
+- **WHEN** a scene uses `from manim import Create as Draw` and nothing else binds that name
+- **THEN** its run time is timing like that of `Create`, and otherwise it is content
 
 #### Scenario: A Manim proposal scales its timing unevenly
 - **WHEN** a corresponding animation, pause or default duration provably misses the frozen ratio by more than one preview frame
@@ -76,11 +84,23 @@ The proposal SHALL bind scene source/hash, source duration, target slot identity
 
 #### Scenario: Accepting a fit is interrupted
 - **WHEN** a write fails or the application stops while the source and timing pair is being installed
-- **THEN** the previous state is restored if every affected file still holds the old or the new content, newer work is never overwritten, saving pauses until reopening while an undo is unfinished or after another program changed the project meanwhile, and the project always opens
+- **THEN** the previous state is restored if every affected file still holds the old or the new content, newer work is never overwritten, saving pauses until reopening while an undo is unfinished or whenever the project on disk no longer matches the open document, and the project always opens
+
+#### Scenario: Another program saved the project before a fit or code is accepted
+- **WHEN** the project on disk differs from the open document at the start of an acceptance
+- **THEN** the acceptance is refused, nothing is written and saving pauses until the project is opened again
+
+#### Scenario: Accepting code for a new plan is interrupted after a fit
+- **WHEN** the application stops after any single write of that acceptance
+- **THEN** reopening shows either the complete old state with the fitted timing or the complete new state without it
 
 #### Scenario: A final clip differs from its preview
 - **WHEN** a scene lasts longer or shorter at the final frame rate than in its preview
 - **THEN** export fills its slot and checks its overrun with the measured final clip, and a source that still carries a fitted timing is refused if it misses the fitted duration
+
+#### Scenario: Final clips do not line up with their slots
+- **WHEN** a final clip differs from its slot by more than 1 ms, even by one frame, or a scene starts after a gap
+- **THEN** the video is assembled on the slot starts and no later scene moves, with or without a soundtrack
 
 #### Scenario: A new plan keeps the fitted source
 - **WHEN** code for a newly approved plan is accepted after a fit and its source is identical

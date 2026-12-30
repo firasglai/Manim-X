@@ -1,10 +1,13 @@
-//! H7 acceptance journal. Accepting a fit replaces several files and one scene record together.
+//! Acceptance journal. Accepting a fit (H7), or the code of a scene task, replaces several files
+//! and one scene record together. The journal lives in the directory of that fit or task.
 //! The journal can always undo a half-finished acceptance, or be set aside without touching
 //! anything when the project has moved on. It never overwrites work it does not recognize.
 use super::*;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 const JOURNAL: &str = "accepting.json";
+const FITS: &str = "planning/scene-fits";
+const TASKS: &str = "planning/tasks";
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Project roots where an acceptance could not be undone, or where the disk changed meanwhile.
@@ -159,14 +162,22 @@ impl Journal {
     }
 
     fn allows(&self, directory: &Path, code_path: &Value, path: &str) -> bool {
-        let fit = directory.file_name().unwrap_or_default().to_string_lossy();
+        let id = directory.file_name().unwrap_or_default().to_string_lossy();
+        let of_task = directory
+            .parent()
+            .is_some_and(|area| area.ends_with(Path::new(TASKS)));
+        let own = if of_task {
+            path.strip_prefix(&format!("{TASKS}/{id}/reviews/"))
+                .is_some_and(|name| name.ends_with(".json") && !name.contains(['/', '\\']))
+        } else {
+            path == format!("{FITS}/{id}/proposal.json")
+                || path == format!("{FITS}/{id}/state.json")
+        };
         let task = path
-            .strip_prefix("planning/tasks/")
+            .strip_prefix(&format!("{TASKS}/"))
             .and_then(|rest| rest.strip_suffix("/task.json"));
-        code_path == path
-            || path == format!("planning/scene-fits/{fit}/proposal.json")
-            || path == format!("planning/scene-fits/{fit}/state.json")
-            || path == format!("planning/scene-fits/accepted/{}.json", self.scene_id)
+        own || code_path == path
+            || path == format!("{FITS}/accepted/{}.json", self.scene_id)
             || task.is_some_and(|id| validate_task_id(id).is_ok())
     }
 }
@@ -256,58 +267,83 @@ fn undo(root: &Path, directory: &Path) -> Result<Recovery, String> {
     Ok(Recovery::Restored)
 }
 
-/// The saved project without its save time, to tell whether another program changed it.
-pub(super) fn saved_document(root: &Path) -> Result<Value, String> {
-    serde_json::from_value::<ProjectDocument>(read_project(root)?)
-        .map_err(io_error)
-        .and_then(|document| comparable(&document))
-}
-
-pub(super) fn comparable(document: &ProjectDocument) -> Result<Value, String> {
+/// Everything about a project except when it was last written.
+fn comparable(document: &ProjectDocument) -> Result<Value, String> {
     let mut value = serde_json::to_value(document).map_err(io_error)?;
     value["updatedAt"] = Value::Null;
+    for scene in value["scenes"].as_array_mut().into_iter().flatten() {
+        scene["updatedAt"] = Value::Null;
+    }
     Ok(value)
 }
 
-/// Undo a failed acceptance now. `known` are the project states the open document came from.
-/// If the undo fails, or anything on disk was changed by another program, the open document
-/// can no longer be trusted: saving pauses until the project is reopened from disk.
+/// Does the open document still match the saved one, so that writing it loses nothing? Opening
+/// refreshes the hash of a source edited outside without saving that; it is not a difference.
+fn is_current(root: &Path, open: &ProjectDocument) -> Result<bool, String> {
+    let mut saved: ProjectDocument =
+        serde_json::from_value(read_project(root)?).map_err(io_error)?;
+    let open = comparable(open)?;
+    if comparable(&saved)? == open {
+        return Ok(true);
+    }
+    refresh_source_hashes(root, &mut saved)?;
+    Ok(comparable(&saved)? == open)
+}
+
+/// Refuse to accept anything into a document that is older than the saved project, and pause
+/// saving, because any later write would replace the newer work. Returns the saved project, which
+/// must still be the same when the acceptance replaces it.
+pub(super) fn ensure_current(root: &Path, open: &ProjectDocument) -> Result<Vec<u8>, String> {
+    ensure_writable(root)?;
+    let saved = fs::read(root.join("project.json")).map_err(io_error)?;
+    if is_current(root, open).unwrap_or(false) {
+        return Ok(saved);
+    }
+    block(root);
+    Err(format!("Nothing was accepted: the saved project differs from the open one, probably because another program changed it. {}", ensure_writable(root).err().unwrap_or_default()))
+}
+
+/// Undo a failed acceptance now. `open` is the document that stays in memory: saving remains
+/// possible only if the undo worked and the saved project is exactly that document. Otherwise
+/// saving pauses until the project is reopened from disk.
 pub(super) fn roll_back(
     root: &Path,
     directory: &Path,
-    known: &[Value],
+    open: &ProjectDocument,
 ) -> Result<Recovery, String> {
     let result = recover(root, directory);
-    let current = match result {
-        Ok(Recovery::SetAside) | Err(_) => false,
-        Ok(_) => saved_document(root).is_ok_and(|saved| known.contains(&saved)),
-    };
-    if current {
-        return result;
+    match result {
+        Ok(Recovery::Nothing | Recovery::Restored) if is_current(root, open).unwrap_or(false) => {
+            result
+        }
+        _ => {
+            block(root);
+            result.map(|_| Recovery::SetAside)
+        }
     }
-    block(root);
-    result.map(|_| Recovery::SetAside)
 }
 
 /// Finish or set aside every interrupted acceptance before source hashes are read. Opening
 /// always continues; if the disk refuses the repair, the project opens but cannot be saved.
 pub(super) fn recover_all(root: &Path) {
     blocked().retain(|other| other != root && other.canonicalize().ok().as_deref() != Some(root));
-    let base = root.join("planning/scene-fits");
-    if !base.is_dir() {
-        return;
-    }
-    let recovered = fs::read_dir(base).map_err(io_error).and_then(|entries| {
-        for entry in entries {
-            let path = entry.map_err(io_error)?.path();
-            if path.join(JOURNAL).exists() {
-                recover(root, &path)?;
-            }
+    for area in [FITS, TASKS] {
+        let base = root.join(area);
+        if !base.is_dir() {
+            continue;
         }
-        Ok(())
-    });
-    if recovered.is_err() {
-        block(root);
+        let recovered = fs::read_dir(base).map_err(io_error).and_then(|entries| {
+            for entry in entries {
+                let path = entry.map_err(io_error)?.path();
+                if path.join(JOURNAL).exists() {
+                    recover(root, &path)?;
+                }
+            }
+            Ok(())
+        });
+        if recovered.is_err() {
+            block(root);
+        }
     }
 }
 

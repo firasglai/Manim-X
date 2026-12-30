@@ -195,3 +195,120 @@ def test_f3_the_animation_list_matches_the_installed_engine():
         pytest.skip("Manim is not installed here")
     names = next(line for line in result.stdout.splitlines() if line.startswith("NAMES")).split()[1:]
     assert set(names) == set(fit_content.ANIMATIONS)
+
+
+# Third review, B: `wait`, `play` and `pause` are scene timing only on the scene itself.
+
+def retimed(base, *pairs):
+    for old, new in pairs:
+        assert base.count(old) == 1, (old, base)
+        base = base.replace(old, new)
+    return base
+
+
+CODEX_B = '''from manim import *
+
+class Lesson(Scene):
+    def construct(self):
+        display = Dot()
+        display.wait = lambda duration: self.add(Text(str(duration)))
+        display.wait(2)
+        self.wait(6)
+'''
+
+
+def test_b_wait_on_another_object_is_content():
+    proposed = retimed(CODEX_B, ("display.wait(2)", "display.wait(4/3)"), ("self.wait(6)", "self.wait(4)"))
+    assert content_changes(CODEX_B, proposed)
+
+
+@pytest.mark.parametrize("call", ["wait(2)", "pause(duration=2)", "play(run_time=2)", "wait_until(done, 2)", "add_subcaption('a', 2)",
+                                  "move_camera(run_time=2)"])
+def test_b_no_scene_method_is_timing_on_another_object(call):
+    call = f"display.{call}"
+    assert changes(call, call.replace("2", "3"), "display = Dot()", call)
+
+
+@pytest.mark.parametrize("body,parts", [
+    (("scene = self", "scene = Dot()", "scene.wait(2)"), {}),
+    (("scene = self", "for scene in [Dot()]:", "    scene.wait(2)"), {}),
+    (("scene = self", "use(lambda scene: scene.wait(2))"), {}),
+    (("self.wait = lambda duration: self.add(Text(str(duration)))", "self.wait(2)"), {}),
+    (("scene = self", "scene.wait = lambda duration: self.add(Text(str(duration)))", "self.wait(2)"), {}),
+    (("rest(self)", "rest(Dot())"), {"before": "def rest(scene):\n    scene.wait(2)\n"}),
+    (("rest(self)", "use(rest)"), {"before": "def rest(scene):\n    scene.wait(2)\n"}),
+    (("self = Dot()", "self.wait(2)"), {}),
+    (("rest(Dot())",), {"before": "def rest(self):\n    self.wait(2)\n"}),
+])
+def test_b_a_name_that_may_hold_something_else_is_not_the_scene(body, parts):
+    assert changes("wait(2)", "wait(3)", *body, **parts)
+
+
+@pytest.mark.parametrize("body,parts", [
+    (("self.wait(2)",), {}),
+    (("scene = self", "scene.wait(2)"), {}),
+    (("scene = self", "again = scene", "again.wait(2)"), {}),
+    (("super().wait(2)",), {}),
+    (("rest(self)", "rest(scene=self)"), {"before": "def rest(scene):\n    scene.wait(2)\n"}),
+    (("self.rest(self)",), {"methods": "    def rest(this, scene):\n        this.play(Create(Dot()))\n        scene.wait(2)\n"}),
+])
+def test_b_a_name_that_only_holds_the_scene_keeps_its_timing(body, parts):
+    assert changes("wait(2)", "wait(3)", *body, **parts) == []
+
+
+# Third review, E: an engine animation imported under another name.
+
+ALIAS = "from manim import Create as Draw\n"
+
+
+def test_e_codex_example_scales_evenly():
+    base = scene("self.play(Draw(Circle(), run_time=2))", "self.wait(4)", before=ALIAS)
+    proposed = retimed(base, ("run_time=2", "run_time=4/3"), ("wait(4)", "wait(8/3)"))
+    assert content_changes(base, proposed) == []
+    assert timing_problems(base, proposed, RATIO) == ([], [])
+    uneven = retimed(base, ("wait(4)", "wait(2)"))
+    assert timing_problems(base, uneven, RATIO)[0]
+
+
+@pytest.mark.parametrize("body", [
+    ("drawing = Draw(Circle())", "drawing.run_time = 2", "self.play(drawing)"),
+    ("drawing = Draw(Circle())", "drawing.set_run_time(2)", "self.play(drawing)"),
+    ('options = {"run_time": 2}', "self.play(Draw(Circle(), **options))"),
+    ('self.play(Draw(Circle(), **{"run_time": 2}))',),
+    ("self.play(Draw(Circle(), **dict(run_time=2)))",),
+    ("self.play(Slow(Circle(), run_time=2))",),
+])
+def test_e_every_way_to_time_an_alias_is_timing(body):
+    before = ALIAS + "class Slow(Draw):\n    pass\n"
+    line = next(item for item in body if "2" in item)
+    base = scene(*body, before=before)
+    proposed = retimed(base, (line, line.replace("2", "4/3")))
+    assert content_changes(base, proposed) == []
+    assert timing_problems(base, proposed, RATIO) == ([], [])
+
+
+@pytest.mark.parametrize("before", [
+    ALIAS + "from somewhere import Draw\n",
+    ALIAS + "from manim import Text as Draw\n",
+    ALIAS + "from manim import Rotating as Draw\n",
+    ALIAS + "def Draw(shape, run_time):\n    return Text(str(run_time))\n",
+    ALIAS + "class Draw(Text):\n    pass\n",
+    ALIAS + "Draw = Badge\n",
+    ALIAS + "import badges as Draw\n",
+    "from manim import Text as Draw\n",
+    "from somewhere import Create as Draw\n",
+    "Draw = Create\nDraw = Badge\n",
+])
+def test_e_a_rebound_alias_is_not_an_animation(before):
+    assert changes("run_time=2", "run_time=3", "self.play(Draw(Circle(), run_time=2))", before=before)
+
+
+def test_e_a_module_name_or_canonical_name_that_is_rebound_is_not_the_engine():
+    for before, call in (("import manim as mn\nimport badges as mn\n", "mn.Create"), ("import manim as mn\nmn.Create = Badge\n", "mn.Create"),
+                         ("from manim import Create\nfrom badges import Create\n", "Create")):
+        assert changes("run_time=2", "run_time=3", f"self.play({call}(Circle(), run_time=2))", before=before)
+    assert changes("run_time=2", "run_time=3", "self.play(mn.Create(Circle(), run_time=2))", before="import manim as mn\n") == []
+
+
+def test_e_an_animation_class_given_a_second_name_in_the_source_is_recognized():
+    assert changes("run_time=2", "run_time=3", "self.play(Draw(Circle(), run_time=2))", before="Draw = Create\n") == []

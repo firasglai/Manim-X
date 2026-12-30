@@ -3642,10 +3642,17 @@ durations; a new plan with identical source did not replace the fitted one; and 
 a failed undo at every write exceeded its tests. Decision 0066 records that provably uneven
 fits are refused and unprovable ones reach review with a notice.
 
-Checks after the second review: cargo fmt --check and clippy -D warnings exit 0; cargo
-test 268 passed/3 ignored. Strict OpenSpec validation passed; the HTML and live Manim fits through the
+A third independent review found six more, all confirmed and fixed: an outside edit made before
+the acceptance could be overwritten later; `wait` on another object passed as scene timing;
+nested staging directories were not protected against replacement on Windows; final clips a
+frame or two short moved later scenes; imported animation aliases were refused; and the end of
+a fit was saved before the new plan was accepted. Decision 0066 states that the timing check is
+a safeguard against model mistakes, not a proof against deliberately hostile code.
+
+Checks after the third review: cargo fmt --check and clippy -D warnings exit 0; cargo
+test 274 passed/3 ignored. Strict OpenSpec validation passed; the HTML and live Manim fits through the
 host and the real agent passed again; pnpm check as one command: exit 0. Lint 0 errors/7 warnings, TypeScript passed, 394 frontend tests in 45
-files, 1,447 Python tests passed/23 skipped in 445.65 seconds.
+files, 1,499 Python tests passed/23 skipped in 527.97 seconds.
 Simulated queue/model regressions remain explicitly labelled automated evidence.
 
 Guide: [Scene slot fitting](scene-slot-fitting.md). Exact checks, native identities,
