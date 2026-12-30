@@ -182,7 +182,9 @@ def test_clip_and_plan_drift_are_separately_scaled_reviewable_and_not_installed(
     assert not (tmp_path / "planning/scene-fits/accepted/scene_example.json").exists()
     if html:
         manifest = json.loads((tmp_path / "planning/scene-fits/fit_example/manifest.json").read_text())
-        assert manifest["beats"][0]["actions"][0]["durationSeconds"] == pytest.approx(round(1.5*target/16*15)/15)
+        # Both ends (0.6 s and 2.1 s) are rounded on the scene's own clock, like the beat around
+        # them: frames 7 to 24 at 3/4, and 14 to 47 at 3/2.
+        assert manifest["beats"][0]["actions"][0]["durationSeconds"] == pytest.approx((17 if target == 12 else 33)/15)
     else:
         assert prompts[0]["timingAdjustment"] == adjustment
         assert adjustment["authoredTimingRatio"] in prompts[0]["rules"][-1]

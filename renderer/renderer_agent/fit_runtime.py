@@ -166,7 +166,7 @@ def _run_attempts(job, jobs, root: Path, staging: Path) -> dict:
     spec = params["baseSpec"]
     manifest = params.get("htmlManifest")
     check_request(request, source, spec, params["frozenStyle"], request["slotHash"], manifest)
-    timing, adjustment = normalized_spec(spec, request)
+    timing, adjustment = normalized_spec(spec, request, manifest)
     html = request["engineKind"] == "html"
     failures = []
     for attempt in range(1 if html else 3):
