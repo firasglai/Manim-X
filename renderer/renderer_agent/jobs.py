@@ -457,13 +457,11 @@ class RenderJobManager:
                             error.details if error else None,
                         )
                     render_payload = public_result(render_job, result.to_dict())
-                    from renderer_agent.fit_runtime import revalidate_final_fit
-                    revalidate_final_fit(job.project_path, scene.scene_id, scene.code_path, Path(result.video_path or ""), job.frame_rate)
+                    _check_final_fit(job, scene, Path(result.video_path or ""))
                     render_payload.update(install_successful_render(render_job, Path(result.video_path or "")))
                 else:
                     render_payload = cached
-                    from renderer_agent.fit_runtime import revalidate_final_fit
-                    revalidate_final_fit(job.project_path, scene.scene_id, scene.code_path, Path(cached["videoPath"]), job.frame_rate)
+                    _check_final_fit(job, scene, Path(cached["videoPath"]))
                 final_results.append(render_payload)
 
             for index, result in enumerate(final_results):
@@ -475,7 +473,8 @@ class RenderJobManager:
                     "totalScenes": len(final_results),
                     "percentage": 70 + round(index / max(len(final_results), 1) * 20),
                 }))
-                target = job_root / f"normalized-{index + 1:04d}.mp4"
+                # Assembly writes its own normalized-*.mp4 beside these.
+                target = job_root / f"final-{index + 1:04d}.mp4"
                 normalize_video(
                     Path(result["videoPath"]), target, job.width, job.height, job.frame_rate,
                     lambda: job.cancelled,
@@ -488,8 +487,13 @@ class RenderJobManager:
             }))
             assembled = job_root / "assembled.mp4"
             clips = []
-            for index, (scene, target) in enumerate(zip(job.scenes, normalized)):
-                clip_duration = job.scenes[index].clip_duration or (probe_media_duration_ms(target) or 0) / 1000.0
+            for scene, target in zip(job.scenes, normalized):
+                # The host's clip duration is the preview's. Short actions round differently at the
+                # final frame rate, so slots are filled and checked with the clip that is exported.
+                measured = probe_media_duration_ms(target)
+                if measured is None:
+                    raise ExportFailure("FFPROBE_ERROR", "The duration of a final scene clip could not be read.")
+                clip_duration = measured / 1000.0
                 slot_duration = scene.slot_duration if scene.slot_duration > 0 else clip_duration
                 clips.append(SequenceClip(
                     scene.scene_id, target, scene.slot_start, slot_duration, clip_duration, scene.transition_out,
@@ -612,6 +616,20 @@ class RenderJobManager:
             if self._active is job:
                 self._active = None
                 self._controller = None
+
+
+def _check_final_fit(job: QueuedExport, scene: Any, video: Path) -> None:
+    from renderer_agent.fit_runtime import revalidate_final_fit
+    from renderer_agent.scene_fitting import FitFailure
+    try:
+        revalidate_final_fit(job.project_path, scene.scene_id, scene.code_path, video, job.frame_rate)
+    except FitFailure as exc:
+        raise ExportFailure(
+            "EXPORT_VALIDATION_ERROR",
+            f"A scene was fitted to its Sequence slot, but at {job.frame_rate} FPS it does not last as long as planned. "
+            "Render it again, then fit it to its slot again or adjust its timing before exporting.",
+            f"{scene.scene_id}: {exc}",
+        ) from exc
 
 
 def _render_inputs(project: Path, params: dict[str, Any]) -> tuple[Path, str, dict[str, Any] | None]:
