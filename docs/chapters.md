@@ -78,16 +78,22 @@ lesson title follows a changed heading only when the teacher never renamed the l
 A lesson depends on its section body and on what that section uses:
 
 - macros it uses, directly or through other macros, and environments the file defines;
-- sections it refers to with `\ref`, `\eqref` and similar commands;
-- text outside every section, and definition or notation blocks anywhere in the file, because the reader cannot prove that a
-  lesson does not rely on them.
+- sections it refers to with `\ref`, `\eqref` and similar commands, also from inside a macro it uses;
+- everything those sections use and refer to in turn, through any number of steps. Sections that refer to each other are read once;
+- text outside every section, and definition or notation blocks anywhere in the file, with the macros they use, because the reader
+  cannot prove that a lesson does not rely on them.
 
-An edit to one section therefore marks that lesson and the lessons that refer to it. An edit to shared text marks every lesson of
+An edit to one section, or to a macro it uses, therefore marks that lesson, the lessons that refer to it, and the lessons that refer to those.
+Exercises made from those sections are marked in the same way. An edit to shared text marks every lesson of
 the chapter. The review shows this before confirmation. A changed file checksum alone marks nothing.
 
 A lesson is marked only when there is work that the change can make wrong: it has scenes, or the chapter has a teaching plan. A
 marked lesson still previews and exports. New AI planning and approval for it stop until the teaching plan is written
 again from the current source, or until the teacher uses **Mark as reviewed**. Nothing is regenerated automatically.
+
+The mark freezes what the lesson was made of at that moment: the code hash of each scene, and the active teaching plan. Later source changes keep
+those first values. If a later import brings back the content the lesson was made from, the mark clears only when no scene was
+edited or added and no other teaching plan was approved in the meantime. Otherwise it stays until the teacher marks the lesson as reviewed.
 
 ## Normalization limits
 
@@ -102,7 +108,7 @@ Not read as sections:
 
 | Note | Cause |
 |---|---|
-| `MACRO_HEADING` | A macro writes the heading. Replace it with `\section{…}`; the teacher must accept the gap to continue |
+| `MACRO_HEADING` | A command, environment or hook writes the heading. Replace it with `\section{…}`; the teacher must accept the gap to continue |
 | `UNREADABLE_HEADING` | A heading has no complete title in braces (at most 2,000 characters); must be accepted |
 | `TOO_MANY_SECTIONS` | Only the first 128 sections are listed; must be accepted |
 | `MORE_LIMITATIONS` | More than 120 notes; must be accepted |
@@ -111,6 +117,12 @@ Not read as sections:
 | `TOO_MANY_SUBSECTIONS` | Only the first 64 scene hints of a section are listed |
 | `TEXT_AFTER_DOCUMENT` | Text after `\end{document}` |
 | `UNRESOLVED_REFERENCE`, `EMPTY_SECTION` | A missing label or an empty section |
+
+Headings inside definitions are found by structure; no definition is expanded. The reader knows `\newcommand` and its variants
+(`xargs` and `etoolbox` included), `\def`, `\let`, `\newenvironment`, and the `\NewDocumentCommand` family with its expandable, environment and copy
+forms. For any other defining command it reports a heading whose title contains a parameter such as `#1`, or that stands inside braces
+before `\begin{document}`. It cannot see a heading that never appears as `\section` in the text, for example one built with `\csname` or
+`\@startsection`, or one made by a package.
 
 Starred headings are read like others. Subsections are hints for scenes, never lessons. `\input` and `\include` stay refused by the
 existing source check, so one chapter is one file. Two edits that only change meaning through TeX category codes or conditionals are
@@ -141,8 +153,12 @@ No scene, media, task, source, export or exercise file is moved, rewritten or de
 the history without a lesson.
 
 If the app or computer stops during these steps, the next opening finds either the complete older file or the complete new one and
-continues with it. If `project.json` is missing or damaged while the note exists, the backup is restored after its hash is
-checked, and the damaged file is kept beside it. If the backup does not match either, opening stops and changes nothing.
+continues with it. The note is only a hint. A project that opens normally is used as it is, even when the note is damaged or could not be removed.
+
+The backup is restored automatically in one case only: `project.json` still has exactly the bytes the upgrade wrote, and they cannot be
+used. The hash of the backup is checked first and the unusable file is kept beside it. Every other file that does not open was written
+later, or its origin is unknown: a file from a newer version of the app, a later save that breaks a rule, a damaged file or a missing one. Opening
+then stops, names the backup and changes nothing, because the backup does not contain work done after the upgrade.
 
 To return to the older format by hand, close the project and copy the backup over `project.json`. Chapters, lessons and scenes
 added after the upgrade are then no longer listed, although their files stay in the folder. Versions of the app from before

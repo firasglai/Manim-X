@@ -3,6 +3,7 @@
 //! Version 3 stores chapters. Versions 1 and 2 stay readable and writable as they are: this module
 //! shows them as one compatibility chapter with one lesson, so callers never branch on the version.
 use super::*;
+use std::collections::BTreeMap;
 use std::collections::HashSet;
 
 pub(super) const UPGRADE_REQUIRED: &str =
@@ -101,6 +102,29 @@ pub struct LessonStale {
     /// The source revision that introduced the current content.
     pub source_checksum: String,
     pub marked_at: String,
+    /// The work as it was when the baseline was last current. Later changes of the source keep it.
+    #[serde(default)]
+    pub work: LessonWork,
+}
+
+/// Fingerprints of what a lesson was made of at one moment.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LessonWork {
+    /// Scene ID to the hash of its code.
+    pub scenes: BTreeMap<String, String>,
+    pub education_package_hash: Option<String>,
+}
+
+impl LessonWork {
+    /// Whether everything here already existed, unchanged, in `earlier`. A removed scene is not new work.
+    pub(super) fn is_all_from(&self, earlier: &Self) -> bool {
+        self.education_package_hash == earlier.education_package_hash
+            && self
+                .scenes
+                .iter()
+                .all(|(id, hash)| earlier.scenes.get(id) == Some(hash))
+    }
 }
 
 /// What the interface shows. The same shape for every project version.
@@ -552,6 +576,16 @@ impl ProjectManager {
                 })
                 .map_or(json!([]), |section| section["subsections"].clone())
         };
+        // Titles repeat within a chapter, so a lesson is named by its ID and exact place.
+        let entry = |lesson: &LessonRecord| {
+            json!({
+                "lessonId": lesson.lesson_id, "title": lesson.title,
+                "section": lesson.section.as_ref().map(|link| json!({
+                    "sectionId": link.section_id, "sourceChecksum": link.checksum,
+                    "startLine": link.start_line, "endLine": link.end_line,
+                })),
+            })
+        };
         let lessons: Vec<Value> = chapter
             .items
             .iter()
@@ -560,21 +594,20 @@ impl ProjectManager {
                     .lessons
                     .iter()
                     .find(|lesson| lesson.lesson_id == item.id)?;
-                let link = lesson.section.as_ref()?;
-                Some(json!({
-                    "title": lesson.title, "startLine": link.start_line, "endLine": link.end_line,
-                    "subsections": hints(lesson),
-                }))
+                lesson.section.as_ref()?;
+                let mut value = entry(lesson);
+                value["subsections"] = hints(lesson);
+                Some(value)
             })
             .collect();
         let selected = if task["workflowMode"] == "project-education" {
             Value::Null
         } else {
-            json!(
-                self.document()?
+            entry(
+                &self
+                    .document()?
                     .lesson(Some(&self.task_lesson_id(task)?))?
-                    .1
-                    .title
+                    .1,
             )
         };
         Ok(json!({"title": chapter.title, "lessons": lessons, "selectedLesson": selected}))

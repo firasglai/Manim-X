@@ -3548,3 +3548,30 @@ TypeScript; Vitest 405 tests in 46 files; pytest 1269 passed and 23 skipped); `c
 Not verified: a live model plan or scene with chapter context; reading a file and reviewing an update by clicks with a running agent; ManimGX in the
 native lesson exports (Manim CE was used); a release build; macOS. The canonical requirement text changes when this change is archived, which was
 not done here.
+
+### 2026-12-30 - Independent review of H6: five findings
+
+All five findings were confirmed with tests that failed on `f77bcd9`, then fixed. Affected: FR-003, NFR-08 to NFR-10, LTX-01 to LTX-15, RAG-07 and FR-133.
+
+| Finding | Change | Tests |
+|---|---|---|
+| A leftover upgrade note could replace a later record with the backup from before the upgrade | The note is a hint only. The backup is restored only when `project.json` has exactly the bytes the upgrade wrote and they cannot be used. A newer version, a later invalid save, a damaged or a missing record is refused and nothing is written | `a_leftover_upgrade_note_never_replaces_a_record_from_a_newer_version`, `a_leftover_upgrade_note_is_harmless_after_later_saves`, `a_leftover_upgrade_note_never_rolls_back_a_later_invalid_or_damaged_record`, `a_missing_record_is_reported_with_its_backup_and_not_replaced`, `an_unusable_record_written_by_the_upgrade_itself_is_restored` |
+| A macro or edit behind a reference did not reach the lessons that refer to it | Fingerprints follow references through any number of sections, with the macros each uses; cycles are read once. Macros used by shared text now count for every lesson | `test_shared_definitions_reach_the_sections_that_use_them`, `test_a_change_reaches_every_section_along_a_chain_of_references`, `test_a_retargeted_reference_deeper_in_the_chain_is_a_change`, `test_sections_that_refer_to_each_other_are_read_once_and_change_together`, `test_a_macro_used_by_shared_text_reaches_every_section`, `a_shared_macro_reaches_an_exercise_through_the_section_its_own_section_refers_to` |
+| Returning to an earlier source cleared the mark although an existing scene was edited | The mark freezes scene code hashes and the teaching plan (`stale.work`) and keeps the first values through later source changes | `returning_to_an_earlier_source_keeps_the_mark_when_work_changed_in_between`, `an_edit_outside_the_app_also_counts_as_work_from_the_later_source` |
+| Two lessons with one title could not be told apart in planning | Every entry and `selectedLesson` carry `lessonId`, title and section locator; the planner rules forbid identifying a lesson by title | `two_lessons_with_the_same_title_are_told_apart_in_planning`, `test_the_planner_sees_lessons_only_when_the_project_has_chapters` |
+| Headings built by `\NewDocumentCommand` and similar were dropped without a note | These definitions are read by structure and reported as `MACRO_HEADING`, which needs the teacher's consent. Unknown defining commands are caught by a parameter in the title or by braces before the document starts | `test_a_heading_built_by_any_kind_of_command_definition_needs_consent`, `test_a_heading_built_by_an_environment_needs_consent`, `test_a_heading_inside_an_unrecognised_definition_or_hook_needs_consent`, `test_heading_formatting_and_ordinary_modern_macros_are_not_limits`, `test_modern_definitions_are_dependencies_of_the_sections_that_use_them` |
+
+`a_leftover_upgrade_note_is_harmless_after_later_saves` already passed before the fix; it guards the case that worked.
+
+Two earlier expectations were wrong and changed. The reader test said that a section referring to another one is unaffected by that section's macros,
+which contradicts "Staleness follows effective educational dependencies". The upgrade test expected a damaged or missing record to be replaced by the
+backup; such a file is never the result of the atomic replacement, so it is now refused and left in place. This replaces the statement above that
+missing and damaged records were restored.
+
+Limits: a heading that never appears as `\section` in the text (`\csname`, `\@startsection`, or made by a package) is still not detected. The
+reader keeps version `evs-tex-sections-1` because H6 is not released; a chapter made by an earlier development build can show extra "source changed" marks at its next import.
+
+Checks on Windows, worktree `.venv` first on PATH, the parts of `pnpm check` run in parallel, not as one command: ESLint 0 errors and 7 warnings, none new; TypeScript;
+Vitest 405 passed; pytest 1305 passed and 22 skipped in two halves; `cargo fmt --check` and clippy with `-D warnings` passed; `cargo test` 269 passed and 3 ignored;
+LikeC4 and strict OpenSpec validation passed. The two H6 native tests (real agent, Manim CE, Chromium, FFmpeg) passed again on this code in 161 s. The app window test was not repeated:
+no window code changed, only the type of a stored field. No model was called, so the new planner rules are checked as prompt text only.

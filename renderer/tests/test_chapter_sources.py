@@ -82,6 +82,66 @@ def test_macro_built_and_unclosed_headings_are_visible_limits_not_lessons():
     assert any(note.startswith("UNREADABLE_HEADING") and "line 6" in note for note in index["limitations"])
 
 
+@pytest.mark.parametrize("definition,name", [
+    (r"\NewDocumentCommand{\lecon}{s O{court} m}{\section{#3}}", r"\lecon"),
+    (r"\NewDocumentCommand\lecon{m}{\section{#1}}", r"\lecon"),
+    (r"\RenewDocumentCommand{\lecon}{m}{\section{#1}}", r"\lecon"),
+    (r"\ProvideDocumentCommand{\lecon}{m}{\section{#1}}", r"\lecon"),
+    (r"\DeclareDocumentCommand{\lecon}{m}{\section*{#1}}", r"\lecon"),
+    (r"\NewExpandableDocumentCommand{\lecon}{m}{\section{#1}}", r"\lecon"),
+    ("\\NewDocumentCommand{\\lecon}\n  { m }\n  {%\n    \\section\n    {#1}}", r"\lecon"),
+    (r"\newcommandx{\lecon}[2][1=x]{\section{#2}}", r"\lecon"),
+    (r"\newrobustcmd{\lecon}[1]{\section{#1}}", r"\lecon"),
+    (r"\NewCommandCopy{\lecon}{\section}", r"\lecon"),
+    (r"\let\lecon=\section", r"\lecon"),
+])
+@pytest.mark.parametrize("place", ["preamble", "body"])
+def test_a_heading_built_by_any_kind_of_command_definition_needs_consent(definition, name, place):
+    parts = [definition, r"\begin{document}"] if place == "preamble" else [r"\begin{document}", definition]
+    index = read("\n".join([*parts, r"\lecon{Un}", "a", r"\section{Vrai}", "x", r"\lecon{Deux}", r"\end{document}"]))
+    assert [item["title"] for item in index["sections"]] == ["Vrai"]
+    notes = [note for note in index["limitations"] if note.startswith("MACRO_HEADING")]
+    assert len(notes) == 1 and f"{name} (line" in notes[0] and "2 use(s)" in notes[0], index["limitations"]
+
+
+@pytest.mark.parametrize("definition", [
+    r"\NewDocumentEnvironment{lecon}{m}{\section{#1}}{\par}",
+    r"\DeclareDocumentEnvironment{lecon}{m}{\par}{\section{#1}}",
+    r"\newenvironment{lecon}[1]{\section{#1}}{}",
+])
+def test_a_heading_built_by_an_environment_needs_consent(definition):
+    index = read("\n".join([definition, r"\begin{document}", r"\begin{lecon}{Un}", "a", r"\end{lecon}", r"\section{Vrai}", "x", r"\end{document}"]))
+    assert [item["title"] for item in index["sections"]] == ["Vrai"]
+    notes = [note for note in index["limitations"] if note.startswith("MACRO_HEADING")]
+    assert len(notes) == 1 and r"\begin{lecon} (line" in notes[0] and "1 use(s)" in notes[0], index["limitations"]
+
+
+@pytest.mark.parametrize("definition", [
+    "\\ExplSyntaxOn\n\\cs_new:Npn \\lecon:n #1 { \\section{#1} }\n\\ExplSyntaxOff",
+    r"\expandafter\newcommand\csname lecon\endcsname[1]{\section{#1}}",
+    r"\UnknownDefiner{\lecon}{m}{\section{\textbf{#1}}}",
+    r"\AtBeginDocument{\section{Avant-propos}}",
+])
+def test_a_heading_inside_an_unrecognised_definition_or_hook_needs_consent(definition):
+    index = read("\n".join([definition, r"\begin{document}", r"\section{Vrai}", "x", r"\end{document}"]))
+    assert [item["title"] for item in index["sections"]] == ["Vrai"]
+    assert [note.split(":")[0] for note in index["limitations"]] == ["MACRO_HEADING"]
+
+
+def test_heading_formatting_and_ordinary_modern_macros_are_not_limits():
+    index = read("\n".join([
+        r"\titleformat{\section}{\Large}{\thesection}{1em}{}", r"\titlespacing\section{0pt}{1em}{1em}", r"\pretocmd{\section}{\clearpage}{}{}",
+        r"\NewDocumentCommand{\vit}{O{v}}{\vec{#1}}", r"\begin{document}", r"\section{Prix \#1}", r"$\vit$", r"\section{B}", "x", r"\end{document}"]))
+    assert index["limitations"] == []
+    assert [item["dependencies"]["macros"] for item in index["sections"]] == [["vit"], []]
+
+
+def test_modern_definitions_are_dependencies_of_the_sections_that_use_them():
+    text = "\\NewDocumentCommand{\\vit}{O{v}}{\\vec{#1}}\n\\NewDocumentEnvironment{cadre}{}{debut}{fin}\n\\NewDocumentCommand{\\boite}{m}{\\begin{cadre}#1\\end{cadre}}\n\\begin{document}\n\\section{A}\n$\\vit$\n\\section{B}\n\\begin{cadre}x\\end{cadre}\n\\section{C}\n\\boite{y}\n\\section{D}\nz\n\\end{document}\n"
+    assert [name for name, _ in classes(compare(text, text.replace(r"\vec{#1}", r"\overline{#1}")))] == ["changed", "unchanged", "unchanged", "unchanged"]
+    assert [name for name, _ in classes(compare(text, text.replace("{debut}", "{début}")))] == ["unchanged", "changed", "changed", "unchanged"]
+
+
 def test_truncated_and_missing_sections_are_never_called_complete():
     many = read("\n".join(f"\\section{{S{number}}}\nx{number}" for number in range(130)))
     assert many["coverage"] == {"totalSections": 130, "extractedSections": 128, "truncated": True}
@@ -134,8 +194,9 @@ def test_comments_and_spacing_are_formatting_only_even_when_every_line_moves():
 
 def test_shared_definitions_reach_the_sections_that_use_them():
     macro = compare(BASE, BASE.replace(r"{\speed}{v}", r"{\speed}{\vec v}"))
-    # Section 2 refers to section 1 but its own macros are unchanged.
-    assert [name for name, _ in classes(macro)] == ["changed", "unchanged", "unchanged"]
+    # Section 2 refers to section 1, so a macro only section 1 uses changes what section 2 rests on.
+    assert [name for name, _ in classes(macro)] == ["changed", "changed", "unchanged"]
+    assert macro["entries"][1]["changes"]["content"] == "none" and macro["entries"][1]["changes"]["sharedContext"]
     assert macro["sharedContext"] == "educational"
     common = compare(BASE, BASE.replace("Texte commun.", "On note $g$ la pesanteur."))
     assert {name for name, _ in classes(common)} == {"changed"}
@@ -144,6 +205,57 @@ def test_shared_definitions_reach_the_sections_that_use_them():
     with_definition = BASE.replace("Le travail", "\\begin{definition}Joule\\end{definition}\nLe travail")
     changed = compare(with_definition, with_definition.replace("{definition}Joule", "{definition}Newton"))
     assert {name for name, _ in classes(changed)} == {"changed"}
+
+
+CHAIN = r"""\newcommand{\inner}{v}
+\newcommand{\outer}{\inner^2}
+\newcommand{\voir}{\ref{s:b}}
+\begin{document}
+\section{A}\label{s:a}
+On pose $\outer$.
+\section{B}\label{s:b}
+D'après \ref{s:a}, on conclut.
+\section{C}\label{s:c}
+D'après \eqref{s:b}, on termine.
+\section{D}
+Voir la partie \voir.
+\section{Seule}
+Rien d'autre.
+\end{document}
+"""
+
+
+@pytest.mark.parametrize("edit", [
+    (r"{\inner}{v}", r"{\inner}{w}"),
+    ("On pose", "On admet"),
+])
+def test_a_change_reaches_every_section_along_a_chain_of_references(edit):
+    result = compare(CHAIN, CHAIN.replace(*edit))
+    assert [name for name, _ in classes(result)] == ["changed"] * 4 + ["unchanged"]
+    assert all(entry["changes"]["content"] == "none" for entry in result["entries"][1:])
+
+
+def test_a_retargeted_reference_deeper_in_the_chain_is_a_change():
+    old = CHAIN.replace("Rien d'autre.", "Rien d'autre.\\label{s:z}")
+    new = old.replace(r"\label{s:a}", "").replace(r"\label{s:z}", r"\label{s:a}")
+    kinds = {title: name for name, title in classes(compare(old, new))}
+    assert kinds["B"] == kinds["C"] == kinds["D"] == "changed" and kinds["A"] == "unchanged"
+
+
+def test_sections_that_refer_to_each_other_are_read_once_and_change_together():
+    cycle = "\\section{A}\\label{a}\nun \\ref{b}\n\\section{B}\\label{b}\ndeux \\ref{c}\n\\section{C}\\label{c}\ntrois \\ref{a} \\ref{c}\n\\section{D}\nquatre\n"
+    assert [name for name, _ in classes(compare(cycle, "% note\n" + cycle))] == ["unchanged"] * 4
+    result = compare(cycle, cycle.replace("deux", "deux bis"))
+    assert [name for name, _ in classes(result)] == ["changed"] * 3 + ["unchanged"]
+    # A section is not its own context, even through a cycle.
+    assert [entry["changes"]["sharedContext"] for entry in result["entries"]] == [True, False, True, False]
+
+
+def test_a_macro_used_by_shared_text_reaches_every_section():
+    text = "\\newcommand{\\vit}{v}\n\\begin{document}\nOn note $\\vit$ la vitesse.\n\\section{A}\nun\n\\section{B}\ndeux\n\\end{document}\n"
+    assert {name for name, _ in classes(compare(text, text.replace(r"{\vit}{v}", r"{\vit}{u}")))} == {"changed"}
+    block = text.replace("On note $\\vit$ la vitesse.", "").replace("deux", "\\begin{definition}$\\vit$\\end{definition}")
+    assert {name for name, _ in classes(compare(block, block.replace(r"{\vit}{v}", r"{\vit}{u}")))} == {"changed"}
 
 
 def test_moves_renames_additions_and_removals():

@@ -8,6 +8,7 @@ use std::io::Write;
 const FOLDER: &str = "planning/upgrades";
 const PENDING: &str = "planning/upgrades/pending.json";
 pub(super) const LATEST_VERSION: u32 = 3;
+const NEWER: &str = "This project was saved by a newer version of the app. Update the app to open it; nothing was changed.";
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -43,7 +44,7 @@ pub(super) fn parse_project(bytes: &[u8]) -> Result<ProjectDocument, String> {
         .as_u64()
         .is_some_and(|version| version > u64::from(LATEST_VERSION))
     {
-        return Err("This project was saved by a newer version of the app. Update the app to open it; nothing was changed.".into());
+        return Err(NEWER.into());
     }
     serde_json::from_value(value).map_err(io_error)
 }
@@ -60,7 +61,20 @@ pub(super) fn upgraded(doc: &ProjectDocument) -> ProjectDocument {
     next
 }
 
-/// Read the project, first finishing or undoing an upgrade that was interrupted.
+fn read_pending(marker: &Path) -> Result<Pending, String> {
+    let pending: Pending =
+        serde_json::from_slice(&fs::read(marker).map_err(io_error)?).map_err(io_error)?;
+    let name = pending.backup.strip_prefix("planning/upgrades/project-v");
+    if name.is_none_or(|name| name.contains(['/', '\\'])) {
+        return Err("The project's upgrade record is invalid.".into());
+    }
+    Ok(pending)
+}
+
+/// Read the project. A note left by an interrupted upgrade never outranks the record itself.
+///
+/// The record is only ever replaced in one atomic step, so an interrupted upgrade leaves exactly
+/// the older or the upgraded bytes. Anything else was written later and is not the upgrade's to undo.
 pub(super) fn read_project(root: &Path) -> Result<ProjectDocument, String> {
     let path = root.join("project.json");
     let current = fs::read(&path).map_err(io_error);
@@ -68,24 +82,37 @@ pub(super) fn read_project(root: &Path) -> Result<ProjectDocument, String> {
     if !marker.is_file() {
         return parse_project(&current?);
     }
-    // Either complete version is a good project. The replacement is atomic, so nothing between.
-    if let Ok(doc) = current
-        .as_deref()
-        .map_err(Clone::clone)
-        .and_then(parse_project)
-    {
-        if validate_project(root, &doc).is_ok() || doc.schema_version < LATEST_VERSION {
+    let checked = current.clone().and_then(|bytes| {
+        let doc = parse_project(&bytes)?;
+        validate_project(root, &doc)?;
+        Ok(doc)
+    });
+    let error = match checked {
+        Ok(doc) => {
+            // If the note cannot be removed now, the next opening reaches this line again.
+            let _ = fs::remove_file(marker);
+            return Ok(doc);
+        }
+        Err(error) if error == NEWER => return Err(error),
+        Err(error) => error,
+    };
+    let pending = read_pending(&marker).ok();
+    if let (Ok(written), Some(pending)) = (&current, &pending) {
+        if sha256(written) == pending.upgraded_hash {
+            let doc = restore(root, pending, written)?;
             let _ = fs::remove_file(marker);
             return Ok(doc);
         }
     }
-    let pending: Pending =
-        serde_json::from_slice(&fs::read(&marker).map_err(io_error)?).map_err(io_error)?;
-    let name = Path::new(&pending.backup)
-        .file_name()
-        .filter(|_| pending.backup.starts_with("planning/upgrades/project-v"))
-        .ok_or("The project's upgrade record is invalid.")?;
-    let original = fs::read(root.join(FOLDER).join(name)).map_err(io_error)?;
+    let backup = pending.map_or(FOLDER.into(), |pending| pending.backup);
+    Err(format!(
+        "The project file could not be opened. Nothing was changed. A copy from before the upgrade to chapters is kept at {backup}; it does not contain later work. {error}"
+    ))
+}
+
+/// The upgrade wrote these exact bytes and they cannot be used, so no later work can be lost.
+fn restore(root: &Path, pending: &Pending, written: &[u8]) -> Result<ProjectDocument, String> {
+    let original = fs::read(root.join(&pending.backup)).map_err(io_error)?;
     if sha256(&original) != pending.original_hash {
         return Err(
             "The project upgrade was interrupted and its backup changed. Nothing was modified."
@@ -93,12 +120,10 @@ pub(super) fn read_project(root: &Path) -> Result<ProjectDocument, String> {
         );
     }
     let doc = parse_project(&original)?;
-    if let Ok(damaged) = current {
-        let aside = format!("damaged-project-{}.json", &sha256(&damaged)[..16]);
-        write_durable(&root.join(FOLDER).join(aside), &damaged)?;
-    }
-    write_durable(&path, &original)?;
-    let _ = fs::remove_file(marker);
+    validate_project(root, &doc)?;
+    let aside = format!("damaged-project-{}.json", &sha256(written)[..16]);
+    write_durable(&root.join(FOLDER).join(aside), written)?;
+    write_durable(&root.join("project.json"), &original)?;
     Ok(doc)
 }
 

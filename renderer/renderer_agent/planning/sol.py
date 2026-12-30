@@ -700,9 +700,10 @@ def _chapter_rules(params: dict[str, Any]) -> list[str]:
     if params.get("planScope") == "project":
         return [
             "chapter lists the lessons the teacher approved. This plan covers that one chapter: wherever these rules say video or project plan, read chapter. Every lesson becomes its own video, and durationSeconds is the total of all lesson videos.",
+            "lessonId and section are application-owned: lessonId names one lesson for good, and section is its exact place in the approved source. Titles may repeat, so tell lessons apart by lessonId and section, never by title.",
             "Follow the lesson order. No act and no suggested scene may mix two lessons. A lesson's subsections are hints for splitting it into scenes, not required scenes. Do not plan a source section that is not listed as a lesson; put it in curriculum.omittedSections.",
         ]
-    return ["chapter.selectedLesson names the one lesson this scene belongs to. Teach only that lesson; the other lessons have their own videos."]
+    return ["chapter.selectedLesson names the one lesson this scene belongs to, by its permanent lessonId and its exact section in the approved source. Titles may repeat, so never identify a lesson by title alone. Teach only that lesson and only from its section's lines; the other lessons have their own videos."]
 
 
 _PROJECT_PLAN_RULES = [

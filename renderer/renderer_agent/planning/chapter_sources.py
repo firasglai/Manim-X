@@ -30,9 +30,15 @@ _LITERAL = "verbatim|Verbatim|lstlisting|filecontents|comment"
 # One pass over everything that can hide a `%` or a heading. Order matters: `\%` is an escape.
 _HIDDEN = re.compile(rf"\\begin\s*\{{({_LITERAL})(\*?)\}}|\\verb\*?([^A-Za-z\s*])|\\[^\n]|%[^\n]*")
 _HEADING = re.compile(r"\\(part|chapter|section|subsection|subsubsection)(?![A-Za-z@])\s*\*?")
-_DEFINITION = re.compile(r"\\(newcommand|renewcommand|providecommand|DeclareRobustCommand|DeclareMathOperator|newenvironment|renewenvironment|def|gdef|edef|xdef|let|newtheorem)(?![A-Za-z@])\s*\*?")
+_DEFINITION = re.compile(
+    r"\\((?:new|renew|provide)command|(?:new|renew|provide)commandx|(?:new|renew|provide)robustcmd|DeclareRobustCommandx?|DeclareMathOperator"
+    r"|(?:New|Renew|Provide|Declare)(?:Expandable)?DocumentCommand|(?:New|Renew|Provide|Declare)DocumentEnvironment|(?:New|Renew|Declare)CommandCopy"
+    r"|(?:new|renew)environmentx?|def|gdef|edef|xdef|let|newtheorem)(?![A-Za-z@])\s*\*?")
+# A parameter in a title can only be inside a definition, whichever command makes that definition.
+_PARAMETER = re.compile(r"(?<!\\)#+\d")
 _LABEL = re.compile(r"\\label\s*\{([^{}]*)\}")
 _REFERENCE = re.compile(r"\\(?:ref|eqref|cref|Cref|autoref|pageref|nameref|vref)(?![A-Za-z@])\*?\s*\{([^{}]*)\}")
+_BEGIN = re.compile(r"\\begin\s*\{([^{}]*)\}")
 _COMMAND = re.compile(r"\\([A-Za-z@]+)")
 _SHARED_ENVIRONMENT = re.compile(r"\\begin\s*\{((?:definition|définition|defi|defn|notation|convention)s?)(\*?)\}", re.IGNORECASE)
 
@@ -141,6 +147,22 @@ def _digest(value: Any) -> str:
     return sha256(canonical_json(value))
 
 
+def _uses(words: str, macros: Any, environments: set[str]) -> set[str]:
+    """Commands and environments of this file that appear in the text itself."""
+    return {name for name in _COMMAND.findall(words) if name in macros} | {name for name in _BEGIN.findall(words) if name in environments}
+
+
+def _references(words: str) -> set[str]:
+    """Label names, without the ones a macro builds from its arguments."""
+    return {part.strip() for found in _REFERENCE.findall(words) for part in found.split(",") if part.strip() and "#" not in part}
+
+
+def _nested(mask: str, offset: int) -> bool:
+    """Whether the offset is inside braces, so its text belongs to a definition or a hook."""
+    before = re.sub(r"\\.", "", mask[:offset], flags=re.DOTALL)
+    return before.count("{") > before.count("}")
+
+
 def _definition(mask: str, match: re.Match[str]) -> tuple[str, int] | None:
     """Name and end of one macro definition, or None when it is not one this reader understands."""
     kind = match.group(1)
@@ -156,14 +178,15 @@ def _definition(mask: str, match: re.Match[str]) -> tuple[str, int] | None:
         if not named:
             return None
         name, index = named.group(0), named.end()
-    if kind == "let":
-        target = re.compile(r"\s*=?\s*(\\[A-Za-z@]+|\S)").match(mask, index)
+    if kind == "let" or kind.endswith("CommandCopy"):
+        target = re.compile(r"\s*=?\s*(\\[A-Za-z@]+|\{\s*\\[A-Za-z@]+\s*\}|\S)").match(mask, index)
         return (name.lstrip("\\"), target.end()) if target else None
     if kind.endswith("def"):
         brace = mask.find("{", index)
         end = _balanced(mask, brace) if brace != -1 and brace - index < 200 else None
         return (name.lstrip("\\"), end) if end else None
-    groups = 2 if kind.endswith("environment") else 1
+    # A `Document` definition has its argument specification before the replacement text.
+    groups = (2 if "nvironment" in kind else 1) + ("Document" in kind)
     while groups:
         index = _skip_space(mask, index)
         if index >= len(mask) or mask[index] not in "[{":
@@ -204,12 +227,15 @@ def read_sections(text: str, checksum: str) -> dict[str, Any]:
         limitations.append(f"TEXT_AFTER_DOCUMENT: text after \\end{{document}} at line {line(closing.start())} is not read.")
 
     definitions: list[tuple[str, int, int]] = []
+    environments: set[str] = set()
     cursor = 0
     while match := _DEFINITION.search(mask, cursor):
         parsed = _definition(mask, match)
         cursor = parsed[1] if parsed else match.end()
         if parsed:
             definitions.append((parsed[0], match.start(), parsed[1]))
+            if "nvironment" in match.group(1) or match.group(1) == "newtheorem":
+                environments.add(parsed[0])
 
     headings: list[dict[str, Any]] = []
     cursor = 0
@@ -220,17 +246,23 @@ def read_sections(text: str, checksum: str) -> dict[str, Any]:
             position += 1
         if position < len(definitions) and definitions[position][1] <= match.start():
             name = definitions[position][0]
-            calls = re.compile(rf"\\{re.escape(name)}(?![A-Za-z@])").finditer(mask, body_start, body_end)
+            used_as, pattern = (f"\\begin{{{name}}}", rf"\\begin\s*\{{{re.escape(name)}\}}") if name in environments else (f"\\{name}", rf"\\{re.escape(name)}(?![A-Za-z@])")
+            calls = re.compile(pattern).finditer(mask, body_start, body_end)
             uses = sum(not any(start <= call.start() < end for _name, start, end in definitions) for call in calls)
-            limitations.append(f"MACRO_HEADING: \\{name} (line {line(definitions[position][1])}) builds a heading. Its {uses} use(s) are not read as sections; write \\section{{…}} for each lesson.")
+            limitations.append(f"MACRO_HEADING: {used_as} (line {line(definitions[position][1])}) builds a heading. Its {uses} use(s) are not read as sections; write \\section{{…}} for each lesson.")
             cursor = definitions[position][2]
-            continue
-        if not body_start <= match.start() < body_end:
             continue
         index = _skip_space(mask, match.end())
         if index < len(mask) and mask[index] == "[":
             index = _skip_space(mask, _balanced(mask, index, "[", "]", MAX_HEADING_CHARACTERS) or len(mask))
         end = _balanced(mask, index, limit=MAX_HEADING_CHARACTERS) if index < len(mask) and mask[index] == "{" else None
+        inside = body_start <= match.start() < body_end
+        if end is not None and (_PARAMETER.search(mask, index, end) or match.start() < body_start and _nested(mask, match.start())):
+            limitations.append(f"MACRO_HEADING: a definition or hook at line {line(match.start())} builds a heading. Its uses are not read as sections; write \\section{{…}} for each lesson.")
+            cursor = end
+            continue
+        if not inside:
+            continue
         if end is None or end > body_end:
             limitations.append(f"UNREADABLE_HEADING: the \\{match.group(1)} at line {line(match.start())} has no complete title in braces and was not read.")
             continue
@@ -268,27 +300,58 @@ def read_sections(text: str, checksum: str) -> dict[str, Any]:
     for name, start, end in definitions:
         macros.setdefault(name, []).append((start, text[start:end]))
     macro_hashes = {name: _digest([normalize(value) for _start, value in values]) for name, values in macros.items()}
-    macro_uses = {name: {used for _start, value in values for used in _COMMAND.findall(value)} - {name} for name, values in macros.items()}
-    environments = {name for name in macros if re.search(rf"\\(?:re)?newenvironment\*?\s*\{{{re.escape(name)}\}}|\\newtheorem\*?\s*\{{{re.escape(name)}\}}", mask)}
+    macro_uses = {name: _uses("\n".join(value for _start, value in values), macros, environments) - {name} for name, values in macros.items()}
+    macro_references = {name: _references(" ".join(mask[start:end] for found, start, end in definitions if found == name)) for name in macros}
+
+    def used_macros(words: str) -> set[str]:
+        """Macros and environments of this file that the text uses, directly or through other macros."""
+        used = _uses(words, macros, environments)
+        pending = list(used)
+        while pending:
+            new = macro_uses[pending.pop()] - used
+            used |= new
+            pending += new
+        return used
+
+    # What each section uses itself. References are followed below.
+    section_macros: list[set[str]] = []
+    targets: list[dict[str, int]] = []
+    unknown: list[list[str]] = []
+    for item, end in spans:
+        words = mask[item["start"]:end]
+        used = used_macros(words)
+        names = _references(words).union(*(macro_references[name] for name in used))
+        section_macros.append(used)
+        targets.append({name: owners[name] for name in names if name in owners})
+        unknown.append(sorted(name for name in names if name not in owners))
+    macro_digests = [_digest({name: macro_hashes[name] for name in used}) for used in section_macros]
+    shared_macros = used_macros("\n".join([common, *_definition_blocks(text, mask, body_start, body_end)]))
+    shared_digest = _digest({name: macro_hashes[name] for name in shared_macros})
+
+    def dependencies(section: int) -> list[str]:
+        """Digest of every other section this one rests on, through any number of references."""
+        reached: set[int] = {section}
+        pending = [section]
+        while pending:
+            for target in targets[pending.pop()].values():
+                if target not in reached:
+                    reached.add(target)
+                    pending.append(target)
+        # Sorted digests, so moving a section is not a change. A cycle must not make a section its own context.
+        return sorted(_digest({
+            "body": body_hashes[other], "macros": macro_digests[other], "unresolved": unknown[other],
+            "references": {name: None if target == section else body_hashes[target] for name, target in targets[other].items()},
+        }) for other in reached - {section})
 
     sections: list[dict[str, Any]] = []
     for index, (item, end) in enumerate(spans[:MAX_SECTIONS]):
-        words = mask[item["start"]:end]
-        used = {name for name in _COMMAND.findall(words) if name in macros}
-        used |= {name for name in environments if re.search(rf"\\begin\s*\{{{re.escape(name)}\}}", words)}
-        pending = list(used)
-        while pending:
-            for name in macro_uses.get(pending.pop(), ()):
-                if name in macros and name not in used:
-                    used.add(name)
-                    pending.append(name)
-        names = {part.strip() for found in _REFERENCE.findall(words) for part in found.split(",") if part.strip()}
-        references = {name: owners[name] for name in names if name in owners and owners[name] != index}
-        unresolved = sorted(name for name in names if name not in owners)
+        references = {name: target for name, target in targets[index].items() if target != index}
+        unresolved = unknown[index]
+        used = section_macros[index]
         context = _digest({
-            "common": sha256(common), "definitions": shared,
-            "macros": {name: macro_hashes[name] for name in used},
+            "common": sha256(common), "definitions": shared, "sharedMacros": shared_digest, "macros": macro_digests[index],
             "references": {name: body_hashes[target] for name, target in references.items()},
+            "dependencies": dependencies(index),
             "unresolved": unresolved,
         })
         first, last = line(item["start"]), line(max(item["start"], end - 1))
@@ -349,12 +412,16 @@ def _without(text: str, start: int, end: int, removed: list[tuple[int, int]]) ->
 
 
 def _shared_definitions(text: str, mask: str, start: int, end: int) -> list[str]:
-    hashes = []
+    return [sha256(block) for block in _definition_blocks(text, mask, start, end)]
+
+
+def _definition_blocks(text: str, mask: str, start: int, end: int) -> list[str]:
+    blocks = []
     for match in _SHARED_ENVIRONMENT.finditer(mask, start, end):
         closing = re.compile(rf"\\end\s*\{{{re.escape(match.group(1))}{re.escape(match.group(2))}\}}").search(mask, match.end(), end)
         if closing:
-            hashes.append(sha256(_body(text, mask, match.start(), closing.end())))
-    return hashes
+            blocks.append(_body(text, mask, match.start(), closing.end()))
+    return blocks
 
 
 def _heading_key(section: dict[str, Any]) -> str:

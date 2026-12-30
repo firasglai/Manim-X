@@ -7,7 +7,7 @@ export interface LessonRecord {
   schemaVersion: 1; lessonId: string; title: string;
   /** Where the lesson is in one exact source. Null when no section of the current source belongs to it. */
   section: SectionLink | null; sectionHistory: SectionLink[];
-  stale: { reasons: string[]; baselineEffectiveHash: string; sourceChecksum: string; markedAt: string } | null;
+  stale: { reasons: string[]; baselineEffectiveHash: string; sourceChecksum: string; markedAt: string; work: { scenes: Record<string, string>; educationPackageHash: string | null } } | null;
   sceneOrder: string[]; soundtrack: ProjectSoundtrack | null; createdAt: string; updatedAt: string;
 }
 export interface ChapterItem { kind: "lesson" | "exercise"; id: string }

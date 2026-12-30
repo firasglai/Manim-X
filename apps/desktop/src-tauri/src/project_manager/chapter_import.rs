@@ -525,27 +525,39 @@ impl ProjectManager {
                 "This chapter changed since the review was made. Choose the source again.".into(),
             );
         }
-        let doc = self.document()?;
-        let checksum = self.package_checksum(&chapter);
-        let replanned: HashSet<String> = chapter
-            .lessons
-            .iter()
-            .filter(|lesson| {
-                lesson.stale.as_ref().is_some_and(|stale| {
-                    source_covers(&chapter, lesson, checksum.as_deref())
-                        || doc.scenes.iter().any(|scene| {
-                            lesson.scene_order.contains(&scene.id)
-                                && scene.created_at > stale.marked_at
-                        })
-                })
-            })
-            .map(|lesson| lesson.lesson_id.clone())
-            .collect();
-        let impact = apply_decisions(&mut chapter, &diff, request, &replanned)?;
+        let work = self.lesson_work(&chapter)?;
+        let impact = apply_decisions(&mut chapter, &diff, request, &work)?;
         if chapter.lessons.is_empty() {
             return Err("A chapter needs at least one lesson.".into());
         }
         Ok((chapter, source, diff, impact))
+    }
+
+    /// What each lesson of the chapter is made of now, by lesson ID.
+    fn lesson_work(&self, chapter: &ChapterRecord) -> Result<HashMap<String, LessonWork>, String> {
+        let education_package_hash = chapter
+            .active_education_package
+            .as_ref()
+            .map(|package| serde_json::to_vec(package).map(|bytes| sha256(&bytes)))
+            .transpose()
+            .map_err(io_error)?;
+        let doc = self.document()?;
+        Ok(chapter
+            .lessons
+            .iter()
+            .map(|lesson| {
+                let work = LessonWork {
+                    scenes: doc
+                        .scenes
+                        .iter()
+                        .filter(|scene| lesson.scene_order.contains(&scene.id))
+                        .map(|scene| (scene.id.clone(), scene.current_code_hash.clone()))
+                        .collect(),
+                    education_package_hash: education_package_hash.clone(),
+                };
+                (lesson.lesson_id.clone(), work)
+            })
+            .collect())
     }
 
     pub fn confirm_chapter_import(
@@ -575,7 +587,7 @@ fn apply_decisions(
     chapter: &mut ChapterRecord,
     diff: &Value,
     request: &ConfirmImportRequest,
-    replanned: &HashSet<String>,
+    work: &HashMap<String, LessonWork>,
 ) -> Result<ImportImpact, String> {
     let index = &diff["nextIndex"];
     let checksum = text(&diff["nextSource"], "checksum");
@@ -595,7 +607,6 @@ fn apply_decisions(
             return Err("Decide each section of the new source once.".into());
         }
     }
-    let has_package = chapter.active_education_package.is_some();
     let mut linked: HashSet<String> = HashSet::new();
     let mut stale = Vec::new();
     // Each new lesson goes after the lesson of the section before it.
@@ -617,14 +628,8 @@ fn apply_decisions(
                 if !linked.insert(id.clone()) {
                     return Err("A lesson can only be linked to one section.".into());
                 }
-                if relink(
-                    lesson,
-                    link,
-                    section,
-                    &previous,
-                    has_package,
-                    replanned.contains(id),
-                ) {
+                let work = work.get(id).cloned().unwrap_or_default();
+                if relink(lesson, link, section, &previous, work) {
                     stale.push(id.clone());
                 }
                 id.clone()
@@ -673,8 +678,7 @@ fn relink(
     link: SectionLink,
     section: &Value,
     previous: &HashMap<&str, &Value>,
-    has_package: bool,
-    replanned: bool,
+    work: LessonWork,
 ) -> bool {
     let last = lesson
         .section
@@ -689,10 +693,14 @@ fn relink(
         .as_ref()
         .map(|stale| stale.baseline_effective_hash.clone())
         .or_else(|| last.as_ref().map(|last| last.effective_hash.clone()));
-    let has_work = has_package || !lesson.scene_order.is_empty();
+    let has_work = work.education_package_hash.is_some() || !work.scenes.is_empty();
+    let reworked = lesson
+        .stale
+        .as_ref()
+        .is_some_and(|stale| !work.is_all_from(&stale.work));
     match baseline {
         // Newer work was made from the content in between, so returning to the baseline is a change.
-        Some(baseline) if (baseline != link.effective_hash || replanned) && has_work => {
+        Some(baseline) if (baseline != link.effective_hash || reworked) && has_work => {
             let changed =
                 last.as_ref().map(|last| &last.effective_hash) != Some(&link.effective_hash);
             if changed || lesson.stale.is_none() {
@@ -717,6 +725,7 @@ fn relink(
                     baseline_effective_hash: baseline,
                     source_checksum: link.checksum.clone(),
                     marked_at: timestamp(),
+                    work: lesson.stale.take().map_or(work, |stale| stale.work),
                 });
             }
         }

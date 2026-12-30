@@ -164,7 +164,7 @@ describe("ProjectSidebar", () => {
   });
 
   it("moves, renames and deletes lessons through application IDs, and explains a changed source", async () => {
-    const changed = lessonRecord({ lessonId: "l2", title: "Second lesson", stale: { reasons: ["content"], baselineEffectiveHash: "", sourceChecksum: "", markedAt: "" } });
+    const changed = lessonRecord({ lessonId: "l2", title: "Second lesson", stale: { reasons: ["content"], baselineEffectiveHash: "", sourceChecksum: "", markedAt: "", work: { scenes: {}, educationPackageHash: null } } });
     const [chapter] = input.course.chapters;
     const course = { ...input.course, chapters: [chapterRecord({ chapterId: "c1", title: "Motion", lessons: [...chapter.lessons, changed], items: [{ kind: "lesson", id: "l1" }, { kind: "exercise", id: "e1" }, { kind: "lesson", id: "l2" }] })] };
     const { props } = setup({ course, exerciseTitles: { e1: "Slopes" }, onOpenExercises: vi.fn() });

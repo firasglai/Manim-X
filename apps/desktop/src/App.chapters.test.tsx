@@ -32,7 +32,7 @@ const document = {
 const waves = lessonRecord({ lessonId: "lesson_waves", title: "Waves", sceneOrder: ["s1"], soundtrack: audio("waves.mp3") });
 const sound = lessonRecord({
   lessonId: "lesson_sound", title: "Sound", sceneOrder: ["s2"],
-  stale: { reasons: ["content"], baselineEffectiveHash: "", sourceChecksum: "", markedAt: "" },
+  stale: { reasons: ["content"], baselineEffectiveHash: "", sourceChecksum: "", markedAt: "", work: { scenes: {}, educationPackageHash: null } },
 });
 const snapshot: ProjectSnapshot = {
   rootPath: "/Users/me/Physics", project: document,

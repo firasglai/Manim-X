@@ -80,12 +80,45 @@ Aucune machine ne restitue tout ce qu'elle reçoit.
 }
 
 
-def build() -> dict:
-    checksum = sha256(BASE)
+# A lesson that rests on another through a reference, with an exercise and a macro only the first uses.
+CHAIN = r"""\documentclass{article}
+\newcommand{\vit}{v}
+\begin{document}
+\chapter{Mouvement}
+\section{Vitesse}\label{sec:vit}
+La vitesse est $\vit = d / t$.
+\section{Énergie}\label{sec:en}
+On reprend la vitesse de \ref{sec:vit}.
+\begin{exercice}
+Doubler la vitesse. Que devient l'énergie ?
+\end{exercice}
+\section{Bilan}
+Tout découle de \ref{sec:en}.
+\section{Histoire}
+Coriolis a nommé le travail en 1829.
+\end{document}
+"""
+
+
+def compared(old: str, new: str) -> dict:
+    return {"tex": new, "comparison": compare_sections(old, sha256(old), new, sha256(new))}
+
+
+def course(base: str, updates: dict[str, str]) -> dict:
     return {
-        "base": {"tex": BASE, "index": read_sections(BASE, checksum)},
-        "updates": {name: {"tex": text, "comparison": compare_sections(BASE, checksum, text, sha256(text))} for name, text in UPDATES.items()},
+        "base": {"tex": base, "index": read_sections(base, sha256(base))},
+        "updates": {name: compared(base, text) for name, text in updates.items()},
     }
+
+
+def build() -> dict:
+    result = course(BASE, UPDATES)
+    once = UPDATES["oneSection"]
+    twice = swap(once, ("trois kilogrammes glisse", "quatre kilogrammes rebondit"))
+    # Later steps of one chapter: each file is compared with the one approved before it.
+    result["updates"] |= {"oneSection>base": compared(once, BASE), "oneSection>twice": compared(once, twice), "twice>base": compared(twice, BASE)}
+    result["chain"] = course(CHAIN, {"macro": swap(CHAIN, (r"{\vit}{v}", r"{\vit}{\vec v}"))})
+    return result
 
 
 if __name__ == "__main__":

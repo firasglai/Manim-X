@@ -53,6 +53,10 @@ when this specific change is archived, not treated as already implemented.
   count only where they are used. The wider impact is shown before confirmation.
 - A lesson is marked only when it has scenes or its chapter has a teaching plan. The mark stops new planning and approval, not
   preview or export. A new teaching plan from the current source, or an explicit "Mark as reviewed", clears it.
+- References are followed through any number of sections, with the macros each of them uses. A return to earlier content clears a
+  mark only when the lesson's scenes and teaching plan are the ones frozen when it was set.
+- An interrupted upgrade is undone only when `project.json` still has the exact bytes that upgrade wrote. Any other unreadable
+  record is refused and left untouched, because it may hold later work.
 - The chapter made from an older project has no approved structure, so it cannot receive a source update. Its file can be added
   as a new chapter.
 

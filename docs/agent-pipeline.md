@@ -410,7 +410,8 @@ HTML tasks do not reuse ManimGX signatures. The host resolves `renderer/html_run
 
 A chapter's teaching plan reads that chapter's approved source and proposes scenes per lesson; it is the former whole-video plan with
 the same educational gate. A scene task belongs to one lesson. The request carries `chapterContext`: the chapter title, each
-lesson's title, current section lines and scene hints, and which lesson the task serves. The other lessons are context, never a
+lesson's permanent ID, title, exact section locator (section ID, source checksum and lines) and scene hints, and the same ID and
+locator for the lesson the task serves. Titles may repeat and never identify a lesson. The other lessons are context, never a
 request to generate their scenes. Planning and approval stop for a lesson whose source changed until it is planned again or marked as reviewed.
 Reading and comparing sections (`readChapterSource`, `compareChapterSources`) uses no model. Contract: [Chapters and lessons](chapters.md).
 

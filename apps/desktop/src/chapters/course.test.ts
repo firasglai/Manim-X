@@ -40,7 +40,7 @@ describe("lesson ownership", () => {
 });
 
 describe("source notices", () => {
-  const stale = { ...second, stale: { reasons: ["content"], baselineEffectiveHash: "", sourceChecksum: "", markedAt: "" } };
+  const stale = { ...second, stale: { reasons: ["content"], baselineEffectiveHash: "", sourceChecksum: "", markedAt: "", work: { scenes: {}, educationPackageHash: null } } };
   it("separates a changed source from a missing section, and never marks source-free work", () => {
     expect(lessonNotice(course, { chapter: added, lesson: stale })).toMatchObject({ short: "Source changed", canMark: true });
     expect(lessonNotice({ ...course, lessonsNeedingPlan: ["l2"] }, { chapter: added, lesson: stale })?.text).toMatch(/new scenes and approvals are blocked/);

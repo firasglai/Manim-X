@@ -108,12 +108,19 @@ def test_lesson_identity_reaches_export_and_preview_jobs(tmp_path: Path):
 
 def test_the_planner_sees_lessons_only_when_the_project_has_chapters():
     params = {"projectId": "p", "runId": "r", "prompt": "Énergie", "planScope": "project", "checkpoint": "educational", "projectPath": str(ROOT)}
-    context = {"title": "Énergie", "selectedLesson": None, "lessons": [{"title": "Vitesse", "startLine": 1, "endLine": 2, "subsections": []}]}
+    def lesson(digit: str, line: int) -> dict:
+        return {"lessonId": f"lesson_{digit * 32}", "title": "Exemples",
+                "section": {"sectionId": f"section_{digit * 16}", "sourceChecksum": "c" * 64, "startLine": line, "endLine": line + 1}}
+
+    first, second = lesson("1", 1), lesson("2", 3)
+    context = {"title": "Énergie", "selectedLesson": None, "lessons": [{**item, "subsections": []} for item in (first, second)]}
     for build in (lambda value: build_checkpoint_prompt(value, "educational"), build_interview_prompt):
         plain = json.loads(build(copy.deepcopy(params)))
         assert "chapter" not in plain
         planned = json.loads(build({**copy.deepcopy(params), "chapterContext": context}))
         assert planned["chapter"] == context
         assert any("No act and no suggested scene may mix two lessons" in rule for rule in planned["rules"])
-        scene_rules = json.loads(build({**copy.deepcopy(params), "planScope": "scene", "chapterContext": {**context, "selectedLesson": "Vitesse"}}))["rules"]
-        assert any("Teach only that lesson" in rule for rule in scene_rules)
+        scene = json.loads(build({**copy.deepcopy(params), "planScope": "scene", "chapterContext": {**context, "selectedLesson": second}}))
+        # Both lessons are called "Exemples"; only the ID and the place tell the planner which one.
+        assert scene["chapter"]["selectedLesson"] == second != first
+        assert any("Teach only that lesson" in rule and "never identify a lesson by title alone" in rule for rule in scene["rules"])

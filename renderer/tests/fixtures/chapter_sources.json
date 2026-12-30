@@ -14,8 +14,8 @@
      "startLine": 6,
      "endLine": 7,
      "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
-     "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-     "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+     "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+     "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
      "subsections": [],
      "dependencies": {
       "macros": [],
@@ -32,8 +32,8 @@
      "startLine": 8,
      "endLine": 15,
      "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
-     "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
-     "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+     "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+     "effectiveHash": "3c49a672f2b3d150c16ba18e2ed079b3f39a620fbbe167bbe5658f73e082cce5",
      "subsections": [
       {
        "title": "Formule",
@@ -63,8 +63,8 @@
      "startLine": 16,
      "endLine": 17,
      "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
-     "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-     "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+     "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+     "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
      "subsections": [],
      "dependencies": {
       "macros": [],
@@ -81,8 +81,8 @@
      "startLine": 18,
      "endLine": 19,
      "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
-     "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-     "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+     "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+     "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
      "subsections": [],
      "dependencies": {
       "macros": [],
@@ -99,8 +99,8 @@
      "startLine": 20,
      "endLine": 21,
      "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
-     "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-     "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+     "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+     "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
      "subsections": [],
      "dependencies": {
       "macros": [],
@@ -117,8 +117,8 @@
      "startLine": 22,
      "endLine": 23,
      "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
-     "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-     "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+     "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+     "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
      "subsections": [],
      "dependencies": {
       "macros": [],
@@ -162,8 +162,8 @@
        "startLine": 6,
        "endLine": 7,
        "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -180,8 +180,8 @@
        "startLine": 7,
        "endLine": 8,
        "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -209,8 +209,8 @@
        "startLine": 8,
        "endLine": 15,
        "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
-       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
-       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "3c49a672f2b3d150c16ba18e2ed079b3f39a620fbbe167bbe5658f73e082cce5",
        "subsections": [
         {
          "title": "Formule",
@@ -240,8 +240,8 @@
        "startLine": 9,
        "endLine": 16,
        "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
-       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
-       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "3c49a672f2b3d150c16ba18e2ed079b3f39a620fbbe167bbe5658f73e082cce5",
        "subsections": [
         {
          "title": "Formule",
@@ -282,8 +282,8 @@
        "startLine": 16,
        "endLine": 17,
        "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -300,8 +300,8 @@
        "startLine": 17,
        "endLine": 18,
        "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -329,8 +329,8 @@
        "startLine": 18,
        "endLine": 19,
        "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -347,8 +347,8 @@
        "startLine": 19,
        "endLine": 20,
        "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -376,8 +376,8 @@
        "startLine": 20,
        "endLine": 21,
        "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -394,8 +394,8 @@
        "startLine": 21,
        "endLine": 23,
        "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -423,8 +423,8 @@
        "startLine": 22,
        "endLine": 23,
        "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -441,8 +441,8 @@
        "startLine": 24,
        "endLine": 25,
        "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -474,8 +474,8 @@
        "startLine": 7,
        "endLine": 8,
        "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -492,8 +492,8 @@
        "startLine": 9,
        "endLine": 16,
        "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
-       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
-       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "3c49a672f2b3d150c16ba18e2ed079b3f39a620fbbe167bbe5658f73e082cce5",
        "subsections": [
         {
          "title": "Formule",
@@ -523,8 +523,8 @@
        "startLine": 17,
        "endLine": 18,
        "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -541,8 +541,8 @@
        "startLine": 19,
        "endLine": 20,
        "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -559,8 +559,8 @@
        "startLine": 21,
        "endLine": 23,
        "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -577,8 +577,8 @@
        "startLine": 24,
        "endLine": 25,
        "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -622,8 +622,8 @@
        "startLine": 6,
        "endLine": 7,
        "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -640,8 +640,8 @@
        "startLine": 6,
        "endLine": 7,
        "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -669,8 +669,8 @@
        "startLine": 8,
        "endLine": 15,
        "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
-       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
-       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "3c49a672f2b3d150c16ba18e2ed079b3f39a620fbbe167bbe5658f73e082cce5",
        "subsections": [
         {
          "title": "Formule",
@@ -700,8 +700,8 @@
        "startLine": 8,
        "endLine": 15,
        "bodyHash": "7245106426de7b0fac2263e82d8375513024238ad48cf6a2c507a4f855f3cfbe",
-       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
-       "effectiveHash": "e3e3f99c17cfe42cf1a4736065da7988ec9dcb55e1b20fd933077bcf8bfb95d3",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "166d05a9c6e3ec20f1f4e4633b9c6c5add5ca77be5618b85d6de2d668b63d8fe",
        "subsections": [
         {
          "title": "Formule",
@@ -742,8 +742,8 @@
        "startLine": 16,
        "endLine": 17,
        "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -760,8 +760,8 @@
        "startLine": 16,
        "endLine": 17,
        "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -789,8 +789,8 @@
        "startLine": 18,
        "endLine": 19,
        "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -807,8 +807,8 @@
        "startLine": 18,
        "endLine": 19,
        "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -836,8 +836,8 @@
        "startLine": 20,
        "endLine": 21,
        "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -854,8 +854,8 @@
        "startLine": 20,
        "endLine": 21,
        "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -883,8 +883,8 @@
        "startLine": 22,
        "endLine": 23,
        "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -901,8 +901,8 @@
        "startLine": 22,
        "endLine": 23,
        "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -934,8 +934,8 @@
        "startLine": 6,
        "endLine": 7,
        "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -952,8 +952,8 @@
        "startLine": 8,
        "endLine": 15,
        "bodyHash": "7245106426de7b0fac2263e82d8375513024238ad48cf6a2c507a4f855f3cfbe",
-       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
-       "effectiveHash": "e3e3f99c17cfe42cf1a4736065da7988ec9dcb55e1b20fd933077bcf8bfb95d3",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "166d05a9c6e3ec20f1f4e4633b9c6c5add5ca77be5618b85d6de2d668b63d8fe",
        "subsections": [
         {
          "title": "Formule",
@@ -983,8 +983,8 @@
        "startLine": 16,
        "endLine": 17,
        "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1001,8 +1001,8 @@
        "startLine": 18,
        "endLine": 19,
        "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1019,8 +1019,8 @@
        "startLine": 20,
        "endLine": 21,
        "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1037,8 +1037,8 @@
        "startLine": 22,
        "endLine": 23,
        "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1082,8 +1082,8 @@
        "startLine": 6,
        "endLine": 7,
        "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1100,8 +1100,8 @@
        "startLine": 6,
        "endLine": 7,
        "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1129,8 +1129,8 @@
        "startLine": 8,
        "endLine": 15,
        "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
-       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
-       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "3c49a672f2b3d150c16ba18e2ed079b3f39a620fbbe167bbe5658f73e082cce5",
        "subsections": [
         {
          "title": "Formule",
@@ -1160,8 +1160,8 @@
        "startLine": 8,
        "endLine": 15,
        "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
-       "contextHash": "e3a807d14ab162d5c7355ec353cad681dd0d073b9cbd51ad4dc155c14b12829d",
-       "effectiveHash": "55c6299af2234174e6f6d8236105f211fd80dc42b8663da9c309863afd04258b",
+       "contextHash": "bfce12a3eb41756eb745e753e1ab9c322402d922cce9714c943a35f27dca4edb",
+       "effectiveHash": "8829706df0e1acde323e654a06e3b4173dbb6057b808d11601694250cee11256",
        "subsections": [
         {
          "title": "Formule",
@@ -1202,8 +1202,8 @@
        "startLine": 16,
        "endLine": 17,
        "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1220,8 +1220,8 @@
        "startLine": 16,
        "endLine": 17,
        "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1249,8 +1249,8 @@
        "startLine": 18,
        "endLine": 19,
        "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1267,8 +1267,8 @@
        "startLine": 18,
        "endLine": 19,
        "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1296,8 +1296,8 @@
        "startLine": 20,
        "endLine": 21,
        "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1314,8 +1314,8 @@
        "startLine": 20,
        "endLine": 21,
        "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1343,8 +1343,8 @@
        "startLine": 22,
        "endLine": 23,
        "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1361,8 +1361,8 @@
        "startLine": 22,
        "endLine": 23,
        "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1394,8 +1394,8 @@
        "startLine": 6,
        "endLine": 7,
        "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1412,8 +1412,8 @@
        "startLine": 8,
        "endLine": 15,
        "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
-       "contextHash": "e3a807d14ab162d5c7355ec353cad681dd0d073b9cbd51ad4dc155c14b12829d",
-       "effectiveHash": "55c6299af2234174e6f6d8236105f211fd80dc42b8663da9c309863afd04258b",
+       "contextHash": "bfce12a3eb41756eb745e753e1ab9c322402d922cce9714c943a35f27dca4edb",
+       "effectiveHash": "8829706df0e1acde323e654a06e3b4173dbb6057b808d11601694250cee11256",
        "subsections": [
         {
          "title": "Formule",
@@ -1443,8 +1443,8 @@
        "startLine": 16,
        "endLine": 17,
        "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1461,8 +1461,8 @@
        "startLine": 18,
        "endLine": 19,
        "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1479,8 +1479,8 @@
        "startLine": 20,
        "endLine": 21,
        "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1497,8 +1497,8 @@
        "startLine": 22,
        "endLine": 23,
        "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1542,8 +1542,8 @@
        "startLine": 18,
        "endLine": 19,
        "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1560,8 +1560,8 @@
        "startLine": 6,
        "endLine": 7,
        "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1589,8 +1589,8 @@
        "startLine": 6,
        "endLine": 7,
        "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1607,8 +1607,8 @@
        "startLine": 8,
        "endLine": 9,
        "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1636,8 +1636,8 @@
        "startLine": 8,
        "endLine": 15,
        "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
-       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
-       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "3c49a672f2b3d150c16ba18e2ed079b3f39a620fbbe167bbe5658f73e082cce5",
        "subsections": [
         {
          "title": "Formule",
@@ -1667,8 +1667,8 @@
        "startLine": 10,
        "endLine": 17,
        "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
-       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
-       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "3c49a672f2b3d150c16ba18e2ed079b3f39a620fbbe167bbe5658f73e082cce5",
        "subsections": [
         {
          "title": "Formule",
@@ -1710,8 +1710,8 @@
        "startLine": 18,
        "endLine": 19,
        "bodyHash": "b57e07398052749d51fb4c8b6a8175bb9c53d5017a1f94701a2121555f43a9a6",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "03ba0df5907cc00645ebeab81b951bc9edd150079afdf92606803c5303c92de0",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2fbb75df8746997188e2fb9fddd9c1cb8a7bc9bc418861f61095289dd7154301",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1751,8 +1751,8 @@
        "startLine": 20,
        "endLine": 21,
        "bodyHash": "df647a374749085b642a3e9bb3fb1f994041a738ecc7407a755199598efd1f4f",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "3a6061b25b89eebcf0540b5fcbf00a3589cdde8cb6c4899758cb611a94d2c0d2",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "6d0e32c5b8dd126a3c19e39137ed11a9f51555ede2b26f56d7548e3fadc57195",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1792,8 +1792,8 @@
        "startLine": 22,
        "endLine": 23,
        "bodyHash": "18d4bd11e58df126f1ce6404be0fa7a5caa43b0687518ade21f729101a1e9146",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "37aaba8adffafd4da49560d82736d7a54e9baa138083663f1bfa0192f991f858",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "21b254c2095236fb88272536064bf72927c0b390aff9ea06de34ef2a869bf9b7",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1821,8 +1821,8 @@
        "startLine": 16,
        "endLine": 17,
        "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "7acde387d4727130151c15341cf1fe95151c75528d36f2b00ce476e3a9d71d16",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1851,8 +1851,8 @@
        "startLine": 20,
        "endLine": 21,
        "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "de1b558c32d9e132e894d4757ed24a80fc63026e56356864a400812c5df863a8",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1881,8 +1881,8 @@
        "startLine": 22,
        "endLine": 23,
        "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "b1aebb42158979296330f44fc6f2767b9d446432413722554ec8aca7b1702cdc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1915,8 +1915,8 @@
        "startLine": 6,
        "endLine": 7,
        "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "eeef1699c514b28ce92eb52d95114a50b2d3d1942c5d2e6d54fdf4286f1a434e",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1933,8 +1933,8 @@
        "startLine": 8,
        "endLine": 9,
        "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "ac0712189b7efc96aecd6f0969ce360285c37dd67094e2aeefbdcce92c8ff3f2",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -1951,8 +1951,8 @@
        "startLine": 10,
        "endLine": 17,
        "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
-       "contextHash": "a6c2fdf21d63f76688de7ef7c32f4cebab88fb9d8f2a3eea02ebe50977aae0c3",
-       "effectiveHash": "4d0de72ed705225da9606c8cd0d495007afbc26ae335920a121e482ebc8c9ccc",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "3c49a672f2b3d150c16ba18e2ed079b3f39a620fbbe167bbe5658f73e082cce5",
        "subsections": [
         {
          "title": "Formule",
@@ -1982,8 +1982,8 @@
        "startLine": 18,
        "endLine": 19,
        "bodyHash": "b57e07398052749d51fb4c8b6a8175bb9c53d5017a1f94701a2121555f43a9a6",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "03ba0df5907cc00645ebeab81b951bc9edd150079afdf92606803c5303c92de0",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2fbb75df8746997188e2fb9fddd9c1cb8a7bc9bc418861f61095289dd7154301",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -2000,8 +2000,8 @@
        "startLine": 20,
        "endLine": 21,
        "bodyHash": "df647a374749085b642a3e9bb3fb1f994041a738ecc7407a755199598efd1f4f",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "3a6061b25b89eebcf0540b5fcbf00a3589cdde8cb6c4899758cb611a94d2c0d2",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "6d0e32c5b8dd126a3c19e39137ed11a9f51555ede2b26f56d7548e3fadc57195",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -2018,8 +2018,8 @@
        "startLine": 22,
        "endLine": 23,
        "bodyHash": "18d4bd11e58df126f1ce6404be0fa7a5caa43b0687518ade21f729101a1e9146",
-       "contextHash": "9766a1d15db03a0fd85b780c2a92b3a466037bd79cb2b83abd49e673a0726f23",
-       "effectiveHash": "37aaba8adffafd4da49560d82736d7a54e9baa138083663f1bfa0192f991f858",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "21b254c2095236fb88272536064bf72927c0b390aff9ea06de34ef2a869bf9b7",
        "subsections": [],
        "dependencies": {
         "macros": [],
@@ -2045,6 +2045,1803 @@
       "truncated": false
      },
      "limitations": []
+    }
+   }
+  },
+  "oneSection>base": {
+   "tex": "\\documentclass{article}\n\\newcommand{\\Ec}{E_c}\n\\begin{document}\n\\chapter{Énergie et puissance}\nToutes les grandeurs sont en unités du SI.\n\\section{Vitesse}\nLa vitesse est $v = d / t$ avec $d$ en mètres.\n\\section{Énergie cinétique}\\label{sec:cin}\n\\subsection{Formule}\nOn a $\\Ec = \\frac{1}{2} m v^2$.\n\\subsection{Application}\nUne balle de deux kilogrammes roule.\n\\begin{exercice}\nCalculer $\\Ec$ pour $m = 2$ et $v = 3$.\n\\end{exercice}\n\\section{Exemples}\nUn coureur parcourt cent mètres en dix secondes.\n\\section*{Puissance}\nLa puissance est $P = E / t$ en watts.\n\\section{Exemples}\nUne ampoule consomme soixante watts chaque heure.\n\\section{Bilan}\nRetenir les trois formules du chapitre.\n\\end{document}\n",
+   "comparison": {
+    "sharedContext": "none",
+    "entries": [
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_14381376494f6646",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_ab6acf55b510a410",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "changed",
+      "previous": {
+       "sectionId": "section_3b7a3637ac5a1347",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "7245106426de7b0fac2263e82d8375513024238ad48cf6a2c507a4f855f3cfbe",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "166d05a9c6e3ec20f1f4e4633b9c6c5add5ca77be5618b85d6de2d668b63d8fe",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_81c8970f72f697da",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "3c49a672f2b3d150c16ba18e2ed079b3f39a620fbbe167bbe5658f73e082cce5",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "label",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "educational",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_1b2675021aa9541b",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_72c3a8cdb06e8187",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_3b90399f6b1d6866",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_27f6494ddcff144a",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_8a41735074e61a6a",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_13a1705e2d54299b",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_134615e5cf2b1f3f",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_65aee44e69099e90",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     }
+    ],
+    "nextIndex": {
+     "normalizerVersion": "evs-tex-sections-1",
+     "suggestedTitle": "Énergie et puissance",
+     "sharedContextHash": "08e76c236a781896b00e6709769c13ed8a47e1bbb3c70f71d4efbb9b35315138",
+     "sections": [
+      {
+       "sectionId": "section_ab6acf55b510a410",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_81c8970f72f697da",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "3c49a672f2b3d150c16ba18e2ed079b3f39a620fbbe167bbe5658f73e082cce5",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_72c3a8cdb06e8187",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_27f6494ddcff144a",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_13a1705e2d54299b",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_65aee44e69099e90",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      }
+     ],
+     "exerciseBlocks": [
+      {
+       "blockId": "block_13476f54ae2dc1f4",
+       "environment": "exercice",
+       "startLine": 13,
+       "endLine": 15,
+       "contentHash": "5f5184e1846ec3d8bd4360f439f5dc767adfe6739c2fae31d6fdeb8b8622c1c5",
+       "sectionId": "section_81c8970f72f697da"
+      }
+     ],
+     "coverage": {
+      "totalSections": 6,
+      "extractedSections": 6,
+      "truncated": false
+     },
+     "limitations": []
+    }
+   }
+  },
+  "oneSection>twice": {
+   "tex": "\\documentclass{article}\n\\newcommand{\\Ec}{E_c}\n\\begin{document}\n\\chapter{Énergie et puissance}\nToutes les grandeurs sont en unités du SI.\n\\section{Vitesse}\nLa vitesse est $v = d / t$ avec $d$ en mètres.\n\\section{Énergie cinétique}\\label{sec:cin}\n\\subsection{Formule}\nOn a $\\Ec = \\frac{1}{2} m v^2$.\n\\subsection{Application}\nUne balle de quatre kilogrammes rebondit.\n\\begin{exercice}\nCalculer $\\Ec$ pour $m = 2$ et $v = 3$.\n\\end{exercice}\n\\section{Exemples}\nUn coureur parcourt cent mètres en dix secondes.\n\\section*{Puissance}\nLa puissance est $P = E / t$ en watts.\n\\section{Exemples}\nUne ampoule consomme soixante watts chaque heure.\n\\section{Bilan}\nRetenir les trois formules du chapitre.\n\\end{document}\n",
+   "comparison": {
+    "sharedContext": "none",
+    "entries": [
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_14381376494f6646",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_3d3d781394358363",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "changed",
+      "previous": {
+       "sectionId": "section_3b7a3637ac5a1347",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "7245106426de7b0fac2263e82d8375513024238ad48cf6a2c507a4f855f3cfbe",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "166d05a9c6e3ec20f1f4e4633b9c6c5add5ca77be5618b85d6de2d668b63d8fe",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_80019e9cae9485b4",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "19ca50439bf0de0bcb0ddb7584ccf0fa4feafd312c50114e8841287ffdca154f",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "5867a567dc991d50d8addc281cf56716c055896cb74bfce85fc6dbd80613397c",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "label",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "educational",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_1b2675021aa9541b",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_48860a8830af0e71",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_3b90399f6b1d6866",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_4d57a039478044fe",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_8a41735074e61a6a",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_0b563e931793e7f5",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_134615e5cf2b1f3f",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_ece3eef8a1662d12",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     }
+    ],
+    "nextIndex": {
+     "normalizerVersion": "evs-tex-sections-1",
+     "suggestedTitle": "Énergie et puissance",
+     "sharedContextHash": "08e76c236a781896b00e6709769c13ed8a47e1bbb3c70f71d4efbb9b35315138",
+     "sections": [
+      {
+       "sectionId": "section_3d3d781394358363",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_80019e9cae9485b4",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "19ca50439bf0de0bcb0ddb7584ccf0fa4feafd312c50114e8841287ffdca154f",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "5867a567dc991d50d8addc281cf56716c055896cb74bfce85fc6dbd80613397c",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_48860a8830af0e71",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_4d57a039478044fe",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_0b563e931793e7f5",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_ece3eef8a1662d12",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      }
+     ],
+     "exerciseBlocks": [
+      {
+       "blockId": "block_36a5037e71b7663b",
+       "environment": "exercice",
+       "startLine": 13,
+       "endLine": 15,
+       "contentHash": "5f5184e1846ec3d8bd4360f439f5dc767adfe6739c2fae31d6fdeb8b8622c1c5",
+       "sectionId": "section_80019e9cae9485b4"
+      }
+     ],
+     "coverage": {
+      "totalSections": 6,
+      "extractedSections": 6,
+      "truncated": false
+     },
+     "limitations": []
+    }
+   }
+  },
+  "twice>base": {
+   "tex": "\\documentclass{article}\n\\newcommand{\\Ec}{E_c}\n\\begin{document}\n\\chapter{Énergie et puissance}\nToutes les grandeurs sont en unités du SI.\n\\section{Vitesse}\nLa vitesse est $v = d / t$ avec $d$ en mètres.\n\\section{Énergie cinétique}\\label{sec:cin}\n\\subsection{Formule}\nOn a $\\Ec = \\frac{1}{2} m v^2$.\n\\subsection{Application}\nUne balle de deux kilogrammes roule.\n\\begin{exercice}\nCalculer $\\Ec$ pour $m = 2$ et $v = 3$.\n\\end{exercice}\n\\section{Exemples}\nUn coureur parcourt cent mètres en dix secondes.\n\\section*{Puissance}\nLa puissance est $P = E / t$ en watts.\n\\section{Exemples}\nUne ampoule consomme soixante watts chaque heure.\n\\section{Bilan}\nRetenir les trois formules du chapitre.\n\\end{document}\n",
+   "comparison": {
+    "sharedContext": "none",
+    "entries": [
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_3d3d781394358363",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_ab6acf55b510a410",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "changed",
+      "previous": {
+       "sectionId": "section_80019e9cae9485b4",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "19ca50439bf0de0bcb0ddb7584ccf0fa4feafd312c50114e8841287ffdca154f",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "5867a567dc991d50d8addc281cf56716c055896cb74bfce85fc6dbd80613397c",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_81c8970f72f697da",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "3c49a672f2b3d150c16ba18e2ed079b3f39a620fbbe167bbe5658f73e082cce5",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "label",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "educational",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_48860a8830af0e71",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_72c3a8cdb06e8187",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_4d57a039478044fe",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_27f6494ddcff144a",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_0b563e931793e7f5",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_13a1705e2d54299b",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     },
+     {
+      "class": "unchanged",
+      "previous": {
+       "sectionId": "section_ece3eef8a1662d12",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "next": {
+       "sectionId": "section_65aee44e69099e90",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      "basis": "content",
+      "candidates": [],
+      "changes": {
+       "heading": false,
+       "position": false,
+       "content": "none",
+       "sharedContext": false
+      }
+     }
+    ],
+    "nextIndex": {
+     "normalizerVersion": "evs-tex-sections-1",
+     "suggestedTitle": "Énergie et puissance",
+     "sharedContextHash": "08e76c236a781896b00e6709769c13ed8a47e1bbb3c70f71d4efbb9b35315138",
+     "sections": [
+      {
+       "sectionId": "section_ab6acf55b510a410",
+       "ordinal": 1,
+       "title": "Vitesse",
+       "label": null,
+       "startLine": 6,
+       "endLine": 7,
+       "bodyHash": "03f97293c2f80637336c899124ad5b8cbef3838861d070a28c637bafc9ac1b9b",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "9409491c54af8bef0a0d65d44f0ed1a59ced3803e00b86d3d6c201d287841ea3",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_81c8970f72f697da",
+       "ordinal": 2,
+       "title": "Énergie cinétique",
+       "label": "sec:cin",
+       "startLine": 8,
+       "endLine": 15,
+       "bodyHash": "b3d200a675d6b1c779a0630b03048dd37881cd00168b840b864e9a03bfdfc71a",
+       "contextHash": "921521e4d3028bdb5f3d995dfba67a2e98956802f53fac7cb76d2be6696bae99",
+       "effectiveHash": "3c49a672f2b3d150c16ba18e2ed079b3f39a620fbbe167bbe5658f73e082cce5",
+       "subsections": [
+        {
+         "title": "Formule",
+         "level": "subsection",
+         "startLine": 9
+        },
+        {
+         "title": "Application",
+         "level": "subsection",
+         "startLine": 11
+        }
+       ],
+       "dependencies": {
+        "macros": [
+         "Ec"
+        ],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_72c3a8cdb06e8187",
+       "ordinal": 3,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 16,
+       "endLine": 17,
+       "bodyHash": "56df8a1b5c000274050508cb122a36a7e65457d320f37f60b45d3d965014d0c6",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "3f2ad2205339bcf6ca052b423fc197851e5518431dc2924d73960389a60846e2",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_27f6494ddcff144a",
+       "ordinal": 4,
+       "title": "Puissance",
+       "label": null,
+       "startLine": 18,
+       "endLine": 19,
+       "bodyHash": "4d2ce775b35c408626234da5f5e0062fc39101773ecd02bde527a4398cd48ecc",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "2c43c09f8becc1d385c3bc4d4da038f6537a61f95f8b2f83aff3862dc79f5c49",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_13a1705e2d54299b",
+       "ordinal": 5,
+       "title": "Exemples",
+       "label": null,
+       "startLine": 20,
+       "endLine": 21,
+       "bodyHash": "6f8444bbc33680f8a4cbd2b066fadf5c8dbc9dc2345bc3c2da52925370213787",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "dd12a7d755c66b30ca8c8f0b083222c6fef386b9de2f1c4ec864693d011e3d16",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      },
+      {
+       "sectionId": "section_65aee44e69099e90",
+       "ordinal": 6,
+       "title": "Bilan",
+       "label": null,
+       "startLine": 22,
+       "endLine": 23,
+       "bodyHash": "3b0a9367489abbd3ec94e0de9c58bc22fb0d6846ff27e78a30525875b82eb684",
+       "contextHash": "1dfed54f52ac27e280324610f112704aafe4a2eca393cd5e2bb8a33254da586b",
+       "effectiveHash": "085bb4e9335149b1c7f0520e2bb90be0cee54299a098c9b0269a7cc281c05610",
+       "subsections": [],
+       "dependencies": {
+        "macros": [],
+        "references": [],
+        "unresolvedReferences": [],
+        "sharedDefinitions": 0
+       }
+      }
+     ],
+     "exerciseBlocks": [
+      {
+       "blockId": "block_13476f54ae2dc1f4",
+       "environment": "exercice",
+       "startLine": 13,
+       "endLine": 15,
+       "contentHash": "5f5184e1846ec3d8bd4360f439f5dc767adfe6739c2fae31d6fdeb8b8622c1c5",
+       "sectionId": "section_81c8970f72f697da"
+      }
+     ],
+     "coverage": {
+      "totalSections": 6,
+      "extractedSections": 6,
+      "truncated": false
+     },
+     "limitations": []
+    }
+   }
+  }
+ },
+ "chain": {
+  "base": {
+   "tex": "\\documentclass{article}\n\\newcommand{\\vit}{v}\n\\begin{document}\n\\chapter{Mouvement}\n\\section{Vitesse}\\label{sec:vit}\nLa vitesse est $\\vit = d / t$.\n\\section{Énergie}\\label{sec:en}\nOn reprend la vitesse de \\ref{sec:vit}.\n\\begin{exercice}\nDoubler la vitesse. Que devient l'énergie ?\n\\end{exercice}\n\\section{Bilan}\nTout découle de \\ref{sec:en}.\n\\section{Histoire}\nCoriolis a nommé le travail en 1829.\n\\end{document}\n",
+   "index": {
+    "normalizerVersion": "evs-tex-sections-1",
+    "suggestedTitle": "Mouvement",
+    "sharedContextHash": "cccf5bb07e9def513fc346f32cddb6118d75e9500c2ce929d6d426a4e6117fb6",
+    "sections": [
+     {
+      "sectionId": "section_45020e44be3d5465",
+      "ordinal": 1,
+      "title": "Vitesse",
+      "label": "sec:vit",
+      "startLine": 5,
+      "endLine": 6,
+      "bodyHash": "079e6b0817584bab704da9fecb208b3eaa4459105b9614e18d6bb57ddcacaec0",
+      "contextHash": "86eaf92a306ad84d6374c0906278a45806319536fd7798070a62bb18498d8d6a",
+      "effectiveHash": "ae7295315c279d1726c638a5a0a2898d8b2d00d43243be5de0b1b6fc2a8c26fa",
+      "subsections": [],
+      "dependencies": {
+       "macros": [
+        "vit"
+       ],
+       "references": [],
+       "unresolvedReferences": [],
+       "sharedDefinitions": 0
+      }
+     },
+     {
+      "sectionId": "section_5d926cca3adf9b97",
+      "ordinal": 2,
+      "title": "Énergie",
+      "label": "sec:en",
+      "startLine": 7,
+      "endLine": 11,
+      "bodyHash": "c83c2ffe248aa145d43dd65f3cd6d852f3e7ff4c3f87118ba45eeb80563984ea",
+      "contextHash": "087ac454b4df77f541221601879a76489d7302799d9199c35385a3f1900441fe",
+      "effectiveHash": "dd96800beb68ac4b60d1e177661da550b48fd338bfedfafcbe0ca353b3a2a5b7",
+      "subsections": [],
+      "dependencies": {
+       "macros": [],
+       "references": [
+        "sec:vit"
+       ],
+       "unresolvedReferences": [],
+       "sharedDefinitions": 0
+      }
+     },
+     {
+      "sectionId": "section_499fbcce0caccc73",
+      "ordinal": 3,
+      "title": "Bilan",
+      "label": null,
+      "startLine": 12,
+      "endLine": 13,
+      "bodyHash": "891fbf04de85ed94c454255547984958a07878b09ad37a86205ffce8c75b11a6",
+      "contextHash": "b5e99316dca166870cbd4007c284591739ed8d86321a6a4cd7be82f82a99fe9e",
+      "effectiveHash": "54caeffcab771ee66d1369110f7775c731a8813b01363aa1840fc1b9cecfeeef",
+      "subsections": [],
+      "dependencies": {
+       "macros": [],
+       "references": [
+        "sec:en"
+       ],
+       "unresolvedReferences": [],
+       "sharedDefinitions": 0
+      }
+     },
+     {
+      "sectionId": "section_8056295f2dea525d",
+      "ordinal": 4,
+      "title": "Histoire",
+      "label": null,
+      "startLine": 14,
+      "endLine": 15,
+      "bodyHash": "b1a684a0aa7cde82562cdc0d1d42b6724fa73414a4af44a988c09450cbf2960a",
+      "contextHash": "139347866087a9f07c52a42d88fd0e0918000c1165aa24d068b576f1e059ecb0",
+      "effectiveHash": "e8c695f340b1c1bbf3f15b10ba1ec44d1d410e6984e7c6345cf411777b636089",
+      "subsections": [],
+      "dependencies": {
+       "macros": [],
+       "references": [],
+       "unresolvedReferences": [],
+       "sharedDefinitions": 0
+      }
+     }
+    ],
+    "exerciseBlocks": [
+     {
+      "blockId": "block_431a77eba949ee8f",
+      "environment": "exercice",
+      "startLine": 9,
+      "endLine": 11,
+      "contentHash": "f24c47673ad37aa894e4a312a68d90820f4bf4c52979aff5cbbc7fc051d62395",
+      "sectionId": "section_5d926cca3adf9b97"
+     }
+    ],
+    "coverage": {
+     "totalSections": 4,
+     "extractedSections": 4,
+     "truncated": false
+    },
+    "limitations": []
+   }
+  },
+  "updates": {
+   "macro": {
+    "tex": "\\documentclass{article}\n\\newcommand{\\vit}{\\vec v}\n\\begin{document}\n\\chapter{Mouvement}\n\\section{Vitesse}\\label{sec:vit}\nLa vitesse est $\\vit = d / t$.\n\\section{Énergie}\\label{sec:en}\nOn reprend la vitesse de \\ref{sec:vit}.\n\\begin{exercice}\nDoubler la vitesse. Que devient l'énergie ?\n\\end{exercice}\n\\section{Bilan}\nTout découle de \\ref{sec:en}.\n\\section{Histoire}\nCoriolis a nommé le travail en 1829.\n\\end{document}\n",
+    "comparison": {
+     "sharedContext": "educational",
+     "entries": [
+      {
+       "class": "changed",
+       "previous": {
+        "sectionId": "section_45020e44be3d5465",
+        "ordinal": 1,
+        "title": "Vitesse",
+        "label": "sec:vit",
+        "startLine": 5,
+        "endLine": 6,
+        "bodyHash": "079e6b0817584bab704da9fecb208b3eaa4459105b9614e18d6bb57ddcacaec0",
+        "contextHash": "86eaf92a306ad84d6374c0906278a45806319536fd7798070a62bb18498d8d6a",
+        "effectiveHash": "ae7295315c279d1726c638a5a0a2898d8b2d00d43243be5de0b1b6fc2a8c26fa",
+        "subsections": [],
+        "dependencies": {
+         "macros": [
+          "vit"
+         ],
+         "references": [],
+         "unresolvedReferences": [],
+         "sharedDefinitions": 0
+        }
+       },
+       "next": {
+        "sectionId": "section_9f2aa3f01becf7e8",
+        "ordinal": 1,
+        "title": "Vitesse",
+        "label": "sec:vit",
+        "startLine": 5,
+        "endLine": 6,
+        "bodyHash": "079e6b0817584bab704da9fecb208b3eaa4459105b9614e18d6bb57ddcacaec0",
+        "contextHash": "561f8249807fdc67b8cb04cedd65fec7571f8110ca17bc7185ddae0719b87029",
+        "effectiveHash": "3cc58832be6edc11eeef1496afbd5488088551995ac3c90533d84c4a930b667a",
+        "subsections": [],
+        "dependencies": {
+         "macros": [
+          "vit"
+         ],
+         "references": [],
+         "unresolvedReferences": [],
+         "sharedDefinitions": 0
+        }
+       },
+       "basis": "label",
+       "candidates": [],
+       "changes": {
+        "heading": false,
+        "position": false,
+        "content": "none",
+        "sharedContext": true
+       }
+      },
+      {
+       "class": "changed",
+       "previous": {
+        "sectionId": "section_5d926cca3adf9b97",
+        "ordinal": 2,
+        "title": "Énergie",
+        "label": "sec:en",
+        "startLine": 7,
+        "endLine": 11,
+        "bodyHash": "c83c2ffe248aa145d43dd65f3cd6d852f3e7ff4c3f87118ba45eeb80563984ea",
+        "contextHash": "087ac454b4df77f541221601879a76489d7302799d9199c35385a3f1900441fe",
+        "effectiveHash": "dd96800beb68ac4b60d1e177661da550b48fd338bfedfafcbe0ca353b3a2a5b7",
+        "subsections": [],
+        "dependencies": {
+         "macros": [],
+         "references": [
+          "sec:vit"
+         ],
+         "unresolvedReferences": [],
+         "sharedDefinitions": 0
+        }
+       },
+       "next": {
+        "sectionId": "section_79ec31f41f621d93",
+        "ordinal": 2,
+        "title": "Énergie",
+        "label": "sec:en",
+        "startLine": 7,
+        "endLine": 11,
+        "bodyHash": "c83c2ffe248aa145d43dd65f3cd6d852f3e7ff4c3f87118ba45eeb80563984ea",
+        "contextHash": "8e0b1f5777d1b5c2146c725b7944d80c9cc0ed66b3778dab78e4e0b28236a846",
+        "effectiveHash": "89a13ca709d83e6403074e68f180cc642e28882116449f13824515db4b1dfe75",
+        "subsections": [],
+        "dependencies": {
+         "macros": [],
+         "references": [
+          "sec:vit"
+         ],
+         "unresolvedReferences": [],
+         "sharedDefinitions": 0
+        }
+       },
+       "basis": "label",
+       "candidates": [],
+       "changes": {
+        "heading": false,
+        "position": false,
+        "content": "none",
+        "sharedContext": true
+       }
+      },
+      {
+       "class": "changed",
+       "previous": {
+        "sectionId": "section_499fbcce0caccc73",
+        "ordinal": 3,
+        "title": "Bilan",
+        "label": null,
+        "startLine": 12,
+        "endLine": 13,
+        "bodyHash": "891fbf04de85ed94c454255547984958a07878b09ad37a86205ffce8c75b11a6",
+        "contextHash": "b5e99316dca166870cbd4007c284591739ed8d86321a6a4cd7be82f82a99fe9e",
+        "effectiveHash": "54caeffcab771ee66d1369110f7775c731a8813b01363aa1840fc1b9cecfeeef",
+        "subsections": [],
+        "dependencies": {
+         "macros": [],
+         "references": [
+          "sec:en"
+         ],
+         "unresolvedReferences": [],
+         "sharedDefinitions": 0
+        }
+       },
+       "next": {
+        "sectionId": "section_da204b8302d2d265",
+        "ordinal": 3,
+        "title": "Bilan",
+        "label": null,
+        "startLine": 12,
+        "endLine": 13,
+        "bodyHash": "891fbf04de85ed94c454255547984958a07878b09ad37a86205ffce8c75b11a6",
+        "contextHash": "3ac2e5c2331552ee3ba4d8ab42b317f6104fefa7d43756503834fefa6543113d",
+        "effectiveHash": "5a66ba6b8bc5f3ef5001b2c30c0f891d330a2e63d60792b96ad228b206b4db7c",
+        "subsections": [],
+        "dependencies": {
+         "macros": [],
+         "references": [
+          "sec:en"
+         ],
+         "unresolvedReferences": [],
+         "sharedDefinitions": 0
+        }
+       },
+       "basis": "content",
+       "candidates": [],
+       "changes": {
+        "heading": false,
+        "position": false,
+        "content": "none",
+        "sharedContext": true
+       }
+      },
+      {
+       "class": "unchanged",
+       "previous": {
+        "sectionId": "section_8056295f2dea525d",
+        "ordinal": 4,
+        "title": "Histoire",
+        "label": null,
+        "startLine": 14,
+        "endLine": 15,
+        "bodyHash": "b1a684a0aa7cde82562cdc0d1d42b6724fa73414a4af44a988c09450cbf2960a",
+        "contextHash": "139347866087a9f07c52a42d88fd0e0918000c1165aa24d068b576f1e059ecb0",
+        "effectiveHash": "e8c695f340b1c1bbf3f15b10ba1ec44d1d410e6984e7c6345cf411777b636089",
+        "subsections": [],
+        "dependencies": {
+         "macros": [],
+         "references": [],
+         "unresolvedReferences": [],
+         "sharedDefinitions": 0
+        }
+       },
+       "next": {
+        "sectionId": "section_83ff045986d47174",
+        "ordinal": 4,
+        "title": "Histoire",
+        "label": null,
+        "startLine": 14,
+        "endLine": 15,
+        "bodyHash": "b1a684a0aa7cde82562cdc0d1d42b6724fa73414a4af44a988c09450cbf2960a",
+        "contextHash": "139347866087a9f07c52a42d88fd0e0918000c1165aa24d068b576f1e059ecb0",
+        "effectiveHash": "e8c695f340b1c1bbf3f15b10ba1ec44d1d410e6984e7c6345cf411777b636089",
+        "subsections": [],
+        "dependencies": {
+         "macros": [],
+         "references": [],
+         "unresolvedReferences": [],
+         "sharedDefinitions": 0
+        }
+       },
+       "basis": "content",
+       "candidates": [],
+       "changes": {
+        "heading": false,
+        "position": false,
+        "content": "none",
+        "sharedContext": false
+       }
+      }
+     ],
+     "nextIndex": {
+      "normalizerVersion": "evs-tex-sections-1",
+      "suggestedTitle": "Mouvement",
+      "sharedContextHash": "abfbe48440e5ee4c04c54cb560006f0447c4439ea923ef4c7d6341baf5fa9c91",
+      "sections": [
+       {
+        "sectionId": "section_9f2aa3f01becf7e8",
+        "ordinal": 1,
+        "title": "Vitesse",
+        "label": "sec:vit",
+        "startLine": 5,
+        "endLine": 6,
+        "bodyHash": "079e6b0817584bab704da9fecb208b3eaa4459105b9614e18d6bb57ddcacaec0",
+        "contextHash": "561f8249807fdc67b8cb04cedd65fec7571f8110ca17bc7185ddae0719b87029",
+        "effectiveHash": "3cc58832be6edc11eeef1496afbd5488088551995ac3c90533d84c4a930b667a",
+        "subsections": [],
+        "dependencies": {
+         "macros": [
+          "vit"
+         ],
+         "references": [],
+         "unresolvedReferences": [],
+         "sharedDefinitions": 0
+        }
+       },
+       {
+        "sectionId": "section_79ec31f41f621d93",
+        "ordinal": 2,
+        "title": "Énergie",
+        "label": "sec:en",
+        "startLine": 7,
+        "endLine": 11,
+        "bodyHash": "c83c2ffe248aa145d43dd65f3cd6d852f3e7ff4c3f87118ba45eeb80563984ea",
+        "contextHash": "8e0b1f5777d1b5c2146c725b7944d80c9cc0ed66b3778dab78e4e0b28236a846",
+        "effectiveHash": "89a13ca709d83e6403074e68f180cc642e28882116449f13824515db4b1dfe75",
+        "subsections": [],
+        "dependencies": {
+         "macros": [],
+         "references": [
+          "sec:vit"
+         ],
+         "unresolvedReferences": [],
+         "sharedDefinitions": 0
+        }
+       },
+       {
+        "sectionId": "section_da204b8302d2d265",
+        "ordinal": 3,
+        "title": "Bilan",
+        "label": null,
+        "startLine": 12,
+        "endLine": 13,
+        "bodyHash": "891fbf04de85ed94c454255547984958a07878b09ad37a86205ffce8c75b11a6",
+        "contextHash": "3ac2e5c2331552ee3ba4d8ab42b317f6104fefa7d43756503834fefa6543113d",
+        "effectiveHash": "5a66ba6b8bc5f3ef5001b2c30c0f891d330a2e63d60792b96ad228b206b4db7c",
+        "subsections": [],
+        "dependencies": {
+         "macros": [],
+         "references": [
+          "sec:en"
+         ],
+         "unresolvedReferences": [],
+         "sharedDefinitions": 0
+        }
+       },
+       {
+        "sectionId": "section_83ff045986d47174",
+        "ordinal": 4,
+        "title": "Histoire",
+        "label": null,
+        "startLine": 14,
+        "endLine": 15,
+        "bodyHash": "b1a684a0aa7cde82562cdc0d1d42b6724fa73414a4af44a988c09450cbf2960a",
+        "contextHash": "139347866087a9f07c52a42d88fd0e0918000c1165aa24d068b576f1e059ecb0",
+        "effectiveHash": "e8c695f340b1c1bbf3f15b10ba1ec44d1d410e6984e7c6345cf411777b636089",
+        "subsections": [],
+        "dependencies": {
+         "macros": [],
+         "references": [],
+         "unresolvedReferences": [],
+         "sharedDefinitions": 0
+        }
+       }
+      ],
+      "exerciseBlocks": [
+       {
+        "blockId": "block_ad19a718935ef84b",
+        "environment": "exercice",
+        "startLine": 9,
+        "endLine": 11,
+        "contentHash": "f24c47673ad37aa894e4a312a68d90820f4bf4c52979aff5cbbc7fc051d62395",
+        "sectionId": "section_79ec31f41f621d93"
+       }
+      ],
+      "coverage": {
+       "totalSections": 4,
+       "extractedSections": 4,
+       "truncated": false
+      },
+      "limitations": []
+     }
     }
    }
   }

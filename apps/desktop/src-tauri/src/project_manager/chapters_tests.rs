@@ -54,12 +54,15 @@ fn new_chapter_request(draft: &Value) -> ConfirmChapterRequest {
 
 impl Course {
     fn new() -> Self {
+        Self::from(fixture())
+    }
+
+    fn from(data: Value) -> Self {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         manager
             .create(temp.0.to_str().unwrap(), "Physique")
             .unwrap();
-        let data = fixture();
         let source = approved(&manager, &temp, &data["base"]["tex"]);
         let draft = manager
             .stage_chapter(&source, data["base"]["index"].clone())
@@ -466,6 +469,75 @@ fn one_section_change_marks_only_the_lesson_that_depends_on_it() {
     }
 }
 
+/// A teacher returns to the first source after working from a later one.
+#[test]
+fn returning_to_an_earlier_source_keeps_the_mark_when_work_changed_in_between() {
+    let returned = |work: &dyn Fn(&mut Course, &str), through_third: bool| {
+        let mut course = Course::new();
+        let scene = course.scene(1, "Une balle");
+        course.approve_plan();
+        course.import("oneSection");
+        assert!(course.lesson(1).stale.is_some());
+        work(&mut course, &scene);
+        if through_third {
+            course.import("oneSection>twice");
+            course.import("twice>base");
+        } else {
+            course.import("oneSection>base");
+        }
+        let lesson = course.lesson(1);
+        let saved: Value = serde_json::from_slice(&course.bytes()).unwrap();
+        style_bindings::validate_schema("project", &saved).unwrap();
+        // Another lesson is never affected.
+        assert!(course.lesson(0).stale.is_none());
+        lesson.stale.is_some()
+    };
+    let edit = |course: &mut Course, scene: &str| {
+        let code = course.manager.read_scene_code(scene).unwrap() + "\n# trois kilogrammes\n";
+        course.manager.write_scene_code(scene, &code).unwrap();
+    };
+    let undo = |course: &mut Course, scene: &str| {
+        let code = course.manager.read_scene_code(scene).unwrap();
+        edit(course, scene);
+        course.manager.write_scene_code(scene, &code).unwrap();
+    };
+    for through_third in [false, true] {
+        assert!(!returned(&|_, _| {}, through_third), "nothing changed");
+        assert!(!returned(&undo, through_third), "an edit was undone");
+        assert!(returned(&edit, through_third), "a scene was edited");
+        let add = |course: &mut Course, _: &str| {
+            course.scene(1, "Nouvelle");
+        };
+        assert!(returned(&add, through_third), "a scene was added");
+        let plan = |course: &mut Course, _: &str| {
+            course.approve_plan();
+        };
+        assert!(returned(&plan, through_third), "a plan was approved");
+    }
+}
+
+#[test]
+fn an_edit_outside_the_app_also_counts_as_work_from_the_later_source() {
+    let mut course = Course::new();
+    let scene = course.scene(1, "Une balle");
+    course.import("oneSection");
+    let root = course.manager.root().unwrap().to_owned();
+    let path = root.join(
+        &find_scene(course.manager.document().unwrap(), &scene)
+            .unwrap()
+            .code_path,
+    );
+    let code = fs::read_to_string(&path).unwrap() + "\n# ailleurs\n";
+    fs::write(&path, code).unwrap();
+    course.manager.open(root.to_str().unwrap()).unwrap();
+    course.import("oneSection>base");
+    assert!(course.lesson(1).stale.is_some());
+    // Only the teacher can say that the work fits after all.
+    let lesson = course.lesson(1).lesson_id;
+    course.manager.mark_lesson_reviewed(&lesson).unwrap();
+    assert!(course.lesson(1).stale.is_none());
+}
+
 #[test]
 fn a_formatting_only_update_keeps_every_approval_and_unused_lessons_unmarked() {
     let mut course = Course::new();
@@ -723,6 +795,22 @@ fn a_chapter_plan_uses_only_its_own_chapter_source_and_lessons() {
     let context = course.manager.chapter_context(&task).unwrap();
     assert_eq!(context["lessons"][1]["subsections"][0]["title"], "Formule");
     assert_eq!(context["selectedLesson"], Value::Null);
+    // Every entry names its permanent lesson and its exact place in one source revision.
+    let chapter = course.chapter();
+    for (entry, lesson) in context["lessons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(&chapter.lessons)
+    {
+        let link = lesson.section.as_ref().unwrap();
+        assert_eq!(entry["lessonId"], lesson.lesson_id.as_str());
+        assert_eq!(
+            entry["section"],
+            json!({"sectionId": link.section_id, "sourceChecksum": link.checksum,
+                "startLine": link.start_line, "endLine": link.end_line})
+        );
+    }
 
     let other = approved(
         &course.manager,
@@ -744,7 +832,55 @@ fn a_chapter_plan_uses_only_its_own_chapter_source_and_lessons() {
         .read_scene_task(scene["taskId"].as_str().unwrap())
         .unwrap();
     assert_eq!(task["lessonId"], course.lesson(2).lesson_id.as_str());
-    assert_eq!(scene["chapterContext"]["selectedLesson"], "Exemples");
+    assert_eq!(
+        scene["chapterContext"]["selectedLesson"]["title"],
+        "Exemples"
+    );
+}
+
+#[test]
+fn two_lessons_with_the_same_title_are_told_apart_in_planning() {
+    let mut course = Course::new();
+    course.approve_plan();
+    let mut selected = Vec::new();
+    for index in [2, 4] {
+        let lesson = course.lesson(index);
+        assert_eq!(lesson.title, "Exemples");
+        let context = start_scene(&mut course, index).unwrap()["chapterContext"].clone();
+        let one = context["selectedLesson"].clone();
+        assert_eq!(one["lessonId"], lesson.lesson_id.as_str());
+        let link = lesson.section.unwrap();
+        assert_eq!(one["section"]["sectionId"], link.section_id.as_str());
+        assert_eq!(one["section"]["startLine"], link.start_line);
+        let same: Vec<&Value> = context["lessons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["lessonId"] == one["lessonId"])
+            .collect();
+        assert_eq!(same.len(), 1);
+        assert_eq!(same[0]["section"], one["section"]);
+        selected.push(one);
+    }
+    assert_ne!(selected[0], selected[1]);
+
+    // A lesson the current source does not contain is still named, without an invented place.
+    let id = course.lesson(4).lesson_id;
+    course
+        .manager
+        .project
+        .as_mut()
+        .unwrap()
+        .chapters
+        .as_mut()
+        .unwrap()[0]
+        .lessons[4]
+        .section = None;
+    let context = start_scene(&mut course, 4).unwrap()["chapterContext"].clone();
+    assert_eq!(
+        context["selectedLesson"],
+        json!({"lessonId": id, "title": "Exemples", "section": null})
+    );
 }
 
 #[test]
@@ -850,6 +986,46 @@ fn an_exercise_belongs_to_its_chapter_and_follows_its_own_section() {
     assert!(course.manager.delete_chapter(&chapter).is_err());
     course.manager.delete_exercise(&id).unwrap();
     assert!(!course.chapter().items.contains(&ChapterItem::exercise(&id)));
+}
+
+#[test]
+fn a_shared_macro_reaches_an_exercise_through_the_section_its_own_section_refers_to() {
+    let mut course = Course::from(fixture()["chain"].clone());
+    course.approve_plan();
+    for index in 0..4 {
+        course.scene(index, &format!("S{index}"));
+    }
+    let source = course.chapter().source.unwrap();
+    let mut block = course.data["base"]["index"]["exerciseBlocks"][0].clone();
+    let id = block["blockId"].as_str().unwrap().to_owned();
+    block["sourceChecksum"] = json!(source.checksum);
+    let prepared = [
+        json!({"sourceId": source.source_id, "citationId": source.citation_id,
+        "sourceChecksum": source.checksum, "blocks": [block]}),
+    ];
+    let chapter = course.chapter.clone();
+    let exercise = course
+        .manager
+        .create_blank_exercise(Some(&chapter), &[id], "fr", &prepared)
+        .unwrap();
+    course.import("macro");
+    let marked: Vec<bool> = course
+        .chapter()
+        .lessons
+        .iter()
+        .map(|lesson| lesson.stale.is_some())
+        .collect();
+    assert_eq!(marked, [true, true, true, false]);
+    assert_eq!(
+        course.lesson(2).stale.unwrap().reasons,
+        ["shared-context"],
+        "its own text did not change"
+    );
+    let read = course
+        .manager
+        .read_exercise(exercise["exerciseId"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(read["stale"], json!(["source"]));
 }
 
 /// An older project with a plan, a source, tasks, an exercise, a soundtrack and two scenes.
@@ -1058,39 +1234,184 @@ fn an_upgrade_that_stops_at_any_point_reopens_as_one_complete_version() {
     }
 }
 
+const NOTE: &str = "planning/upgrades/pending.json";
+
+/// An upgraded project whose upgrade note could not be removed.
+fn upgraded_with_note() -> (TestRoot, ProjectManager, PathBuf) {
+    let (temp, mut manager, _) = legacy();
+    let root = manager.root().unwrap().to_owned();
+    let mut note = Vec::new();
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        manager.upgrade_with(|step| {
+            assert!(step != Step::Replace, "simulated crash");
+            Ok(())
+        })
+    }));
+    note.extend(fs::read(root.join(NOTE)).unwrap());
+    manager.open(root.to_str().unwrap()).unwrap();
+    fs::write(root.join(NOTE), note).unwrap();
+    (temp, manager, root)
+}
+
+/// Every byte of the project folder, including its record and the upgrade's own folder.
+fn everything(root: &Path) -> Vec<(String, String)> {
+    let mut all = files(root);
+    all.push((
+        "project.json".into(),
+        sha256(&fs::read(root.join("project.json")).unwrap()),
+    ));
+    for entry in fs::read_dir(root.join("planning/upgrades"))
+        .unwrap()
+        .flatten()
+    {
+        all.push((
+            entry.file_name().to_string_lossy().into_owned(),
+            sha256(&fs::read(entry.path()).unwrap()),
+        ));
+    }
+    all
+}
+
 #[test]
-fn a_damaged_or_missing_record_after_an_interrupted_upgrade_is_restored() {
-    for damage in [Some("{\"schemaVersion\": 3, \"chap"), None] {
-        let (_temp, mut manager, _) = legacy();
-        let root = manager.root().unwrap().to_owned();
+fn a_leftover_upgrade_note_never_replaces_a_record_from_a_newer_version() {
+    let (_temp, _manager, root) = upgraded_with_note();
+    let path = root.join("project.json");
+    let mut value: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    value["schemaVersion"] = json!(4);
+    value["futureField"] = json!("kept");
+    write_json_atomic(&path, &value).unwrap();
+    let before = everything(&root);
+    for _ in 0..2 {
+        let error = ProjectManager::default()
+            .open(root.to_str().unwrap())
+            .unwrap_err();
+        assert!(error.starts_with("This project was saved by a newer version"));
+        assert_eq!(everything(&root), before);
+    }
+}
+
+#[test]
+fn a_leftover_upgrade_note_is_harmless_after_later_saves() {
+    for damaged_note in [false, true] {
+        let (_temp, mut manager, root) = upgraded_with_note();
+        let lesson = manager.document().unwrap().chapters.as_ref().unwrap()[0].lessons[0]
+            .lesson_id
+            .clone();
         let path = root.join("project.json");
-        let before = fs::read(&path).unwrap();
-        let _ = catch_unwind(AssertUnwindSafe(|| {
-            manager.upgrade_with(|step| {
-                assert!(step != Step::Marker, "simulated crash");
-                Ok(())
-            })
-        }));
-        match damage {
-            Some(text) => fs::write(&path, text).unwrap(),
-            None => fs::remove_file(&path).unwrap(),
+        if damaged_note {
+            fs::write(root.join(NOTE), "{").unwrap();
+        }
+        manager.rename_lesson(&lesson, "Premier").unwrap();
+        manager
+            .create_lesson_scene(Some(&lesson), "Ajoutée", None)
+            .unwrap();
+        let saved = fs::read(&path).unwrap();
+        // Windows refuses to remove a read-only file, so the note stays for now.
+        let mut locked = fs::metadata(root.join(NOTE)).unwrap().permissions();
+        let writable = locked.clone();
+        locked.set_readonly(true);
+        fs::set_permissions(root.join(NOTE), locked).unwrap();
+        for _ in 0..2 {
+            let snapshot = ProjectManager::default()
+                .open(root.to_str().unwrap())
+                .unwrap();
+            assert_eq!(snapshot.course.chapters[0].lessons[0].title, "Premier");
+            assert_eq!(fs::read(&path).unwrap(), saved);
+        }
+        if root.join(NOTE).exists() {
+            fs::set_permissions(root.join(NOTE), writable).unwrap();
+        }
+        ProjectManager::default()
+            .open(root.to_str().unwrap())
+            .unwrap();
+        assert!(!root.join(NOTE).exists());
+        assert_eq!(fs::read(&path).unwrap(), saved);
+    }
+}
+
+#[test]
+fn a_leftover_upgrade_note_never_rolls_back_a_later_invalid_or_damaged_record() {
+    type Damage = fn(&Path);
+    let damages: [(&str, Damage); 4] = [
+        ("parses but breaks a rule", |path| {
+            let mut value: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+            value["chapters"][0]["lessons"][0]["sceneOrder"] = json!([]);
+            write_json_atomic(path, &value).unwrap();
+        }),
+        ("unknown field", |path| {
+            let mut value: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+            value["chapters"][0]["autre"] = json!(1);
+            write_json_atomic(path, &value).unwrap();
+        }),
+        ("cut short", |path| {
+            fs::write(path, "{\"schemaVersion\": 3, \"chap").unwrap()
+        }),
+        ("empty", |path| fs::write(path, "").unwrap()),
+    ];
+    for (name, damage) in damages {
+        let (_temp, mut manager, root) = upgraded_with_note();
+        let lesson = manager.document().unwrap().chapters.as_ref().unwrap()[0].lessons[0]
+            .lesson_id
+            .clone();
+        manager.rename_lesson(&lesson, "Travail récent").unwrap();
+        damage(&root.join("project.json"));
+        let before = everything(&root);
+        let error = ProjectManager::default()
+            .open(root.to_str().unwrap())
+            .unwrap_err();
+        assert!(
+            error.contains("Nothing was changed") && error.contains("planning/upgrades/project-v2"),
+            "{name}: {error}"
+        );
+        assert_eq!(everything(&root), before, "{name}");
+    }
+}
+
+#[test]
+fn a_missing_record_is_reported_with_its_backup_and_not_replaced() {
+    let (_temp, _manager, root) = upgraded_with_note();
+    fs::remove_file(root.join("project.json")).unwrap();
+    let before = files(&root);
+    let error = ProjectManager::default()
+        .open(root.to_str().unwrap())
+        .unwrap_err();
+    assert!(error.contains("planning/upgrades/project-v2"), "{error}");
+    assert!(!root.join("project.json").exists() && root.join(NOTE).exists());
+    assert_eq!(files(&root), before);
+}
+
+#[test]
+fn an_unusable_record_written_by_the_upgrade_itself_is_restored() {
+    for changed_backup in [false, true] {
+        let (_temp, _manager, root) = upgraded_with_note();
+        let path = root.join("project.json");
+        let mut note: Value = serde_json::from_slice(&fs::read(root.join(NOTE)).unwrap()).unwrap();
+        let backup = root.join(note["backup"].as_str().unwrap());
+        let original = fs::read(&backup).unwrap();
+        // The note vouches for exactly these bytes, and they do not open.
+        let written = b"{\"schemaVersion\": 3}";
+        fs::write(&path, written).unwrap();
+        note["upgradedHash"] = json!(sha256(written));
+        write_json_atomic(&root.join(NOTE), &note).unwrap();
+        if changed_backup {
+            fs::write(&backup, "{}").unwrap();
+            assert!(ProjectManager::default()
+                .open(root.to_str().unwrap())
+                .is_err());
+            assert_eq!(fs::read(&path).unwrap(), written);
+            continue;
         }
         let snapshot = ProjectManager::default()
             .open(root.to_str().unwrap())
             .unwrap();
         assert!(snapshot.course.upgrade_required);
-        assert_eq!(fs::read(&path).unwrap(), before);
-        let aside = fs::read_dir(root.join("planning/upgrades"))
-            .unwrap()
-            .flatten()
-            .filter(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with("damaged-project-")
-            })
-            .count();
-        assert_eq!(aside, usize::from(damage.is_some()));
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert!(!root.join(NOTE).exists());
+        let aside = format!("damaged-project-{}.json", &sha256(written)[..16]);
+        assert_eq!(
+            fs::read(root.join("planning/upgrades").join(aside)).unwrap(),
+            written
+        );
     }
 }
 
