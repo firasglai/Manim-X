@@ -48,8 +48,9 @@ impl ProjectManager {
         }
         let fit = read_json(&path)?;
         let current = Some(scene.current_code_hash.as_str());
-        Ok((fit["proposedCodeHash"].as_str() == current
-            || fit["carriedCodeHash"].as_str() == current)
+        Ok((fit["supersededByTaskId"].is_null()
+            && (fit["proposedCodeHash"].as_str() == current
+                || fit["carriedCodeHash"].as_str() == current))
             .then_some(fit))
     }
 
@@ -67,6 +68,27 @@ impl ProjectManager {
             fit["carriedCodeHash"] = json!(hash);
             let _ = write_json_atomic(&path, &fit);
         }
+    }
+
+    /// Newly planned code was accepted: its plan counts from now on, even when the source stayed
+    /// byte for byte the same. Only this active binding is marked; the fit's own record in its
+    /// directory stays as it was. Returns the previous text so a failed acceptance can undo it.
+    pub(super) fn supersede_accepted_fit(
+        &self,
+        scene: &SceneRecord,
+        task: &Value,
+    ) -> Result<Option<(PathBuf, String)>, String> {
+        if task["workflowMode"] == "code-follow-up" {
+            return Ok(None);
+        }
+        let Some(mut fit) = self.accepted_fit(scene)? else {
+            return Ok(None);
+        };
+        let path = self.accepted_fit_path(&scene.id)?;
+        let previous = fs::read_to_string(&path).map_err(io_error)?;
+        fit["supersededByTaskId"] = task["taskId"].clone();
+        write_json_atomic(&path, &fit)?;
+        Ok(Some((path, previous)))
     }
 
     /// A follow-up may change timing on purpose. Its measured preview decides.
@@ -707,6 +729,10 @@ impl ProjectManager {
         }
 
         let previous_document = self.document()?.clone();
+        let known = [
+            fit_journal::saved_document(&root)?,
+            fit_journal::comparable(&previous_document)?,
+        ];
         let result = fit_journal::store(&installed_preview, &bytes)
             .and_then(|()| fit_journal::Journal::begin(&root, &directory, &record, &files))
             .and_then(|journal| {
@@ -719,13 +745,17 @@ impl ProjectManager {
             });
         if let Err(error) = result {
             self.project = Some(previous_document);
-            return Err(match fit_journal::roll_back(&root, &directory) {
-                Ok(fit_journal::Recovery::SetAside) => format!("{error} Another program changed this scene at the same moment, so nothing was undone. Reopen the project to continue with what is saved."),
+            let outcome = fit_journal::roll_back(&root, &directory, &known);
+            let paused = fit_journal::ensure_writable(&root)
+                .err()
+                .unwrap_or_default();
+            return Err(match outcome {
+                Ok(fit_journal::Recovery::SetAside) => format!("The fit was not accepted: {error} Another program changed this project at the same moment, so its newer work was left alone. {paused}"),
                 Ok(_) => {
                     let _ = fs::remove_file(&installed_preview);
                     format!("The fit was not accepted and nothing changed: {error}")
                 }
-                Err(restore) => format!("The fit was not accepted, and undoing it also failed: {error} {restore} {}", fit_journal::ensure_writable(&root).err().unwrap_or_default()),
+                Err(restore) => format!("The fit was not accepted, and undoing it also failed: {error} {restore} {paused}"),
             });
         }
         self.snapshot()
@@ -1069,11 +1099,38 @@ mod tests {
     /// Accept a code proposal of one task through the ordinary review.
     fn accept_code(manager: &mut ProjectManager, scene: &str, task_id: &str, workflow: &str) {
         let base = manager.read_scene_code(scene).unwrap();
+        accept_source(
+            manager,
+            scene,
+            task_id,
+            workflow,
+            &format!("{base}\n# {task_id}"),
+        );
+    }
+
+    fn accept_source(
+        manager: &mut ProjectManager,
+        scene: &str,
+        task_id: &str,
+        workflow: &str,
+        source: &str,
+    ) {
+        propose_source(manager, scene, task_id, workflow, source);
+        manager.accept_scene_code_proposal(task_id).unwrap();
+    }
+
+    fn propose_source(
+        manager: &mut ProjectManager,
+        scene: &str,
+        task_id: &str,
+        workflow: &str,
+        source: &str,
+    ) {
+        let base = manager.read_scene_code(scene).unwrap();
         let class_name = find_scene(manager.document().unwrap(), scene)
             .unwrap()
             .class_name
             .clone();
-        let source = format!("{base}\n# {task_id}");
         let mut task = manager.read_scene_task(task_id).unwrap();
         task["workflowMode"] = json!(workflow);
         task["status"] = json!("waitingCodeReview");
@@ -1085,7 +1142,6 @@ mod tests {
             fs::create_dir_all(directory.join(child)).unwrap();
         }
         write_scene_task(manager.root().unwrap(), &task).unwrap();
-        manager.accept_scene_code_proposal(task_id).unwrap();
     }
 
     fn rendered(manager: &mut ProjectManager, scene: &str, seconds: f64) {
@@ -1152,6 +1208,65 @@ mod tests {
         let (parent, spec) = owner(&manager, &scene);
         assert_eq!(parent, "task_new_plan");
         assert_eq!(spec["phases"][0]["durationSeconds"], 6);
+    }
+
+    /// The new plan's code may be byte for byte the fitted source. Its approval still counts.
+    #[test]
+    fn m5_a_newly_approved_plan_wins_even_when_the_source_stays_identical() {
+        for follow_up_first in [false, true] {
+            let (_temp, mut manager, scene) = setup_gx();
+            let fit = accept_fit(&mut manager, &scene);
+            let id = fit["fitRequest"]["fitId"].as_str().unwrap();
+            if follow_up_first {
+                write_plan(&manager, "task_follow", &scene, json!({}));
+                accept_code(&mut manager, &scene, "task_follow", "code-follow-up");
+            }
+            let history = manager.fit_directory(id).unwrap().join("proposal.json");
+            let frozen = fs::read(&history).unwrap();
+            // Asking for unchanged code in a plain follow-up keeps the fitted plan.
+            let same = manager.read_scene_code(&scene).unwrap();
+            write_plan(&manager, "task_same", &scene, json!({}));
+            accept_source(&mut manager, &scene, "task_same", "code-follow-up", &same);
+            assert_eq!(owner(&manager, &scene).1["phases"][0]["durationSeconds"], 4);
+
+            write_plan(&manager, "task_new_plan", &scene, json!({}));
+            accept_source(&mut manager, &scene, "task_new_plan", "plan", &same);
+            let (parent, spec) = owner(&manager, &scene);
+            assert_eq!(parent, "task_new_plan");
+            assert_eq!(spec["phases"][0]["durationSeconds"], 6);
+            // A later follow-up edits the new plan, not the old fit.
+            write_plan(
+                &manager,
+                "task_later",
+                &scene,
+                json!({"planningSourceTaskId":"task_new_plan"}),
+            );
+            accept_code(&mut manager, &scene, "task_later", "code-follow-up");
+            assert_eq!(owner(&manager, &scene).1["phases"][0]["durationSeconds"], 6);
+            assert_eq!(fs::read(&history).unwrap(), frozen);
+        }
+    }
+
+    /// A new plan whose acceptance fails leaves the fitted plan in charge.
+    #[test]
+    fn m5_a_failed_acceptance_of_a_new_plan_keeps_the_fitted_one() {
+        for step in 1.. {
+            let (_temp, mut manager, scene) = setup_gx();
+            accept_fit(&mut manager, &scene);
+            let same = manager.read_scene_code(&scene).unwrap();
+            write_plan(&manager, "task_new_plan", &scene, json!({}));
+            propose_source(&mut manager, &scene, "task_new_plan", "plan", &same);
+            fit_journal::faults::fail_step(step, false);
+            let result = manager.accept_scene_code_proposal("task_new_plan");
+            if !fit_journal::faults::clear() {
+                result.unwrap();
+                assert!(step > 4);
+                break;
+            }
+            result.unwrap_err();
+            let record = find_scene(manager.document().unwrap(), &scene).unwrap();
+            assert!(manager.accepted_fit(record).unwrap().is_some(), "{step}");
+        }
     }
 
     /// The plan is older than the fit, but its scene was accepted after the fit.
@@ -1638,6 +1753,138 @@ mod tests {
             }
             assert!(after.keys().any(|name| name.contains("set-aside-")));
             manager.save().unwrap();
+        }
+    }
+
+    /// Accepting fails at every write, then the undo fails at each of its own writes after the
+    /// earlier ones succeeded, then reopening fails at each remaining one. The project always
+    /// opens, saving stays paused, and the first healthy reopening restores everything.
+    #[test]
+    fn m4_an_undo_interrupted_at_any_write_continues_after_reopening() {
+        std::thread::scope(|threads| {
+            for accept in 4..=ACCEPT_WRITES {
+                threads.spawn(move || interrupt_every_undo(accept));
+            }
+        });
+    }
+
+    fn interrupt_every_undo(accept: u32) {
+        let mut positions = Vec::new();
+        {
+            let mut undo_writes = 0;
+            for first in 1.. {
+                let mut reopening_writes = 0;
+                for second in 1.. {
+                    let (_temp, mut manager, scene, manifest) = setup();
+                    let (id, _) = stage(&mut manager, &scene, manifest);
+                    manager.read_scene_fit(&id).unwrap();
+                    let before = contents(&manager);
+                    let root = manager.root().unwrap().to_owned();
+                    fit_journal::faults::fail_step(accept, false);
+                    fit_journal::faults::fail_undo(first);
+                    let error = manager.accept_scene_fit(&id).unwrap_err();
+                    assert!(fit_journal::faults::clear());
+                    if !fit_journal::faults::clear_undo() {
+                        assert!(error.contains("nothing changed"), "{error}");
+                        break;
+                    }
+                    undo_writes = first;
+                    assert!(fit_journal::is_blocked(&root), "{accept}/{first}");
+                    fit_journal::faults::fail_undo(second);
+                    manager.open(&root.to_string_lossy()).unwrap();
+                    let reached = fit_journal::faults::clear_undo();
+                    assert_eq!(fit_journal::is_blocked(&root), reached);
+                    if reached {
+                        reopening_writes = second;
+                        assert!(manager.save().unwrap_err().contains("Saving is paused"));
+                        reopen(&mut manager);
+                    }
+                    assert!(!fit_journal::is_blocked(&root));
+                    let mut after = contents(&manager);
+                    after.retain(|name, _| !name.contains("-fit_"));
+                    assert_unchanged(&before, &after);
+                    manager.accept_scene_fit(&id).unwrap();
+                    if !reached {
+                        break;
+                    }
+                }
+                if undo_writes < first {
+                    break;
+                }
+                // What the first undo already restored is not written again.
+                assert!(reopening_writes >= 1);
+                positions.push((accept, first, reopening_writes));
+            }
+            // One undo per replaced file, the project once it was written, and the journal.
+            let expected = if accept == ACCEPT_WRITES {
+                7
+            } else {
+                accept - 3
+            };
+            assert_eq!(undo_writes, expected, "acceptance write {accept}");
+        }
+        for (accept, first, reopening) in positions {
+            let all = if accept == ACCEPT_WRITES {
+                7
+            } else {
+                accept - 3
+            };
+            assert_eq!(reopening, all - first + 1, "{accept}/{first}");
+        }
+    }
+
+    /// Another program saves the project or the scene while a fit is being accepted, and the last
+    /// write fails. The open document is then older than the disk: no Save may overwrite it.
+    #[test]
+    fn h6_conflict_during_acceptance_pauses_saving_until_the_project_is_reopened() {
+        for moved in ["title", "marker", "source"] {
+            let (_temp, mut manager, scene, manifest) = setup();
+            let tail = add_tail(&mut manager, &scene);
+            let (id, _) = stage(&mut manager, &scene, manifest);
+            let root = manager.root().unwrap().to_owned();
+            let code = root.join(
+                &find_scene(manager.document().unwrap(), &scene)
+                    .unwrap()
+                    .code_path,
+            );
+            let project = root.join("project.json");
+            let path = if moved == "source" { &code } else { &project }.clone();
+            let (target, changed) = (path.clone(), if moved == "marker" { tail } else { scene });
+            fit_journal::faults::before_step(ACCEPT_WRITES, move || {
+                if moved == "source" {
+                    fs::write(&target, "<!-- newer work -->").unwrap();
+                    return;
+                }
+                let mut value = read_json(&target).unwrap();
+                let scenes = value["scenes"].as_array_mut().unwrap();
+                let record = scenes.iter_mut().find(|s| s["id"] == *changed).unwrap();
+                if moved == "title" {
+                    record["title"] = json!("Newer title");
+                } else {
+                    record["slotStartSeconds"] = json!(9.0);
+                }
+                fs::write(&target, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+            });
+            fit_journal::faults::fail_step(ACCEPT_WRITES, false);
+            let error = manager.accept_scene_fit(&id).unwrap_err();
+            assert!(fit_journal::faults::clear());
+            let newer = fs::read_to_string(&path).unwrap();
+            let refused = manager.save();
+            assert_eq!(fs::read_to_string(&path).unwrap(), newer, "{moved}");
+            assert!(
+                refused.unwrap_err().contains("Saving is paused"),
+                "{moved}: {error}"
+            );
+            assert!(error.contains("open the project again"), "{error}");
+            reopen(&mut manager);
+            manager.save().unwrap();
+            let text = fs::read_to_string(&path).unwrap();
+            let kept = match moved {
+                "title" => "Newer title",
+                "marker" => "\"slotStartSeconds\": 9.0",
+                _ => "newer work",
+            };
+            assert!(text.contains(kept), "{moved}");
         }
     }
 

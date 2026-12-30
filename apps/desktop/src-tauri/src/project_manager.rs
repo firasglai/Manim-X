@@ -3574,6 +3574,7 @@ impl ProjectManager {
         } else {
             None
         };
+        let superseded = self.supersede_accepted_fit(&previous_scene, &previous_task)?;
         let result = (|| {
             write_json_atomic(&review_path, &review)?;
             write_scene_task(self.root()?, &task)?;
@@ -3596,6 +3597,9 @@ impl ProjectManager {
                 }
                 if self.read_scene_task(task_id)? != previous_task {
                     write_scene_task(self.root()?, &previous_task)?;
+                }
+                if let Some((path, text)) = &superseded {
+                    write_text_atomic(path, text)?;
                 }
                 Ok(())
             })();

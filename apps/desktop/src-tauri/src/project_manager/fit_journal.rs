@@ -7,8 +7,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 const JOURNAL: &str = "accepting.json";
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
-/// Project roots holding a half-finished acceptance that could not be undone. Saving there
-/// would mix old and new work, so every write waits until the project is opened again.
+/// Project roots where an acceptance could not be undone, or where the disk changed meanwhile.
+/// The open document may then be older than the files, so every write waits until the project
+/// is opened, and therefore read, again.
 static BLOCKED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 fn blocked() -> MutexGuard<'static, Vec<PathBuf>> {
@@ -18,7 +19,7 @@ fn blocked() -> MutexGuard<'static, Vec<PathBuf>> {
 /// Refuse a write below a blocked project root.
 pub(super) fn ensure_writable(path: &Path) -> Result<(), String> {
     if blocked().iter().any(|root| path.starts_with(root)) {
-        return Err("Saving is paused: accepting a fit was interrupted and could not be undone yet. Free some disk space, close other programs using this project folder, then open the project again.".into());
+        return Err("Saving is paused: accepting a fit was interrupted, and what is open here may no longer match the saved files. Free some disk space, close other programs using this project folder, then open the project again.".into());
     }
     Ok(())
 }
@@ -173,6 +174,15 @@ impl Journal {
 /// Undo the interrupted acceptance in one fit directory. An error means the disk refused:
 /// what was restored so far stays consistent with the journal, and a later call continues.
 fn recover(root: &Path, directory: &Path) -> Result<Recovery, String> {
+    #[cfg(test)]
+    faults::undoing(true);
+    let result = undo(root, directory);
+    #[cfg(test)]
+    faults::undoing(false);
+    result
+}
+
+fn undo(root: &Path, directory: &Path) -> Result<Recovery, String> {
     let path = directory.join(JOURNAL);
     let size = match path.metadata() {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Recovery::Nothing),
@@ -246,9 +256,37 @@ fn recover(root: &Path, directory: &Path) -> Result<Recovery, String> {
     Ok(Recovery::Restored)
 }
 
-/// Undo a failed acceptance now. If that fails too, saving pauses until the project is reopened.
-pub(super) fn roll_back(root: &Path, directory: &Path) -> Result<Recovery, String> {
-    recover(root, directory).inspect_err(|_| block(root))
+/// The saved project without its save time, to tell whether another program changed it.
+pub(super) fn saved_document(root: &Path) -> Result<Value, String> {
+    serde_json::from_value::<ProjectDocument>(read_project(root)?)
+        .map_err(io_error)
+        .and_then(|document| comparable(&document))
+}
+
+pub(super) fn comparable(document: &ProjectDocument) -> Result<Value, String> {
+    let mut value = serde_json::to_value(document).map_err(io_error)?;
+    value["updatedAt"] = Value::Null;
+    Ok(value)
+}
+
+/// Undo a failed acceptance now. `known` are the project states the open document came from.
+/// If the undo fails, or anything on disk was changed by another program, the open document
+/// can no longer be trusted: saving pauses until the project is reopened from disk.
+pub(super) fn roll_back(
+    root: &Path,
+    directory: &Path,
+    known: &[Value],
+) -> Result<Recovery, String> {
+    let result = recover(root, directory);
+    let current = match result {
+        Ok(Recovery::SetAside) | Err(_) => false,
+        Ok(_) => saved_document(root).is_ok_and(|saved| known.contains(&saved)),
+    };
+    if current {
+        return result;
+    }
+    block(root);
+    result.map(|_| Recovery::SetAside)
 }
 
 /// Finish or set aside every interrupted acceptance before source hashes are read. Opening
@@ -273,31 +311,72 @@ pub(super) fn recover_all(root: &Path) {
     }
 }
 
-/// Deterministic disk failures for this thread: the nth step fails, or that and every later one.
+/// Deterministic disk faults for this thread. Accepting and undoing are scheduled separately:
+/// the nth step of either fails once, or that and every later one.
 #[cfg(test)]
 pub(super) mod faults {
-    use std::cell::Cell;
-    thread_local!(static FAULT: Cell<Option<(u32, bool)>> = const { Cell::new(None) });
+    use std::cell::{Cell, RefCell};
+    type Fault = Cell<Option<(u32, bool)>>;
+    type Action = Option<(u32, Box<dyn FnOnce()>)>;
+    thread_local! {
+        static ANY: Fault = const { Cell::new(None) };
+        static UNDO: Fault = const { Cell::new(None) };
+        static UNDOING: Cell<bool> = const { Cell::new(false) };
+        static ACTION: RefCell<Action> = const { RefCell::new(None) };
+    }
 
+    /// Fail the nth step. With `and_later` the disk stays broken, also while undoing.
     pub fn fail_step(step: u32, and_later: bool) {
-        FAULT.set(Some((step, and_later)));
+        ANY.set(Some((step, and_later)));
+    }
+
+    /// Fail the nth step of an undo, after the earlier ones succeeded.
+    pub fn fail_undo(step: u32) {
+        UNDO.set(Some((step, false)));
+    }
+
+    /// Let another program act just before the nth step.
+    pub fn before_step(step: u32, action: impl FnOnce() + 'static) {
+        ACTION.replace(Some((step, Box::new(action))));
+    }
+
+    pub fn undoing(active: bool) {
+        UNDOING.set(active);
     }
 
     /// Stop failing. Returns whether the failing step was ever reached.
     pub fn clear() -> bool {
-        FAULT.take().is_none_or(|(left, _)| left == 0)
+        ACTION.take();
+        ANY.take().is_none_or(|(left, _)| left == 0)
+    }
+
+    pub fn clear_undo() -> bool {
+        UNDO.take().is_none_or(|(left, _)| left == 0)
     }
 
     pub fn step() -> Result<(), String> {
-        let Some((left, and_later)) = FAULT.get() else {
+        match ACTION.take() {
+            Some((1, action)) => action(),
+            Some((left, action)) => drop(ACTION.replace(Some((left - 1, action)))),
+            None => {}
+        }
+        advance(&ANY)?;
+        if UNDOING.get() {
+            advance(&UNDO)?;
+        }
+        Ok(())
+    }
+
+    fn advance(fault: &'static std::thread::LocalKey<Fault>) -> Result<(), String> {
+        let Some((left, and_later)) = fault.get() else {
             return Ok(());
         };
         if left > 1 {
-            FAULT.set(Some((left - 1, and_later)));
+            fault.set(Some((left - 1, and_later)));
             return Ok(());
         }
         if left == 1 || and_later {
-            FAULT.set(Some((0, and_later)));
+            fault.set(Some((0, and_later)));
             return Err("Simulated full disk.".into());
         }
         Ok(())
