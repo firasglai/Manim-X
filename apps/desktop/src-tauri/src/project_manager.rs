@@ -601,6 +601,8 @@ impl ProjectManager {
         let root = PathBuf::from(project_path)
             .canonicalize()
             .map_err(|e| format!("Project folder was not found: {e}"))?;
+        // A record this version cannot read is refused before fit recovery writes anything.
+        legacy_upgrade::read_project(&root)?;
         scene_fits::recover_pending(&root)?;
         let mut value = legacy_upgrade::read_project(&root)?;
         validate_project(&root, &value)?;

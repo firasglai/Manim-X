@@ -90,6 +90,30 @@ describe("working in one lesson", () => {
     await waitFor(() => expect(calls("render_sequence_preview").slice(-1)).toEqual([{ lessonId: "lesson_sound" }]));
   });
 
+  it("fits a scene by its ID only and stays in the lesson after acceptance", async () => {
+    answers.fit_scene_to_slot = { fitId: "fit_1" };
+    answers.get_scene_fit = {
+      fitId: "fit_1", request: { sourceDurationSeconds: 4, targetDurationSeconds: 6, fps: 15, engineKind: "manim" },
+      state: { status: "needs_review", previewPath: "renders/fit.mp4", proof: { frames: 90, durationSeconds: 6, fps: 15 } },
+      proposal: { sourceCode: "self.wait(6)", pairedTiming: { content: {} } }, baseSource: "self.wait(4)", baseSpec: {},
+    };
+    answers.accept_scene_fit = snapshot;
+    await openProject();
+    selectLesson("Sound");
+    fireEvent.click(screen.getByRole("button", { name: "Open sequence layout" }));
+    expect(screen.queryByRole("button", { name: "Fit Pendulum to slot" })).not.toBeInTheDocument();
+    await waitFor(() => expect(calls("render_sequence_preview")).toHaveLength(1));
+    act(() => host.listeners.get("sequence://job-event")!({ payload: { event: "completed", result: { jobId: "job", videoPath: "/tmp/sequence.mp4" } } }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Fit Spring to slot" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Fit Spring to slot" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Accept timing and source" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Accept timing and source" })).not.toBeInTheDocument());
+    expect(calls("fit_scene_to_slot")).toEqual([{ sceneId: "s2" }]);
+    expect(calls("accept_scene_fit")).toEqual([{ fitId: "fit_1" }]);
+    expect(screen.getByRole("button", { name: "Scene Spring" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Scene Pendulum" })).not.toBeInTheDocument();
+  });
+
   it("names the lesson when audio is attached and offers no style per chapter", async () => {
     await openProject();
     selectLesson("Sound");

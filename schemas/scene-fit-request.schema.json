@@ -20,7 +20,16 @@
       "pattern": "^[A-Za-z0-9_-]{1,128}$"
     },
     "scope": {
-      "const": "project"
+      "description": "lesson for a project with stored chapters (Decision 0065); project for one that has not been upgraded.",
+      "enum": [
+        "project",
+        "lesson"
+      ]
+    },
+    "lessonId": {
+      "description": "The lesson that holds the scene. Resolved by the host.",
+      "type": "string",
+      "pattern": "^lesson_[a-f0-9]{32}$"
     },
     "engineKind": {
       "enum": [
@@ -94,6 +103,25 @@
   ],
   "additionalProperties": false,
   "allOf": [
+    {
+      "if": {
+        "properties": {
+          "scope": {
+            "const": "lesson"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "lessonId"
+        ]
+      },
+      "else": {
+        "properties": {
+          "lessonId": false
+        }
+      }
+    },
     {
       "if": {
         "properties": {

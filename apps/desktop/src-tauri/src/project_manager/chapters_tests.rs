@@ -5,6 +5,7 @@ use super::tests::{scene_task_request, suggested_scene_fixture, task_artifact, T
 use super::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+mod fits;
 mod native;
 
 /// Output of the real Python reader; a Python test keeps it current.

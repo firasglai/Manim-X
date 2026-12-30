@@ -26,6 +26,10 @@ def test_frozen_request_contract_and_bad_inputs():
     for changes in ({"targetDurationSeconds": 0}, {"fps": 25}, {"baseSourceHash": "stale"},
                     {"slotHash": ""}, {"scope": "lesson"}, {"extraPath": "C:/source"}):
         assert not validate("scene-fit-request.schema.json", request(**changes))["valid"]
+    lesson = "lesson_" + "1" * 32
+    assert validate("scene-fit-request.schema.json", request(scope="lesson", lessonId=lesson))["valid"]
+    for changes in ({"lessonId": lesson}, {"scope": "lesson", "lessonId": "../other"}):
+        assert not validate("scene-fit-request.schema.json", request(**changes))["valid"]
     value = request()
     del value["htmlManifestHash"]
     assert not validate("scene-fit-request.schema.json", value)["valid"]

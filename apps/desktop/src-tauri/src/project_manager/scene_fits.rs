@@ -1,4 +1,5 @@
-//! H7 host authority. All ownership lookups live here until H6 adds lesson scope.
+//! H7 host authority. A fit belongs to the lesson that holds its scene; a project without stored
+//! chapters keeps project scope. Ownership is resolved here, never taken from the window.
 use super::*;
 
 fn hash_value(value: &Value) -> Result<String, String> {
@@ -97,16 +98,45 @@ impl ProjectManager {
         safe_join(self.root()?, &format!("planning/scene-fits/{id}"))
     }
 
-    fn fit_slot_identity(&self) -> Result<Value, String> {
+    /// The chapter and lesson that hold the scene, and the project as if it held that lesson only.
+    fn fit_scope(
+        &self,
+        scene_id: &str,
+    ) -> Result<
+        (
+            chapters::ChapterRecord,
+            chapters::LessonRecord,
+            ProjectDocument,
+        ),
+        String,
+    > {
         let doc = self.document()?;
-        Ok(
-            json!({"scope":"project", "projectId":doc.id, "slots":scene_slots(doc)?,
-            "sceneOrder":doc.scene_order,"soundtrack":doc.soundtrack,
-            "renderSettings":doc.render_settings,"activeStyle":doc.active_style_charter,"engine":doc.engine}),
-        )
+        let (chapter, lesson) = doc.lesson_of_scene(scene_id)?;
+        let view = doc.lesson_view(Some(&lesson.lesson_id))?;
+        Ok((chapter, lesson, view))
     }
 
-    /// One project-scoped ownership lookup; replace this helper when H6 integrates.
+    /// Everything a fit depends on besides its scene. Another lesson is never part of it.
+    fn fit_slot_identity(&self, scene_id: &str) -> Result<Value, String> {
+        let (_, lesson, view) = self.fit_scope(scene_id)?;
+        let mut identity = json!({"projectId":view.id, "slots":scene_slots(&view)?,
+            "sceneOrder":view.scene_order,"soundtrack":view.soundtrack,
+            "renderSettings":view.render_settings,"activeStyle":view.active_style_charter,"engine":view.engine});
+        self.bind_fit_scope(&mut identity, &lesson.lesson_id)?;
+        Ok(identity)
+    }
+
+    fn bind_fit_scope(&self, value: &mut Value, lesson_id: &str) -> Result<(), String> {
+        if self.document()?.has_chapters() {
+            value["scope"] = json!("lesson");
+            value["lessonId"] = json!(lesson_id);
+        } else {
+            value["scope"] = json!("project");
+        }
+        Ok(())
+    }
+
+    /// The approved planning task behind the scene, and the timing/spec that its source follows now.
     fn fit_owner(&self, scene: &SceneRecord) -> Result<(Option<Value>, Value), String> {
         let tasks = self.list_scene_tasks()?;
         let parent = tasks.into_iter().find(|task| {
@@ -176,7 +206,8 @@ impl ProjectManager {
         if scene.kind() == SceneEngineKind::Manim && parent.is_none() {
             return Err("Manim fitting needs the scene's approved planning package. Use an ordinary follow-up first.".into());
         }
-        let (start, target) = scene_slots(self.document()?)?
+        let (chapter, lesson, view) = self.fit_scope(scene_id)?;
+        let (start, target) = scene_slots(&view)?
             .into_iter()
             .find(|s| s.0 == scene_id)
             .map(|s| (s.1, s.2))
@@ -191,9 +222,10 @@ impl ProjectManager {
         let id = format!("fit_{}", Uuid::new_v4().simple());
         let style = serde_json::to_value(&scene.style_charter_ref).map_err(io_error)?;
         let mut request = json!({"schemaVersion":1,"fitId":id,"sceneId":scene_id,"projectId":self.document()?.id,
-            "scope":"project","engineKind":scene.engine_kind_label(),"baseSourceHash":scene.current_code_hash,
-            "baseSpecHash":hash_value(&spec)?,"styleHash":hash_value(&style)?,"slotHash":hash_value(&self.fit_slot_identity()?)?,
+            "engineKind":scene.engine_kind_label(),"baseSourceHash":scene.current_code_hash,
+            "baseSpecHash":hash_value(&spec)?,"styleHash":hash_value(&style)?,"slotHash":hash_value(&self.fit_slot_identity(scene_id)?)?,
             "sourceDurationSeconds":duration,"targetDurationSeconds":target,"slotStartSeconds":start,"fps":15,"transformVersion":"evs-fit-1"});
+        self.bind_fit_scope(&mut request, &lesson.lesson_id)?;
         if scene.kind() == SceneEngineKind::Html {
             let manifest = html_manifest
                 .as_ref()
@@ -282,6 +314,8 @@ impl ProjectManager {
                 .get("planningSourceTaskId")
                 .cloned()
                 .unwrap_or_else(|| parent["taskId"].clone());
+            // A task from before the upgrade names no lesson; the scene's current owner does.
+            self.bind_task_owner(&mut task, &(chapter, Some(lesson)))?;
             task["fitRequest"] = request;
             task["status"] = json!("generatingCode");
             task["latestProposal"] = Value::Null;
@@ -309,6 +343,12 @@ impl ProjectManager {
         style_bindings::validate_schema("scene-fit-request", request)?;
         let scene_id = request["sceneId"].as_str().ok_or("Fit scene is missing.")?;
         let scene = find_scene(self.document()?, scene_id)?;
+        let mut owner = json!({});
+        let (_, lesson, _) = self.fit_scope(scene_id)?;
+        self.bind_fit_scope(&mut owner, &lesson.lesson_id)?;
+        if request["scope"] != owner["scope"] || request["lessonId"] != owner["lessonId"] {
+            return Err("Fit is stale: it was prepared for another lesson, or before this project used chapters. Request a fresh fit.".into());
+        }
         let (_, spec) = self.fit_owner(scene)?;
         let style = serde_json::to_value(&scene.style_charter_ref).map_err(io_error)?;
         if request["projectId"].as_str() != Some(&self.document()?.id)
@@ -318,7 +358,8 @@ impl ProjectManager {
                 != Some(&sha256(self.read_scene_code(scene_id)?.as_bytes()))
             || request["baseSpecHash"].as_str() != Some(&hash_value(&spec)?)
             || request["styleHash"].as_str() != Some(&hash_value(&style)?)
-            || request["slotHash"].as_str() != Some(&hash_value(&self.fit_slot_identity()?)?)
+            || request["slotHash"].as_str()
+                != Some(&hash_value(&self.fit_slot_identity(scene_id)?)?)
         {
             return Err("Fit is stale: source, timing/spec, markers, soundtrack, style or render settings changed. Request a fresh fit.".into());
         }
@@ -372,7 +413,7 @@ impl ProjectManager {
         )
     }
 
-    fn set_fit_task_status(&self, params: &Value, status: &str) -> Result<(), String> {
+    pub(super) fn set_fit_task_status(&self, params: &Value, status: &str) -> Result<(), String> {
         if let Some(task_id) = params["fitTaskId"].as_str() {
             let mut task = self.read_scene_task(task_id)?;
             task["status"] = json!(status);
@@ -567,7 +608,7 @@ mod tests {
         let temp = Project::new();
         let mut manager = ProjectManager::default();
         manager
-            .create(temp.0.to_str().unwrap(), "H7 disposable")
+            .create_legacy(temp.0.to_str().unwrap(), "H7 disposable")
             .unwrap();
         let snapshot = manager
             .create_scene_with_engine("HTML fit", SceneEngineKind::Html)
