@@ -3667,8 +3667,13 @@ merged, that the lesson ownership regression is pending, and that no native Mani
 - **Defect found: upgrade during paused saving.** When a failed acceptance could not be undone, the upgrade could still replace `project.json`. It now refuses until the
   project is repaired. Tests stop an acceptance at every write, then check that recovery keeps chapters, titles and later source edits, and that an unreadable project
   file is left as it is.
+- **H7 review corrections (`605b647`) in projects with chapters.** The corrections needed no change for lessons. New tests cover a project that is not upgraded, one that is
+  upgraded, and a second lesson: a fit starts from the plan of the current source, follow-ups keep the fitted timing (also when the upgrade happens after the fit) and a newly
+  approved plan replaces it; opening closes an unfinished fit and offers a finished one without accepting it; a clip rounded up by at most one preview frame (1/15 s) exports
+  without moving the next scene, and a longer one is refused. The lesson preview, the lesson export, the Sequence and the renderer use the same limit. After a failed undo, 12 kinds
+  of change and a source update are refused in a project with chapters and change no file; reopening repairs the project and keeps both lessons.
 
-Native result on Windows (real agent, Manim CE, Chromium, FFmpeg; Codex CLI 0.179.0, `gpt-6.1-sol`, medium), one test in 194 s. The Manim scene used an approved preset style:
+Native result on Windows, on the code before `605b647` was merged (real agent, Manim CE, Chromium, FFmpeg; Codex CLI 0.179.0, `gpt-6.1-sol`, medium), one test in 194 s. The Manim scene used an approved preset style:
 
 | Lesson | Scene | Clip | Slot | Preview frames | Automatic corrections | Exported lesson |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -3679,6 +3684,7 @@ The plan and the first Manim source in that test are fixed data; only the fit ca
 `gpt-5.6-sol`, and the others stopped on test setup (style names, preset background, path length). New settings use
 `gpt-6.1-sol`, but a task without a stored model still falls back to `gpt-5.6-sol` and fails on such an account.
 
-Focused checks so far: `cargo test --lib -- fit chapters_tests` 55 passed and 5 ignored; clippy with `-D warnings` and `cargo fmt --check` passed; the fit, contract and sequence
-Python tests and 21 window tests passed. Not done yet: `pnpm check` as one command, the full `cargo test`, and the complete H6 and H7 native tests on the final combined code.
-Those wait for the last H7 fixes. Also not verified: clicks in the app window, macOS and native ManimGX.
+Focused checks after merging `605b647`: `cargo test --lib -- fit chapters_tests exercises` 74 passed and 7 ignored; clippy with `-D warnings` and `cargo fmt --check` passed;
+438 Python tests passed and 1 skipped (fit, contract, sequence, HTML composition and chapter tests); 25 window tests and TypeScript passed; strict OpenSpec validation of both
+changes passed. Not done yet: `pnpm check` as one command, the full `cargo test`, and every native test on the combined code with `605b647`. Those wait for the reviewed H7
+commit. Also not verified: clicks in the app window, macOS and native ManimGX.
