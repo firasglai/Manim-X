@@ -3482,7 +3482,7 @@ Archived as `openspec/changes/archive/2026-12-30-add-interactive-exercises`; its
 `openspec/specs/interactive-exercises`.
 
 
-## H7 - Reviewed Fit to slot (implemented and verified at current project scope, 2026-12-30)
+## H7 - Reviewed Fit to slot (implemented, corrected after independent review, 2026-12-30)
 
 Scope: add-fit-scene-to-slot; FR-070..081/108..118 (FR-111), RE-06/11/12,
 EX-04/07/08 and NFR-08/09/10; Decision 0066. Transform identity: evs-fit-1.
@@ -3491,12 +3491,14 @@ Fit now creates a deterministic HTML timing proposal or bounded Manim code-only
 follow-up, measures its isolated prospective preview through the existing FIFO
 renderer, and requires teacher review of source/timing and old/new previews.
 The host freezes source/spec/style/engine/slot/manifest identity, rejects stale
-acceptance, and transactionally installs the timing/source pair with rollback and
-project-open recovery. Prior source and media remain recoverable. Final export
+acceptance, and installs the timing/source pair with a journal. A failed or
+interrupted acceptance is undone only when every file still matches the journal;
+otherwise the journal is set aside, and a failed undo pauses saving until reopening. Prior source and media remain recoverable. Final export
 independently counts frames and checks its own FPS before installing final media.
 No fit changes encoded playback rate, soundtrack or Sequence markers.
 
-Approved-plan drift is normalized explicitly: source uses target/measured clip,
+Approved-plan drift is normalized explicitly: source uses target/measured clip
+(target/declared total when both agree within one frame),
 while proposed plan timing uses target/approved-plan total. Proposals record both
 totals/ratios and review shows a plain notice for a discrepancy above one frame.
 The old approved spec/hash stays immutable; missing/zero/nonfinite totals and
@@ -3505,29 +3507,33 @@ Targeted normalization regressions passed (32 Python cases, 4 UI tests), includi
 16-second clips with 15-second plans fitted to 12 and 24 seconds for both engines.
 Mathematical object quantities, plan order and lifecycle remain unchanged.
 
-Native Windows HTML and live Codex/ManimCE controls fitted 6 seconds to 4 and 8
-seconds at preview 15 and final 24/30/60 FPS, with exact measured targets; HTML's
-6-second control also passed. Manim non-timing AST was unchanged and each live
-successful fit needed zero automatic corrections. The real Rust/Python/Chromium
-host acceptance/stale-slot/active-child-cancel regression passed separately.
+An independent review then found six high and five medium defects, plus one found
+during integration: no fit started from the app could end as completed, because the
+agent lacked an import. The earlier entry's claims of proven rollback, recovery and
+exact targets were wrong or covered whole-second slots only. All findings (H1-H6,
+M1-M5, L1, L2 and the completion report) are fixed with tests; the table is in the
+evidence document. Decision 0066 and FR-111 now state the clarified rules: render to
+the nearest whole 15 FPS frame, keep the real slot, and accept an overrun of at most
+one preview frame (1/15 s) for every clip in the Sequence and export.
 
-The final unchanged-input batch exited 0: pnpm check (lint zero errors/seven
-existing warnings, TypeScript passed, 387 frontend tests/44 files passed, 1265
-Python passed/23 skipped in 397.88 seconds), cargo fmt --check, cargo clippy
---all-targets --all-features -- -D warnings, cargo test (246 passed/2 ignored),
-the separately invoked native host regression (1 passed in 74.43 seconds),
-native HTML/live ManimCE cases, content and eight cancellation controls, and
-strict OpenSpec validation. The expanded SHA-256 input list remained unchanged
-throughout all gates; only result documentation/checklist changed afterward.
-C: had 13.03 GiB free before Cargo. Native media and model controls are real;
-simulated queue/model regressions remain explicitly labelled automated evidence.
+Native Windows: HTML 6 seconds to 4, 8, 6, 3.8, 4.2 and 3.85, and live Codex/ManimCE to
+4, 8, 3.8 and 4.2 seconds, at preview 15 and final 24/30/60 FPS; each final is within
+one frame of its target. Manim non-timing AST was unchanged with zero automatic
+corrections. Through the Rust host and the real persistent agent: an HTML fit into a
+3.85-second slot, accepted, and a live Manim fit with a preset style into 4.2 seconds.
+
+Checks on the corrected code: cargo fmt --check and clippy -D warnings exit 0; cargo
+test 264 passed/3 ignored; strict OpenSpec validation passed; pnpm check as one
+command: exit 0. Lint 0 errors/7 warnings, TypeScript passed, 393 frontend tests in 45
+files, 1,320 Python tests passed/23 skipped in 382.83 seconds.
+Simulated queue/model regressions remain explicitly labelled automated evidence.
 
 Guide: [Scene slot fitting](scene-slot-fitting.md). Exact checks, native identities,
 frame counts, source controls and limitations: [H7 verification](evidence/h7-verification.md).
 Native evidence is ManimCE and host/subprocess coverage; native ManimGX, desktop
 window clicks, macOS and release packaging are not claimed.
-No native Manim case with a real approved project style has run; live cases use
-an explicitly synthetic legacy unbound-style fixture.
+The live Manim matrix uses a synthetic legacy unbound-style fixture; one further
+live fit used a real preset style.
 H6 is not merged: project ownership is centralized in scene_fits.rs, and the post-H6 lesson
 ownership regression remains pending downstream. H8 generation remains out of scope.
 Sibling merge points are the scene-task fit branch, project-manager hooks,
