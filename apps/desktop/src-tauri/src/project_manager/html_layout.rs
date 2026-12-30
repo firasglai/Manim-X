@@ -15,6 +15,7 @@ const SESSION_LIMIT: usize = 160 * 1024 * 1024;
 const REPORT_LIMIT: usize = 256 * 1024;
 const MAX_REQUESTS: usize = 2048;
 const ADAPTER: &str = include_str!("../html_preview_adapter.js");
+const EXERCISE_GUARD: &str = include_str!("../exercise_preview_guard.js");
 const STALE: &str = "The live HTML preview is closed, expired or stale. Open it again and select the element again.";
 
 #[derive(Default)]
@@ -52,6 +53,8 @@ struct Session {
     document_served: bool,
     requests: usize,
     csp: String,
+    /// Set for an exercise: the accepted package these resources came from (H5).
+    exercise: Option<String>,
 }
 
 pub(crate) struct PreviewResponse {
@@ -134,7 +137,7 @@ fn is_link(metadata: &fs::Metadata) -> bool {
     metadata.file_type().is_symlink()
 }
 
-fn owned_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
+pub(super) fn owned_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
     if !relative_valid(relative) {
         return Err("HTML preview path is outside its approved location.".into());
     }
@@ -234,7 +237,7 @@ impl<'de> Deserialize<'de> for Unique {
     }
 }
 
-fn unique_json(bytes: &[u8]) -> Result<Value, String> {
+pub(super) fn unique_json(bytes: &[u8]) -> Result<Value, String> {
     serde_json::from_slice::<Unique>(bytes)
         .map(|value| value.0)
         .map_err(io_error)
@@ -554,6 +557,44 @@ fn runtime_resources(runtime: &Path) -> Result<HashMap<String, Resource>, String
     Ok(resources)
 }
 
+/// Approved style asset types.
+pub(super) fn mime_for(path: &str) -> Option<&'static str> {
+    match Path::new(path).extension().and_then(|e| e.to_str()) {
+        Some("ttf") => Some("font/ttf"),
+        Some("otf") => Some("font/otf"),
+        Some("woff") => Some("font/woff"),
+        Some("woff2") => Some("font/woff2"),
+        Some("png") => Some("image/png"),
+        Some("jpg" | "jpeg") => Some("image/jpeg"),
+        Some("webp") => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// An exercise page has one fixed inline script. Its hash, from the frozen page's own policy,
+/// replaces the inline permission that a lesson preview needs.
+fn exercise_policy(capability: &str, page: &[u8]) -> Result<String, String> {
+    let page = std::str::from_utf8(page).map_err(io_error)?;
+    let hash = page
+        .split_once("'sha256-")
+        .and_then(|(_, rest)| rest.split_once('\''))
+        .map(|(hash, _)| hash)
+        .filter(|hash| {
+            hash.len() == 44
+                && hash
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+        })
+        .ok_or("The exercise page has no content policy.")?;
+    let policy = content_policy(capability);
+    let scope = format!("script-src {}/{capability}/ ", origin());
+    replace_once(
+        &policy,
+        &format!("{scope}'unsafe-inline'"),
+        &format!("{scope}'sha256-{hash}'"),
+    )
+}
+
 fn content_policy(capability: &str) -> String {
     let scope = format!("{}/{}/", origin(), capability);
     format!(
@@ -697,6 +738,12 @@ impl ProjectManager {
         if root != &session.root || project.id != session.project_id {
             return Err("project-changed");
         }
+        if let Some(package) = &session.exercise {
+            return match self.accepted_exercise_package(&session.scene_id) {
+                Some(accepted) if &accepted == package => Ok(()),
+                _ => Err("stale"),
+            };
+        }
         let (scene, _) = self
             .html_saved_source(&session.scene_id)
             .map_err(|_| "stale")?;
@@ -834,16 +881,7 @@ impl ProjectManager {
                     if !path.starts_with("assets/") {
                         return Err("Style asset is outside the project assets.".into());
                     }
-                    let mime = match Path::new(path).extension().and_then(|e| e.to_str()) {
-                        Some("ttf") => "font/ttf",
-                        Some("otf") => "font/otf",
-                        Some("woff") => "font/woff",
-                        Some("woff2") => "font/woff2",
-                        Some("png") => "image/png",
-                        Some("jpg" | "jpeg") => "image/jpeg",
-                        Some("webp") => "image/webp",
-                        _ => return Err("Unsupported HTML preview style asset.".into()),
-                    };
+                    let mime = mime_for(path).ok_or("Unsupported HTML preview style asset.")?;
                     let bytes = read_verified(&root, path, hash, ASSET_LIMIT)?;
                     add_resource(&mut resources, path.to_owned(), bytes, mime)?;
                     tracked.push(Tracked {
@@ -995,6 +1033,7 @@ impl ProjectManager {
                 document_served: false,
                 requests: 0,
                 csp: content_policy(&capability),
+                exercise: None,
             },
         );
         let mut response = json!({
@@ -1011,6 +1050,86 @@ impl ProjectManager {
             response["layoutReport"] = report;
         }
         Ok(response)
+    }
+
+    /// Try one accepted exercise. The frame gets the frozen bytes behind one preview-only guard
+    /// script. The guard is never part of the accepted or exported package.
+    pub(crate) fn open_exercise_preview(&mut self, exercise_id: &str) -> Result<Value, String> {
+        let (package, files) = self.accepted_exercise_files(exercise_id)?;
+        let capability =
+            sha256(&[Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes()].concat());
+        let mut resources = HashMap::new();
+        let mut csp = String::new();
+        add_resource(
+            &mut resources,
+            "evs-exercise-guard.js".into(),
+            EXERCISE_GUARD.as_bytes().to_vec(),
+            "text/javascript; charset=utf-8",
+        )?;
+        for (path, mut bytes) in files {
+            let (name, mime) = match path.as_str() {
+                "index.html" => {
+                    csp = exercise_policy(&capability, &bytes)?;
+                    bytes = replace_once(
+                        &String::from_utf8(bytes).map_err(io_error)?,
+                        "<head>\n",
+                        "<head>\n<script src=\"evs-exercise-guard.js\"></script>\n",
+                    )?
+                    .into_bytes();
+                    ("scene.html".to_owned(), "text/html; charset=utf-8")
+                }
+                name if name.ends_with(".js") => (path, "text/javascript; charset=utf-8"),
+                name if name.ends_with(".css") => (path, "text/css; charset=utf-8"),
+                name if name.ends_with(".txt") => continue,
+                name => {
+                    let mime = mime_for(name).ok_or("Unsupported exercise resource.")?;
+                    (path, mime)
+                }
+            };
+            add_resource(&mut resources, name, bytes, mime)?;
+        }
+        if csp.is_empty() {
+            return Err("The exercise page is missing.".into());
+        }
+        self.refresh_html_previews();
+        let open: Vec<_> = self
+            .html_previews
+            .sessions
+            .iter()
+            .filter(|(_, session)| session.exercise.is_some())
+            .map(|(capability, _)| capability.clone())
+            .collect();
+        for old in open {
+            self.revoke_html_preview(&old, "closed");
+        }
+        let now = Instant::now();
+        let session = Session {
+            root: self.root()?.to_owned(),
+            project_id: self.document()?.id.clone(),
+            scene_id: exercise_id.to_owned(),
+            source_hash: package.clone(),
+            style_ref: None,
+            spec: None,
+            resources,
+            tracked: Vec::new(),
+            objects: BTreeMap::new(),
+            duration: 0.0,
+            created: now,
+            expires: now + Duration::from_secs(TTL_SECONDS),
+            document_served: false,
+            requests: 0,
+            csp,
+            exercise: Some(package),
+        };
+        self.html_previews
+            .sessions
+            .insert(capability.clone(), session);
+        Ok(json!({
+            "url": format!("{}/{}/scene.html", origin(), capability),
+            "capability": capability,
+            "exerciseId": exercise_id,
+            "expiresInSeconds": TTL_SECONDS,
+        }))
     }
 
     pub(crate) fn serve_html_preview(

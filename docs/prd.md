@@ -45,7 +45,7 @@ The product is widening from Manim-only videos to three base abilities in one pr
 
 One project style charter governs every engine and every exercise ([Decision 0063](decisions/0063-one-project-style-for-every-engine.md)). After these abilities work, the project is organised as chapters (one imported `.tex` each), lessons (one `\section` each, exported as one video) and exercises placed freely within a chapter (programme step H6).
 
-The 2026-12-22 specification review adds click-to-select HTML elements for AI edits, advisory layout findings that leave Export available, reviewed chapter re-import preserving existing work, proportional authored retiming for animation and pauses, and locally extracted spoken script/timings supplied through explicit AI generation. Exercises are an offline beta with no learner-progress storage, intended for later mobile-WebView consumption; mobile-client implementation and Manim-generated components embedded within HTML are deferred. Decisions [0064](decisions/0064-html-layout-evidence-and-selected-element-chat.md), [0065](decisions/0065-chapters-lessons-and-reviewed-source-updates.md), [0066](decisions/0066-reviewed-proportional-scene-retiming.md) and [0067](decisions/0067-local-script-timing-and-ai-generation.md) record the pending deltas. H1 shared style and H2 hand-authored HTML rendering are implemented and absorbed here. H3 adds reviewed HTML composition. H4 layout evidence and selected-element follow-ups are implemented, with native live-frame acceptance pending. H5 exercises and later programme steps remain specified. Native Intel macOS H0 checks and the Windows ManimGX timing comparison are recorded in the H2 evidence.
+The 2026-12-22 specification review adds click-to-select HTML elements for AI edits, advisory layout findings that leave Export available, reviewed chapter re-import preserving existing work, proportional authored retiming for animation and pauses, and locally extracted spoken script/timings supplied through explicit AI generation. Exercises are an offline beta with no learner-progress storage, intended for later mobile-WebView consumption; mobile-client implementation and Manim-generated components embedded within HTML are deferred. Decisions [0064](decisions/0064-html-layout-evidence-and-selected-element-chat.md), [0065](decisions/0065-chapters-lessons-and-reviewed-source-updates.md), [0066](decisions/0066-reviewed-proportional-scene-retiming.md) and [0067](decisions/0067-local-script-timing-and-ai-generation.md) record the pending deltas. H1 shared style and H2 hand-authored HTML rendering are implemented and absorbed here. H3 adds reviewed HTML composition. H4 layout evidence and selected-element follow-ups are implemented, with native live-frame acceptance pending. H5 interactive exercises are implemented (FR-133 to FR-137, EX-09). Later programme steps remain specified. Native Intel macOS H0 checks and the Windows ManimGX timing comparison are recorded in the H2 evidence.
 
 Requirement text elsewhere in this document describes Manim unless a Programme H absorption names HTML.
 
@@ -1175,6 +1175,10 @@ Joins between ordered scenes are Cut, Fade or Crossfade. Default is Cut. Fade an
 
 Fade eases the outgoing picture to black before the join and the incoming picture from black after it. Crossfade uses a complementary eased alpha blend across the join, with held opening/closing frames supplying overlap handles so scene content keeps its slot-relative timing. Both use smoothstep easing at the ramp endpoints. Existing gutter controls and the three allowlisted types remain unchanged; no separate transition duration or edge controls are introduced.
 
+### EX-09: Exercise folder
+
+An exercise exports only as a static folder under `exports/exercises/`, copied from the exact accepted package after its hashes are verified. It opens from disk without a network and is never an MP4. The new folder is staged beside the old one and replaces it only when complete; a failure or interruption keeps the last successful folder. Export never regenerates questions or replaces the frozen style with the active one.
+
 ---
 
 ## 17. Dependency management
@@ -1302,6 +1306,22 @@ accept_scene_code_proposal(taskId)
 reject_scene_code_proposal(taskId)
 repair_scene_code(taskId)
 get_visual_critic_status
+```
+
+Exercise commands (H5; main editor only; identifiers and question content, never paths):
+
+```text
+list_exercises
+read_exercise(exerciseId)
+list_exercise_blocks
+create_exercise(blockIds, language)
+generate_exercise(request)
+save_exercise(exerciseId, baseRevision, content, refreshSource)
+approve_exercise(exerciseId, revision, contentHash)
+delete_exercise(exerciseId)
+open_exercise_preview(exerciseId)
+export_exercise(exerciseId)
+reveal_exercise_export(exerciseId)
 ```
 
 Legacy project-level planning artifacts, revisions, execution metadata and history remain readable. Legacy start, resume, regeneration, gate, artifact-write and scene-plan-apply commands return a migration error. A legacy user-prompt source entry, or the intent core claim as fallback, can seed a new 30-second Create task.
@@ -1583,6 +1603,16 @@ Changing a gutter transition saves it and prepares the stitch automatically. The
 **FR-131** Sidebar search filters recent projects by name and path, and the open project's scenes and drafts by title, using data already loaded. Clearing it restores the rows that were expanded. See Decision 0068.
 
 **FR-132** The home screen accepts a prompt before a project is open. Sending then asks the user to create or open a project and moves the prompt and its options into a new scene chat; it never creates a project or sends the prompt on its own. Each chat keeps its own unsent prompt until the application closes. See Decision 0068.
+
+**FR-133** A project owns exercises in one implicit chapter until H6 adds chapters. An exercise has immutable content revisions with questions, answer keys and declared grading rules. New content comes from teacher-selected exercise blocks of the approved LaTeX when any exist, otherwise from the approved plan and scenes. The model proposes content only, never page code. See Decision 0062.
+
+**FR-134** The teacher approves one exact exercise revision. Approval requires every answer key to pass the deterministic grading check and the source, plan, scenes and style to be current. It freezes content, source and style. The application then builds the page from the approved revision; a failed build or later revision never replaces the accepted package. See Decision 0062.
+
+**FR-135** Exercises grade choice IDs, numbers with a declared tolerance and units, and polynomial or rational expressions over declared domains by value. Unsupported or ambiguous rules block approval with the question's reason. Learner input is never evaluated as code. See `docs/exercise-grading.md`.
+
+**FR-136** An accepted exercise is previewed only in an opaque script-only frame without network, storage or native commands. Exercises never enter the scene order, sequence or MP4 export.
+
+**FR-137** Learner answers, scores and feedback exist only in the page's memory. The application and exported folder store and send none of them, and a reload starts again.
 
 **Ordered scene suggestions (Decision 0059; B3):** Newly generated whole-project curricula include an ordered `suggestedScenes` collection within the existing curriculum artifact. Every entry has a stable ID, title, objective, allocated duration, curriculum-act lineage and validated source-section locators where applicable. Scene count is derived from the collection; scene durations are integers from 5 through 60 seconds and sum to the agreed project runtime. Ordinary manually composed scene duration choices remain unchanged. Historical curricula remain readable. The project conversation shows suggestions before approval and enables individual Build scene actions only for the current approved package. The host resolves curriculum identity/revision/hash and suggestion ID, opens or creates the linked dedicated scene task without duplicate builds, and starts the normal production workflow using the frozen project education/style. Stale-plan actions are rejected. Existing scenes and manual timeline arrangements are not rewritten by plan revisions; pedagogical suggestion order remains visible. Production/code approvals and isolated rendering are preserved.
 
@@ -2035,7 +2065,7 @@ The archived OpenSpec changes `add-manimgx-runtime-environment` (A1) and `add-ma
 
 ### Programme H: HTML scenes, interactive exercises and chapters
 
-H1 shared style bindings and H2 hand-authored HTML rendering are implemented. H2 was archived with task 1.2 open and subsequently verified native Intel macOS containment, determinism and exercise checks in H0, plus a duration-matched ManimGX comparison on Windows. H4 advisory HTML layout evidence and selected-element follow-ups are implemented; native live-frame acceptance passed on Windows and has not been run on macOS (Decision 0064). H5–H8 remain specified. See the H1 contract under FR-083, Decisions 0061 and 0063, and the implementation ledger for measured checks and acceptance limits. H3 HTML composition is archived with the native live smoke waived. See the implementation ledger for acceptance limits.
+H1 shared style bindings and H2 hand-authored HTML rendering are implemented. H2 was archived with task 1.2 open and subsequently verified native Intel macOS containment, determinism and exercise checks in H0, plus a duration-matched ManimGX comparison on Windows. H4 advisory HTML layout evidence and selected-element follow-ups are implemented; native live-frame acceptance passed on Windows and has not been run on macOS (Decision 0064). H5 interactive exercises are implemented (Decision 0062). H6–H8 remain specified. See the H1 contract under FR-083, Decisions 0061 and 0063, and the implementation ledger for measured checks and acceptance limits. H3 HTML composition is archived with the native live smoke waived. See the implementation ledger for acceptance limits.
 
 Working plan: [`OPENSPEC_HTML.md`](../OPENSPEC_HTML.md). Decisions 0061–0067. Ladder: H0 Papermorph engine spike (no OpenSpec change), H1 engine-neutral project style, H2 HTML scene render engine, H3 HTML scene composition, H4 advisory layout measurement and selected-element AI edits, H5 interactive HTML exercises, H6 reviewed chapters/lessons/exercises from `.tex`, H7 proportionally fit authored scene timing to its Sequence slot, H8 generate scenes from locally extracted approved script/timings (Decision 0067 extends FR-118/NFR-07 only for H8). H1 integrates before H2. Windows H0 is recorded and the runtime is owner-approved; H2 task 1.2 records the Intel macOS H0 checks and the Windows ManimGX comparison. Voice-overs retain the video-first path; generated voices remain a later study.
 

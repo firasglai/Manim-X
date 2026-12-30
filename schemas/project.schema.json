@@ -234,6 +234,25 @@
         }
       ]
     },
+    "implicitChapter": {
+      "type": "object",
+      "required": [
+        "exerciseIds"
+      ],
+      "properties": {
+        "exerciseIds": {
+          "type": "array",
+          "maxItems": 1000,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^exercise_[a-f0-9]{32}$"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "description": "Ordered exercises of the project's one implicit chapter (Decision 0062). Absent until the first exercise; H6 maps it to explicit chapters."
+    },
     "defaultSceneEngine": {
       "enum": [
         "manim",

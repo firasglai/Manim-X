@@ -3431,3 +3431,49 @@ Not verified or still open: composition through the running desktop app; an inst
 client gate 5 (assumed, not measured); the charter rewrite J1, since charter 07 still names Manim 0.22.0; and the owner's
 confirmation of the documentation's redistribution basis (`ownerConfirmation: pending`), which is needed before an installer
 ships the snapshot. The failure matrix is process-level and native unit-test evidence.
+
+## 2026-12-30 - H5 interactive HTML exercises
+
+Status: **All twelve tasks of `add-interactive-exercises` complete. No live model call was made. macOS and mobile are not verified.**
+
+Scope: `add-interactive-exercises`; PRD sections 1.1, 6, 7, 16, 18 and 22.6; new FR-133 to FR-137 and EX-09; NFR-07 to NFR-10;
+[Decision 0062](decisions/0062-interactive-html-exercises.md). Guide: [Interactive exercises](interactive-exercises.md). Grading `evs-grading-1`, runtime
+`evs-exercise-runtime-1`, charter 09 `h5-v1-exercise-content`.
+
+What works:
+
+- A teacher selects exercise blocks from the approved `.tex`, or uses the approved plan when it has none, then writes questions by
+  hand or with AI, edits them and approves one exact version.
+- Rust owns immutable revisions, approvals and built packages under `exercises/<exerciseId>/`, and shows style, source, plan and
+  scene changes as staleness. Edits, failed builds and stale lineage never remove the last accepted package or export.
+- The approved page opens in an isolated frame and exports as a static folder. Neither enters the scene order, sequence or MP4.
+
+Difference from the plan, recorded in Decision 0062: the model writes question data only. The application writes the page. The plan
+allowed AI-written exercise code; this is stricter.
+
+Browser evidence, Windows 11, offline from `file://` (`renderer/tests/test_exercise_browser.py`): Chromium 161.0.8219.4 five of five and
+Playwright WebKit 27.2 five of five. They cover every question kind, packaged fonts and MathJax, reload reset, no storage, and
+network, script, worker, socket and IPC attempts with no hit on a reachable local server. Playwright WebKit is not Safari.
+
+Native evidence, real app window (WebView2 159.0.4402.78, debug build with `desktop-e2e`), with a page built by the real agent and accepted
+by the real host:
+
+- `5` was marked wrong and `8/2` right for the key `4`. Start again used a new address with no score. The exported folder was
+  byte-identical to the accepted package.
+- From inside the frame, storage, cookies, parent, top navigation, `window.open`, `eval`, inline script, an external image and three
+  fetches, including `ipc.localhost`, were refused. `create_scene` called through Tauri's own object in the frame did not reach the
+  host; the same call from the editor created a scene.
+- That build has no licence, so the agent could not start in the window. Writing, checking and approving were therefore verified by
+  the Rust test that runs the real Python build and by component tests, not by clicks in the window.
+
+Found and fixed during verification: a failed answer-key check after a successful save reported the save as failed and hid approved
+exercises; long preset asset names passed Windows' 260-character limit in deep projects, so staging and package folders have
+short names while records keep full hashes.
+
+Checks on Windows: ESLint 0 errors and 7 warnings, none new; TypeScript passed; Vitest 383 tests in 43 files; pytest 1233 passed and 22
+skipped, run in three parallel parts; the browser tests among those skips passed in their own run with both browsers;
+`cargo fmt --check` and clippy with `-D warnings` passed; `cargo test` 241 passed and 1 ignored, and the ignored real-agent test passed
+with `EVS_EXERCISE_PYTHON` set; LikeC4 and strict OpenSpec validation passed. The parts of `pnpm check` were run separately, not as one command.
+
+Not verified: a live model proposal, a release build, macOS (including `evs-preview://` with this policy), Safari, and any mobile client or
+WebView. The mobile client stays deferred. Answer keys are readable in the exported page source by design.

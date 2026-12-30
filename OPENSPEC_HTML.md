@@ -3,7 +3,8 @@
 Status: **H1 and H2 are verified and archived.
 H3 HTML composition is implemented and archived with the live native smoke waived.
 H4 layout evidence and selected-element chat are implemented, accepted natively on Windows and archived.
-H5–H8 remain specified.**
+H5 interactive exercises are implemented and archived.
+H6–H8 remain specified.**
 H1 `add-engine-neutral-project-style` establishes shared tokens, frozen bindings,
 cache identity and reviewed theme updates. Its evidence and acceptance limits are
 in `docs/implementation-ledger.md`. Each subsequent change tracks its own

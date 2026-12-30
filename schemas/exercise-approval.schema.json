@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/exercise-approval.schema.json",
+  "title": "Teacher approval of one exact exercise revision v1",
+  "description": "Freezes the exact questions, answer keys, grading rules, source and style of one immutable revision. It never approves a later revision.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "approvalId",
+    "exerciseId",
+    "projectId",
+    "revision",
+    "contentHash",
+    "lineageHash",
+    "gradingVersion",
+    "origin",
+    "styleRef",
+    "approvedBy",
+    "approvedAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "approvalId": {
+      "type": "string",
+      "pattern": "^approval_[a-f0-9]{32}$"
+    },
+    "exerciseId": {
+      "$ref": "exercise.schema.json#/$defs/exerciseId"
+    },
+    "projectId": {
+      "$ref": "exercise.schema.json#/$defs/projectId"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "contentHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "lineageHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "gradingVersion": {
+      "const": "evs-grading-1"
+    },
+    "origin": {
+      "$ref": "exercise.schema.json#/$defs/origin"
+    },
+    "styleRef": {
+      "oneOf": [
+        {
+          "$ref": "planning-artifact.schema.json#/$defs/artifactDependency"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "approvedBy": {
+      "const": "teacher"
+    },
+    "approvedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "additionalProperties": false
+}

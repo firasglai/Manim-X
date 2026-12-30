@@ -1,0 +1,323 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/exercise-content-proposal.schema.json",
+  "title": "Exercise questions, answer keys and grading rules proposed for teacher review",
+  "description": "Model-facing and self-contained. Exact math values are strings, so every hash of this content is identical in Rust and Python.",
+  "type": "object",
+  "required": [
+    "title",
+    "language",
+    "instructions",
+    "questions",
+    "limitations"
+  ],
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "language": {
+      "type": "string",
+      "enum": [
+        "en",
+        "fr"
+      ]
+    },
+    "instructions": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 2000
+    },
+    "questions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {
+        "$ref": "#/$defs/question"
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "maxItems": 30,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "option": {
+      "type": "object",
+      "required": [
+        "id",
+        "text",
+        "feedback"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "feedback": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        }
+      },
+      "additionalProperties": false
+    },
+    "choiceGrading": {
+      "type": "object",
+      "required": [
+        "kind",
+        "selection",
+        "options",
+        "acceptedChoiceIds"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "choice"
+        },
+        "selection": {
+          "type": "string",
+          "enum": [
+            "single",
+            "multiple"
+          ]
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/option"
+          }
+        },
+        "acceptedChoiceIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "tolerance": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "exact"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "absolute",
+                "relative"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^[0-9]{1,18}(?:\\.[0-9]{1,18}|/[0-9]{1,18})?$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "unit": {
+      "type": "object",
+      "required": [
+        "symbol",
+        "factor"
+      ],
+      "properties": {
+        "symbol": {
+          "type": "string",
+          "pattern": "^(?:%|°|[A-Za-zµΩ°][A-Za-z0-9µΩ°²³/^·-]{0,15})$"
+        },
+        "factor": {
+          "type": "string",
+          "pattern": "^[0-9]{1,18}(?:\\.[0-9]{1,18}|/[0-9]{1,18})?$"
+        }
+      },
+      "additionalProperties": false,
+      "description": "factor converts one of this unit into the canonical unit, which has factor 1."
+    },
+    "numericGrading": {
+      "type": "object",
+      "required": [
+        "kind",
+        "acceptedAnswer",
+        "tolerance",
+        "units"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "numeric"
+        },
+        "acceptedAnswer": {
+          "type": "string",
+          "pattern": "^-?[0-9]{1,18}(?:\\.[0-9]{1,18}|/[0-9]{1,18})?$",
+          "description": "Exact rational written as an integer, a decimal with a point, or a/b. Never a JSON float."
+        },
+        "tolerance": {
+          "$ref": "#/$defs/tolerance"
+        },
+        "units": {
+          "anyOf": [
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "$ref": "#/$defs/unit"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "null: the answer has no unit and a typed unit is refused. Otherwise a unit is required and the first entry is canonical."
+        }
+      },
+      "additionalProperties": false
+    },
+    "algebraicGrading": {
+      "type": "object",
+      "required": [
+        "kind",
+        "acceptedAnswer",
+        "variables",
+        "nonzero"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "algebraic"
+        },
+        "acceptedAnswer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "variables": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "domain"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z]$"
+              },
+              "domain": {
+                "type": "string",
+                "const": "real"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "nonzero": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": "Polynomials that are nonzero on the declared domain: x-1 declares x != 1."
+        }
+      },
+      "additionalProperties": false
+    },
+    "question": {
+      "type": "object",
+      "required": [
+        "id",
+        "prompt",
+        "hint",
+        "explanation",
+        "sourceBlockIds",
+        "grading"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "hint": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "explanation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "sourceBlockIds": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "pattern": "^block_[a-f0-9]{16}$"
+          }
+        },
+        "grading": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/choiceGrading"
+            },
+            {
+              "$ref": "#/$defs/numericGrading"
+            },
+            {
+              "$ref": "#/$defs/algebraicGrading"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

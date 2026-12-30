@@ -6,6 +6,7 @@ mod app_settings;
 #[cfg(feature = "desktop-e2e")]
 mod desktop_e2e;
 mod engine_api;
+mod exercise_commands;
 mod html_api;
 mod html_preview;
 mod latex_source;
@@ -1982,6 +1983,17 @@ pub fn run() {
                 html_preview::open_html_layout_preview,
                 html_preview::close_html_layout_preview,
                 html_preview::validate_html_layout_selection,
+                exercise_commands::list_exercises,
+                exercise_commands::read_exercise,
+                exercise_commands::list_exercise_blocks,
+                exercise_commands::create_exercise,
+                exercise_commands::generate_exercise,
+                exercise_commands::save_exercise,
+                exercise_commands::approve_exercise,
+                exercise_commands::delete_exercise,
+                exercise_commands::open_exercise_preview,
+                exercise_commands::export_exercise,
+                exercise_commands::reveal_exercise_export,
                 start_suggested_scene,
                 answer_scene_task_interview,
                 finish_scene_task_interview,

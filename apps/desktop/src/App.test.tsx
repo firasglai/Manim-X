@@ -7,7 +7,7 @@ import { useStudioStore } from "./state/studioStore";
 import App from "./App";
 import { resolveSceneConversation } from "./sceneConversation";
 import type { SceneTask } from "./types/agent";
-import { createProject, inspectProjectFolder, isDesktopRuntime, openProject, projectMediaPath } from "./services/tauriCommands";
+import { createProject, inspectProjectFolder, isDesktopRuntime, listExercises, openProject, projectMediaPath } from "./services/tauriCommands";
 import type { ProjectSnapshot } from "./types/project";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
@@ -17,6 +17,7 @@ vi.mock("./services/tauriCommands", async (importOriginal) => ({
   openProject: vi.fn(),
   createProject: vi.fn(),
   inspectProjectFolder: vi.fn(),
+  listExercises: vi.fn(async () => []),
   readSceneCode: vi.fn(async (id: string) => id === "scene-vector" ? "axes = Axes()" : "class GenScene(Scene): pass"),
 }));
 
@@ -82,6 +83,26 @@ describe("Academia Studio workflow", () => {
     expect((screen.getByRole("textbox",{name:"Manim code editor"}) as HTMLTextAreaElement).value).toContain("class GenScene");
     expect(screen.queryByLabelText("Timeline playhead")).not.toBeInTheDocument();
     expect(document.querySelector(".project-bar")).not.toBeInTheDocument();
+  });
+
+  it("keeps exercises beside the lesson and out of its video track", async () => {
+    await renderWithProject();
+    vi.mocked(listExercises).mockResolvedValue([{
+      exerciseId: `exercise_${"1".repeat(32)}`, title: "Slope practice", language: "en", questionCount: 1, currentRevision: 1, approved: true,
+      stale: [], accepted: { revision: 1, acceptedAt: "", packageHash: "p", stale: [] }, job: null, lastExport: null, updatedAt: "",
+    }]);
+    fireEvent.click(screen.getByRole("button", { name: "Exercises" }));
+    expect(await screen.findByRole("button", { name: /Slope practice/ })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Scene preview")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open sequence layout" }));
+    expect(screen.queryByRole("region", { name: "Exercises" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Slope practice")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Energy equation").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Show main sidebar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Exercises" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open Vector explanation" }));
+    expect(screen.queryByRole("region", { name: "Exercises" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Scene preview")).toBeInTheDocument();
   });
 
   it("pages empty-chat suggestions with the arrow controls", async () => {

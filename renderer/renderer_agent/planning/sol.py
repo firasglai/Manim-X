@@ -1609,6 +1609,77 @@ class PlanningJobManager:
         threading.Thread(target=self._run, args=(job,), name=f"planning-{job.job_id}", daemon=True).start()
         return job.job_id
 
+    def submit_exercise(self, request_id: str, params: Any) -> str:
+        """Exercise content shares the single model-child slot with planning and composition."""
+        from renderer_agent.planning.exercise_composer import check_request
+
+        check_request(params)
+        try:
+            resolve_generation_config({**params, "checkpoint": "code"})
+        except SolFailure as exc:
+            raise ValueError(str(exc)) from exc
+        with self._lock:
+            if self._closed:
+                raise ValueError("The planning manager is shutting down.")
+            if self._active is not None:
+                raise ValueError("A planning job is already active.")
+            job = PlanningJob(request_id, params["jobId"], dict(params))
+            self._active = job
+        self._emit(event(request_id, "queued", {"jobId": job.job_id, "kind": "exercise", "exerciseId": params["exerciseId"]}))
+        threading.Thread(target=self._run_exercise, args=(job,), name=f"exercise-{job.job_id}", daemon=True).start()
+        return job.job_id
+
+    def _run_exercise(self, job: PlanningJob) -> None:
+        from renderer_agent.exercises import ExerciseFailure
+        from renderer_agent.planning.exercise_composer import compose
+        from renderer_agent.planning.latex_retrieval import LatexRetrievalFailure
+
+        params = job.params
+        identity = {"jobId": job.job_id, "kind": "exercise", "exerciseId": params["exerciseId"]}
+
+        def stage(name: str) -> None:
+            if job.cancelled.is_set():
+                raise SolFailure("CANCELLED", "Exercise generation was cancelled.")
+            self._emit(event(job.request_id, "stage", {**identity, "stage": name}))
+
+        def hook(process: subprocess.Popen[str] | None) -> None:
+            job.process = process
+
+        try:
+            project = Path(params["projectPath"]).resolve(strict=True)
+            if not (project / "project.json").is_file():
+                raise SolFailure("PROJECT_NOT_FOUND", "Exercise generation requires an open portable project.")
+            job_dir = project / ".cache" / "exercise-jobs" / params["exerciseId"] / job.job_id
+            job_dir.mkdir(parents=True, exist_ok=False)
+            calls = 0
+
+            def child(prompt: str, schema: Path) -> dict[str, Any]:
+                nonlocal calls
+                calls += 1
+                return run_engine_json(prompt, job_dir / f"call-{calls}", schema, job.cancelled, model=params["model"],
+                                       reasoning_effort=params["reasoningEffort"], process_hook=hook).result
+
+            proposal = compose(params, child, stage)
+            stage("staging")
+            temporary = job_dir / "proposal.tmp"
+            temporary.write_text(json.dumps(proposal, indent=2, ensure_ascii=False), encoding="utf-8")
+            os.replace(temporary, job_dir / "proposal.json")
+            message = event(job.request_id, "completed", identity)
+        except (SolFailure, ExerciseFailure, LatexRetrievalFailure) as exc:
+            if exc.code == "CANCELLED" or job.cancelled.is_set():
+                message = event(job.request_id, "cancelled", identity)
+            else:
+                message = {**failed(job.request_id, AgentError(exc.code, str(exc)[:2000])), "result": identity}
+        except Exception as exc:  # defensive agent boundary: a worker must always answer its request
+            detail = redact_sensitive_text(f"{type(exc).__name__}: {exc}")[:500]
+            message = {**failed(job.request_id, AgentError("EXERCISE_ERROR", f"Exercise generation failed. {detail}")), "result": identity}
+        # Idle before the answer is written, so the host's next request is never refused as busy.
+        job.process = None
+        with self._lock:
+            if self._active is job:
+                self._active = None
+        self._emit(message)
+
     def cancel(self, job_id: str) -> dict[str, Any]:
         with self._lock:
             job = self._active

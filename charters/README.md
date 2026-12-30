@@ -11,3 +11,5 @@ For a working map of the six specialists, the Phase 7 composer, Plan-mode interv
 `07-manim-scene-composer.md` is not a seventh pre-code stage and is intentionally absent from `manifest.json`. Phase 7 registers it separately in `scene-composer-manifest.json`; it consumes the complete approved eight-artifact chain and returns a reviewable code proposal without execution or file access.
 
 `08-html-scene-composer.md` is the HTML sibling of charter 07. It is hashed under `htmlComposer` in the same composer manifest and is selected only when the frozen task engine is `html`.
+
+`09-exercise-composer.md` writes the questions, answer keys and grading rules of an interactive exercise (Decision 0062). It is hashed in its own `exercise-composer-manifest.json`, returns content only and never HTML or code.

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Clapperboard, ClipboardCheck, ClipboardList, Folder, FolderOpen, FolderSearch, LayoutGrid, LoaderCircle, MessageSquareText, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Play, Plus, Search, Settings2, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Clapperboard, ClipboardCheck, ClipboardList, Folder, FolderOpen, FolderSearch, LayoutGrid, ListChecks, LoaderCircle, MessageSquareText, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Play, Plus, Search, Settings2, Trash2, X } from "lucide-react";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import type { SceneSummary } from "../state/studioStore";
@@ -31,6 +31,9 @@ interface Props {
   onOpenSequence?: () => void;
   onRemoveProject?: (path: string) => void;
   sequenceActive?: boolean;
+  /** H5: exercises belong to the project, never to its video track. */
+  exercisesActive?: boolean;
+  onOpenExercises?: () => void;
   rendererBusy?: boolean;
   onOpenRecent: (path: string) => void;
   onNewChat: () => void;
@@ -96,7 +99,7 @@ export function ProjectSidebar(props: Props) {
       </button>
     </li>;
     const taskId = node.kind === "scene" ? node.taskId : node.id;
-    const active = !props.projectPlanActive && (props.openSceneId ? node.id === props.openSceneId : taskId !== null && props.activeTaskId === taskId);
+    const active = !props.projectPlanActive && !props.exercisesActive && (props.openSceneId ? node.id === props.openSceneId : taskId !== null && props.activeTaskId === taskId);
     const selected = node.kind === "scene" && props.activeSceneId === node.id;
     const statusId = `${descriptionId}-${node.id}`;
     return <li key={node.id} className={`sidebar-item${active ? " is-active" : selected ? " is-selected" : ""}`}>
@@ -123,7 +126,7 @@ export function ProjectSidebar(props: Props) {
     const chats = project.children.filter((node) => node.kind !== "plan");
     // filterSidebarTree returns the original node unless it kept only matching scenes; then hide the add rows.
     const whole = tree.includes(project);
-    const newChatActive = props.activeTaskId === null && !props.openSceneId && !props.projectPlanActive;
+    const newChatActive = !props.exercisesActive && props.activeTaskId === null && !props.openSceneId && !props.projectPlanActive;
     return <li key={project.path}>
       <div className={`sidebar-item project-folder-row${project.active ? " is-open" : ""}`}>
         <button type="button" className="sidebar-row" aria-label={project.title} aria-expanded={expanded} title={project.path} onClick={() => toggleProject(project)}>
@@ -138,6 +141,7 @@ export function ProjectSidebar(props: Props) {
       </div>
       {expanded && (project.active ? <ul className="sidebar-list sidebar-children">
         {plan.map(renderNode)}
+        {whole && props.onOpenExercises && <li><button type="button" className={`sidebar-row${props.exercisesActive ? " is-active" : ""}`} aria-current={props.exercisesActive || undefined} onClick={props.onOpenExercises}><ListChecks size={14}/><span className="sidebar-row-text">Exercises</span></button></li>}
         {whole && <li><button type="button" className={`sidebar-row${newChatActive ? " is-active" : ""}`} aria-current={newChatActive || undefined} onClick={props.onNewChat}><Plus size={14}/><span className="sidebar-row-text">New scene chat</span></button></li>}
         {whole && props.onCreateScene && <li><button type="button" className="sidebar-row" onClick={props.onCreateScene}><Plus size={14}/><span className="sidebar-row-text">Add scene</span></button></li>}
         {chats.map(renderNode)}

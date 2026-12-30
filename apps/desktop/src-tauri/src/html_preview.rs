@@ -136,7 +136,7 @@ fn run_gate(app: &AppHandle, source: &str, manifest: &Value) -> Result<String, S
         .ok_or_else(|| "HTML preview validation omitted the source identity.".into())
 }
 
-fn require_main(webview: &tauri::Webview) -> Result<(), String> {
+pub(crate) fn require_main(webview: &tauri::Webview) -> Result<(), String> {
     if webview.label() != "main" || webview.window().label() != "main" {
         return Err("HTML preview commands are available only to the main editor.".into());
     }

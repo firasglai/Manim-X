@@ -1,0 +1,136 @@
+{
+  "title": "Taux de variation : premiers pas",
+  "language": "fr",
+  "instructions": "Répondez à chaque question. Écrivez par exemple 3/4 ou 0,75.",
+  "questions": [
+    {
+      "id": "slope",
+      "prompt": "Quelle expression donne la pente de la droite $y = 3x + 1$ ?",
+      "hint": "",
+      "explanation": "Le coefficient de $x$ est la pente.",
+      "sourceBlockIds": [
+        "block_1111111111111111"
+      ],
+      "grading": {
+        "kind": "choice",
+        "selection": "single",
+        "options": [
+          {
+            "id": "a",
+            "text": "$3$",
+            "feedback": ""
+          },
+          {
+            "id": "b",
+            "text": "$1$",
+            "feedback": "C'est l'ordonnée à l'origine."
+          }
+        ],
+        "acceptedChoiceIds": [
+          "a"
+        ]
+      }
+    },
+    {
+      "id": "primes",
+      "prompt": "Quels nombres sont premiers ?",
+      "hint": "",
+      "explanation": "$9 = 3 \\times 3$.",
+      "sourceBlockIds": [
+        "block_1111111111111111"
+      ],
+      "grading": {
+        "kind": "choice",
+        "selection": "multiple",
+        "options": [
+          {
+            "id": "two",
+            "text": "2",
+            "feedback": ""
+          },
+          {
+            "id": "nine",
+            "text": "9",
+            "feedback": ""
+          },
+          {
+            "id": "eleven",
+            "text": "11",
+            "feedback": ""
+          }
+        ],
+        "acceptedChoiceIds": [
+          "two",
+          "eleven"
+        ]
+      }
+    },
+    {
+      "id": "mean",
+      "prompt": "Un cycliste parcourt 3 km en 4 min. Quelle est sa vitesse en km/min ?",
+      "hint": "",
+      "explanation": "$3 / 4 = 0{,}75$.",
+      "sourceBlockIds": [
+        "block_1111111111111111"
+      ],
+      "grading": {
+        "kind": "numeric",
+        "acceptedAnswer": "3/4",
+        "tolerance": {
+          "kind": "exact"
+        },
+        "units": [
+          {
+            "symbol": "km/min",
+            "factor": "1"
+          },
+          {
+            "symbol": "m/min",
+            "factor": "1/1000"
+          }
+        ]
+      }
+    },
+    {
+      "id": "root",
+      "prompt": "Donnez $\\sqrt{2}$ à $0{,}01$ près.",
+      "hint": "",
+      "explanation": "$1{,}41^2 \\approx 2$.",
+      "sourceBlockIds": [
+        "block_1111111111111111"
+      ],
+      "grading": {
+        "kind": "numeric",
+        "acceptedAnswer": "1.41421356",
+        "tolerance": {
+          "kind": "absolute",
+          "value": "0.01"
+        },
+        "units": null
+      }
+    },
+    {
+      "id": "simplify",
+      "prompt": "Simplifiez $\\frac{x^2-1}{x-1}$ pour $x \\neq 1$.",
+      "hint": "",
+      "explanation": "$x^2-1=(x-1)(x+1)$.",
+      "sourceBlockIds": [
+        "block_1111111111111111"
+      ],
+      "grading": {
+        "kind": "algebraic",
+        "acceptedAnswer": "x+1",
+        "variables": [
+          {
+            "name": "x",
+            "domain": "real"
+          }
+        ],
+        "nonzero": [
+          "x-1"
+        ]
+      }
+    }
+  ],
+  "limitations": []
+}

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "exercise-composer",
+  "id": "exercise-composer",
+  "document": "09-exercise-composer.md",
+  "version": 1,
+  "documentHash": "fbcd3f6a594abc37259b7d9807d67773daac383f971d28d47d81553231133ddf",
+  "promptTemplateVersion": "h5-v1-exercise-content",
+  "output": "exercise-content-proposal",
+  "capabilities": {
+    "filesystem": false,
+    "tools": false,
+    "shell": false,
+    "network": false,
+    "providerSelection": false,
+    "approval": false,
+    "codeGeneration": false,
+    "codeExecution": false
+  }
+}
