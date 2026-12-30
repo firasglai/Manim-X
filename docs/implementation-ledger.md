@@ -3646,3 +3646,33 @@ Sibling merge points are the scene-task fit branch, project-manager hooks,
 Sequence/App callbacks and this ledger append; preserve H8 alignment invalidation.
 The HTML per-beat hold adapter changes the optional isolation-setup hash and
 requires refreshing that setup. No push, PR, merge, workflow edit or archive.
+
+## 2026-12-30 - H6 and H7 together (integration branch, final verification open)
+
+Scope: FR-070..081/108..118 (FR-111), LTX-01 to LTX-15, NFR-08/09/10; Decisions 0065 and 0066. This entry replaces the statements above that H6 is not
+merged, that the lesson ownership regression is pending, and that no native Manim fit has used a real approved style. The H7 evidence file describes H7 alone.
+
+- **Lesson scope.** A fit belongs to the lesson that holds its scene. Rust finds that lesson from the scene ID and checks it; the window passes IDs only. The slot,
+  order, markers and soundtrack come from that lesson. Changes there make a waiting fit stale; changes in another lesson do not. A project without chapters keeps
+  project scope. Tests: `chapters_tests/fits.rs`.
+- **Source updates and upgrade.** An accepted fit counts as changed scene work; a waiting or rejected one does not. An upgrade keeps accepted fits. A fit still waiting for
+  review during the upgrade needs a new request.
+- **Defect found: agent-started fits always failed.** `sol.py` used `completed` without importing it. Fixed, with a regression test in `test_fit_runtime.py`.
+- **Defect found: upgrade during paused saving.** When a failed acceptance could not be undone, the upgrade could still replace `project.json`. It now refuses until the
+  project is repaired. Tests stop an acceptance at every write, then check that recovery keeps chapters, titles and later source edits, and that an unreadable project
+  file is left as it is.
+
+Native result on Windows (real agent, Manim CE, Chromium, FFmpeg; Codex CLI 0.179.0, `gpt-6.1-sol`, medium), one test in 194 s. The Manim scene used an approved preset style:
+
+| Lesson | Scene | Clip | Slot | Preview frames | Automatic corrections | Exported lesson |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | HTML | 6 s | 4 s | 60 | 0 | 5.60 s |
+| 2 | Manim, live model | 6 s | 8 s | 120 | 0 | 9.00 s |
+
+The plan and the first Manim source in that test are fixed data; only the fit called the model. Three earlier live requests did not pass: the account refused
+`gpt-5.6-sol`, and the others stopped on test setup (style names, preset background, path length). New settings use
+`gpt-6.1-sol`, but a task without a stored model still falls back to `gpt-5.6-sol` and fails on such an account.
+
+Focused checks so far: `cargo test --lib -- fit chapters_tests` 55 passed and 5 ignored; clippy with `-D warnings` and `cargo fmt --check` passed; the fit, contract and sequence
+Python tests and 21 window tests passed. Not done yet: `pnpm check` as one command, the full `cargo test`, and the complete H6 and H7 native tests on the final combined code.
+Those wait for the last H7 fixes. Also not verified: clicks in the app window, macOS and native ManimGX.

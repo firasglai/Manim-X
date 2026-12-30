@@ -30,9 +30,14 @@ ledger. Native checks and the post-H6 ownership regression are tracked separatel
 
 Current-scope native evidence is in `docs/evidence/h7-verification.md`: Windows
 Chromium and ManimCE 0.22.0 with FFmpeg 7.1, plus the real Rust/Python/Chromium
-host test. Native ManimGX and desktop window clicks are not claimed. **Downstream
-pending:** post-H6 lesson ownership regression after H6 is merged, per dispatch.
-The native Manim controls use a synthetic unbound-style fixture; a native fit
-with a real approved project style remains not verified.
+host test. Native ManimGX and desktop window clicks are not claimed. The native
+Manim controls in that file use a synthetic unbound-style fixture.
+
+The post-H6 lesson ownership regression has run on the H6 + H7 integration branch:
+two lessons with different slots, one HTML and one Manim scene. The automated cases
+are in `chapters_tests/fits.rs`. The native case
+`live_manim_and_html_fits_in_two_lessons_with_an_approved_style` uses a live model for
+the Manim fit, with an approved preset style. Results are in the ledger entry
+"H6 and H7 together". The complete verification of the combined code is still open.
 - [x] 5.3 Run `pnpm check` with the repository `.venv` on PATH and `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test` in `apps/desktop/src-tauri`; run `openspec validate add-fit-scene-to-slot --strict --no-interactive` and record actual results.
 - [x] 5.4 Update `docs/implementation-ledger.md` with FR-070..081/108..118, Decision 0066, transform identity and measured frame/ratio/proposal/native outcomes.
