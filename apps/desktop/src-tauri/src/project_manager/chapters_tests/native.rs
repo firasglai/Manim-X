@@ -239,7 +239,10 @@ fn keep(manager: &ProjectManager, name: &str) {
 }
 
 fn imported(agent: &mut Agent) -> Course {
-    let temp = TestRoot::new();
+    imported_in(TestRoot::new(), agent)
+}
+
+fn imported_in(temp: TestRoot, agent: &mut Agent) -> Course {
     let mut manager = ProjectManager::default();
     manager.set_active_engine("manim-ce", "0.22.0");
     manager
@@ -613,25 +616,60 @@ fn h6_native_html_fit_uses_the_slot_of_its_own_lesson() {
     fit_in_its_lesson(&mut course, &mut agent, 1, &second, (&first.1, 5.0));
 }
 
+/// Six seconds, drawn with the constants of the approved style as every composed scene is.
+const STYLED: &str = r#"from manim import *
+from evs_style import ASSETS, COLORS, SAFE_MARGINS, TYPOGRAPHY
+
+
+class CLASS(Scene):
+    def construct(self):
+        self.camera.background_color = COLORS["background"]
+        self.camera.background_image = ASSETS["presetBackground"]
+        self.camera.init_background()
+        role = TYPOGRAPHY["headline"]
+        title = Text("v = d / t", font=role["fontFamily"], font_size=role["fontSize"], color=COLORS[role["colorToken"]])
+        title.to_edge(UP)
+        title.shift(DOWN * SAFE_MARGINS["top"] * config.frame_height)
+        self.play(Write(title), run_time=1.5)
+        self.wait(4.5)
+"#;
+
 #[test]
 #[ignore = "calls the live model of the signed-in Codex CLI; also needs EVS_CHAPTERS_PYTHON and EVS_HTML_BROWSER_ROOT"]
 fn live_manim_and_html_fits_in_two_lessons_with_an_approved_style() {
     let mut agent = Agent::start();
-    let mut course = imported(&mut agent);
+    // Preset background paths are long and Windows limits a path to 260 characters.
+    let name = format!(
+        "evs-project-tests-{}",
+        &Uuid::new_v4().simple().to_string()[..8]
+    );
+    let short = TestRoot(std::env::temp_dir().join(name));
+    fs::create_dir(&short.0).unwrap();
+    let mut course = imported_in(short, &mut agent);
     course.approve_plan();
     let html = slotted(&mut course, &mut agent, 0, SceneEngineKind::Html, 4.0);
     let manim = slotted(&mut course, &mut agent, 1, SceneEngineKind::Manim, 8.0);
-    // The plan is fixed data; the style is the approved project style the scenes were made with.
-    let reference = find_scene(course.manager.document().unwrap(), &manim.0)
-        .unwrap()
-        .style_charter_ref
+    // The plan is fixed data. The style is the approved project style, bound as plan approval does.
+    let document = course.manager.document_mut().unwrap();
+    let reference = document
+        .active_style_charter
         .clone()
-        .expect("scenes inherit the approved style");
+        .expect("approved style");
+    find_scene_mut(document, &manim.0)
+        .unwrap()
+        .style_charter_ref = Some(reference.clone());
+    let class = find_scene(document, &manim.0).unwrap().class_name.clone();
+    course.manager.persist().unwrap();
+    let source = STYLED.replace("CLASS", &class);
+    course.manager.write_scene_code(&manim.0, &source).unwrap();
+    preview(&mut course.manager, &mut agent, &manim.0);
     let style = course.manager.read_project_style(&reference).unwrap();
     let mut task = course
         .manager
         .read_scene_task(&format!("task_plan_{}", manim.0))
         .unwrap();
+    task["compositionModel"] = json!("gpt-6.1-sol");
+    task["reasoningEffort"] = json!("medium");
     task["styleMode"] = json!("reuse");
     task["styleCharterRef"] = json!(reference);
     task["artifacts"]["style-charter"] = style;
