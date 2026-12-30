@@ -29,7 +29,7 @@ import { updateDraft, usePromptStore, type PromptDraft } from "../state/promptSt
 import { clearHtmlSelection, useHtmlLayoutStore } from "../state/htmlLayoutStore";
 
 const durations = [5, 10, 15, 30, 45, 60] as const;
-// A teaching plan covers the whole video, so its runtime is not bounded by the 5-60s scene limit.
+// A teaching plan covers the whole chapter, so its runtime is not bounded by the 5-60s scene limit.
 const projectDurations = [{seconds:30,label:"30s"},{seconds:60,label:"1 min"},{seconds:120,label:"2 min"},{seconds:180,label:"3 min"},{seconds:300,label:"5 min"},{seconds:600,label:"10 min"}] as const;
 const educationalArtifacts = ["intent-brief","source-pack","knowledge-map","curriculum","math-dossier"];
 const productionArtifacts = ["style-charter","storyboard","scene-spec"];
@@ -312,7 +312,7 @@ export function EditWorkspace(props: Props) {
         </ComposerChip>
         {(!htmlSelectionEligible || htmlDraft.selection.sceneId !== targetSceneId) && <span className="text-[12px] text-muted">Open the code-only follow-up chat for this HTML scene, or remove the selection.</span>}
       </div>}
-      <ComposerTextarea value={prompt} onChange={(event) => setPrompt(event.target.value)} onSubmit={() => { if (canSubmit) void submit(); }} placeholder={fixMode ? "Tell the AI how to fix the rejected code…" : interviewWaiting ? "Or type a custom answer…" : planRevisionWaiting && isProjectPlanTask ? "Tell the assistant what to change in the plan…" : operation === "modify" ? `Message ${targetScene?.title ?? "this scene"}…` : projectPlanMode ? "Describe the whole video to plan…" : "Describe a scene, for example how gravity keeps a satellite in orbit…"} aria-label="Scene task prompt" className={home ? "min-h-[84px]" : undefined}/>
+      <ComposerTextarea value={prompt} onChange={(event) => setPrompt(event.target.value)} onSubmit={() => { if (canSubmit) void submit(); }} placeholder={fixMode ? "Tell the AI how to fix the rejected code…" : interviewWaiting ? "Or type a custom answer…" : planRevisionWaiting && isProjectPlanTask ? "Tell the assistant what to change in the plan…" : operation === "modify" ? `Message ${targetScene?.title ?? "this scene"}…` : projectPlanMode ? "Describe the whole chapter to plan…" : "Describe a scene, for example how gravity keeps a satellite in orbit…"} aria-label="Scene task prompt" className={home ? "min-h-[84px]" : undefined}/>
       <ComposerToolbar>
         <div className="flex min-w-0 items-center gap-2">
           {optionsApply && <ComposerPopover open={optionsOpen} onOpenChange={setOptionsOpen} label="Attachments and options" icon={<Plus size={16}/>} title={operation === "modify" && targetScene ? `${targetScene.durationSeconds || 30}s ${effectiveVideoCategory} ${effectiveOutputLanguage} update for ${targetScene.title}` : `${projectPlanMode ? projectDuration : duration}s ${videoCategory} ${outputLanguage} ${projectPlanMode ? "video" : "scene"}`}>
@@ -395,7 +395,7 @@ export function EditWorkspace(props: Props) {
           <Button variant="ghost" onClick={props.onCreateProject}><Plus size={14}/>New project</Button>
           <Button variant="ghost" onClick={props.onOpenProject}><FolderSearch size={14}/>Open project</Button>
         </div>}
-        {!projectPlanMode && props.projectOpen && (props.hasProjectPlan ? <StatusCard tone="ok" icon={<Check size={13}/>} title="Chapter teaching plan" trailing={<Badge variant="ok" dot>Active</Badge>}><p>New scenes reuse the approved teaching plan and go straight to their own production review.</p></StatusCard> : props.onOpenProjectPlan && <StatusCard tone="neutral" icon={<ClipboardList size={13}/>} title="No teaching plan yet" actions={<Button onClick={props.onOpenProjectPlan}>Plan the whole chapter</Button>}><p>Without one, each scene plans its own audience and curriculum. For a multi-scene video, plan the whole video first so notation stays consistent.</p></StatusCard>)}
+        {!projectPlanMode && props.projectOpen && (props.hasProjectPlan ? <StatusCard tone="ok" icon={<Check size={13}/>} title="Chapter teaching plan" trailing={<Badge variant="ok" dot>Active</Badge>}><p>New scenes reuse the approved teaching plan and go straight to their own production review.</p></StatusCard> : props.onOpenProjectPlan && <StatusCard tone="neutral" icon={<ClipboardList size={13}/>} title="No teaching plan yet" actions={<Button onClick={props.onOpenProjectPlan}>Plan the whole chapter</Button>}><p>Without one, each scene plans its own audience and curriculum. Plan the whole chapter first so notation stays consistent.</p></StatusCard>)}
         {!projectPlanMode && <div className="suggested-prompts">
           <header><span>Suggestions</span><div><button type="button" aria-label="Suggestions précédentes" onClick={() => setSuggestionPage((page) => (page - 1 + suggestionPageCount) % suggestionPageCount)}><ChevronLeft size={15}/></button><button type="button" aria-label="Suggestions suivantes" onClick={() => setSuggestionPage((page) => (page + 1) % suggestionPageCount)}><ChevronRight size={15}/></button></div></header>
           <div>{suggestedPrompts.slice(suggestionPage * suggestionPageSize, suggestionPage * suggestionPageSize + suggestionPageSize).map((suggestion) => <button type="button" key={suggestion} onClick={() => setPrompt(suggestion)}>{suggestion}</button>)}</div>

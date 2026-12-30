@@ -255,3 +255,8 @@ def test_taskkill_output_in_a_non_utf8_code_page_does_not_raise(monkeypatch):
     engine._terminate_process_tree(Alive())  # must not raise UnicodeDecodeError from the reader thread
     assert seen["encoding"] == "utf-8"
     assert seen["errors"] == "replace"
+
+
+def test_export_name_keeps_the_letters_of_accented_lesson_titles():
+    assert exporting._slug("Énergie cinétique : ça chauffe") == "energie-cinetique-ca-chauffe"
+    assert exporting._slug("力学") == ""

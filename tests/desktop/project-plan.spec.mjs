@@ -3,18 +3,7 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { browser, $, expect } from '@wdio/globals';
-import { seedEducationalDraft, taskId } from './fixtures.mjs';
-
-async function invoke(command, args = {}) {
-  return browser.executeAsync((cmd, input, done) => {
-    window.__TAURI_INTERNALS__.invoke(cmd, input).then(
-      (value) => done({ value }), (error) => done({ error: String(error) }),
-    );
-  }, command, args).then((reply) => {
-    if (reply.error) throw new Error(`${command}: ${reply.error}`);
-    return reply.value;
-  });
-}
+import { createOlderProject, invoke, seedEducationalDraft, taskId } from './fixtures.mjs';
 
 async function openInUi(path) {
   await invoke('desktop_e2e_set_dialog', { path });
@@ -33,7 +22,7 @@ describe('Teaching plan in the real Tauri desktop app', () => {
       timeout: 20_000, timeoutMsg: 'Use the desktop-e2e test build, not the customer binary.',
     });
     const parent = await mkdtemp(join(tmpdir(), 'mx-desktop-'));
-    const snapshot = await invoke('create_project', { parentPath: parent, title: 'Desktop regression', inPlace: true });
+    const snapshot = await createOlderProject(parent, 'Desktop regression');
     projectRoot = snapshot.rootPath;
     const sourcePath = resolve('examples/latex-rag/derivative.tex');
     const inspection = await invoke('inspect_latex_attachment', { sourcePath });

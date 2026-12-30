@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import time
+import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Callable
@@ -245,4 +246,6 @@ def _rate(value: object) -> float:
 
 
 def _slug(value: str) -> str:
-    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", value.lower())).strip("-")
+    """Lesson titles are often French: keep the letter of an accented character."""
+    plain = "".join(char for char in unicodedata.normalize("NFKD", value) if not unicodedata.combining(char))
+    return re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")

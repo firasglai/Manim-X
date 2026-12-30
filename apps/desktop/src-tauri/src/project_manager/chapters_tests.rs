@@ -5,6 +5,8 @@ use super::tests::{scene_task_request, suggested_scene_fixture, task_artifact, T
 use super::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+mod native;
+
 /// Output of the real Python reader; a Python test keeps it current.
 fn fixture() -> Value {
     serde_json::from_str(include_str!(
@@ -292,7 +294,8 @@ fn an_altered_or_incomplete_chapter_review_changes_nothing() {
     let draft = manager.stage_chapter(&source, limited).unwrap();
     assert_eq!(draft["partialCoverage"], true);
     let before = fs::read(manager.root().unwrap().join("project.json")).unwrap();
-    let mut changes: Vec<Box<dyn Fn(&mut ConfirmChapterRequest)>> = vec![
+    type Change = Box<dyn Fn(&mut ConfirmChapterRequest)>;
+    let mut changes: Vec<Change> = vec![
         Box::new(|_| {}), // coverage limits not accepted
         Box::new(|request| request.content_hash = "0".repeat(64)),
         Box::new(|request| request.lessons.clear()),
@@ -664,7 +667,10 @@ fn a_changed_source_blocks_new_planning_until_it_is_planned_or_reviewed_again() 
         .to_owned();
     let snapshot = course.import("oneSection");
     let lesson = course.lesson(1).lesson_id;
-    assert_eq!(snapshot.course.lessons_needing_plan, [lesson.clone()]);
+    assert_eq!(
+        snapshot.course.lessons_needing_plan,
+        std::slice::from_ref(&lesson)
+    );
     assert!(start_scene(&mut course, 1)
         .unwrap_err()
         .starts_with("LESSON_SOURCE_CHANGED"));
@@ -682,7 +688,7 @@ fn a_changed_source_blocks_new_planning_until_it_is_planned_or_reviewed_again() 
         .manager
         .approve_educational_task(&outdated)
         .unwrap_err()
-        .contains("Start a new chapter plan"));
+        .contains("Start a new teaching plan"));
     assert_eq!(course.chapter().active_education_package, Some(old.clone()));
 
     let new = course.approve_plan();

@@ -1,9 +1,9 @@
 //! Offline, data-only host verification. Generated bindings are never evaluated here.
 use super::*;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashSet},
     io::Read,
-    sync::OnceLock,
+    sync::{Arc, Mutex, OnceLock},
 };
 
 const MAX_JSON: u64 = 8 * 1024 * 1024;
@@ -171,68 +171,107 @@ macro_rules! schema {
 }
 
 /// Bundle only compiled, application-owned schemas; no network or filesystem resolver.
-fn validators() -> Result<&'static HashMap<&'static str, jsonschema::Validator>, String> {
-    static VALIDATORS: OnceLock<Result<HashMap<&'static str, jsonschema::Validator>, String>> =
-        OnceLock::new();
-    VALIDATORS.get_or_init(|| {
-        let sources = [
-            ("planning-artifact", schema!("planning-artifact")),
-            ("style-tokens", schema!("style-tokens")),
-            ("style-charter", schema!("style-charter")),
-            ("style-binding-manifest", schema!("style-binding-manifest")),
-            ("style-binding-request", schema!("style-binding-request")),
-            ("style-binding-result", schema!("style-binding-result")),
-            ("html-scene-manifest", schema!("html-scene-manifest")),
-            ("scene-spec", schema!("scene-spec")),
-            ("html-selection", schema!("html-selection")),
-            ("layout-report", schema!("layout-report")),
-            ("scene-task", schema!("scene-task")),
-            ("project", schema!("project")),
-            ("scene", schema!("scene")),
-            ("exercise-content-proposal", schema!("exercise-content-proposal")),
-            ("exercise", schema!("exercise")),
-            ("exercise-approval", schema!("exercise-approval")),
-            ("chapter", schema!("chapter")),
-            ("lesson", schema!("lesson")),
-            ("chapter-plan", schema!("chapter-plan")),
-            ("chapter-import-diff", schema!("chapter-import-diff")),
-        ];
-        fn localize(value: &mut Value, name: &str) {
-            match value {
-                Value::Object(map) => {
-                    map.remove("$id");
-                    if let Some(Value::String(reference)) = map.get_mut("$ref") {
-                        if reference.starts_with('#') {
-                            *reference = format!("#/$defs/{name}{}", &reference[1..]);
-                        } else if let Some((file, fragment)) = reference.split_once(".schema.json") {
-                            *reference = format!("#/$defs/{file}{}", fragment.trim_start_matches('#'));
+type Schemas = serde_json::Map<String, Value>;
+
+/// Every bundled schema under its own name, with references between them made local.
+fn definitions() -> Result<&'static Schemas, String> {
+    static SCHEMAS: OnceLock<Result<Schemas, String>> = OnceLock::new();
+    SCHEMAS
+        .get_or_init(|| {
+            let sources = [
+                ("planning-artifact", schema!("planning-artifact")),
+                ("style-tokens", schema!("style-tokens")),
+                ("style-charter", schema!("style-charter")),
+                ("style-binding-manifest", schema!("style-binding-manifest")),
+                ("style-binding-request", schema!("style-binding-request")),
+                ("style-binding-result", schema!("style-binding-result")),
+                ("html-scene-manifest", schema!("html-scene-manifest")),
+                ("scene-spec", schema!("scene-spec")),
+                ("html-selection", schema!("html-selection")),
+                ("layout-report", schema!("layout-report")),
+                ("scene-task", schema!("scene-task")),
+                ("project", schema!("project")),
+                ("scene", schema!("scene")),
+                (
+                    "exercise-content-proposal",
+                    schema!("exercise-content-proposal"),
+                ),
+                ("exercise", schema!("exercise")),
+                ("exercise-approval", schema!("exercise-approval")),
+                ("chapter", schema!("chapter")),
+                ("lesson", schema!("lesson")),
+                ("chapter-plan", schema!("chapter-plan")),
+                ("chapter-import-diff", schema!("chapter-import-diff")),
+            ];
+            fn localize(value: &mut Value, name: &str) {
+                match value {
+                    Value::Object(map) => {
+                        map.remove("$id");
+                        if let Some(Value::String(reference)) = map.get_mut("$ref") {
+                            if reference.starts_with('#') {
+                                *reference = format!("#/$defs/{name}{}", &reference[1..]);
+                            } else if let Some((file, fragment)) =
+                                reference.split_once(".schema.json")
+                            {
+                                *reference =
+                                    format!("#/$defs/{file}{}", fragment.trim_start_matches('#'));
+                            }
+                        }
+                        for child in map.values_mut() {
+                            localize(child, name);
                         }
                     }
-                    for child in map.values_mut() { localize(child, name); }
+                    Value::Array(items) => {
+                        for child in items {
+                            localize(child, name);
+                        }
+                    }
+                    _ => {}
                 }
-                Value::Array(items) => for child in items { localize(child, name); },
-                _ => {}
             }
-        }
-        let mut definitions = serde_json::Map::new();
-        for (name, source) in &sources {
-            let mut value: Value = serde_json::from_str(source).map_err(io_error)?;
-            localize(&mut value, name);
-            definitions.insert((*name).into(), value);
-        }
-        definitions.insert("style-content".into(), definitions["style-charter"]["allOf"][1]["properties"]["content"].clone());
-        definitions.insert("chapter-source-index".into(), definitions["chapter-plan"]["$defs"]["sourceIndex"].clone());
-        sources.iter().map(|(name, _)| *name).chain(["style-content", "chapter-source-index"]).map(|name| {
-            let bundled = json!({"$schema":"https://json-schema.org/draft/2020-12/schema", "$ref":format!("#/$defs/{name}"), "$defs":definitions});
-            jsonschema::validator_for(&bundled).map(|v| (name, v)).map_err(io_error)
-        }).collect()
-    }).as_ref().map_err(Clone::clone)
+            let mut definitions = serde_json::Map::new();
+            for (name, source) in &sources {
+                let mut value: Value = serde_json::from_str(source).map_err(io_error)?;
+                localize(&mut value, name);
+                definitions.insert((*name).into(), value);
+            }
+            definitions.insert(
+                "style-content".into(),
+                definitions["style-charter"]["allOf"][1]["properties"]["content"].clone(),
+            );
+            definitions.insert(
+                "chapter-source-index".into(),
+                definitions["chapter-plan"]["$defs"]["sourceIndex"].clone(),
+            );
+            Ok(definitions)
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+/// Compiled on first use. Each one covers the whole bundle, and opening a project needs only a few.
+fn validator(name: &str) -> Result<Arc<jsonschema::Validator>, String> {
+    static COMPILED: Mutex<BTreeMap<String, Arc<jsonschema::Validator>>> =
+        Mutex::new(BTreeMap::new());
+    let mut compiled = COMPILED
+        .lock()
+        .map_err(|_| "Bundled schemas are unavailable.")?;
+    if let Some(known) = compiled.get(name) {
+        return Ok(known.clone());
+    }
+    let definitions = definitions()?;
+    if !definitions.contains_key(name) {
+        return Err("Unknown bundled style schema.".into());
+    }
+    let bundled = json!({"$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$ref": format!("#/$defs/{name}"), "$defs": definitions});
+    let built = Arc::new(jsonschema::validator_for(&bundled).map_err(io_error)?);
+    compiled.insert(name.to_owned(), built.clone());
+    Ok(built)
 }
 
 pub(super) fn validate_schema(name: &str, value: &Value) -> Result<(), String> {
-    validators()?
-        .get(name)
-        .ok_or("Unknown bundled style schema.")?
+    validator(name)?
         .validate(value)
         .map_err(|e| format!("Invalid {name}: {e}"))
 }
@@ -488,6 +527,13 @@ pub(crate) fn verify_result(request: &Value, result: &Value) -> Result<(), Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_bundled_schema_compiles() {
+        for name in definitions().unwrap().keys() {
+            validator(name).unwrap_or_else(|error| panic!("{name}: {error}"));
+        }
+    }
 
     struct Temp(PathBuf);
     impl Temp {

@@ -73,7 +73,7 @@ export interface ChapterActions {
 }
 
 const PLAN_STATUS: Record<PlanStatus, string> = {
-  none: "Plan the whole chapter once", working: "Planning the chapter", review: "Waiting for your review", approved: "Approved - scenes reuse it",
+  none: "Plan the chapter once", working: "Planning the chapter", review: "Waiting for your review", approved: "Approved - scenes reuse it",
 };
 
 function RowMenu({ title, children }: { title: string; children: React.ReactNode }) {
@@ -179,10 +179,9 @@ export function ProjectSidebar(props: Props) {
     const noticeId = `${descriptionId}-${node.id}`;
     return <li key={node.id}>
       <div className={`sidebar-item${current ? " is-selected is-open" : ""}`}>
-        <button type="button" className="sidebar-row" aria-label={`Lesson ${node.title}`} aria-expanded={open} aria-describedby={node.notice ? noticeId : undefined} title={node.title}
+        <button type="button" className={`sidebar-row${node.notice ? " sidebar-row-tall" : ""}`} aria-label={`Lesson ${node.title}`} aria-expanded={open} aria-describedby={node.notice ? noticeId : undefined} title={node.title}
           onClick={() => { if (current) setOpen(node.id, !open); else { setOpen(node.id, true); props.onSelectLesson(node.id); } }}>
-          <BookOpen size={14}/><span className="sidebar-row-text">{node.title}</span>
-          {node.notice && <small id={noticeId} className="sidebar-badge is-danger">{node.notice}</small>}
+          <BookOpen size={14}/><span className="sidebar-row-text"><strong>{node.title}</strong>{node.notice && <small id={noticeId}><span className="is-danger">{node.notice}</span></small>}</span>
           {open ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
         </button>
         {current && <button type="button" className={`sidebar-icon-button${props.sequenceActive ? " is-active" : ""}`} aria-label="Open sequence layout" title={`Open the sequence of ${node.title}`} aria-pressed={props.sequenceActive} onClick={() => props.onOpenSequence?.()}><Play size={13}/></button>}

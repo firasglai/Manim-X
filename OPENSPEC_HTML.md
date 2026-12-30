@@ -4,7 +4,8 @@ Status: **H1 and H2 are verified and archived.
 H3 HTML composition is implemented and archived with the live native smoke waived.
 H4 layout evidence and selected-element chat are implemented, accepted natively on Windows and archived.
 H5 interactive exercises are implemented and archived.
-H6–H8 remain specified.**
+H6 chapters and lessons are implemented; see docs/chapters.md.
+H7 and H8 remain specified.**
 H1 `add-engine-neutral-project-style` establishes shared tokens, frozen bindings,
 cache identity and reviewed theme updates. Its evidence and acceptance limits are
 in `docs/implementation-ledger.md`. Each subsequent change tracks its own
@@ -115,8 +116,8 @@ record the measured fallback decision and revise the affected design before appl
 
 ## 3. Target product structure
 
-Built last (H6). Until then a project behaves as one implicit chapter holding one lesson (today's
-sequence), and exercises belong to that implicit chapter.
+Implemented by H6 ([guide](docs/chapters.md)). A project from before H6 behaves as one chapter holding one
+lesson, with its exercises in that chapter, until its teacher confirms the upgrade.
 
 ```text
 Project
@@ -316,6 +317,8 @@ Decision 0065 specifies the data-model/planning change.
 before mutation, stable lesson IDs survive moved/renamed sections, shared educational context
 participates in staleness, removed sections never auto-delete work, and legacy projects retain
 their scenes/audio/history with exercises on the compatibility chapter.
+
+**Implemented 2026-12-30.** Evidence and open limits are in `docs/implementation-ledger.md`.
 
 ### H7 — Fit a scene to its slot
 

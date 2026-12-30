@@ -9,7 +9,7 @@ GPU tests add coverage rather than replacing them.
 | `pnpm test` | React state, approval controls, retry/stale messages | Neither |
 | `python -m pytest renderer/tests` | Planning, citations, immutable dependencies, retrieval, source guards and render contracts | Frozen model outputs; GX acceptance explicitly skipped |
 | `cargo test` in `apps/desktop/src-tauri` | Native command rules, hashes, project/preset persistence | Neither for planning cases |
-| `pnpm test:desktop` | Real Tauri app, approved TeX, current artifacts after retry, required preset, native approval and reopening | Fixture license/runtime status; no live AI or GPU |
+| `pnpm test:desktop` | Real Tauri app, approved TeX, current artifacts after retry, required preset, native approval and reopening; project upgrade, chapter confirmation, lesson rename, order and removal | Fixture license/runtime status; no live AI or GPU |
 | `pnpm test:render` | Actual GX video frames for Light graph paper and Dark grid: background, colors, text and graph | Real installed GX and GPU; no live AI |
 
 ## Native desktop tests
@@ -40,6 +40,21 @@ After changing frontend or native code, rebuild with `pnpm test:desktop`.
 The optional driver and prerequisite fixtures exist only in the `desktop-e2e`
 debug feature. Do not add that feature to shipping builds; release compilation
 with it is deliberately rejected. Customer license enforcement remains real.
+
+## Native chapter workflow
+
+Two ignored Rust tests run the real host with the real Python agent, Manim CE, Chromium and FFmpeg on temporary projects. They import
+and update a chapter, cancel a review and an export, rename, reorder, remove, reopen, upgrade a copied older project and export
+lessons that mix Manim and HTML with separate audio. No model is called. The interpreter needs the `render` and `html`
+extras. Provision the browser with `python -m renderer_agent.html_browser --browser-root <folder>`, and put a real FFmpeg folder first on
+PATH, because the Chocolatey launcher cannot start from a Windows verbatim path.
+
+```powershell
+cd apps/desktop/src-tauri
+$env:EVS_CHAPTERS_PYTHON = "C:\path\to\.venv\Scripts\python.exe"
+$env:EVS_HTML_BROWSER_ROOT = "C:\path\to\html-browser"
+cargo test --lib h6_native -- --ignored --nocapture
+```
 
 ## Real GPU video acceptance
 
