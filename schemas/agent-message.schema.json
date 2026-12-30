@@ -34,6 +34,7 @@
             "validatePlanningRun",
             "prepareApiRetrieval",
             "prepareHtmlScene",
+            "fitSceneToSlot",
             "verifyStyleBinding",
             "shutdown"
           ]
@@ -43,6 +44,10 @@
         }
       },
       "allOf": [
+        {
+          "if": {"properties": {"method": {"const": "fitSceneToSlot"}}},
+          "then": {"properties": {"params": {"required": ["projectPath", "fitRequest", "currentSource", "baseSpec", "frozenStyle", "renderSettings"], "properties": {"fitRequest": {"$ref": "scene-fit-request.schema.json"}, "currentSource": {"type": "string", "maxLength": 1048576}, "baseSpec": {"type": "object"}, "projectPath": {"type": "string", "minLength": 1}}}}}
+        },
         {
           "if": {
             "properties": {

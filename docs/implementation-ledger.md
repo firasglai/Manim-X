@@ -3482,10 +3482,35 @@ Archived as `openspec/changes/archive/2026-12-30-add-interactive-exercises`; its
 `openspec/specs/interactive-exercises`.
 
 
-## H7 - Reviewed Fit to slot (in progress, 2026-12-30)
+## H7 - Reviewed Fit to slot (implemented, final check capture in progress, 2026-12-30)
 
-Scope: add-fit-scene-to-slot; FR-070..081/108..118 (FR-111), RE-06/11/12, EX-04/07/08, NFR-08/09/10; Decision 0066. Transform identity: evs-fit-1.
+Scope: add-fit-scene-to-slot; FR-070..081/108..118 (FR-111), RE-06/11/12,
+EX-04/07/08 and NFR-08/09/10; Decision 0066. Transform identity: evs-fit-1.
 
-Contracts and deterministic HTML authored timing are implemented. Requests freeze source/spec/style/slot/manifest identity. Proposal v4 distinguishes application transforms from model producers; manifest v2 permits explicit scaled holds while v1 keeps 0.6-second holds. Parser-range transforms preserve geometry/content/easing and refuse unsupported custom clocks. The first ten automated Python tests pass.
+Fit now creates a deterministic HTML timing proposal or bounded Manim code-only
+follow-up, measures its isolated prospective preview through the existing FIFO
+renderer, and requires teacher review of source/timing and old/new previews.
+The host freezes source/spec/style/engine/slot/manifest identity, rejects stale
+acceptance, and transactionally installs the timing/source pair with rollback and
+project-open recovery. Prior source and media remain recoverable. Final export
+independently counts frames and checks its own FPS before installing final media.
+No fit changes encoded playback rate, soundtrack or Sequence markers.
 
-Guide: [Scene slot fitting](scene-slot-fitting.md). Exact checks, native results and acceptance limits: [H7 verification](evidence/h7-verification.md). Native verification is pending. H6 is not merged; the centralized project ownership lookup is the future lesson extension point, and post-H6 ownership regression remains pending downstream.
+Native Windows HTML and live Codex/ManimCE controls fitted 6 seconds to 4 and 8
+seconds at preview 15 and final 24/30/60 FPS, with exact measured targets; HTML's
+6-second control also passed. Manim non-timing AST was unchanged and each live
+successful fit needed zero automatic corrections. The real Rust/Python/Chromium
+host acceptance/stale-slot/active-child-cancel regression passed separately.
+
+Checks so far: fmt/clippy/test each captured native exit 0 (246 Rust tests passed,
+2 ignored); strict OpenSpec valid; full frontend 386 passed; full Python 1247
+passed/23 skipped and targeted H7/HTML follow-up 26 passed. pnpm check's explicit
+native exit capture is finishing because redirected PowerShell stderr previously
+reported failure despite all test results being green.
+
+Guide: [Scene slot fitting](scene-slot-fitting.md). Exact checks, native identities,
+frame counts, source controls and limitations: [H7 verification](evidence/h7-verification.md).
+Native evidence is ManimCE and host/subprocess coverage; native ManimGX, desktop
+window clicks, macOS and release packaging are not claimed. H6 is not merged:
+project ownership is centralized in scene_fits.rs, and the post-H6 lesson
+ownership regression remains pending downstream. H8 generation remains out of scope.

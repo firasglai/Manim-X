@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -28,6 +28,7 @@ from renderer_agent.engine_selection import EngineSelectionError
 from renderer_agent.html_gate import run_html_gate
 from renderer_agent.html_runtime import HtmlRuntimeError
 from renderer_agent.rendering import RenderController, RenderMode, RenderRequest, compute_render_hash
+from renderer_agent.rendering.models import RenderResult
 from renderer_agent.rendering.engine import build_render_environment, strip_windows_extended_prefix, build_render_evidence
 from renderer_agent.rendering.style_inputs import prepare_style, StyleBindingFailure
 from renderer_agent.scene_contracts import match_render_request, validate_html_manifest
@@ -72,6 +73,21 @@ class QueuedRender:
             scene_id=self.scene_id,
             html_manifest=self.html_manifest,
         )
+
+
+@dataclass
+class ProspectiveRender:
+    """A FIFO render with no cache/media installation into an accepted scene."""
+    request: RenderRequest
+    request_id: str = "prospective-fit"
+    cancelled: bool = False
+    done: threading.Event = field(default_factory=threading.Event)
+    result: RenderResult | None = None
+    error: Exception | None = None
+
+    @property
+    def job_id(self):
+        return self.request.job_id
 
 
 @dataclass
@@ -134,6 +150,24 @@ class RenderJobManager:
         # than inside the first render a user asks for.
         if os.environ.get("EVS_SKIP_GATE_WARMUP") != "1":
             threading.Thread(target=warm_static_gate, name="static-gate-warmup", daemon=True).start()
+
+    def render_prospective(self, request: RenderRequest, cancelled: threading.Event) -> RenderResult:
+        job = ProspectiveRender(request)
+        with self._lock:
+            if self._closed:
+                raise ValueError("The render queue is shutting down.")
+            self._jobs[job.job_id] = job
+        self._queue.put(job)
+        while not job.done.wait(0.05):
+            if cancelled.is_set():
+                self.cancel(job.job_id)
+        if cancelled.is_set() or job.cancelled:
+            raise ValueError("Fit cancelled; accepted source and media are unchanged.")
+        if job.error:
+            raise job.error
+        if job.result is None:
+            raise ValueError("Fit render did not produce a result.")
+        return job.result
 
     def submit(self, request_id: str, params: Any) -> str:
         job = parse_job(request_id, params)
@@ -203,7 +237,10 @@ class RenderJobManager:
         if controller:
             controller.cancel()
         elif not active:
-            self._emit(_cancelled_message(job, "Rendering was cancelled before it started."))
+            if isinstance(job, ProspectiveRender):
+                job.done.set()
+            else:
+                self._emit(_cancelled_message(job, "Rendering was cancelled before it started."))
         return {"jobId": job_id, "accepted": True, "previousState": "running" if active else "queued"}
 
     def shutdown(self) -> None:
@@ -221,7 +258,10 @@ class RenderJobManager:
         if controller:
             controller.cancel()
         for job in queued:
-            self._emit(_cancelled_message(job, "Agent shutdown cancelled the job."))
+            if isinstance(job, ProspectiveRender):
+                job.done.set()
+            else:
+                self._emit(_cancelled_message(job, "Agent shutdown cancelled the job."))
         self._queue.put(None)
         self._worker.join(timeout=5)
 
@@ -235,7 +275,23 @@ class RenderJobManager:
                 if not cancelled:
                     self._active = job
             if cancelled:
+                if isinstance(job, ProspectiveRender):
+                    job.done.set()
                 self._finish(job)
+                continue
+            if isinstance(job, ProspectiveRender):
+                controller = RenderController()
+                with self._lock:
+                    self._controller = controller
+                try:
+                    if job.cancelled:
+                        raise ValueError("Fit cancelled before rendering.")
+                    job.result = controller.render(job.request)
+                except Exception as exc:
+                    job.error = exc
+                finally:
+                    self._finish(job)
+                    job.done.set()
                 continue
             if isinstance(job, QueuedExport):
                 self._run_export(job)
@@ -401,9 +457,13 @@ class RenderJobManager:
                             error.details if error else None,
                         )
                     render_payload = public_result(render_job, result.to_dict())
+                    from renderer_agent.fit_runtime import revalidate_final_fit
+                    revalidate_final_fit(job.project_path, scene.scene_id, scene.code_path, Path(result.video_path or ""), job.frame_rate)
                     render_payload.update(install_successful_render(render_job, Path(result.video_path or "")))
                 else:
                     render_payload = cached
+                    from renderer_agent.fit_runtime import revalidate_final_fit
+                    revalidate_final_fit(job.project_path, scene.scene_id, scene.code_path, Path(cached["videoPath"]), job.frame_rate)
                 final_results.append(render_payload)
 
             for index, result in enumerate(final_results):

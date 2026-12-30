@@ -119,8 +119,8 @@
                                             },
                        "durationSeconds":  {
                                                "type":  "number",
-                                               "minimum":  1,
-                                               "maximum":  1800
+                                               "exclusiveMinimum":  0,
+                                               "maximum":  3600
                                            },
                        "targetSceneId":  {
                                              "type":  "string",
@@ -361,7 +361,7 @@
                    },
     "additionalProperties":  false,
     "allOf":  [
-                  {"if": {"required": ["fitRequest"]}, "then": {"required": ["workflowMode", "engineKind"], "properties": {"workflowMode": {"const": "code-follow-up"}, "operation": {"const": "modify"}}}},
+                  {"if": {"required": ["fitRequest"]}, "then": {"required": ["workflowMode", "engineKind"], "properties": {"workflowMode": {"const": "code-follow-up"}, "operation": {"const": "modify"}}}, "else": {"properties": {"durationSeconds": {"minimum": 1}}}},
                   {
                     "if": { "required": ["htmlSelection"] },
                     "then": {
@@ -377,7 +377,7 @@
                   {
                     "if": { "properties":{"workflowMode":{"const":"project-education"}}, "required":["workflowMode"] },
                     "then": { "properties":{"durationSeconds":{"minimum":30,"maximum":1800}} },
-                    "else": { "properties":{"durationSeconds":{"maximum":600}} }
+                    "else": { "if": {"required":["fitRequest"]}, "then": {"properties":{"durationSeconds":{"maximum":3600}}}, "else": { "properties":{"durationSeconds":{"maximum":600}} } }
                   },
                   {
                       "if":  {

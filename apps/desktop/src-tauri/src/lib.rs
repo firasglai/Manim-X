@@ -15,6 +15,7 @@ mod license;
 mod project_manager;
 mod python_runtime;
 mod recent_projects;
+mod scene_fit_commands;
 
 use agent_manager::{AgentManager, AgentStatus};
 use project_manager::{
@@ -2007,6 +2008,10 @@ pub fn run() {
                 regenerate_scene_task,
                 approve_production_and_generate,
                 accept_scene_code_proposal,
+                scene_fit_commands::fit_scene_to_slot,
+                scene_fit_commands::get_scene_fit,
+                scene_fit_commands::accept_scene_fit,
+                scene_fit_commands::dismiss_scene_fit,
                 reject_scene_code_proposal,
                 repair_scene_code,
                 retry_scene_code_generation,

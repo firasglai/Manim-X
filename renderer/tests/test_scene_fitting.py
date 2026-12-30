@@ -98,7 +98,28 @@ def test_complete_deterministic_html_transform(target):
     assert paired["content"] == spec["content"]
 
 
-@pytest.mark.parametrize("old,new", [("0.3,1.5,io", "0.3,Math.max(1,2),io"), ("tw(t", "show(t"), ("run:()=>", "run:(m)=>")])
+def test_fractional_frame_source_literals_round_trip_to_manifest_exactly():
+    import esprima
+    from renderer_agent.scene_fitting import _nodes
+    source, manifest = authored()
+    changed, new_manifest = transform_html(source, request(sourceDurationSeconds=6, targetDurationSeconds=6, fps=15), manifest)
+    script = changed.rsplit("<script>", 1)[1].split("</script>", 1)[0]
+    nodes = list(_nodes(esprima.parseScript(script).toDict()))
+    pre = next(n["value"]["value"] for n in nodes if n["type"] == "Property" and n.get("key", {}).get("name") == "pre")
+    assert pre == new_manifest["beats"][0]["preSeconds"]
+    assert new_manifest["beats"][0]["preSeconds"] == 5/15
+
+
+def test_paired_spec_shared_boundaries_do_not_accumulate_rounding_drift():
+    spec = {"phases":[{"phaseNumber":i,"durationSeconds":0.3} for i in range(1,21)],
+            "timeline":[{"phaseNumber":i,"seconds":0.3,"lifecycle":"persist"} for i in range(1,21)]}
+    changed = paired_spec(spec,Fraction(1),15)
+    assert sum(item["durationSeconds"] for item in changed["phases"]) == pytest.approx(6)
+    assert sum(item["seconds"] for item in changed["timeline"]) == pytest.approx(6)
+    assert [item["durationSeconds"] for item in changed["phases"]] == [item["seconds"] for item in changed["timeline"]]
+
+
+@pytest.mark.parametrize("old,new", [("0.3,1.5,io", "0.3,Math.max(1,2),io"), ("tw(t", "pop(t"), ("run:()=>", "run:(m)=>")])
 def test_unsupported_custom_timing_refuses(old, new):
     source, manifest = authored()
     source = source.replace(old, new)

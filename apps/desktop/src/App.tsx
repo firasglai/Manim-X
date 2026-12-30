@@ -1183,6 +1183,8 @@ export default function App() {
         onRenderPreview={startSequencePreview}
         onExport={() => void requestExport()}
         onRenderScene={(sceneId) => void renderPreview(sceneId)}
+        onFitAccepted={async (snapshot) => { playback.markOutdated(); await loadSnapshot(snapshot, studio.activeSceneId, false); }}
+        onSceneFollowUp={(sceneId) => openSceneChat(sceneId, sceneTasks.find((task) => task.targetSceneId === sceneId)?.taskId ?? null)}
         onClose={() => setSequenceOpen(false)}
       />
       <StylesPanel

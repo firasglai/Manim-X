@@ -38,8 +38,10 @@ def check_request(request: dict, source: str, spec: dict, style: Any, slot_hash:
         raise FitFailure("Fit HTML manifest is stale.")
     target = Fraction(str(request["targetDurationSeconds"]))
     frames = target * request["fps"]
-    if frames.denominator != 1 or frames < 1:
+    nearest = round(frames)
+    if abs(float(frames - nearest)) > 1e-8 or nearest < 1:
         raise FitFailure("Target slot must be representable as a positive whole-frame timeline at the requested FPS.")
+    target = Fraction(nearest, request["fps"])
     return target / Fraction(str(request["sourceDurationSeconds"]))
 
 
@@ -69,7 +71,32 @@ def paired_spec(spec: dict, ratio: Fraction, fps: int) -> dict:
             return result
         return value
 
-    return walk(spec)
+    result = walk(spec)
+    # Phases and timeline steps are ordered intervals, not independent scalar
+    # durations: share their absolute boundaries so rounding cannot add time.
+    offset = Fraction()
+    phase_offsets = {}
+    for original, changed in zip(spec.get("phases", []), result.get("phases", []), strict=True):
+        length = Fraction(str(original["durationSeconds"]))
+        phase_offsets[original.get("phaseNumber")] = offset
+        duration = quantize((offset + length) * ratio, fps) - quantize(offset * ratio, fps)
+        if duration <= 0:
+            raise FitFailure("Target collapses a required positive phase.")
+        changed["durationSeconds"] = float(duration)
+        offset += length
+    offsets = {}
+    for original, changed in zip(spec.get("timeline", []), result.get("timeline", []), strict=True):
+        if "seconds" not in original:
+            continue
+        phase = original.get("phaseNumber")
+        start = offsets.get(phase, phase_offsets.get(phase, Fraction()))
+        end = start + Fraction(str(original["seconds"]))
+        duration = quantize(end * ratio, fps) - quantize(start * ratio, fps)
+        if duration <= 0:
+            raise FitFailure("Target collapses a required positive timeline step.")
+        changed["seconds"] = float(duration)
+        offsets[phase] = end
+    return result
 
 
 def _nodes(value):
@@ -120,7 +147,8 @@ def transform_html(source: str, request: dict, manifest: dict) -> tuple[str, dic
     if len(beats) != len(data["beats"]):
         raise FitFailure("HTML source and manifest beat counts disagree.")
     # Every allowed helper below is time-free. All other helpers may hide timing.
-    timeless = set("G path T F R E TX texGraphic texPart M chip tokens layRow collapse io out back lin mix soft num reset tick dot arrow panel header X boot".split())
+    timeless = set("G path T F R E TX texGraphic texPart M chip tokens io out back lin mix soft num reset tick dot arrow panel X boot".split())
+    timing_calls = {"tw": (2, 3), "show": (1, 2), "hide": (1, 2), "draw": (1, 2), "stream": (2, 3)}
     for node in nodes:
         if node["type"] == "CallExpression":
             callee = node["callee"]
@@ -128,8 +156,10 @@ def transform_html(source: str, request: dict, manifest: dict) -> tuple[str, dic
             if callee["type"] == "MemberExpression":
                 if callee["property"].get("name") != "setAttribute" and callee["object"].get("name") != "Math":
                     raise FitFailure("Unsupported custom timing: callback or collection method.")
-            elif name not in timeless | {"tw"}:
+            elif name not in timeless | set(timing_calls):
                 raise FitFailure(f"Unsupported custom timing: {name or 'dynamic call'}; use an ordinary AI follow-up.")
+            if name == "panel" and (len(node["arguments"]) != 1 or node["arguments"][0].get("value") != 0):
+                raise FitFailure("Unsupported custom timing: panel changes must occur at beat start (panel(0)).")
         if node["type"] == "Identifier" and node.get("name") in {"P", "HOLD", "SND", "TIMINGS", "progress"}:
             raise FitFailure(f"Unsupported custom timing: clock access {node['name']}.")
         if node["type"] == "FunctionDeclaration":
@@ -142,10 +172,11 @@ def transform_html(source: str, request: dict, manifest: dict) -> tuple[str, dic
         return Fraction(str(node["value"]))
 
     def edit(node, number):
-        edits.append((*node["range"], format(float(number), ".15g")))
+        edits.append((*node["range"], repr(float(number))))
 
     offset = Fraction()
     transformed = copy.deepcopy(data)
+    transformed["timingVersion"] = 2
     for index, (beat, declared) in enumerate(zip(beats, data["beats"], strict=True)):
         if beat["type"] != "ObjectExpression":
             raise FitFailure("Unsupported custom timing: nonliteral beat.")
@@ -176,26 +207,27 @@ def transform_html(source: str, request: dict, manifest: dict) -> tuple[str, dic
                 raise FitFailure("HTML runtime hold disagrees with manifest.")
             edit(props["evsHold"], new_hold)
         else:
-            edits.append((beat["range"][0] + 1, beat["range"][0] + 1, f"evsHold:{float(new_hold):.15g},lead:false," if "lead" not in props else f"evsHold:{float(new_hold):.15g},"))
+            edits.append((beat["range"][0] + 1, beat["range"][0] + 1, f"evsHold:{float(new_hold)!r},lead:false," if "lead" not in props else f"evsHold:{float(new_hold)!r},"))
         result = transformed["beats"][index]
         result.update(preSeconds=float(new_pre), durationSeconds=float(new_dur), holdSeconds=float(new_hold))
-        calls = sorted((n for n in _nodes(props["run"]) if n["type"] == "CallExpression" and n["callee"].get("name") == "tw"), key=lambda n: n["range"][0])
+        calls = sorted((n for n in _nodes(props["run"]) if n["type"] == "CallExpression" and n["callee"].get("name") in timing_calls), key=lambda n: n["range"][0])
         expected = sorted(declared["actions"], key=lambda a: a["startSeconds"])
-        ordered_calls = sorted(calls, key=lambda n: literal(n["arguments"][2]) if len(n["arguments"]) >= 4 else Fraction(-1))
+        ordered_calls = sorted(calls, key=lambda n: literal(n["arguments"][timing_calls[n["callee"]["name"]][0]]) if len(n["arguments"]) > timing_calls[n["callee"]["name"]][1] else Fraction(-1))
         if len(calls) != len(expected):
             raise FitFailure("HTML manifest does not account for every animation.")
         for call, action in zip(ordered_calls, expected, strict=True):
             args = call["arguments"]
-            if len(args) not in (4, 5):
-                raise FitFailure("Unsupported custom timing: tw requires explicit start and duration.")
-            start, length = literal(args[2]), literal(args[3])
+            start_index, duration_index = timing_calls[call["callee"]["name"]]
+            if len(args) not in (duration_index + 1, duration_index + 2):
+                raise FitFailure("Unsupported custom timing: animations require explicit start and duration.")
+            start, length = literal(args[start_index]), literal(args[duration_index])
             if (start, length) != (Fraction(str(action["startSeconds"])), Fraction(str(action["durationSeconds"]))):
                 raise FitFailure("HTML action timing disagrees with manifest.")
             new_start, new_length = q(start), q(start + length) - q(start)
             if length > 0 and new_length <= 0:
                 raise FitFailure("Target collapses a required positive animation.")
-            edit(args[2], new_start)
-            edit(args[3], new_length)
+            edit(args[start_index], new_start)
+            edit(args[duration_index], new_length)
             target_action = next(a for a in result["actions"] if a["id"] == action["id"])
             target_action.update(startSeconds=float(new_start), durationSeconds=float(new_length))
         offset += pre + duration + hold

@@ -16,6 +16,7 @@ use crate::recent_projects;
 mod api_evidence;
 pub(crate) mod exercises;
 pub(crate) mod html_layout;
+mod scene_fits;
 mod scene_suggestions;
 pub(crate) mod style_bindings;
 mod visual_presets;
@@ -581,6 +582,7 @@ impl ProjectManager {
         let root = PathBuf::from(project_path)
             .canonicalize()
             .map_err(|e| format!("Project folder was not found: {e}"))?;
+        scene_fits::recover_pending(&root)?;
         let mut value: ProjectDocument =
             serde_json::from_str(&fs::read_to_string(root.join("project.json")).map_err(io_error)?)
                 .map_err(io_error)?;
@@ -3232,6 +3234,7 @@ impl ProjectManager {
             "sessionId": Value::Null,
         });
         self.attach_html_layout_context(&task, &planning_source, attempt, &mut params)?;
+        self.attach_accepted_fit_timing(scene, &mut params)?;
         self.with_api_context(task_id, params)
     }
 
@@ -5001,7 +5004,7 @@ fn validate_task_id(task_id: &str) -> Result<(), String> {
 fn write_scene_task(root: &Path, task: &Value) -> Result<(), String> {
     let task_id = task["taskId"].as_str().ok_or("Scene task ID is missing.")?;
     validate_task_id(task_id)?;
-    if task.get("htmlSelection").is_some() {
+    if task.get("htmlSelection").is_some() || task.get("fitRequest").is_some() {
         style_bindings::validate_schema("scene-task", task)?;
     }
     let existing_path = root.join("planning/tasks").join(task_id).join("task.json");

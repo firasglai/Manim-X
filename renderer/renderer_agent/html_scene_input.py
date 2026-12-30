@@ -59,7 +59,7 @@ def _declarations(source: bytes, previous: Path, scene_id: str) -> dict[str, Any
     if len(data_blocks) != 1:
         raise ValueError("Declare beat timing in one application/json script with id evs-scene.")
     data = json.loads(data_blocks[0].text or "", object_pairs_hook=_unique_keys)
-    allowed = {"beats", "resources", "objects", "groups"}
+    allowed = {"beats", "resources", "objects", "groups", "timingVersion"}
     if not isinstance(data, dict) or not {"beats", "resources"} <= set(data) or set(data) - allowed or not isinstance(data["resources"], list):
         raise ValueError("evs-scene JSON must declare beats and a resources array.")
     if any(not isinstance(resource, dict) or set(resource) != {"path", "mediaType"} for resource in data["resources"]):
@@ -123,7 +123,7 @@ def prepare_html_scene(params: Any) -> dict[str, Any]:
     data = _declarations(source, root / manifest_path, scene_id)
     binding = scene_binding(source_path, "html")
     manifest = {
-        "schemaVersion": 2 if any(beat.get("holdSeconds") != 0.6 for beat in data["beats"]) else 1,
+        "schemaVersion": data.get("timingVersion", 1),
         "sceneId": scene_id,
         "sourceHash": source_hash,
         "entryPoint": "BEATS",
