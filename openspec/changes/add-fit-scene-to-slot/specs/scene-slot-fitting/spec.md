@@ -15,8 +15,12 @@ Fit to slot SHALL take the current accepted scene revision and the current slot 
 - **THEN** the proposed animation, pause and key times are scaled by two thirds, the original accepted revision remains intact, and the teacher can compare the newly rendered result before accepting
 
 #### Scenario: The slot duration is invalid
-- **WHEN** the target is nonpositive, nonfinite or cannot be represented by a valid frame timeline
+- **WHEN** the target is nonpositive, nonfinite, longer than one hour or rounds to less than one 15 FPS frame
 - **THEN** fitting reports the bounds problem, creates no accepted replacement and leaves source, slot and retained media unchanged
+
+#### Scenario: The slot ends between two frames
+- **WHEN** a scene is fitted to a slot that is not a whole number of preview frames
+- **THEN** the fit renders the nearest whole number of frames, the request keeps the real slot, the marker does not move, and an excess of at most one preview frame is trimmed at assembly instead of blocking export
 
 #### Scenario: The measured clip differs from its approved timing plan
 - **WHEN** a 16-second accepted clip has a 15-second approved plan and is fitted to a 12-second or 24-second slot
@@ -34,6 +38,10 @@ A supported HTML authored timeline SHALL be retimed deterministically without a 
 - **WHEN** deterministic fitting is requested
 - **THEN** both kinds of time and all related holds/lifecycle boundaries scale consistently and a repeated request from the same inputs produces the same proposed timing revision
 
+#### Scenario: A Manim proposal changes more than timing
+- **WHEN** the proposed source adds, removes or edits anything other than timing values
+- **THEN** the change is the correction reason within the two automatic attempts, and if it persists the fit fails with an explanation, offers the ordinary follow-up and never reaches review
+
 #### Scenario: Timing includes unsupported custom behavior
 - **WHEN** an HTML scene uses timing that cannot be transformed completely under its declared contract
 - **THEN** automatic fitting refuses with the unsupported construct, preserves the original scene and lets the teacher request an ordinary AI edit separately
@@ -45,6 +53,14 @@ The proposal SHALL bind scene source/hash, source duration, target slot identity
 #### Scenario: A slot changes while fitting runs
 - **WHEN** the target marker or base source changes before acceptance
 - **THEN** the host rejects the stale fit and the teacher can request a new fit against current inputs
+
+#### Scenario: The application closes during a fit
+- **WHEN** the project is reopened after an interruption
+- **THEN** an unfinished fit is closed and does not block a new one, a finished unreviewed fit can be reviewed while its inputs still match, and nothing is accepted automatically
+
+#### Scenario: Accepting a fit is interrupted
+- **WHEN** a write fails or the application stops while the source and timing pair is being installed
+- **THEN** the previous state is restored if every affected file still holds the old or the new content, newer work is never overwritten, saving pauses while an undo is unfinished, and the project always opens
 
 #### Scenario: The generated Manim result misses its target
 - **WHEN** a fitted result renders beyond the one-frame tolerance or an eligible automatic repair cannot resolve it within two attempts

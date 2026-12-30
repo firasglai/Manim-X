@@ -15,7 +15,8 @@ timeline dragging or synthesizing narration.
 
 ## Decisions
 
-1. Derive one scale ratio target/source duration from host-verified inputs. Apply it to all
+1. Derive one scale ratio target/source duration from host-verified inputs, with the target
+   rounded to the nearest whole preview frame (Decision 0066, clarifications). Apply it to all
    HTML beat and action starts/durations, pauses, holds and declared lifecycle/key times in
    the H2 authored manifest and source binding. Preserve easing shapes and geometry; do not
    speed up a pre-rendered MP4. Alternative rejected: changing only beat endpoints or only
@@ -30,7 +31,9 @@ timeline dragging or synthesizing narration.
    code-only composer; it can adjust run times and waits while preserving teaching content.
    Any required spec timeline revision is paired with the code proposal for explicit review,
    not silently installed under the old approved timing hash. Keep normal bounded repairs.
-   Source uses target / measured clip duration. A proposed plan uses target / approved-plan
+   Compare syntax trees with timing blanked and refuse any other change.
+   Manim source uses target / measured clip duration; HTML uses target / declared total once
+   both agree within one frame. A proposed plan uses target / approved-plan
    total when generation drift makes those totals differ. Preserve plan order/lifecycle and
    the old approved revision/hash; record both totals/ratios and show a review notice when
    they differ by more than one frame. Missing, zero or nonfinite totals and collapsed
@@ -41,7 +44,9 @@ timeline dragging or synthesizing narration.
    model call. Bind base source, old/new timing/spec revisions, slot and transform identity.
 5. Render the proposal in isolation without replacing the current preview. Use ffprobe and
    frame counts to verify duration within one frame for preview and final independently.
-   Commit only on acceptance after source/slot concurrency checks. Marker/style/source changes
+   Stage in a short directory in the project's cache so preset assets fit the Windows path limit.
+   Commit only on acceptance after source/slot concurrency checks, under a journal that restores
+   on matching content only. Marker/style/source changes
    invalidate the pending fit. Alternative rejected: trust model-declared duration.
 6. Later H8 word-aligned proposals cannot retain old alignment proof after uniform retiming:
    mark timing evidence stale and require a fresh alignment-derived proposal/revalidation.
