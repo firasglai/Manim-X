@@ -31,7 +31,7 @@ from renderer_agent.planning.engines import (
 )
 from renderer_agent.planning.validation import ROOT, validate, validate_artifact_chain, validate_with_schema_file
 from renderer_agent.planning.scene_suggestions import validate_project_suggestions
-from renderer_agent.protocol import AgentError, event, failed
+from renderer_agent.protocol import AgentError, completed, event, failed
 
 MODEL = "gpt-6.1-sol"
 ALLOWED_MODELS = CODEX_MODELS
@@ -1648,18 +1648,22 @@ class PlanningJobManager:
         directory = Path(job.params["projectPath"]) / "planning/scene-fits" / job.job_id
         try:
             result = run_fit(job, render_jobs)
-            self._emit(completed(job.request_id, {"jobId": job.job_id, "kind": "sceneFit", **result}))
+            message = completed(job.request_id, {"jobId": job.job_id, "kind": "sceneFit", **result})
         except Exception as exc:
             state = {"fitId": job.job_id, "status": "cancelled" if job.cancelled.is_set() else "failed", "message": str(exc)[:4000]}
-            write_json(directory / "state.json", state)
             message = failed(job.request_id, AgentError("CANCELLED" if job.cancelled.is_set() else "FIT_FAILED", state["message"]))
             message["result"] = {"jobId": job.job_id, "kind": "sceneFit"}
-            self._emit(message)
-        finally:
-            job.process = None
-            with self._lock:
-                if self._active is job:
-                    self._active = None
+            try:
+                write_json(directory / "state.json", state)
+            except OSError:
+                pass  # the message below still reports the outcome
+        # Idle before the answer, and outside the try: a failure to report must never
+        # turn a finished fit into a failed one.
+        job.process = None
+        with self._lock:
+            if self._active is job:
+                self._active = None
+        self._emit(message)
 
     def _run_exercise(self, job: PlanningJob) -> None:
         from renderer_agent.exercises import ExerciseFailure

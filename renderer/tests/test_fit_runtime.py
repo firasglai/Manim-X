@@ -170,6 +170,53 @@ def test_clip_and_plan_drift_are_separately_scaled_reviewable_and_not_installed(
         assert adjustment["authoredTimingRatio"] in prompts[0]["rules"][-1]
 
 
+def submit(tmp_path, monkeypatch, emit):
+    """Run a simulated fit the way the agent does: through PlanningJobManager.submit_fit."""
+    job, _, _ = setup(tmp_path)
+    monkeypatch.setattr(fit_runtime, "probe_frames", lambda path: {"frames":60,"durationSeconds":4,"fps":15})
+    manager = sol.PlanningJobManager(emit)
+    fit_id = manager.submit_fit("request-1", job.params, SimulatedQueue())
+    for thread in threading.enumerate():
+        if thread.name == fit_id:
+            thread.join(30)
+    return manager, fit_id, tmp_path / "planning/scene-fits" / fit_id
+
+
+def test_h8_successful_fit_submitted_to_the_manager_is_reported_as_completed(tmp_path, monkeypatch):
+    messages = []
+    manager, fit_id, directory = submit(tmp_path, monkeypatch, messages.append)
+    state = json.loads((directory / "state.json").read_text())
+    assert state["status"] == "needs_review", state
+    assert [message["event"] for message in messages] == ["queued", "completed"]
+    assert messages[-1]["result"] == {**state, "jobId":fit_id, "kind":"sceneFit"}
+    assert manager._active is None
+
+
+def test_h8_error_while_reporting_completion_keeps_the_finished_fit(tmp_path, monkeypatch):
+    messages = []
+    def emit(message):
+        messages.append(message)
+        if message["event"] == "completed":
+            raise OSError("simulated broken pipe")
+    monkeypatch.setattr(threading, "excepthook", lambda args: None)
+    manager, _, directory = submit(tmp_path, monkeypatch, emit)
+    assert json.loads((directory / "state.json").read_text())["status"] == "needs_review"
+    assert [message["event"] for message in messages] == ["queued", "completed"]
+    assert manager._active is None
+
+
+def test_h8_failed_fit_is_still_reported_when_its_state_cannot_be_written(tmp_path, monkeypatch):
+    messages = []
+    def broken(*_args):
+        raise OSError("simulated full disk")
+    monkeypatch.setattr(fit_runtime, "write_json", broken)
+    monkeypatch.setattr(threading, "excepthook", lambda args: None)
+    manager, fit_id, _ = submit(tmp_path, monkeypatch, messages.append)
+    assert messages[-1]["event"] == "failed"
+    assert messages[-1]["result"] == {"jobId":fit_id, "kind":"sceneFit"}
+    assert manager._active is None
+
+
 @pytest.mark.parametrize("html", [True,False])
 def test_missing_plan_total_stops_before_any_model_or_render(tmp_path,monkeypatch,html):
     job, _, _ = setup(tmp_path,html=html)
