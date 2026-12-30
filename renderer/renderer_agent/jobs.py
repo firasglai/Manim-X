@@ -41,6 +41,7 @@ from renderer_agent.sequence import (
     assemble_sequence,
     parse_transition,
     sequence_needs_filter,
+    slot_for,
 )
 
 
@@ -97,7 +98,7 @@ class ExportScene:
     scene_id: str
     code_path: Path
     class_name: str
-    slot_start: float = 0.0
+    slot_start: float | None = None
     slot_duration: float = 0.0
     clip_duration: float = 0.0
     transition_out: str = "cut"
@@ -498,11 +499,7 @@ class RenderJobManager:
                 if measured is None:
                     raise ExportFailure("FFPROBE_ERROR", "The duration of a final scene clip could not be read.")
                 clip_duration = measured / 1000.0
-                slot_start, slot_duration = scene.slot_start, scene.slot_duration
-                if slot_duration <= 0:
-                    # A request without slots plays its scenes one after another.
-                    slot_start = clips[-1].slot_start + clips[-1].slot_duration if clips else 0.0
-                    slot_duration = clip_duration
+                slot_start, slot_duration = slot_for(clips, scene.slot_start, scene.slot_duration, clip_duration)
                 clips.append(SequenceClip(
                     scene.scene_id, target, slot_start, slot_duration, clip_duration, scene.transition_out,
                 ))
@@ -751,7 +748,7 @@ def parse_export_job(request_id: str, params: Any) -> QueuedExport:
         })
         scenes.append(ExportScene(
             scene_id, source, class_name,
-            _optional_float(value.get("slotStartSeconds"), 0.0),
+            _slot_start(value),
             _optional_float(value.get("slotDurationSeconds"), 0.0),
             _optional_float(value.get("clipDurationSeconds"), 0.0),
             parse_transition(value.get("transitionOut")),
@@ -809,9 +806,10 @@ def parse_sequence_preview_job(request_id: str, params: Any) -> QueuedSequencePr
         scene_id = value.get("sceneId")
         if not isinstance(scene_id, str) or not scene_id.strip():
             raise ValueError("Sequence preview scene IDs are required.")
-        slot_start = _optional_float(value.get("slotStartSeconds"), 0.0)
-        slot_duration = _optional_float(value.get("slotDurationSeconds"), 0.0)
         clip_duration = _optional_float(value.get("clipDurationSeconds"), 0.0)
+        slot_start, slot_duration = slot_for(
+            clips, _slot_start(value), _optional_float(value.get("slotDurationSeconds"), 0.0), clip_duration,
+        )
         preview_path = value.get("previewPath")
         source = None
         if isinstance(preview_path, str) and preview_path.strip():
@@ -819,7 +817,7 @@ def parse_sequence_preview_job(request_id: str, params: Any) -> QueuedSequencePr
             if not source.is_file() or not is_within(source, preview_root):
                 raise ValueError("Sequence preview clips must be retained preview MP4s.")
         clips.append(SequenceClip(
-            scene_id, source, slot_start, slot_duration or clip_duration, clip_duration,
+            scene_id, source, slot_start, slot_duration, clip_duration,
             parse_transition(value.get("transitionOut")),
         ))
     width, height, fps = params.get("width"), params.get("height"), params.get("fps")
@@ -858,6 +856,12 @@ def parse_soundtrack(project: Path, value: Any) -> SequenceSoundtrack | None:
     if not path.is_file() or not is_within(path, audio_root):
         raise ValueError("Soundtrack escaped the project audio folder.")
     return SequenceSoundtrack(path, content_hash, float(duration), float(offset), str(value.get("coveragePolicy") or "block"))
+
+
+def _slot_start(scene: dict[str, Any]) -> float | None:
+    """A missing start is not a start at zero."""
+    value = scene.get("slotStartSeconds")
+    return None if value is None else _optional_float(value, 0.0)
 
 
 def _optional_float(value: Any, default: float) -> float:

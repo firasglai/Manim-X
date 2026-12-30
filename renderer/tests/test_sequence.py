@@ -209,6 +209,53 @@ def _pixels(path):
             for offset in range(0, len(decoded), frame_bytes)]
 
 
+def _preview_runs(tmp_path, clips):
+    """Assemble a preview request of (color, seconds, timing fields). Returns where each color begins, and the frames."""
+    previews = tmp_path / "renders" / "previews"
+    previews.mkdir(parents=True)
+    scenes = []
+    for index, (color, seconds, timing) in enumerate(clips):
+        _color_video(previews / f"scene_{index}.mp4", color, seconds, 15)
+        scenes.append({"sceneId": f"scene_{index}", "previewPath": f"renders/previews/scene_{index}.mp4", **timing})
+    job = parse_sequence_preview_job("req", {
+        "projectPath": str(tmp_path), "projectId": "project-1", "width": 32, "height": 32, "fps": 15, "scenes": scenes})
+    output = tmp_path / "work" / "preview.mp4"
+    assemble_sequence(job.clips, output, 32, 32, 15, lambda: False)
+    colors = ["black" if max(pixel) < 60 else "red" if pixel[0] > pixel[2] else "blue" for pixel in _pixels(output)]
+    return [(color, at) for at, color in enumerate(colors) if at == 0 or colors[at - 1] != color], len(colors)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required")
+@pytest.mark.parametrize("first,second", [
+    ({"clipDurationSeconds": 2}, {"clipDurationSeconds": 1}),
+    ({}, {}),
+    ({"slotStartSeconds": None, "clipDurationSeconds": 2}, {"slotStartSeconds": None, "clipDurationSeconds": 1}),
+    # The host sends zero starts and lengths for scenes that had no duration yet.
+    ({"slotStartSeconds": 0, "slotDurationSeconds": 0}, {"slotStartSeconds": 0, "slotDurationSeconds": 0}),
+])
+def test_preview_without_slots_plays_every_clip_in_order(tmp_path, first, second):
+    runs, frames = _preview_runs(tmp_path, [("red", 2, first), ("blue", 1, second)])
+    assert runs == [("red", 0), ("blue", 30)]
+    assert frames == 45
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required")
+@pytest.mark.parametrize("starts,expected,total", [
+    ((0, 2), [("red", 0), ("blue", 30)], 45),
+    ((1, 3), [("black", 0), ("red", 15), ("blue", 45)], 60),
+    ((0, 3), [("red", 0), ("black", 30), ("blue", 45)], 60),
+])
+@pytest.mark.parametrize("slot_lengths", [True, False])
+def test_preview_keeps_explicit_starts(tmp_path, starts, expected, total, slot_lengths):
+    clips = []
+    for color, seconds, start in (("red", 2, starts[0]), ("blue", 1, starts[1])):
+        timing = {"slotStartSeconds": start, "clipDurationSeconds": seconds}
+        if slot_lengths:
+            timing["slotDurationSeconds"] = seconds
+        clips.append((color, seconds, timing))
+    assert _preview_runs(tmp_path, clips) == (expected, total)
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required for pixel-level transition checks")
 @pytest.mark.parametrize("fps", [15, 30])
 @pytest.mark.parametrize("transition", ["cut", "fade", "crossfade"])

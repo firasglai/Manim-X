@@ -33,6 +33,19 @@ class SequenceClip:
     transition_out: str = "cut"
 
 
+def slot_for(clips: list[SequenceClip], start: float | None, duration: float, clip_duration: float) -> tuple[float, float]:
+    """Start and length of the slot after `clips`. Preview and export requests may omit either.
+
+    A scene without a start follows the scene before it. A complete slot is kept as given. A start
+    without a length is kept too, unless it would cover the scene before it: the host sends zero
+    for scenes that have no duration yet.
+    """
+    end = clips[-1].slot_start + clips[-1].slot_duration if clips else 0.0
+    if duration > 0:
+        return (end if start is None else start), duration
+    return max(start or 0.0, end), clip_duration
+
+
 @dataclass
 class SequenceSoundtrack:
     path: Path
