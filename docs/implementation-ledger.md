@@ -3477,3 +3477,6 @@ with `EVS_EXERCISE_PYTHON` set; LikeC4 and strict OpenSpec validation passed. Th
 
 Not verified: a live model proposal, a release build, macOS (including `evs-preview://` with this policy), Safari, and any mobile client or
 WebView. The mobile client stays deferred. Answer keys are readable in the exported page source by design.
+
+Archived as `openspec/changes/archive/2026-12-30-add-interactive-exercises`; its four requirements are now the main spec
+`openspec/specs/interactive-exercises`.
