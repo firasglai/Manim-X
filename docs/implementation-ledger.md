@@ -3575,3 +3575,21 @@ Checks on Windows, worktree `.venv` first on PATH, the parts of `pnpm check` run
 Vitest 405 passed; pytest 1305 passed and 22 skipped in two halves; `cargo fmt --check` and clippy with `-D warnings` passed; `cargo test` 269 passed and 3 ignored;
 LikeC4 and strict OpenSpec validation passed. The two H6 native tests (real agent, Manim CE, Chromium, FFmpeg) passed again on this code in 161 s. The app window test was not repeated:
 no window code changed, only the type of a stored field. No model was called, so the new planner rules are checked as prompt text only.
+
+### 2026-12-30 - Re-review of H6: one regression
+
+The re-review found the five fixes above resolved and one regression from the last of them. Confirmed with failing tests on `26de9a1`, then fixed (LTX-01 to LTX-15, FR-003, NFR-08 to NFR-10).
+
+- **False partial-coverage warning.** Any `\section` inside a definition was reported, also as the name being defined or the command being copied, so a
+  file that only restyles `\section` asked for consent although every lesson was listed. A copy is now reported only when the document uses it, and a new `\section`
+  only when it does more than pass its own title once to a copy of the same command. Unclear forms still warn. Tests:
+  `test_a_restyled_section_command_is_not_a_hidden_heading` (10 preambles, first the reviewed one) and
+  `test_a_heading_hidden_behind_a_kept_or_changed_section_command_needs_consent` (22 cases). Every hidden-heading case of the first review still warns.
+- **Older mark records.** A "source changed" mark saved without the `work` field reopens unchanged and stays until the teacher reviews it. The schema now allows
+  the missing field. Test: `a_mark_saved_before_work_was_frozen_reopens_and_waits_for_the_teacher`.
+- **Recovery text.** The error for a missing or unreadable project file says to close the project and copy the named backup to `project.json`, and that the copy lacks later
+  work. The two existing tests now follow those steps on a copy and open the result.
+
+Checks on Windows, worktree `.venv` first on PATH: `pnpm check` passed as one command in 632 s (ESLint 0 errors and 7 warnings, none new; TypeScript; Vitest 405 in 46 files; pytest
+1337 passed and 23 skipped); `cargo fmt --check` and clippy with `-D warnings` passed; `cargo test` 270 passed and 3 ignored; strict OpenSpec validation passed; the two H6 native
+tests passed in 180 s. A first `pnpm check` was cut off because the computer went to sleep during it; the result above is a complete second run. The app window test was not repeated.

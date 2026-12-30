@@ -104,9 +104,12 @@ pub(super) fn read_project(root: &Path) -> Result<ProjectDocument, String> {
             return Ok(doc);
         }
     }
-    let backup = pending.map_or(FOLDER.into(), |pending| pending.backup);
+    let backup = pending.map_or_else(
+        || format!("the project-v… file in {FOLDER}"),
+        |pending| pending.backup,
+    );
     Err(format!(
-        "The project file could not be opened. Nothing was changed. A copy from before the upgrade to chapters is kept at {backup}; it does not contain later work. {error}"
+        "The project file is missing or could not be read. Nothing was changed. To recover the version from before the upgrade to chapters, close the project, then copy {backup} to project.json. That copy does not contain work done after the upgrade. Cause: {error}"
     ))
 }
 

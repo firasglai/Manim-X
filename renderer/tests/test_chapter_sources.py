@@ -136,6 +136,64 @@ def test_heading_formatting_and_ordinary_modern_macros_are_not_limits():
     assert [item["dependencies"]["macros"] for item in index["sections"]] == [["vit"], []]
 
 
+def between(preamble: str, *body: str) -> dict:
+    return read("\n".join([preamble, r"\begin{document}", r"\section{A}", "a", *body, r"\section{B}", "b", r"\end{document}"]))
+
+
+@pytest.mark.parametrize("preamble", [
+    "\\NewCommandCopy{\\originalsection}{\\section}\n\\RenewDocumentCommand{\\section}{m}{\\originalsection{#1}}",
+    "\\let\\oldsection\\section\n\\renewcommand{\\section}{\\clearpage\\oldsection}",
+    "\\let\\oldsection=\\section\n\\renewcommand{\\section}[2][]{\\clearpage\\oldsection[#1]{Partie : #2}\\setcounter{equation}{0}}",
+    "\\NewCommandCopy\\old\\section\n\\RenewDocumentCommand\\section{s o m}{\\IfBooleanTF{#1}{\\old*{#3}}{\\IfNoValueTF{#2}{\\old{#3}}{\\old[#2]{#3}}}}",
+    "\\let\\old\\section\n\\RenewDocumentCommand{\\section}{s}{\\clearpage\\IfBooleanTF{#1}{\\old*}{\\old}}",
+    "\\let\\old\\section\n\\renewcommand{\\section}{\\clearpage\\old}\n\\let\\section\\old",
+    "\\let\\old\\subsection\n\\renewcommand{\\subsection}[1]{\\old{#1}}",
+    "\\makeatletter\n\\renewcommand\\section{\\@startsection{section}{1}{0pt}{1em}{1em}{\\Large}}\n\\makeatother",
+    r"\let\oldsection\section",
+    r"\let\section\relax",
+])
+def test_a_restyled_section_command_is_not_a_hidden_heading(preamble):
+    index = between(preamble)
+    assert [item["title"] for item in index["sections"]] == ["A", "B"]
+    assert index["limitations"] == []
+
+
+@pytest.mark.parametrize("preamble,body", [
+    # The kept original is used where only \section would be read.
+    ("\\let\\old\\section\n\\renewcommand{\\section}[1]{\\old{#1}}", r"\old{Cachée}"),
+    (r"\NewCommandCopy{\old}{\section}", r"\csname old\endcsname{Cachée}"),
+    ("\\let\\old\\section\n\\newcommand{\\lecon}[1]{\\old{#1}}", r"\lecon{Cachée}"),
+    ("\\let\\old\\section\n\\newcommand{\\lecon}[1]{\\csname old\\endcsname{#1}}", r"\lecon{Cachée}"),
+    ("\\let\\old\\section\n\\let\\lecon\\old", r"\lecon{Cachée}"),
+    ("\\let\\old\\section\n\\newenvironment{lecon}[1]{\\old{#1}}{}", r"\begin{lecon}{Cachée}\end{lecon}"),
+    ("\\let\\old\\section\n\\AtBeginDocument{\\old{Cachée}}", ""),
+    ("\\let\\old\\section\n\\expandafter\\newcommand\\csname lecon\\endcsname[1]{\\old{#1}}", r"\lecon{Cachée}"),
+    # One \section makes more than one heading, another level or a fixed title.
+    ("\\let\\old\\section\n\\renewcommand{\\section}[1]{\\old{#1}\\old{Exercices}}", ""),
+    ("\\let\\old\\section\n\\renewcommand{\\section}[1]{\\old{#1}\\old{#1 (suite)}}", ""),
+    ("\\let\\old\\section\n\\renewcommand{\\section}[1]{\\old{Titre fixe}}", ""),
+    ("\\let\\old\\section\n\\renewcommand{\\section}[1]{\\old{#1}\\subsection{Objectifs}}", ""),
+    ("\\let\\old\\section\n\\RenewDocumentCommand{\\section}{s m}{\\IfBooleanTF{#1}{\\old{#2}}{\\old{#2}}\\old{Exercices}}", ""),
+    ("\\let\\old\\section\n\\RenewDocumentCommand{\\section}{s m}{\\IfBooleanTF{#1}{\\old*}{\\old}{Titre fixe}}", ""),
+    ("\\let\\old\\section\n\\renewcommand{\\section}[1]{\\repeter{\\old{#1}}}", ""),
+    # The written title is taken away before the kept original looks for one.
+    ("\\let\\old\\section\n\\renewcommand{\\section}[1]{\\old}", ""),
+    ("\\let\\old\\section\n\\def\\section#1{\\old}", ""),
+    ("\\let\\old\\section\n\\RenewDocumentCommand{\\section} {O{x} m} {\\old}", ""),
+    ("\\let\\old\\section\n\\renewcommand{\\subsection}[1]{\\old{#1}}", r"\subsection{Cachée}"),
+    (r"\renewcommand{\subsection}[1]{\section{#1}}", r"\subsection{Cachée}"),
+    (r"\let\subsection\section", r"\subsection{Cachée}"),
+    ("\\let\\old\\subsection\n\\let\\old\\section\n\\renewcommand{\\subsection}[1]{\\old{#1}}", ""),
+])
+def test_a_heading_hidden_behind_a_kept_or_changed_section_command_needs_consent(preamble, body):
+    index = between(preamble, body)
+    assert [item["title"] for item in index["sections"]] == ["A", "B"]
+    notes = [note for note in index["limitations"] if note.startswith("MACRO_HEADING")]
+    assert notes, index["limitations"]
+    # Literal \section{…} commands were read, so no note may say that they were not.
+    assert not any(note.startswith(r"MACRO_HEADING: \section") and "are not read" in note for note in notes)
+
+
 def test_modern_definitions_are_dependencies_of_the_sections_that_use_them():
     text = "\\NewDocumentCommand{\\vit}{O{v}}{\\vec{#1}}\n\\NewDocumentEnvironment{cadre}{}{debut}{fin}\n\\NewDocumentCommand{\\boite}{m}{\\begin{cadre}#1\\end{cadre}}\n\\begin{document}\n\\section{A}\n$\\vit$\n\\section{B}\n\\begin{cadre}x\\end{cadre}\n\\section{C}\n\\boite{y}\n\\section{D}\nz\n\\end{document}\n"
     assert [name for name, _ in classes(compare(text, text.replace(r"\vec{#1}", r"\overline{#1}")))] == ["changed", "unchanged", "unchanged", "unchanged"]

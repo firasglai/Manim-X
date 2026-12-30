@@ -57,8 +57,7 @@
             "reasons",
             "baselineEffectiveHash",
             "sourceChecksum",
-            "markedAt",
-            "work"
+            "markedAt"
           ],
           "properties": {
             "reasons": {
@@ -87,7 +86,7 @@
             },
             "work": {
               "type": "object",
-              "description": "The lesson's scenes and teaching plan when its baseline was last current. Anything else is work made from a later source.",
+              "description": "The lesson's scenes and teaching plan when its baseline was last current. Anything else is work made from a later source. Absent in a record saved before this field existed; the host then treats all work as later.",
               "required": [
                 "scenes",
                 "educationPackageHash"

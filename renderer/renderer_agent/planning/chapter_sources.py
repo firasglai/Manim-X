@@ -9,7 +9,7 @@ import re
 from bisect import bisect_right
 from collections import Counter
 from difflib import SequenceMatcher
-from typing import Any
+from typing import Any, NamedTuple
 
 from renderer_agent.planning.exercise_sources import extract_exercise_blocks
 from renderer_agent.planning.latex_retrieval import (
@@ -163,8 +163,18 @@ def _nested(mask: str, offset: int) -> bool:
     return before.count("{") > before.count("}")
 
 
-def _definition(mask: str, match: re.Match[str]) -> tuple[str, int] | None:
-    """Name and end of one macro definition, or None when it is not one this reader understands."""
+class _Parsed(NamedTuple):
+    """One definition: `arguments` follows the name, `body` is the replacement text or the copied command."""
+    name: str
+    start: int
+    arguments: int
+    body: int
+    end: int
+    kind: str
+
+
+def _definition(mask: str, match: re.Match[str]) -> _Parsed | None:
+    """The macro definition that starts here, or None when it is not one this reader understands."""
     kind = match.group(1)
     index = _skip_space(mask, match.end())
     if index < len(mask) and mask[index] == "{":
@@ -178,15 +188,17 @@ def _definition(mask: str, match: re.Match[str]) -> tuple[str, int] | None:
         if not named:
             return None
         name, index = named.group(0), named.end()
+    name, arguments = name.lstrip("\\"), index
     if kind == "let" or kind.endswith("CommandCopy"):
         target = re.compile(r"\s*=?\s*(\\[A-Za-z@]+|\{\s*\\[A-Za-z@]+\s*\}|\S)").match(mask, index)
-        return (name.lstrip("\\"), target.end()) if target else None
+        return _Parsed(name, match.start(), arguments, target.start(1), target.end(), "copy") if target else None
     if kind.endswith("def"):
         brace = mask.find("{", index)
         end = _balanced(mask, brace) if brace != -1 and brace - index < 200 else None
-        return (name.lstrip("\\"), end) if end else None
+        return _Parsed(name, match.start(), arguments, brace, end, "command") if end else None
     # A `Document` definition has its argument specification before the replacement text.
     groups = (2 if "nvironment" in kind else 1) + ("Document" in kind)
+    body = index
     while groups:
         index = _skip_space(mask, index)
         if index >= len(mask) or mask[index] not in "[{":
@@ -195,13 +207,104 @@ def _definition(mask: str, match: re.Match[str]) -> tuple[str, int] | None:
         end = _balanced(mask, index, "[", "]") if optional else _balanced(mask, index)
         if end is None:
             return None
-        index = end
+        body, index = index, end
         groups -= not optional
     if kind == "newtheorem":
         trailing = _skip_space(mask, index)
         if trailing < len(mask) and mask[trailing] == "[":
             index = _balanced(mask, trailing, "[", "]") or index
-    return name.lstrip("\\"), index
+    return _Parsed(name, match.start(), arguments, body, index, "environment" if "nvironment" in kind or kind == "newtheorem" else "command")
+
+
+def _uses_of(name: str) -> str:
+    """The command as written, or its bare name where a name is expected (`\\csname`, `\\csuse{…}`)."""
+    name = re.escape(name)
+    return rf"\\{name}(?![A-Za-z@])|csname\s*{name}\s*\\endcsname|\{{\s*{name}\s*\}}"
+
+
+def _calls(text: str, kept: str, tail: bool = True) -> int | None:
+    """How many headings one use of a restyled heading command makes, or None when that is not clear.
+
+    `kept` matches the kept original. Each call must pass a parameter on as the title, or be the last thing
+    in the text so that it takes the title the author wrote. Only the known two-way tests are followed.
+    """
+    pattern = re.compile(rf"(\\If(?:BooleanTF|NoValueTF|ValueTF|BlankTF))(?![A-Za-z@])|(?:{kept})(?![A-Za-z@])\s*\*?")
+    count = cursor = 0
+    while match := pattern.search(text, cursor):
+        if _nested(text, match.start()):
+            return None
+        index = _skip_space(text, match.end())
+        if match.group(1):
+            groups: list[str] = []
+            while len(groups) < 3:
+                end = _balanced(text, index) if text[index:index + 1] == "{" else None
+                if end is None:
+                    return None
+                groups.append(text[index + 1:end - 1])
+                cursor, index = end, _skip_space(text, end)
+            last = tail and index == len(text)
+            branches = [_calls(group, kept, last) for group in groups[1:]]
+            if pattern.search(groups[0]) or None in branches:
+                return None
+            count += max(value for value in branches if value is not None)
+            continue
+        if text[index:index + 1] == "[":
+            index = _skip_space(text, _balanced(text, index, "[", "]") or len(text))
+        if text[index:index + 1] == "{":
+            cursor = _balanced(text, index) or len(text)
+            if not _PARAMETER.search(text, index, cursor) or pattern.search(text, match.end(), cursor):
+                return None
+        elif tail and index == len(text):
+            cursor = index
+        else:
+            return None
+        count += 1
+    return count
+
+
+def _hiding(mask: str, parsed: list[_Parsed]) -> list[tuple[_Parsed, bool]]:
+    r"""Definitions that can write a heading this reader does not list, and whether each redefines a heading command.
+
+    A copy such as `\let\old\section` hides nothing until it is used. A new `\section` that hands its own title to
+    that copy once hides nothing either, because every written `\section{…}` is still read. Anything else counts.
+    """
+    names = Counter(item.name for item in parsed)
+    kept: dict[str, str] = {}
+    for item in parsed:
+        target = _HEADING.fullmatch(mask[item.body:item.end].strip("{} \t\n")) if item.kind == "copy" else None
+        if target and names[item.name] == 1 and not _HEADING.fullmatch(f"\\{item.name}"):
+            kept[item.name] = target.group(1)
+    anywhere = re.compile("|".join(map(_uses_of, kept))) if kept else None
+
+    def restyles(item: _Parsed) -> bool:
+        body = mask[item.body:item.end].strip()
+        body = (body[1:-1] if body.startswith("{") else body).strip()
+        whole = mask[item.arguments:item.end]
+        same = "|".join(rf"\\{re.escape(name)}" for name, level in kept.items() if level == item.name)
+        if _HEADING.search(whole):
+            return False
+        if not anywhere or not anywhere.search(whole):
+            return True
+        # Every mention must be a plain call of a copy of this same command.
+        if not same or len(anywhere.findall(whole)) != len(re.findall(rf"(?:{same})(?![A-Za-z@])", body)):
+            return False
+        # Without parameters of its own, the command leaves the written title for the copy at its end.
+        arguments = re.sub(r"(?<=[A-Za-z ])\{[^{}]*\}", "", mask[item.arguments:item.body].strip())
+        return _calls(body, same, tail=not re.search(r"\[\s*[1-9]|#|\{[^{}]*[mrvblugRG]", arguments)) in {0, 1}
+
+    found: list[tuple[_Parsed, bool]] = []
+    for item in parsed:
+        whole = mask[item.arguments:item.end]
+        if item.name in kept:
+            uses = re.compile(_uses_of(item.name)).finditer(mask)
+            if any(not any(other.start <= use.start() < other.end for other in parsed) for use in uses):
+                found.append((item, False))
+        elif item.kind != "environment" and _HEADING.fullmatch(f"\\{item.name}"):
+            if not restyles(item):
+                found.append((item, True))
+        elif _HEADING.search(whole) or anywhere and anywhere.search(whole):
+            found.append((item, False))
+    return found
 
 
 def _title(raw: str) -> str:
@@ -226,16 +329,24 @@ def read_sections(text: str, checksum: str) -> dict[str, Any]:
     if closing and mask[closing.end():].strip():
         limitations.append(f"TEXT_AFTER_DOCUMENT: text after \\end{{document}} at line {line(closing.start())} is not read.")
 
-    definitions: list[tuple[str, int, int]] = []
-    environments: set[str] = set()
+    parsed_definitions: list[_Parsed] = []
     cursor = 0
     while match := _DEFINITION.search(mask, cursor):
         parsed = _definition(mask, match)
-        cursor = parsed[1] if parsed else match.end()
+        cursor = parsed.end if parsed else match.end()
         if parsed:
-            definitions.append((parsed[0], match.start(), parsed[1]))
-            if "nvironment" in match.group(1) or match.group(1) == "newtheorem":
-                environments.add(parsed[0])
+            parsed_definitions.append(parsed)
+    definitions = [(item.name, item.start, item.end) for item in parsed_definitions]
+    environments = {item.name for item in parsed_definitions if item.kind == "environment"}
+    for item, redefined in _hiding(mask, parsed_definitions):
+        where = f"(line {line(item.start)})"
+        if redefined:
+            limitations.append(f"MACRO_HEADING: \\{item.name} {where} is redefined and can write a heading of its own or of another level. Such headings are not listed; write \\section{{…}} for each lesson.")
+            continue
+        used_as, pattern = (f"\\begin{{{item.name}}}", rf"\\begin\s*\{{{re.escape(item.name)}\}}") if item.kind == "environment" else (f"\\{item.name}", rf"\\{re.escape(item.name)}(?![A-Za-z@])")
+        calls = re.compile(pattern).finditer(mask, body_start, body_end)
+        uses = sum(not any(start <= call.start() < end for _name, start, end in definitions) for call in calls)
+        limitations.append(f"MACRO_HEADING: {used_as} {where} builds a heading. Its {uses} use(s) are not read as sections; write \\section{{…}} for each lesson.")
 
     headings: list[dict[str, Any]] = []
     cursor = 0
@@ -245,11 +356,6 @@ def read_sections(text: str, checksum: str) -> dict[str, Any]:
         while position < len(definitions) and definitions[position][2] <= match.start():
             position += 1
         if position < len(definitions) and definitions[position][1] <= match.start():
-            name = definitions[position][0]
-            used_as, pattern = (f"\\begin{{{name}}}", rf"\\begin\s*\{{{re.escape(name)}\}}") if name in environments else (f"\\{name}", rf"\\{re.escape(name)}(?![A-Za-z@])")
-            calls = re.compile(pattern).finditer(mask, body_start, body_end)
-            uses = sum(not any(start <= call.start() < end for _name, start, end in definitions) for call in calls)
-            limitations.append(f"MACRO_HEADING: {used_as} (line {line(definitions[position][1])}) builds a heading. Its {uses} use(s) are not read as sections; write \\section{{…}} for each lesson.")
             cursor = definitions[position][2]
             continue
         index = _skip_space(mask, match.end())

@@ -121,7 +121,14 @@ Not read as sections:
 Headings inside definitions are found by structure; no definition is expanded. The reader knows `\newcommand` and its variants
 (`xargs` and `etoolbox` included), `\def`, `\let`, `\newenvironment`, and the `\NewDocumentCommand` family with its expandable, environment and copy
 forms. For any other defining command it reports a heading whose title contains a parameter such as `#1`, or that stands inside braces
-before `\begin{document}`. It cannot see a heading that never appears as `\section` in the text, for example one built with `\csname` or
+before `\begin{document}`.
+
+A restyled heading command is not a gap. A copy such as `\let\oldsection\section` is reported only when the document uses it, and a new
+`\section` is accepted when it passes its own title to that copy exactly once, directly or in one branch of a test such as `\IfBooleanTF`.
+Your `\section{…}` commands are still read. A new `\section` that writes a second heading, a fixed title or another level is reported, and so is every
+form the reader is not sure about.
+
+The reader cannot see a heading that never appears as `\section` in the text, for example one built with `\csname` or
 `\@startsection`, or one made by a package.
 
 Starred headings are read like others. Subsections are hints for scenes, never lessons. `\input` and `\include` stay refused by the
@@ -158,7 +165,8 @@ continues with it. The note is only a hint. A project that opens normally is use
 The backup is restored automatically in one case only: `project.json` still has exactly the bytes the upgrade wrote, and they cannot be
 used. The hash of the backup is checked first and the unusable file is kept beside it. Every other file that does not open was written
 later, or its origin is unknown: a file from a newer version of the app, a later save that breaks a rule, a damaged file or a missing one. Opening
-then stops, names the backup and changes nothing, because the backup does not contain work done after the upgrade.
+then stops and changes nothing. To recover the version from before the upgrade, close the project and copy the backup named in the message to
+`project.json`. It does not contain work done after the upgrade.
 
 To return to the older format by hand, close the project and copy the backup over `project.json`. Chapters, lessons and scenes
 added after the upgrade are then no longer listed, although their files stay in the folder. Versions of the app from before

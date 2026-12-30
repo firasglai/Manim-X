@@ -539,6 +539,37 @@ fn an_edit_outside_the_app_also_counts_as_work_from_the_later_source() {
 }
 
 #[test]
+fn a_mark_saved_before_work_was_frozen_reopens_and_waits_for_the_teacher() {
+    let mut course = Course::new();
+    course.scene(1, "Une balle");
+    course.import("oneSection");
+    let mark = course.lesson(1).stale.unwrap();
+    let root = course.manager.root().unwrap().to_owned();
+    let mut saved: Value = serde_json::from_slice(&course.bytes()).unwrap();
+    let stale = &mut saved["chapters"][0]["lessons"][1]["stale"];
+    assert!(stale.as_object_mut().unwrap().remove("work").is_some());
+    style_bindings::validate_schema("project", &saved).unwrap();
+    write_json_atomic(&root.join("project.json"), &saved).unwrap();
+    let before = course.bytes();
+
+    let snapshot = course.manager.open(root.to_str().unwrap()).unwrap();
+    assert_eq!(course.bytes(), before);
+    let reopened = snapshot.course.chapters[0].lessons[1].stale.clone();
+    let reopened = reopened.unwrap();
+    assert_eq!(reopened.work, LessonWork::default());
+    assert_eq!(reopened.reasons, mark.reasons);
+    assert_eq!(reopened.marked_at, mark.marked_at);
+    // Nobody recorded what the scene looked like, so the mark cannot clear by itself.
+    course.import("oneSection>base");
+    assert!(course.lesson(1).stale.is_some());
+    let saved: Value = serde_json::from_slice(&course.bytes()).unwrap();
+    style_bindings::validate_schema("project", &saved).unwrap();
+    let lesson = course.lesson(1).lesson_id;
+    course.manager.mark_lesson_reviewed(&lesson).unwrap();
+    assert!(course.lesson(1).stale.is_none());
+}
+
+#[test]
 fn a_formatting_only_update_keeps_every_approval_and_unused_lessons_unmarked() {
     let mut course = Course::new();
     let package = course.approve_plan();
@@ -1272,6 +1303,29 @@ fn everything(root: &Path) -> Vec<(String, String)> {
     all
 }
 
+/// The error tells the teacher how to recover, and those steps work.
+fn assert_names_recovery(root: &Path, error: &str) {
+    let start = error.find("planning/upgrades/project-v2").unwrap();
+    let backup = &error[start..start + error[start..].find(".json").unwrap() + 5];
+    assert!(
+        error.contains("close the project")
+            && error.contains(&format!("copy {backup} to project.json"))
+            && error.contains("does not contain work done after the upgrade"),
+        "{error}"
+    );
+    let copy = TestRoot::new();
+    for (name, _) in files(root) {
+        let target = copy.0.join(&name);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::copy(root.join(&name), target).unwrap();
+    }
+    fs::copy(root.join(backup), copy.0.join("project.json")).unwrap();
+    let snapshot = ProjectManager::default()
+        .open(copy.0.to_str().unwrap())
+        .unwrap();
+    assert!(snapshot.course.upgrade_required);
+}
+
 #[test]
 fn a_leftover_upgrade_note_never_replaces_a_record_from_a_newer_version() {
     let (_temp, _manager, root) = upgraded_with_note();
@@ -1359,10 +1413,8 @@ fn a_leftover_upgrade_note_never_rolls_back_a_later_invalid_or_damaged_record() 
         let error = ProjectManager::default()
             .open(root.to_str().unwrap())
             .unwrap_err();
-        assert!(
-            error.contains("Nothing was changed") && error.contains("planning/upgrades/project-v2"),
-            "{name}: {error}"
-        );
+        assert!(error.contains("Nothing was changed"), "{name}: {error}");
+        assert_names_recovery(&root, &error);
         assert_eq!(everything(&root), before, "{name}");
     }
 }
@@ -1375,7 +1427,7 @@ fn a_missing_record_is_reported_with_its_backup_and_not_replaced() {
     let error = ProjectManager::default()
         .open(root.to_str().unwrap())
         .unwrap_err();
-    assert!(error.contains("planning/upgrades/project-v2"), "{error}");
+    assert_names_recovery(&root, &error);
     assert!(!root.join("project.json").exists() && root.join(NOTE).exists());
     assert_eq!(files(&root), before);
 }
