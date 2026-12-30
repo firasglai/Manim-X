@@ -1,6 +1,9 @@
 //! H7 host authority. All ownership lookups live here until H6 adds lesson scope.
 use super::*;
 
+/// Every prospective fit is rendered and measured at the preview frame rate.
+const FIT_FPS: f64 = 15.0;
+
 fn read_json(path: &Path) -> Result<Value, String> {
     serde_json::from_slice(&fs::read(path).map_err(io_error)?).map_err(io_error)
 }
@@ -185,6 +188,18 @@ impl ProjectManager {
             .find(|s| s.0 == scene_id)
             .map(|s| (s.1, s.2))
             .ok_or("The scene has no Sequence slot.")?;
+        if !target.is_finite() || target > 3600.0 {
+            return Err(
+                "Slots longer than one hour cannot be fitted. Move the marker first.".into(),
+            );
+        }
+        // Rendered to the nearest whole frame; the frozen request keeps the teacher's real slot.
+        if (target * FIT_FPS).round() < 1.0 {
+            return Err(
+                "This slot is shorter than one video frame. Move the marker to make room first."
+                    .into(),
+            );
+        }
         let duration = scene
             .duration_seconds
             .filter(|d| d.is_finite() && *d > 0.0)
@@ -211,14 +226,6 @@ impl ProjectManager {
             request["htmlManifestHash"] = json!(hash_value(manifest)?);
         }
         style_bindings::validate_schema("scene-fit-request", &request)?;
-        if !target.is_finite()
-            || target <= 0.0
-            || ((target * 15.0).round() - target * 15.0).abs() > 1e-7
-        {
-            return Err(
-                "The target slot must be a positive whole-frame timeline at 15 FPS.".into(),
-            );
-        }
         let mut params = json!({"projectPath":self.root()?.to_string_lossy(),"projectId":self.document()?.id,
             "renderSettings":self.document()?.render_settings,"currentSource":source,"baseSpec":spec});
         params["fitRequest"] = request;
@@ -977,6 +984,52 @@ mod tests {
             changed > 1000,
             "the older parser did change values: {changed}"
         );
+    }
+
+    /// The project as fitted scene, then a second scene whose marker ends the first slot.
+    fn add_tail(manager: &mut ProjectManager, scene: &str) -> String {
+        let snapshot = manager.create_scene("Next").unwrap();
+        let tail = snapshot.project.scenes.last().unwrap().id.clone();
+        let document = manager.document_mut().unwrap();
+        document.scenes.retain(|s| s.id == scene || s.id == tail);
+        document.scene_order = vec![scene.to_owned(), tail.clone()];
+        manager.persist().unwrap();
+        tail
+    }
+
+    #[test]
+    fn h4_fit_keeps_the_real_slot_and_its_rounded_clip_can_be_exported() {
+        let (_temp, mut manager, scene, manifest) = setup();
+        let tail = add_tail(&mut manager, &scene);
+        manager.set_scene_slot_start(&scene, 0.0).unwrap();
+        manager.set_scene_slot_start(&tail, 3.85).unwrap();
+        let (id, params) = stage(&mut manager, &scene, manifest);
+        assert_eq!(params["fitRequest"]["targetDurationSeconds"], 3.85);
+        let path = manager.fit_directory(&id).unwrap().join("state.json");
+        let mut state = read_json(&path).unwrap();
+        state["proof"] = json!({"frames":58,"durationSeconds":58.0 / 15.0,"fps":15.0});
+        write_json_atomic(&path, &state).unwrap();
+        manager.accept_scene_fit(&id).unwrap();
+        let starts = scene_slots(manager.document().unwrap()).unwrap();
+        assert_eq!(starts.last().unwrap().1, 3.85);
+        let export = manager.export_request(None);
+        if let Err(error) = &export {
+            assert!(!error.contains("longer than its sequence slot"), "{error}");
+        }
+    }
+
+    #[test]
+    fn h4_unusable_slots_are_refused_in_plain_words() {
+        for (start, reason) in [(0.02, "shorter than one video frame"), (4000.0, "one hour")] {
+            let (_temp, mut manager, scene, manifest) = setup();
+            let tail = add_tail(&mut manager, &scene);
+            manager.set_scene_slot_start(&scene, 0.0).unwrap();
+            manager.set_scene_slot_start(&tail, start).unwrap();
+            let error = manager
+                .prepare_scene_fit(&scene, Some(manifest))
+                .unwrap_err();
+            assert!(error.contains(reason), "{error}");
+        }
     }
 
     #[test]

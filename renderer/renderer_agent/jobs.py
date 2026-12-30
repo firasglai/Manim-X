@@ -495,7 +495,9 @@ class RenderJobManager:
                     scene.scene_id, target, scene.slot_start, slot_duration, clip_duration, scene.transition_out,
                 ))
             needs_picture_fit = job.soundtrack is not None or any(
-                clip.transition_out != "cut" or abs(clip.slot_duration - clip.clip_duration) > 0.05
+                # A fitted clip may be up to one frame too long: trim it, or later scenes drift.
+                clip.transition_out != "cut" or clip.slot_duration - clip.clip_duration > 0.05
+                or clip.clip_duration - clip.slot_duration > 0.001
                 for clip in clips
             )
             if needs_picture_fit:

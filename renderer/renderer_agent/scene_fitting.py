@@ -36,19 +36,21 @@ def check_request(request: dict, source: str, spec: dict, style: Any, slot_hash:
         raise FitFailure("Fit inputs are stale: source, timing/spec, style or slot changed.")
     if request["engineKind"] == "html" and (manifest is None or digest(manifest) != request["htmlManifestHash"]):
         raise FitFailure("Fit HTML manifest is stale.")
-    target = Fraction(str(request["targetDurationSeconds"]))
-    frames = target * request["fps"]
-    nearest = round(frames)
-    if abs(float(frames - nearest)) > 1e-8 or nearest < 1:
-        raise FitFailure("Target slot must be representable as a positive whole-frame timeline at the requested FPS.")
-    target = Fraction(nearest, request["fps"])
-    return target / Fraction(str(request["sourceDurationSeconds"]))
+    return render_target(request) / Fraction(str(request["sourceDurationSeconds"]))
 
 
 def quantize(value: Fraction, fps: int) -> Fraction:
     # Round half up, never Python's context-dependent binary rounding.
     scaled = value * fps
     return Fraction((scaled.numerator * 2 + scaled.denominator) // (2 * scaled.denominator), fps)
+
+
+def render_target(request: dict) -> Fraction:
+    """The slot rounded to the nearest whole frame. The request keeps the teacher's real slot."""
+    target = quantize(Fraction(str(request["targetDurationSeconds"])), request["fps"])
+    if target <= 0:
+        raise FitFailure("This slot is shorter than one video frame. Move the marker to make room first.")
+    return target
 
 
 def normalized_spec(spec: dict, request: dict) -> tuple[dict, dict]:
@@ -74,7 +76,7 @@ def normalized_spec(spec: dict, request: dict) -> tuple[dict, dict]:
         finite_total = False
     if not finite_total or total <= 0:
         raise FitFailure(reason)
-    target = Fraction(str(request["targetDurationSeconds"]))
+    target = render_target(request)
     measured = Fraction(str(request["sourceDurationSeconds"]))
     authored_ratio, spec_ratio = target / measured, target / total
     try:
@@ -83,13 +85,13 @@ def normalized_spec(spec: dict, request: dict) -> tuple[dict, dict]:
         raise FitFailure(f"{exc} Use an ordinary follow-up to repair the plan timing.") from exc
     adjustment = {
         "approvedSpecDurationSeconds": float(total), "measuredSourceDurationSeconds": float(measured),
-        "targetDurationSeconds": float(target),
+        "targetDurationSeconds": request["targetDurationSeconds"],
         "authoredTimingRatio": f"{authored_ratio.numerator}/{authored_ratio.denominator}",
         "specTimingRatio": f"{spec_ratio.numerator}/{spec_ratio.denominator}",
     }
     if abs(total - measured) > Fraction(1, request["fps"]):
         adjustment["notice"] = (f"The approved plan said {float(total):g} s but the current clip is {float(measured):g} s. "
-                                f"The new plan is adjusted to match the {float(target):g} s slot.")
+                                f"The new plan is adjusted to match the {request['targetDurationSeconds']:g} s slot.")
     return timing, adjustment
 
 
@@ -171,7 +173,7 @@ def transform_html(source: str, request: dict, manifest: dict) -> tuple[str, dic
     data = parse_authored_scene(source)
     if data["beats"] != manifest["beats"] or manifest["sourceHash"] != source_hash(source):
         raise FitFailure("HTML source declarations disagree with the frozen manifest.")
-    ratio = Fraction(str(request["targetDurationSeconds"])) / Fraction(str(request["sourceDurationSeconds"]))
+    ratio = render_target(request) / Fraction(str(request["sourceDurationSeconds"]))
     fps = request["fps"]
     total = sum((Fraction(str(b[k])) for b in data["beats"] for k in ("preSeconds", "durationSeconds", "holdSeconds")), Fraction())
     if abs(float(total) - request["sourceDurationSeconds"]) > 1 / fps:

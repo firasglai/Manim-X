@@ -15,6 +15,8 @@ from renderer_agent.sequence import (
     assemble_sequence,
     mux_soundtrack,
     parse_transition,
+    probe_audio_duration_seconds,
+    sequence_needs_filter,
     verify_soundtrack_hash,
     _filter_assemble,
 )
@@ -74,6 +76,25 @@ def test_soundtrack_hash_must_match_copied_bytes(tmp_path):
     verify_soundtrack_hash(audio, hashlib.sha256(b"owned").hexdigest())
     with pytest.raises(ExportFailure, match="hash does not match"):
         verify_soundtrack_hash(audio, "0" * 64)
+
+
+def test_h4_clip_rounded_up_to_a_whole_frame_is_trimmed_to_its_slot(tmp_path):
+    """A fitted 58-frame clip in a 3.85 s slot must neither block export nor move the next scene."""
+    clips = []
+    for index, (color, seconds, start, slot) in enumerate([("red", 58/15, 0.0, 3.85), ("blue", 2.0, 3.85, 2.0)]):
+        path = tmp_path / f"{color}.mp4"
+        _color_video(path, color, seconds, 15)
+        clips.append(SequenceClip(f"scene_{index}", path, start, slot, seconds, "cut"))
+    destination = tmp_path / "joined.mp4"
+    assert sequence_needs_filter(clips, None)
+    assemble_sequence(clips, destination, 64, 64, 60, lambda: False)
+    assert probe_audio_duration_seconds(destination) == pytest.approx(5.85, abs=1/60)
+
+
+def test_h4_clip_more_than_one_preview_frame_too_long_still_blocks(tmp_path):
+    clip = SequenceClip("scene_a", tmp_path / "a.mp4", 0.0, 4.0, 4.0 + 2/15, "cut")
+    with pytest.raises(ExportFailure, match="longer than its sequence slot"):
+        assemble_sequence([clip], tmp_path / "out.mp4", 64, 64, 15, lambda: False)
 
 
 def test_unknown_transition_is_rejected():

@@ -11,7 +11,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from renderer_agent.scene_fitting import FitFailure, check_request, digest, normalized_spec, source_hash, transform_html, verify_duration
+from renderer_agent.scene_fitting import FitFailure, check_request, digest, normalized_spec, render_target, source_hash, transform_html, verify_duration
 from renderer_agent.rendering.models import RenderMode, RenderRequest
 from renderer_agent.rendering import compute_render_hash
 from renderer_agent.rendering.engine import build_render_environment, strip_windows_extended_prefix
@@ -43,14 +43,15 @@ def probe_frames(path: Path) -> dict:
 def manim_fit_prompt(params: dict, timing: dict, adjustment: dict) -> str:
     from renderer_agent.planning.composer import build_scene_code_prompt
     request = params["fitRequest"]
-    ratio = Fraction(str(request["targetDurationSeconds"])) / Fraction(str(request["sourceDurationSeconds"]))
+    target = render_target(request)
+    ratio = target / Fraction(str(request["sourceDurationSeconds"]))
     payload = json.loads(build_scene_code_prompt(params))
     payload["fitRequest"] = request
     payload["pairedTimingSpec"] = timing
     payload["timingAdjustment"] = adjustment
     payload["rules"].append(
         f"H7 FIT: uniformly multiply ALL action starts, run_time values, waits, pauses, holds, lifecycle and key times by {ratio.numerator}/{ratio.denominator}. "
-        f"Render target is {request['targetDurationSeconds']} seconds at {request['fps']} FPS, within ONE frame. "
+        f"Render target is {float(target):.6g} seconds ({target * request['fps']} frames) at {request['fps']} FPS, within ONE frame. "
         "The pairedTimingSpec is proposed for explicit teacher approval with your source. "
         "When approved-plan and measured-clip totals differ, the plan uses its separately recorded specTimingRatio to end at the slot; "
         "your source MUST keep the authored target/measured-clip ratio above. Preserve all mathematical content, text, geometry, easing, "
@@ -220,4 +221,6 @@ def revalidate_final_fit(project: Path, scene_id: str, code_path: Path, video: P
     record = json.loads(accepted.read_text(encoding="utf-8"))
     if hashlib.sha256(code_path.read_bytes()).hexdigest() != record["proposedCodeHash"]:
         return
-    verify_duration(probe_frames(video), record["fitRequest"]["targetDurationSeconds"], fps)
+    # The accepted timeline ends on a whole preview frame, up to half such a frame from the
+    # marker. That is more than one frame at 60 FPS, so compare with the timeline that was accepted.
+    verify_duration(probe_frames(video), float(render_target(record["fitRequest"])), fps)

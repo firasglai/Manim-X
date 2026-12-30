@@ -121,6 +121,19 @@ def test_cancellation_and_final_fps_failure_do_not_install_media(tmp_path, monke
     assert movie.read_bytes() == b"old accepted movie"
 
 
+def test_h4_final_export_is_checked_against_the_rendered_whole_frame_target(tmp_path, monkeypatch):
+    # A 3.835 s slot renders 58 preview frames. At 60 FPS that is 232 frames, 1.9 frames past the marker.
+    job, original, source = setup(tmp_path)
+    accepted = tmp_path / "planning/scene-fits/accepted/scene_example.json"
+    accepted.parent.mkdir()
+    accepted.write_text(json.dumps({"proposedCodeHash":source_hash(source), "fitRequest":{**job.params["fitRequest"], "targetDurationSeconds":3.835}}))
+    monkeypatch.setattr(fit_runtime, "probe_frames", lambda path: {"frames":232, "durationSeconds":232/60, "fps":60})
+    fit_runtime.revalidate_final_fit(tmp_path, "scene_example", original, tmp_path / "final.mp4", 60)
+    monkeypatch.setattr(fit_runtime, "probe_frames", lambda path: {"frames":234, "durationSeconds":234/60, "fps":60})
+    with pytest.raises(FitFailure, match="one-frame"):
+        fit_runtime.revalidate_final_fit(tmp_path, "scene_example", original, tmp_path / "final.mp4", 60)
+
+
 @pytest.mark.parametrize("html", [True,False])
 @pytest.mark.parametrize("target", [12,24])
 def test_clip_and_plan_drift_are_separately_scaled_reviewable_and_not_installed(tmp_path, monkeypatch, html, target):

@@ -44,6 +44,9 @@ const PREVIEW_TIMEOUT_FLOOR_SECONDS: f64 = 60.0;
 const PREVIEW_TIMEOUT_CEILING_SECONDS: f64 = 300.0;
 const PREVIEW_TIMEOUT_SECONDS_PER_SCENE_SECOND: f64 = 6.0;
 const ALLOWED_TRANSITIONS: [&str; 3] = ["cut", "fade", "crossfade"];
+/// One 15 FPS preview frame. A clip fitted to the nearest whole frame may exceed its slot by
+/// this much; assembly trims the extra, so no later scene moves (Decision 0066).
+const SLOT_OVERRUN_TOLERANCE: f64 = 1.0 / 15.0 + 0.001;
 const ALLOWED_COVERAGE_POLICIES: [&str; 3] = ["block", "hold", "silentTail"];
 const ALLOWED_AUDIO_EXTENSIONS: [&str; 8] =
     ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "wma"];
@@ -948,7 +951,7 @@ impl ProjectManager {
                 .map(|slot| (slot.1, slot.2))
                 .ok_or_else(|| format!("Scene {} is missing a sequence slot.", scene.title))?;
             let clip = scene.duration_seconds;
-            if clip.unwrap_or(0.0) > duration + 0.001 {
+            if clip.unwrap_or(0.0) > duration + SLOT_OVERRUN_TOLERANCE {
                 return Err(format!(
                     "Scene {} is longer than its sequence slot. Shorten the scene or move the marker.",
                     scene.title
