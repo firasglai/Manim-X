@@ -17,6 +17,8 @@ TRANSITION_MAX_SECONDS = 0.5
 # One 15 FPS preview frame. A clip fitted to the nearest whole frame may exceed its slot by this
 # much; assembly trims the extra, so no later scene moves (Decision 0066).
 SLOT_OVERRUN_TOLERANCE = 1 / 15 + 0.001
+# Durations are measured in whole milliseconds.
+SLOT_EPSILON = 0.001
 ALLOWED_TRANSITIONS = {"cut", "fade", "crossfade"}
 ALLOWED_POLICIES = {"block", "hold", "silentTail"}
 
@@ -66,12 +68,21 @@ def transition_steal(left_duration: float, right_duration: float) -> float:
 
 
 def sequence_needs_filter(clips: list[SequenceClip], soundtrack: SequenceSoundtrack | None) -> bool:
+    """Whether joining the clips end to end would not put every scene at its slot's start.
+
+    The end of each slot is compared as well as its length, so neither a gap nor many tiny
+    differences can move a later scene (Decision 0066).
+    """
     if soundtrack is not None:
         return True
-    return any(
-        clip.transition_out != "cut" or abs(clip.slot_duration - clip.clip_duration) > 0.001 or clip.source is None
-        for clip in clips
-    )
+    position = 0.0
+    for clip in clips:
+        if clip.transition_out != "cut" or clip.source is None or abs(clip.slot_start - position) > SLOT_EPSILON:
+            return True
+        position += clip.clip_duration
+        if abs(clip.slot_duration - clip.clip_duration) > SLOT_EPSILON or abs(clip.slot_start + clip.slot_duration - position) > SLOT_EPSILON:
+            return True
+    return False
 
 
 ProgressCallback = Callable[[str, int, int, int, str], None]

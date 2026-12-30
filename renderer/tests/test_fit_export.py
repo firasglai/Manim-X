@@ -105,3 +105,75 @@ def test_f6_a_carried_fit_is_checked_at_the_final_frame_rate(tmp_path, monkeypat
 def test_f6_matching_and_superseded_fits_do_not_stop_the_export(tmp_path, monkeypatch, fit, seconds, soundtrack):
     message, _ = export(tmp_path, monkeypatch, seconds, soundtrack, fit)
     assert message["event"] == "completed", message
+
+
+def export_clips(tmp_path, monkeypatch, fps, clips, slots=True):
+    """Export several clips of (color, frames, slot start) in slots of two seconds."""
+    project = tmp_path / "lesson"
+    (project / "scenes").mkdir(parents=True)
+    scenes = []
+    for index, (color, frames, start) in enumerate(clips):
+        name = f"scene{index}"
+        (project / f"scenes/{name}.py").write_text(f"# {name}\n", encoding="utf-8", newline="")
+        ffmpeg("-f", "lavfi", "-i", f"color=c={color}:s=1280x720:d=4:r={fps}", "-frames:v", str(frames), "-pix_fmt", "yuv420p",
+               str(tmp_path / f"{name}.mp4"))
+        scene = {"sceneId": name, "codePath": f"scenes/{name}.py", "className": "Demo", "transitionOut": "cut"}
+        if slots:
+            scene |= {"slotStartSeconds": start, "slotDurationSeconds": 2, "clipDurationSeconds": 2}
+        scenes.append(scene)
+
+    class Rendered:
+        def render(self, request):
+            return RenderResult(request.job_id, "completed", "final", 0, str(tmp_path / f"{request.scene_path.stem}.mp4"), "a" * 64, "out", "err")
+
+        def cancel(self):
+            return None
+
+    monkeypatch.setattr(jobs_module, "RenderController", Rendered)
+    monkeypatch.setattr(jobs_module, "static_validation", lambda job: None)
+    monkeypatch.setattr(jobs_module, "cached_render", lambda job, request: None)
+    monkeypatch.setenv("EVS_SKIP_GATE_WARMUP", "1")
+    messages = []
+    manager = RenderJobManager(messages.append)
+    try:
+        manager.submit_export("request-export", {
+            "projectPath": str(project), "projectId": "project-1", "projectTitle": "Course", "jobId": "job-export",
+            "renderSettings": {"width": 1280, "height": 720, "fps": fps}, "scenes": scenes})
+        deadline = time.monotonic() + 100
+        while time.monotonic() < deadline and not any(item.get("event") in ("failed", "completed") for item in messages):
+            time.sleep(0.05)
+    finally:
+        manager.shutdown()
+    assert messages[-1]["event"] == "completed", messages[-1]
+    return messages[-1]["result"]["export"]["path"]
+
+
+def picture_runs(video):
+    """The colors that are shown and the frame at which each begins, plus the number of frames."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+                         check=True, capture_output=True, timeout=60).stdout
+    pixels = [raw[at:at + 3] for at in range(0, len(raw), 3)]
+    colors = ["black" if max(pixel) < 60 else "red" if pixel[0] > pixel[2] else "blue" for pixel in pixels]
+    return [(color, at) for at, color in enumerate(colors) if at == 0 or colors[at - 1] != color], len(colors)
+
+
+@pytest.mark.parametrize("fps", [30, 60])
+@pytest.mark.parametrize("short", [1, 2])
+def test_d_clips_a_frame_or_two_short_do_not_move_later_scenes(tmp_path, monkeypatch, fps, short):
+    clips = [(("red", "blue")[index % 2], 2 * fps - short, 2 * index) for index in range(6)]
+    runs, frames = picture_runs(export_clips(tmp_path, monkeypatch, fps, clips))
+    assert runs == [(color, start * fps) for color, _, start in clips]
+    assert frames == 12 * fps
+
+
+def test_d_scenes_start_at_their_slots_even_when_every_clip_fills_its_slot(tmp_path, monkeypatch):
+    """The first scene starts late and there is a gap: clips and slots are equally long."""
+    clips = [("red", 60, 1), ("blue", 60, 4)]
+    runs, frames = picture_runs(export_clips(tmp_path, monkeypatch, 30, clips))
+    assert runs == [("black", 0), ("red", 30), ("black", 90), ("blue", 120)] and frames == 180
+
+
+def test_d_a_request_without_slots_plays_its_scenes_in_order(tmp_path, monkeypatch):
+    clips = [("red", 59, None), ("blue", 58, None), ("red", 60, None)]
+    runs, frames = picture_runs(export_clips(tmp_path, monkeypatch, 30, clips, slots=False))
+    assert runs == [("red", 0), ("blue", 59), ("red", 117)] and frames == 177

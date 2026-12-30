@@ -39,6 +39,7 @@ from renderer_agent.sequence import (
     SequenceSoundtrack,
     assemble_sequence,
     parse_transition,
+    sequence_needs_filter,
 )
 
 
@@ -486,7 +487,7 @@ class RenderJobManager:
                 "percentage": 92, "totalScenes": len(final_results),
             }))
             assembled = job_root / "assembled.mp4"
-            clips = []
+            clips: list[SequenceClip] = []
             for scene, target in zip(job.scenes, normalized):
                 # The host's clip duration is the preview's. Short actions round differently at the
                 # final frame rate, so slots are filled and checked with the clip that is exported.
@@ -494,17 +495,15 @@ class RenderJobManager:
                 if measured is None:
                     raise ExportFailure("FFPROBE_ERROR", "The duration of a final scene clip could not be read.")
                 clip_duration = measured / 1000.0
-                slot_duration = scene.slot_duration if scene.slot_duration > 0 else clip_duration
+                slot_start, slot_duration = scene.slot_start, scene.slot_duration
+                if slot_duration <= 0:
+                    # A request without slots plays its scenes one after another.
+                    slot_start = clips[-1].slot_start + clips[-1].slot_duration if clips else 0.0
+                    slot_duration = clip_duration
                 clips.append(SequenceClip(
-                    scene.scene_id, target, scene.slot_start, slot_duration, clip_duration, scene.transition_out,
+                    scene.scene_id, target, slot_start, slot_duration, clip_duration, scene.transition_out,
                 ))
-            needs_picture_fit = job.soundtrack is not None or any(
-                # A fitted clip may be up to one frame too long: trim it, or later scenes drift.
-                clip.transition_out != "cut" or clip.slot_duration - clip.clip_duration > 0.05
-                or clip.clip_duration - clip.slot_duration > 0.001
-                for clip in clips
-            )
-            if needs_picture_fit:
+            if sequence_needs_filter(clips, job.soundtrack):
                 assemble_sequence(
                     clips, assembled, job.width, job.height, job.frame_rate,
                     lambda: job.cancelled, job.soundtrack,
