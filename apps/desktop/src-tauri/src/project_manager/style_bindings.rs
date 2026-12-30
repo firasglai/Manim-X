@@ -110,6 +110,7 @@ impl ProjectManager {
         artifact: &Value,
         reference: ArtifactRef,
     ) -> Result<(), String> {
+        self.ensure_writable()?;
         validate_project_style_revision(artifact, &reference)?;
         validate_schema(
             "style-binding-request",

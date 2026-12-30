@@ -12,66 +12,6 @@ fn hash_value(value: &Value) -> Result<String, String> {
     Ok(sha256(&serde_json::to_vec(value).map_err(io_error)?))
 }
 
-/// Recover an interrupted paired source/spec acceptance before source hashes are read.
-pub(super) fn recover_pending(root: &Path) -> Result<(), String> {
-    let base = root.join("planning/scene-fits");
-    if !base.is_dir() {
-        return Ok(());
-    }
-    for entry in fs::read_dir(base).map_err(io_error)? {
-        let entry = entry.map_err(io_error)?;
-        if entry.file_type().map_err(io_error)?.is_dir()
-            && fit_id(&entry.file_name().to_string_lossy()).is_ok()
-        {
-            recover_directory(root, &entry.path())?;
-        }
-    }
-    Ok(())
-}
-
-fn recover_directory(root: &Path, directory: &Path) -> Result<(), String> {
-    let journal = directory.join("accepting.json");
-    if !journal.is_file() {
-        return Ok(());
-    }
-    if journal.metadata().map_err(io_error)?.len() > 16 * 1024 * 1024 {
-        return Err("Fit transaction journal exceeds its byte limit.".into());
-    }
-    let saved: Value =
-        serde_json::from_slice(&fs::read(&journal).map_err(io_error)?).map_err(io_error)?;
-    if saved["committed"] != true {
-        let doc: ProjectDocument =
-            serde_json::from_value(saved["project"].clone()).map_err(io_error)?;
-        validate_project(root, &doc)?;
-        let id = saved["sceneId"]
-            .as_str()
-            .ok_or("Fit recovery scene is missing.")?;
-        let scene = find_scene(&doc, id)?;
-        let source = saved["source"]
-            .as_str()
-            .ok_or("Fit recovery source is missing.")?;
-        if sha256(source.as_bytes()) != scene.current_code_hash {
-            return Err("Fit recovery source hash is invalid.".into());
-        }
-        write_text_atomic(&scene_source_path(root, scene)?, source)?;
-        write_json_atomic(&directory.join("proposal.json"), &saved["proposal"])?;
-        write_json_atomic(&directory.join("state.json"), &saved["state"])?;
-        let accepted = root
-            .join("planning/scene-fits/accepted")
-            .join(format!("{id}.json"));
-        if !saved["accepted"].is_null() {
-            write_json_atomic(&accepted, &saved["accepted"])?;
-        } else if accepted.is_file() {
-            fs::remove_file(accepted).map_err(io_error)?;
-        }
-        if !saved["task"].is_null() {
-            write_scene_task(root, &saved["task"])?;
-        }
-        write_json_atomic(&root.join("project.json"), &saved["project"])?;
-    }
-    fs::remove_file(journal).map_err(io_error)
-}
-
 fn fit_id(id: &str) -> Result<(), String> {
     if id.starts_with("fit_") && id.len() <= 128 && valid_identifier(id) {
         Ok(())
@@ -160,6 +100,7 @@ impl ProjectManager {
         scene_id: &str,
         html_manifest: Option<Value>,
     ) -> Result<Value, String> {
+        self.ensure_writable()?;
         let scene = find_scene(self.document()?, scene_id)?.clone();
         let source = self.read_scene_code(scene_id)?;
         if sha256(source.as_bytes()) != scene.current_code_hash {
@@ -452,7 +393,9 @@ impl ProjectManager {
                 continue;
             }
             let ready = !directory.join("dismissed").exists()
-                && self.validate_scene_fit(&id).is_ok()
+                && self
+                    .validate_scene_fit(&id)
+                    .is_ok_and(|(_, _, proposal)| proposal["status"] == "needs_review")
                 && self.fit_preview_matches(&id, &state);
             if ready && found.is_none() {
                 found = Some(id);
@@ -575,6 +518,7 @@ impl ProjectManager {
     }
 
     pub fn accept_scene_fit(&mut self, id: &str) -> Result<ProjectSnapshot, String> {
+        self.ensure_writable()?;
         if self.fit_directory(id)?.join("dismissed").exists() {
             return Err("This fit was cancelled or rejected.".into());
         }
@@ -641,81 +585,91 @@ impl ProjectManager {
         if state["previewHash"].as_str() != Some(&sha256(&bytes)) {
             return Err("Prospective preview changed after measurement.".into());
         }
-        let source_path = safe_join(self.root()?, &scene.code_path)?;
         let previous_source = self.read_scene_code(scene_id)?;
-        let previous_document = self.document()?.clone();
-        fs::create_dir_all(self.root()?.join("planning/scene-fits/accepted")).map_err(io_error)?;
-        let accepted_path = safe_join(
-            self.root()?,
-            &format!("planning/scene-fits/accepted/{scene_id}.json"),
-        )?;
-        let previous_accepted = fs::read(&accepted_path).ok();
-        let previous_state = state.clone();
-        let previous_proposal = proposal.clone();
-        write_text_atomic(
+        let root = self.root()?.to_owned();
+        fs::create_dir_all(root.join("planning/scene-fits/accepted")).map_err(io_error)?;
+        fit_journal::store(
             &directory.join(if scene.kind() == SceneEngineKind::Html {
                 "previous.html"
             } else {
                 "previous.py"
             }),
-            &previous_source,
+            previous_source.as_bytes(),
         )?;
         let relative_preview = format!("renders/previews/{scene_id}-{id}.mp4");
-        let target_preview = safe_join(self.root()?, &relative_preview)?;
-        fs::create_dir_all(
-            target_preview
-                .parent()
-                .ok_or("Preview parent is missing.")?,
-        )
-        .map_err(io_error)?;
-        fs::write(&target_preview, bytes).map_err(io_error)?;
-        let previous_task = params["fitTaskId"]
-            .as_str()
-            .map(|id| self.read_scene_task(id))
-            .transpose()?
-            .unwrap_or(Value::Null);
-        let mut journal = json!({"committed":false,"sceneId":scene_id,"source":previous_source,
-            "project":previous_document,"proposal":previous_proposal,"state":previous_state,"task":previous_task,
-            "accepted":previous_accepted.as_ref().map(|bytes| serde_json::from_slice::<Value>(bytes)).transpose().map_err(io_error)?});
-        write_json_atomic(&directory.join("accepting.json"), &journal)?;
+        let installed_preview = safe_join(&root, &relative_preview)?;
+
         proposal["status"] = json!("accepted");
         state["status"] = json!("accepted");
-        let result = (|| {
-            write_json_atomic(&directory.join("proposal.json"), &proposal)?;
-            write_json_atomic(&accepted_path, &proposal)?;
-            write_text_atomic(
-                &source_path,
-                proposal["sourceCode"]
-                    .as_str()
-                    .ok_or("Fit source is missing.")?,
-            )?;
-            let record = find_scene_mut(self.document_mut()?, scene_id)?;
-            record.current_code_hash = proposal["proposedCodeHash"]
-                .as_str()
-                .ok_or("Fit source hash is missing.")?
-                .into();
-            record.duration_seconds = Some(measured);
-            record.preview_path = Some(relative_preview);
-            record.last_render_hash = state["renderHash"].as_str().map(str::to_owned);
-            record.status = "ready".into();
-            record.updated_at = timestamp();
-            write_json_atomic(&directory.join("state.json"), &state)?;
-            self.persist()?;
-            self.set_fit_task_status(&params, "completed")?;
-            journal["committed"] = json!(true);
-            write_json_atomic(&directory.join("accepting.json"), &journal)
-        })();
+        let mut record = scene.clone();
+        record.current_code_hash = proposal["proposedCodeHash"]
+            .as_str()
+            .ok_or("Fit source hash is missing.")?
+            .into();
+        record.duration_seconds = Some(measured);
+        record.preview_path = Some(relative_preview);
+        record.last_render_hash = state["renderHash"].as_str().map(str::to_owned);
+        record.status = "ready".into();
+        record.updated_at = timestamp();
+        let source = proposal["sourceCode"]
+            .as_str()
+            .ok_or("Fit source is missing.")?
+            .to_owned();
+        let mut files = vec![
+            (
+                format!("planning/scene-fits/{id}/proposal.json"),
+                json_text(&proposal)?,
+            ),
+            (
+                format!("planning/scene-fits/accepted/{scene_id}.json"),
+                json_text(&proposal)?,
+            ),
+            (scene.code_path.clone(), source),
+            (
+                format!("planning/scene-fits/{id}/state.json"),
+                json_text(&state)?,
+            ),
+        ];
+        if let Some(task_id) = params["fitTaskId"].as_str() {
+            let mut task = self.read_scene_task(task_id)?;
+            task["status"] = json!("completed");
+            task["updatedAt"] = json!(timestamp());
+            style_bindings::validate_schema("scene-task", &task)?;
+            files.push((
+                format!("planning/tasks/{task_id}/task.json"),
+                json_text(&task)?,
+            ));
+        }
+
+        let previous_document = self.document()?.clone();
+        let result = fit_journal::store(&installed_preview, &bytes)
+            .and_then(|()| fit_journal::Journal::begin(&root, &directory, &record, &files))
+            .and_then(|journal| {
+                for (path, text) in &files {
+                    write_text_atomic(&safe_join(&root, path)?, text)?;
+                }
+                *find_scene_mut(self.document_mut()?, scene_id)? = record;
+                self.persist()?;
+                journal.commit(&directory)
+            });
         if let Err(error) = result {
             self.project = Some(previous_document);
-            let rollback = recover_directory(self.root()?, &directory);
-            return Err(match rollback {
-                Ok(()) => error,
-                Err(restore) => format!("{error}; fit rollback failed: {restore}"),
+            return Err(match fit_journal::roll_back(&root, &directory) {
+                Ok(fit_journal::Recovery::SetAside) => format!("{error} Another program changed this scene at the same moment, so nothing was undone. Reopen the project to continue with what is saved."),
+                Ok(_) => {
+                    let _ = fs::remove_file(&installed_preview);
+                    format!("The fit was not accepted and nothing changed: {error}")
+                }
+                Err(restore) => format!("The fit was not accepted, and undoing it also failed: {error} {restore} {}", fit_journal::ensure_writable(&root).err().unwrap_or_default()),
             });
         }
-        let _ = fs::remove_file(directory.join("accepting.json"));
         self.snapshot()
     }
+}
+
+/// The exact text that `write_json_atomic` stores.
+fn json_text(value: &Value) -> Result<String, String> {
+    Ok(serde_json::to_string_pretty(value).map_err(io_error)? + "\n")
 }
 
 #[cfg(test)]
@@ -1225,53 +1179,234 @@ mod tests {
         }
     }
 
+    /// A journal nobody can read must not lock the teacher out, and must stay for support.
     #[test]
-    fn fit_acceptance_rolls_back_on_paired_revision_write_failure() {
-        let (_temp, mut manager, scene, manifest) = setup();
-        let old = manager.read_scene_code(&scene).unwrap();
-        let (id, _) = stage(&mut manager, &scene, manifest);
-        // Block the accepted revision destination before any source replacement.
-        fs::write(
-            manager.root().unwrap().join("planning/scene-fits/accepted"),
-            b"block directory",
-        )
-        .unwrap();
-        assert!(manager.accept_scene_fit(&id).is_err());
-        assert_eq!(manager.read_scene_code(&scene).unwrap(), old);
-        assert_eq!(
-            manager.read_scene_fit(&id).unwrap()["proposal"]["status"],
-            "needs_review"
-        );
+    fn h6_unreadable_journal_never_stops_a_project_from_opening() {
+        for text in ["", "not json", "{\"schemaVersion\":99}", "[]"] {
+            let (_temp, mut manager, scene, manifest) = setup();
+            let (id, _) = stage(&mut manager, &scene, manifest);
+            let directory = manager.fit_directory(&id).unwrap();
+            fs::write(directory.join("accepting.json"), text).unwrap();
+            reopen(&mut manager);
+            assert!(!directory.join("accepting.json").exists());
+            manager.accept_scene_fit(&id).unwrap();
+        }
     }
 
+    /// The teacher kept working after an interruption, with this or another program.
     #[test]
-    fn interrupted_fit_acceptance_recovers_source_and_timing_pair_on_open() {
+    fn h6_work_newer_than_the_journal_is_never_overwritten() {
         let (_temp, mut manager, scene, manifest) = setup();
         let original = manager.read_scene_code(&scene).unwrap();
         let document = manager.document().unwrap().clone();
         let (id, _) = stage(&mut manager, &scene, manifest);
-        let directory = manager.fit_directory(&id).unwrap();
         let fit = manager.read_scene_fit(&id).unwrap();
+        let directory = manager.fit_directory(&id).unwrap();
         write_json_atomic(
             &directory.join("accepting.json"),
             &json!({"committed":false,"sceneId":scene,"source":original,"project":document,
             "proposal":fit["proposal"],"state":fit["state"],"task":null,"accepted":null}),
         )
         .unwrap();
-        let path = scene_source_path(
-            manager.root().unwrap(),
-            find_scene(manager.document().unwrap(), &scene).unwrap(),
-        )
-        .unwrap();
-        write_text_atomic(&path, fit["proposal"]["sourceCode"].as_str().unwrap()).unwrap();
-        let root = manager.root().unwrap().to_string_lossy().to_string();
-        manager.open(&root).unwrap();
-        assert_eq!(manager.read_scene_code(&scene).unwrap(), original);
-        assert_eq!(
-            manager.read_scene_fit(&id).unwrap()["proposal"]["status"],
-            "needs_review"
-        );
+        let newer = format!("{original}\n<!-- newer work -->");
+        manager.write_scene_code(&scene, &newer).unwrap();
+        reopen(&mut manager);
+        assert_eq!(manager.read_scene_code(&scene).unwrap(), newer);
         assert!(!directory.join("accepting.json").exists());
+    }
+
+    /// Every project file except the ones an attempt may leave behind without any effect.
+    fn contents(manager: &ProjectManager) -> std::collections::BTreeMap<String, Vec<u8>> {
+        fn walk(base: &Path, at: &Path, into: &mut std::collections::BTreeMap<String, Vec<u8>>) {
+            for entry in fs::read_dir(at).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(base, &path, into);
+                    continue;
+                }
+                let name = path
+                    .strip_prefix(base)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                let mut bytes = fs::read(&path).unwrap();
+                if name.ends_with("/previous.html") {
+                    continue;
+                }
+                if name == "project.json" {
+                    let mut value: Value = serde_json::from_slice(&bytes).unwrap();
+                    value["updatedAt"] = Value::Null;
+                    bytes = serde_json::to_vec(&value).unwrap();
+                }
+                into.insert(name, bytes);
+            }
+        }
+        let mut files = std::collections::BTreeMap::new();
+        let root = manager.root().unwrap();
+        walk(root, root, &mut files);
+        files
+    }
+
+    fn assert_unchanged(
+        before: &std::collections::BTreeMap<String, Vec<u8>>,
+        after: &std::collections::BTreeMap<String, Vec<u8>>,
+    ) {
+        let names = before.keys().chain(after.keys());
+        let changed: Vec<_> = names.filter(|n| before.get(*n) != after.get(*n)).collect();
+        assert!(changed.is_empty(), "changed files: {changed:?}");
+    }
+
+    /// Backup, preview copy, journal, proposal, accepted revision, source, state, task,
+    /// project and the final journal write.
+    const ACCEPT_WRITES: u32 = 10;
+
+    #[test]
+    fn m4_every_failed_write_restores_the_whole_project_and_the_fit_stays_acceptable() {
+        let mut reached = 0;
+        for step in 1.. {
+            let (_temp, mut manager, scene, manifest) = setup();
+            let (id, _) = stage(&mut manager, &scene, manifest);
+            manager.persist().unwrap();
+            let before = contents(&manager);
+            let document = serde_json::to_value(&manager.document().unwrap().scenes).unwrap();
+            fit_journal::faults::fail_step(step, false);
+            let result = manager.accept_scene_fit(&id);
+            if !fit_journal::faults::clear() {
+                result.unwrap();
+                break;
+            }
+            reached = step;
+            assert!(
+                result.unwrap_err().contains("Simulated full disk"),
+                "{step}"
+            );
+            assert_unchanged(&before, &contents(&manager));
+            assert_eq!(
+                serde_json::to_value(&manager.document().unwrap().scenes).unwrap(),
+                document
+            );
+            manager.accept_scene_fit(&id).unwrap();
+        }
+        assert_eq!(
+            reached, ACCEPT_WRITES,
+            "a new write needs its own rollback proof"
+        );
+    }
+
+    /// The disk stays broken while undoing. Nothing may be saved until the project is reopened,
+    /// the project always opens, and reopening finishes the undo.
+    #[test]
+    fn m4_failed_rollback_pauses_saving_until_reopening_repairs_the_project() {
+        for step in 1..=ACCEPT_WRITES {
+            let (_temp, mut manager, scene, manifest) = setup();
+            let (id, _) = stage(&mut manager, &scene, manifest);
+            write_plan(
+                &manager,
+                "task_rendering",
+                &scene,
+                json!({"status":"rendering","latestProposal":null}),
+            );
+            // The review's first poll settles the fit task, as in the app.
+            manager.read_scene_fit(&id).unwrap();
+            let before = contents(&manager);
+            let root = manager.root().unwrap().to_owned();
+            fit_journal::faults::fail_step(step, true);
+            let error = manager.accept_scene_fit(&id).unwrap_err();
+            // Up to the journal itself nothing was replaced, so there is nothing to undo.
+            let interrupted = manager
+                .fit_directory(&id)
+                .unwrap()
+                .join("accepting.json")
+                .exists();
+            assert_eq!(interrupted, step > 3, "write {step}: {error}");
+            assert_eq!(fit_journal::is_blocked(&root), interrupted, "write {step}");
+            if interrupted {
+                assert!(error.contains("open the project again"), "{error}");
+                // Reopening while the disk is still broken shows the project, read-only.
+                manager.open(&root.to_string_lossy()).unwrap();
+                manager
+                    .reconcile_orphaned_scene_tasks(&[], "No live job.")
+                    .unwrap();
+                fit_journal::faults::clear();
+                let mixed = contents(&manager);
+                for refused in [
+                    manager.write_scene_code(&scene, "<html></html>").err(),
+                    manager.save().err(),
+                    manager.create_scene("Another").err(),
+                    manager.set_scene_slot_start(&scene, 1.0).err(),
+                    manager.delete_scene_task("task_fit_parent").err(),
+                    manager.accept_scene_fit(&id).err(),
+                ] {
+                    assert!(refused.unwrap().contains("Saving is paused"));
+                }
+                assert_unchanged(&mixed, &contents(&manager));
+            }
+            fit_journal::faults::clear();
+            reopen(&mut manager);
+            assert!(!fit_journal::is_blocked(&root));
+            // Only the unused copy of the proposed preview may remain; no record names it.
+            let mut after = contents(&manager);
+            after.retain(|name, _| !name.contains("-fit_"));
+            assert_unchanged(&before, &after);
+            manager.accept_scene_fit(&id).unwrap();
+        }
+    }
+
+    /// As above with this version's journal: one changed file or scene field protects all files.
+    #[test]
+    fn h6_interrupted_acceptance_is_set_aside_when_anything_moved_on() {
+        for moved in ["source", "scene", "task", "accepted", "scene removed"] {
+            let (_temp, mut manager, scene, manifest) = setup();
+            let (id, params) = stage(&mut manager, &scene, manifest);
+            fit_journal::faults::fail_step(ACCEPT_WRITES, true);
+            manager.accept_scene_fit(&id).unwrap_err();
+            fit_journal::faults::clear();
+            let root = manager.root().unwrap().to_owned();
+            let path = match moved {
+                "source" => root.join(
+                    &find_scene(manager.document().unwrap(), &scene)
+                        .unwrap()
+                        .code_path,
+                ),
+                "task" => root.join(format!(
+                    "planning/tasks/{}/task.json",
+                    params["fitTaskId"].as_str().unwrap()
+                )),
+                "accepted" => root.join(format!("planning/scene-fits/accepted/{scene}.json")),
+                _ => root.join("project.json"),
+            };
+            let text = fs::read_to_string(&path).unwrap();
+            let text = if moved.starts_with("scene") {
+                let mut project: Value = serde_json::from_str(&text).unwrap();
+                let scenes = project["scenes"].as_array_mut().unwrap();
+                if moved == "scene" {
+                    scenes.iter_mut().find(|s| s["id"] == *scene).unwrap()["title"] =
+                        json!("Renamed later");
+                } else {
+                    scenes.retain(|s| s["id"] != *scene);
+                    project["sceneOrder"]
+                        .as_array_mut()
+                        .unwrap()
+                        .retain(|s| *s != *scene);
+                }
+                project.to_string()
+            } else {
+                text + "\n"
+            };
+            fs::write(&path, &text).unwrap();
+            let changed = contents(&manager);
+            manager.open(&root.to_string_lossy()).unwrap();
+            assert!(!fit_journal::is_blocked(&root), "{moved}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), text, "{moved}");
+            let after = contents(&manager);
+            for (name, bytes) in &changed {
+                let own =
+                    name.contains(&id) || name.contains(params["fitTaskId"].as_str().unwrap());
+                assert!(own || after.get(name) == Some(bytes), "{moved}: {name}");
+            }
+            assert!(after.keys().any(|name| name.contains("set-aside-")));
+            manager.save().unwrap();
+        }
     }
 
     #[test]

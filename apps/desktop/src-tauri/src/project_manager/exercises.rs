@@ -268,6 +268,7 @@ fn previous_name(target: &Path) -> Result<PathBuf, String> {
 }
 
 fn recover_export(target: &Path) -> Result<(), String> {
+    fit_journal::ensure_writable(target)?;
     let previous = previous_name(target)?;
     if previous.is_dir() {
         if target.exists() {
@@ -635,6 +636,7 @@ impl ProjectManager {
     }
 
     fn register_exercise(&mut self) -> Result<Head, String> {
+        self.ensure_writable()?;
         let ids = self.exercise_ids()?;
         if ids.len() >= MAX_EXERCISES {
             return Err("This project already has its maximum number of exercises.".into());
@@ -758,6 +760,7 @@ impl ProjectManager {
         limitations: Value,
         parent: Option<u64>,
     ) -> Result<(), String> {
+        self.ensure_writable()?;
         let number = head.latest_revision + 1;
         if number > MAX_REVISIONS {
             return Err("This exercise has its maximum number of revisions.".into());
@@ -1044,6 +1047,7 @@ impl ProjectManager {
         request: &Value,
         result: &Value,
     ) -> Result<Value, String> {
+        self.ensure_writable()?;
         let text = |value: &Value, key: &str| value[key].as_str().unwrap_or_default().to_owned();
         let exercise_id = text(request, "exerciseId");
         if self.active_path()? != text(request, "projectPath") {
@@ -1213,6 +1217,7 @@ impl ProjectManager {
 
     /// Copy the exact accepted package. Nothing is regenerated and a stale style is not replaced.
     pub fn export_exercise(&mut self, exercise_id: &str) -> Result<Value, String> {
+        self.ensure_writable()?;
         let (package_hash, files) = self.accepted_exercise_files(exercise_id)?;
         let mut head = self.read_exercise_head(exercise_id)?;
         let root = self.root()?.to_owned();
@@ -1278,6 +1283,7 @@ impl ProjectManager {
 
     /// Recoverable deletion: the folder moves to the project's trash and exports stay in place.
     pub fn delete_exercise(&mut self, exercise_id: &str) -> Result<Value, String> {
+        self.ensure_writable()?;
         require_id(exercise_id)?;
         let ids = self.exercise_ids()?;
         if !ids.iter().any(|id| id == exercise_id) {

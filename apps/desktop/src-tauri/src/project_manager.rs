@@ -15,6 +15,7 @@ use crate::recent_projects;
 
 mod api_evidence;
 pub(crate) mod exercises;
+mod fit_journal;
 pub(crate) mod html_layout;
 mod scene_fits;
 mod scene_suggestions;
@@ -587,7 +588,7 @@ impl ProjectManager {
         let root = PathBuf::from(project_path)
             .canonicalize()
             .map_err(|e| format!("Project folder was not found: {e}"))?;
-        scene_fits::recover_pending(&root)?;
+        fit_journal::recover_all(&root);
         let mut value: ProjectDocument =
             serde_json::from_str(&fs::read_to_string(root.join("project.json")).map_err(io_error)?)
                 .map_err(io_error)?;
@@ -1150,6 +1151,7 @@ impl ProjectManager {
     }
 
     pub fn export_scene_preview_to_project(&self, scene_id: &str) -> Result<String, String> {
+        self.ensure_writable()?;
         let root = self.root()?.to_owned();
         let scene = find_scene(self.document()?, scene_id)?;
         let relative_preview = scene
@@ -1340,6 +1342,7 @@ impl ProjectManager {
         source_paths: Vec<String>,
         category: &str,
     ) -> Result<Vec<String>, String> {
+        self.ensure_writable()?;
         if !["images", "audio", "fonts", "data", "sources"].contains(&category) {
             return Err("Asset category is not allowed.".into());
         }
@@ -1412,6 +1415,7 @@ impl ProjectManager {
         source_path: &str,
         duration_seconds: f64,
     ) -> Result<ProjectSnapshot, String> {
+        self.ensure_writable()?;
         if !duration_seconds.is_finite() || duration_seconds <= 0.0 {
             return Err("The soundtrack duration could not be measured.".into());
         }
@@ -1487,6 +1491,7 @@ impl ProjectManager {
     }
 
     pub fn clear_soundtrack(&mut self) -> Result<ProjectSnapshot, String> {
+        self.ensure_writable()?;
         let previous = self.document_mut()?.soundtrack.take();
         self.persist()?;
         if let Some(previous) = previous {
@@ -2235,6 +2240,7 @@ impl ProjectManager {
     }
 
     pub fn delete_scene_task(&mut self, task_id: &str) -> Result<Vec<Value>, String> {
+        self.ensure_writable()?;
         validate_task_id(task_id)?;
         let root = self.root()?.to_owned();
         let task = self.read_scene_task(task_id)?;
@@ -2288,6 +2294,10 @@ impl ProjectManager {
         live_job_ids: &[String],
         reason: &str,
     ) -> Result<ProjectSnapshot, String> {
+        if fit_journal::is_blocked(self.root()?) {
+            // The project still opens; its tasks are settled once it can be saved again.
+            return self.snapshot();
+        }
         for mut task in self.list_scene_tasks()? {
             if task["status"] != "rendering" {
                 continue;
@@ -3051,6 +3061,7 @@ impl ProjectManager {
         &mut self,
         task_id: &str,
     ) -> Result<ProjectSnapshot, String> {
+        self.ensure_writable()?;
         let mut task = self.read_scene_task(task_id)?;
         validate_reused_task_style(self.root()?, &task)?;
         if task["status"] != "waitingProductionApproval" {
@@ -4101,6 +4112,7 @@ impl ProjectManager {
 
     #[allow(dead_code)] // Retained for historical migration tests; the Tauri mutation is disabled.
     pub fn apply_scene_plan(&mut self, job_id: &str) -> Result<ProjectSnapshot, String> {
+        self.ensure_writable()?;
         let checkpoint = self.read_staged_checkpoint(job_id)?;
         if checkpoint["checkpoint"] != "production" {
             return Err("Only a production checkpoint can be applied as a scene plan.".into());
@@ -4454,7 +4466,12 @@ impl ProjectManager {
         self.project.as_ref().ok_or("No project is open.".into())
     }
     fn document_mut(&mut self) -> Result<&mut ProjectDocument, String> {
+        self.ensure_writable()?;
         self.project.as_mut().ok_or("No project is open.".into())
+    }
+    /// Refuse to change files directly while a half-accepted fit waits for repair (H7).
+    fn ensure_writable(&self) -> Result<(), String> {
+        fit_journal::ensure_writable(self.root()?)
     }
     pub fn snapshot(&self) -> Result<ProjectSnapshot, String> {
         Ok(ProjectSnapshot {
@@ -5354,6 +5371,7 @@ fn write_immutable_bytes(path: &Path, value: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(io_error)?;
     }
+    fit_journal::ensure_writable(path)?;
     let temporary = path.with_extension(format!("{}.tmp", Uuid::new_v4().simple()));
     fs::write(&temporary, value).map_err(io_error)?;
     fs::rename(temporary, path).map_err(io_error)
@@ -5812,9 +5830,8 @@ fn safe_join(root: &Path, relative: &str) -> Result<PathBuf, String> {
     Ok(parent.join(path.file_name().ok_or("Invalid project path.")?))
 }
 fn write_text_atomic(path: &Path, text: &str) -> Result<(), String> {
-    let temp = path.with_extension("tmp");
-    fs::write(&temp, text).map_err(io_error)?;
-    replace_file(&temp, path)
+    fit_journal::ensure_writable(path)?;
+    fit_journal::store(path, text.as_bytes())
 }
 fn write_json_atomic(path: &Path, value: &Value) -> Result<(), String> {
     let text = serde_json::to_string_pretty(value).map_err(io_error)? + "\n";
