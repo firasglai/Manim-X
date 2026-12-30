@@ -1641,6 +1641,183 @@ mod tests {
         }
     }
 
+    /// The real persistent agent, started and spoken to as `AgentManager` does it.
+    struct NativeAgent {
+        child: std::process::Child,
+        messages: std::sync::mpsc::Receiver<Value>,
+        next: u32,
+    }
+
+    impl NativeAgent {
+        fn start(python: &str) -> Self {
+            use std::io::BufRead;
+            let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+            let renderer = repository.join("renderer");
+            let prepared =
+                read_json(&repository.join(".cache/h7-native/index.json")).expect("Prepare first.");
+            let mut child = std::process::Command::new(python)
+                .args(["-m", "renderer_agent"])
+                .current_dir(&renderer)
+                .env("PYTHONPATH", &renderer)
+                .env("PYTHONIOENCODING", "utf-8:strict")
+                .env("PYTHONUTF8", "1")
+                .env("EVS_RENDER_ENGINE_ID", "manim-ce")
+                .env("EVS_RENDER_ENGINE_VERSION", "0.22.0")
+                .env(
+                    "EVS_HTML_BROWSER_ROOT",
+                    prepared["browser"].as_str().unwrap(),
+                )
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let output = std::io::BufReader::new(child.stdout.take().unwrap());
+            let (sender, messages) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                for line in output.lines().map_while(Result::ok) {
+                    let message = serde_json::from_str(&line).expect("JSONL only on stdout");
+                    if sender.send(message).is_err() {
+                        break;
+                    }
+                }
+            });
+            Self {
+                child,
+                messages,
+                next: 0,
+            }
+        }
+
+        /// Submit one prepared fit and return the agent's final message about it.
+        fn fit(&mut self, params: &Value) -> Value {
+            use std::io::Write;
+            self.next += 1;
+            let id = format!("native-{}", self.next);
+            let request = json!({"id":id,"method":"fitSceneToSlot","params":params});
+            writeln!(self.child.stdin.as_mut().unwrap(), "{request}").unwrap();
+            loop {
+                let message = self
+                    .messages
+                    .recv_timeout(std::time::Duration::from_secs(900))
+                    .expect("The agent must always answer.");
+                if message["id"] == *id && message["event"] != "queued" {
+                    return message;
+                }
+            }
+        }
+    }
+
+    impl Drop for NativeAgent {
+        fn drop(&mut self) {
+            drop(self.child.stdin.take());
+            for _ in 0..50 {
+                if !matches!(self.child.try_wait(), Ok(None)) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            let _ = self.child.kill();
+        }
+    }
+
+    /// Render the accepted base with the real renderer and record its measured preview.
+    fn native_base(manager: &mut ProjectManager, python: &str, scene: &str) -> Value {
+        let root = manager.root().unwrap().to_owned();
+        let base = std::process::Command::new(python)
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/h7_native.py"))
+            .arg("--host-base")
+            .arg(&root)
+            .args(["--scene", scene])
+            .output()
+            .unwrap();
+        assert!(
+            base.status.success(),
+            "{}",
+            String::from_utf8_lossy(&base.stderr)
+        );
+        let result = read_json(&root.join("native-base-result.json")).unwrap();
+        manager
+            .record_render_result(RenderRecordRequest {
+                scene_id: scene.into(),
+                job_id: None,
+                mode: "preview".into(),
+                video_path: result["videoPath"].as_str().unwrap().into(),
+                thumbnail_path: None,
+                render_hash: result["renderHash"].as_str().unwrap().into(),
+                duration_seconds: result["proof"]["durationSeconds"].as_f64(),
+            })
+            .unwrap();
+        result
+    }
+
+    #[test]
+    #[ignore = "Requires EVS_H7_PYTHON, a prepared browser probe and a signed-in Codex CLI"]
+    fn native_manim_preset_fit_runs_through_the_persistent_agent() {
+        let python = std::env::var("EVS_H7_PYTHON").expect("Set the worktree Python interpreter.");
+        let temp = Project::new();
+        let mut manager = ProjectManager::default();
+        manager.set_active_engine("manim-ce", "0.22.0");
+        manager
+            .create(temp.0.to_str().unwrap(), "H7 preset style")
+            .unwrap();
+        let root = manager.root().unwrap().to_owned();
+        assert!(root.to_string_lossy().len() >= 60);
+        let scene = manager.document().unwrap().scene_order[0].clone();
+        // The bundled Fractions preset, frozen as this project's approved style.
+        let content = visual_presets::prepare(&root, "fractions-dark").unwrap();
+        let artifact = json!({"schemaVersion":3,"scope":"project","artifactId":"artifact_native_style","artifactType":"style-charter",
+            "projectId":manager.document().unwrap().id,"revision":1,"status":"approved","producer":{"kind":"human","promptTemplateVersion":"project-plan-preset-v1"},
+            "createdAt":timestamp(),"contentHash":hash_value(&content).unwrap(),"upstreamArtifacts":[],"sourceReferences":[],"content":content});
+        let reference = artifact_ref(&artifact).unwrap();
+        manager
+            .commit_project_style(&artifact, reference.clone())
+            .unwrap();
+        let record = find_scene_mut(manager.document_mut().unwrap(), &scene).unwrap();
+        record.style_charter_ref = Some(reference.clone());
+        let source = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../renderer/tests/fixtures/scene-fitting/preset_control.py"
+        ))
+        .replace("PresetControl", &record.class_name);
+        manager.write_scene_code(&scene, &source).unwrap();
+        let source = manager.read_scene_code(&scene).unwrap();
+        write_plan(
+            &manager,
+            "task_native_plan",
+            &scene,
+            json!({"styleCharterRef":reference,"compositionModel":"gpt-6.1-sol"}),
+        );
+        let mut plan = manager.read_scene_task("task_native_plan").unwrap();
+        plan["artifacts"]["style-charter"] = artifact;
+        write_scene_task(&root, &plan).unwrap();
+        native_base(&mut manager, &python, &scene);
+        let tail = add_tail(&mut manager, &scene);
+        manager.set_scene_slot_start(&scene, 0.0).unwrap();
+        manager.set_scene_slot_start(&tail, 4.2).unwrap();
+
+        let params = manager.prepare_scene_fit(&scene, None).unwrap();
+        let id = params["fitRequest"]["fitId"].as_str().unwrap().to_owned();
+        let answer = NativeAgent::start(&python).fit(&params);
+        assert_eq!(answer["event"], "completed", "{answer}");
+        let detail = manager.read_scene_fit(&id).unwrap();
+        assert_eq!(detail["state"]["status"], "needs_review");
+        assert_eq!(detail["state"]["proof"]["frames"], 63);
+        assert_eq!(manager.read_scene_code(&scene).unwrap(), source);
+        assert_eq!(
+            fs::read_dir(root.join(".cache/f")).unwrap().count(),
+            0,
+            "staging is removed"
+        );
+        manager.accept_scene_fit(&id).unwrap();
+        assert_ne!(manager.read_scene_code(&scene).unwrap(), source);
+        println!(
+            "root {} characters, corrections {}, proof {}",
+            root.to_string_lossy().len(),
+            detail["state"]["attempts"],
+            detail["state"]["proof"]
+        );
+    }
+
     #[test]
     #[ignore = "Requires EVS_H7_PYTHON and an explicitly prepared disposable pinned-browser probe"]
     fn native_html_fit_acceptance_stale_slot_and_active_child_cancel() {
@@ -1675,31 +1852,7 @@ mod tests {
             "artifacts":artifacts,"repairAttempts":0,"latestProposal":{"status":"accepted"},"videoCategory":"General","engineKind":"html","styleMode":"bootstrap"});
         fs::create_dir_all(root.join("planning/tasks/task_native_fit_parent")).unwrap();
         write_scene_task(&root, &parent).unwrap();
-        let base = std::process::Command::new(&python)
-            .arg(&script)
-            .arg("--host-base")
-            .arg(&root)
-            .output()
-            .unwrap();
-        assert!(
-            base.status.success(),
-            "{}",
-            String::from_utf8_lossy(&base.stderr)
-        );
-        let result: Value =
-            serde_json::from_slice(&fs::read(root.join("native-base-result.json")).unwrap())
-                .unwrap();
-        manager
-            .record_render_result(RenderRecordRequest {
-                scene_id: scene.clone(),
-                job_id: None,
-                mode: "preview".into(),
-                video_path: result["videoPath"].as_str().unwrap().into(),
-                thumbnail_path: None,
-                render_hash: result["renderHash"].as_str().unwrap().into(),
-                duration_seconds: result["proof"]["durationSeconds"].as_f64(),
-            })
-            .unwrap();
+        let result = native_base(&mut manager, &python, &scene);
         let run = |manager: &mut ProjectManager, manifest: Value, cancel: bool| {
             let params = manager.prepare_scene_fit(&scene, Some(manifest)).unwrap();
             let id = params["fitRequest"]["fitId"].as_str().unwrap().to_owned();
@@ -1741,18 +1894,33 @@ mod tests {
         let cancelled = run(&mut manager, result["manifest"].clone(), true);
         assert!(manager.accept_scene_fit(&cancelled).is_err());
         assert_eq!(manager.read_scene_code(&scene).unwrap(), source);
-        let accepted = run(&mut manager, result["manifest"].clone(), false);
+        // The accepted fit runs in the real persistent agent, for a slot between two frames.
+        manager.set_scene_slot_start(&tail, 4.85).unwrap();
+        let params = manager
+            .prepare_scene_fit(&scene, Some(result["manifest"].clone()))
+            .unwrap();
+        let accepted = params["fitRequest"]["fitId"].as_str().unwrap().to_owned();
+        let answer = NativeAgent::start(&python).fit(&params);
+        assert_eq!(answer["event"], "completed", "{answer}");
+        assert_eq!(
+            manager.read_scene_fit(&accepted).unwrap()["state"]["status"],
+            "needs_review"
+        );
         let snapshot = manager.accept_scene_fit(&accepted).unwrap();
         assert_eq!(
             find_scene(&snapshot.project, &scene)
                 .unwrap()
-                .duration_seconds,
-            Some(4.0)
+                .duration_seconds
+                .map(|seconds| (seconds * 1000.0).round()),
+            Some(3867.0)
         );
         assert!(Path::new(result["videoPath"].as_str().unwrap()).is_file());
         assert_eq!(
             manager.read_scene_fit(&accepted).unwrap()["state"]["proof"]["frames"],
-            60
+            58
         );
+        if let Err(error) = manager.export_request(None) {
+            assert!(!error.contains("longer than its sequence slot"), "{error}");
+        }
     }
 }

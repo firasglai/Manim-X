@@ -27,7 +27,7 @@ from renderer_agent.fit_runtime import probe_frames, run_fit, write_json
 from renderer_agent.html_readiness import provision_isolation
 from renderer_agent.jobs import RenderJobManager
 from renderer_agent.planning.sol import PlanningJob
-from renderer_agent.scene_fitting import digest, source_hash, transform_html, verify_duration
+from renderer_agent.scene_fitting import digest, render_target, source_hash, transform_html, verify_duration
 from renderer_agent.rendering import RenderController, RenderMode, RenderRequest
 from renderer_agent.rendering.engine import strip_windows_extended_prefix
 
@@ -51,6 +51,7 @@ def main():
     parser.add_argument("--html", action="store_true")
     parser.add_argument("--manim", action="store_true")
     parser.add_argument("--host-base", type=Path)
+    parser.add_argument("--scene")
     parser.add_argument("--host-fit", type=Path)
     parser.add_argument("--cancel", action="store_true")
     parser.add_argument("--control-only", action="store_true")
@@ -127,7 +128,7 @@ def main():
             matched = teaching_content(original) == teaching_content(proposal["sourceCode"])
             results.append({"targetSeconds":proposal["fitRequest"]["targetDurationSeconds"],"nonTimingAstUnchanged":matched})
             assert matched, "The native Manim control changed content outside run_time and wait values."
-        assert len(results) == 2
+        assert len(results) == 4
         write_json(ROOT / ".cache/h7-native/content-results.json",results)
         print(json.dumps(results))
         return
@@ -135,10 +136,11 @@ def main():
         from renderer_agent.html_scene_input import prepare_html_scene
         project = Path(strip_windows_extended_prefix(args.host_base.resolve()))
         document = json.loads((project / "project.json").read_text(encoding="utf-8-sig"))
-        scene = next(s for s in document["scenes"] if s.get("engineKind") == "html")
-        manifest = prepare_html_scene({"projectPath":str(project),"sceneId":scene["id"]})
-        result = RenderController().render(RenderRequest(project / scene["codePath"],"",project / "native-base",RenderMode.PREVIEW,
-                                                       engine_kind="html",scene_id=scene["id"],html_manifest=manifest))
+        scene = next(s for s in document["scenes"] if s["id"] == args.scene)
+        kind = scene.get("engineKind", "manim")
+        manifest = prepare_html_scene({"projectPath":str(project),"sceneId":scene["id"]}) if kind == "html" else None
+        result = RenderController().render(RenderRequest(project / scene["codePath"],scene.get("className",""),project / "native-base",RenderMode.PREVIEW,
+                                                       engine_kind=kind,scene_id=scene["id"],html_manifest=manifest))
         if result.status != "completed": raise RuntimeError(result)
         destination = project / "renders/previews/native-base.mp4"
         destination.parent.mkdir(parents=True,exist_ok=True)
@@ -174,15 +176,16 @@ def main():
         source, data = html_source()
         manifest = {"schemaVersion":1,"sceneId":"scene_html","sourceHash":source_hash(source),"entryPoint":"BEATS",
                     "renderer":context["renderer"],"styleBinding":{"kind":"unbound"},"resources":[],"beats":data["beats"]}
-        for target in ((6,) if args.control_only else (4,8,6)):
-            case = root / f"html-{target}-{uuid4().hex[:6]}"
+        for target in ((6,) if args.control_only else (4,8,6,3.8,4.2,3.85)):
+            name = str(target).replace(".","p")
+            case = root / f"html-{name}-{uuid4().hex[:6]}"
             case.mkdir()
             (case / "scenes").mkdir()
             original = case / "scenes/scene_html.html"
             original.write_text(source,encoding="utf-8",newline="")
             write_json(case / "project.json", {"id":"project_native", "scenes":[{"id":"scene_html","codePath":"scenes/scene_html.html","engineKind":"html","currentCodeHash":source_hash(source)}],"sceneOrder":["scene_html"]})
             spec = {"phases":[{"durationSeconds":6}],"timeline":[{"seconds":6,"lifecycle":"persist"}]}
-            request = {"schemaVersion":1,"fitId":f"fit_html_{target}","sceneId":"scene_html","projectId":"project_native","scope":"project","engineKind":"html",
+            request = {"schemaVersion":1,"fitId":f"fit_html_{name}","sceneId":"scene_html","projectId":"project_native","scope":"project","engineKind":"html",
                        "baseSourceHash":source_hash(source),"baseSpecHash":digest(spec),"styleHash":digest(None),"slotHash":"d"*64,"sourceDurationSeconds":6,
                        "targetDurationSeconds":target,"slotStartSeconds":0,"fps":15,"transformVersion":"evs-fit-1","htmlManifestHash":digest(manifest)}
             params = {"projectPath":str(case),"fitRequest":request,"currentSource":source,"baseSpec":spec,"frozenStyle":None,"htmlManifest":manifest,"renderSettings":{"width":1280,"height":720,"fps":30}}
@@ -204,9 +207,9 @@ def main():
                 if result.status != "completed":
                     raise RuntimeError(result)
                 proof = probe_frames(Path(result.video_path))
-                verify_duration(proof,target,fps)
+                verify_duration(proof,float(render_target(request)),fps)
                 finals.append(proof)
-            cases.append({"engine":"html","sourceSeconds":6,"targetSeconds":target,"ratio":f"{target}/6","preview":state["proof"],"final":finals,"unchangedAcceptedSource":True,"producer":proposed["producer"],"alignmentStatus":proposed["alignmentStatus"]})
+            cases.append({"engine":"html","sourceSeconds":6,"targetSeconds":target,"renderTargetFrames":int(render_target(request)*15),"ratio":f"{target}/6","preview":state["proof"],"final":finals,"unchangedAcceptedSource":True,"producer":proposed["producer"],"alignmentStatus":proposed["alignmentStatus"]})
             write_json(ROOT / (".cache/h7-native/html-control-results.json" if args.control_only else ".cache/h7-native/html-results.json"), cases)
             print(json.dumps(cases[-1]),flush=True)
     if args.manim:
@@ -220,13 +223,14 @@ def main():
         # Explicit legacy unbound-style control. No current style contract is
         # claimed for this synthetic native composition fixture.
         artifacts[5].pop("artifactType")
-        for target in (4,8):
-            case = root / f"manim-{target}-{uuid4().hex[:6]}"
+        for target in (4,8,3.8,4.2):
+            name = str(target).replace(".","p")
+            case = root / f"manim-{name}-{uuid4().hex[:6]}"
             (case / "scenes").mkdir(parents=True)
             original = case / "scenes/scene_manim.py"
             original.write_text(source,encoding="utf-8",newline="")
             write_json(case / "project.json", {"id":"project_native", "scenes":[{"id":"scene_manim","codePath":"scenes/scene_manim.py","engineKind":"manim","currentCodeHash":source_hash(source)}],"sceneOrder":["scene_manim"]})
-            request = {"schemaVersion":1,"fitId":f"fit_manim_{target}","sceneId":"scene_manim","projectId":"project_native","scope":"project","engineKind":"manim",
+            request = {"schemaVersion":1,"fitId":f"fit_manim_{name}","sceneId":"scene_manim","projectId":"project_native","scope":"project","engineKind":"manim",
                        "baseSourceHash":source_hash(source),"baseSpecHash":digest(spec),"styleHash":digest(None),"slotHash":"d"*64,"sourceDurationSeconds":6,
                        "targetDurationSeconds":target,"slotStartSeconds":0,"fps":15,"transformVersion":"evs-fit-1"}
             params = {"projectPath":str(case),"projectId":"project_native","taskId":"task_native_fit","runId":"task_native_fit","checkpoint":"code",
@@ -249,9 +253,9 @@ def main():
                 result = RenderController().render(RenderRequest(fitted,proposal["className"],case / "final-jobs",RenderMode.FINAL,width=1280,height=720,frame_rate=fps))
                 if result.status != "completed": raise RuntimeError(result)
                 proof = probe_frames(Path(result.video_path))
-                verify_duration(proof,target,fps)
+                verify_duration(proof,float(render_target(request)),fps)
                 finals.append(proof)
-            cases.append({"engine":"manim-ce","engineVersion":"0.22.0","caseName":case.name,"proposedSourceHash":proposal["proposedCodeHash"],"sourceSeconds":6,"targetSeconds":target,"preview":state["proof"],"final":finals,"unchangedAcceptedSource":True,"producer":proposal["producer"],"automaticCorrections":state["attempts"]})
+            cases.append({"engine":"manim-ce","engineVersion":"0.22.0","caseName":case.name,"proposedSourceHash":proposal["proposedCodeHash"],"sourceSeconds":6,"targetSeconds":target,"renderTargetFrames":int(render_target(request)*15),"preview":state["proof"],"final":finals,"unchangedAcceptedSource":True,"producer":proposal["producer"],"automaticCorrections":state["attempts"]})
             write_json(ROOT / ".cache/h7-native/manim-results.json", cases)
             print(json.dumps(cases[-1]),flush=True)
 
