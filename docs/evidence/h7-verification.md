@@ -20,7 +20,7 @@ NFR-08/09/10 and Decision 0066. Transform: `evs-fit-1`.
 >   not been tried and did not work reliably.
 >
 > The corrections and their tests are listed under "Review corrections". A second review
-> of those corrections found further gaps; see "Second review".
+> of those corrections found further gaps, and a third review found more; see "Second review" and "Third review".
 
 Automated evidence: Python 3.13.15 worktree environment, dependencies installed with
 `python -m pip install -e "./renderer[dev,render]"`; pinned Playwright is an
@@ -59,12 +59,12 @@ projects and recordings were not used.
 Native host tests, both through the real Rust host (`EVS_H7_PYTHON` points at this
 worktree's Python; run with `-- --ignored --nocapture`):
 
-- `native_html_fit_acceptance_stale_slot_and_active_child_cancel`: 1 passed, 84.28 seconds. It
+- `native_html_fit_acceptance_stale_slot_and_active_child_cancel`: 1 passed, 82.19 seconds. It
   renders the accepted base through real Python/Chromium, rejects a fit after a slot
   change, cancels a started native child, and finally submits a fit for a 3.85-second
   slot to the **real persistent agent** over JSONL, then accepts the 58-frame result
   while retaining the old preview.
-- `native_manim_preset_fit_runs_through_the_persistent_agent`: 1 passed, 41.21 seconds. A live
+- `native_manim_preset_fit_runs_through_the_persistent_agent`: 1 passed, 40.17 seconds. A live
   Codex fit of a scene using the bundled Fractions preset as a frozen project style,
   in a 93-character project root, for a 4.2-second slot: 63 frames, zero corrections,
   staging area empty afterwards. A first run failed because the host's default model
@@ -128,6 +128,33 @@ The export tests also showed an older defect, already present at d3ed2bb: with a
 clips that exactly fill their slots made FFmpeg write over its own input, and the export
 failed. Export clips now have their own names.
 
+## Third review
+
+A third independent review of 605b647..239050f found six further defects (A to F). All were
+confirmed in the code. It also corrects the second table: finding 1 covered only an edit made
+during a failing acceptance, finding 2 left nested directories unprotected on Windows, and
+finding 7 saved the end of a fit before the new plan was accepted.
+
+| Finding | Correction | Tests |
+| --- | --- | --- |
+| A Outside edit before the acceptance snapshot | Acceptance is refused and saving pauses whenever the saved project differs from the open one, before, during and after the attempt, also without a journal and for planned code | `a_outside_edit_*` (three tests) |
+| B `receiver.wait` passed as scene timing | Scene methods count only on `self` or a name that only holds the scene | `test_b_*` |
+| C Nested directory swapped during deletion | On Windows only held directories are entered; others stay | `test_c_*` |
+| D Clips a frame or two short moved later scenes | Assembled on slot starts whenever joined clips would be off by more than 1 ms; also for a late first scene and gaps | `test_d_*` |
+| E Imported animation aliases refused | Recognized unless the name is bound to anything else | `test_e_*` |
+| F End of a fit saved before the new plan | One journal for review, task, source, scene record and fit binding | `f_*` |
+
+Tests that show a defect were seen failing on the old code, with these exceptions, which passed
+before and guard behavior: `a_source_edited_outside_before_opening_does_not_pause_saving`,
+`test_d_a_request_without_slots_plays_its_scenes_in_order`, two frames short at 30 FPS (67 ms,
+above the old 50 ms limit), the case of `test_c_*` where the inner directory `0/p` is swapped
+before it is held, and those `test_b_*` and `test_e_*` cases that keep earlier behavior. The old
+exposure in C was shown with a hook at the moment the deletion enters the directory; it was not
+provoked with uncontrolled timing.
+
+The timing check is a safeguard against model mistakes, not a proof against deliberately hostile
+code; see Decision 0066.
+
 Simulated media/model tests in `test_fit_runtime.py` are explicitly automated
 evidence, not native.
 
@@ -140,6 +167,10 @@ Known behavior after the corrections:
   `**kwargs`, a run time that the scene reads back, and all timing of a scene that uses
   reflection such as `getattr`. Fits that need them changed are refused and offer the
   ordinary follow-up.
+- A helper object that stores the scene, for example `self.scene = scene`, is not recognized as
+  the scene. A fit that needs timing changed there is refused.
+- Edits made outside while the project is open are detected when a fit or code is accepted. An
+  ordinary save elsewhere in the app still assumes that only this app writes the project.
 - While saving is paused after a failed or conflicting undo there is no banner; the explanation
   appears on the first save attempt.
 - If a failed fit's state file cannot be written, the event reports the failure but the
@@ -160,16 +191,17 @@ unbound-style fixture; one native Manim fit used a real preset style, as above. 
 post-H6 lesson ownership regression remains pending downstream because H6 is not
 merged. H8 alignment generation remains out of scope.
 
-Repository checks on the code after the second review (commit f61f91c; later commits change
+Repository checks on the code after the third review (commit 25db94d; later commits change
 documentation only):
 
 - `cargo fmt --check`: exit 0.
 - `cargo clippy --all-targets --all-features -- -D warnings`: exit 0.
-- `cargo test`: exit 0, 268 passed, 0 failed, 3 ignored. Two of the ignored tests are the native H7 tests above; the third
+- `cargo test`: exit 0, 274 passed, 0 failed, 3 ignored. Two of the ignored tests are the native H7 tests above; the third
   belongs to H5.
 - `openspec validate add-fit-scene-to-slot --strict --no-interactive`: valid, exit 0.
 - `pnpm check` as one command, with this worktree's `.venv/Scripts` first on PATH: exit 0. Lint 0 errors/7 warnings, TypeScript passed, 394 frontend tests in 45
-  files, 1,447 Python tests passed/23 skipped in 445.65 seconds.
+  files, 1,499 Python tests passed/23 skipped in 527.97 seconds. It ran at 2d9b096; 25db94d changes Rust only, and the Rust
+  checks and both native tests ran at 25db94d.
 - [Process exits](h7-final-checks.json) records each stage. The stages ran as separate
   commands, partly in parallel, not as one frozen-input batch.
 - The two native host tests ran again on this code. The frame table above and the eight

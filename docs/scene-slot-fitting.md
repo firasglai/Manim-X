@@ -16,8 +16,9 @@ with the source and has its own hash and base-spec hash. Nothing changes accepte
 source, markers, soundtrack or retained previews while work runs. Acceptance must
 recheck every frozen identity and install the source and timing pair together.
 A journal holds the exact previous text and the hash of each replacement. A failed
-write is undone at once. If that fails too, or another program changed the project
-meanwhile, saving pauses until the project is reopened; reopening finishes the undo. A journal that no longer matches the files on disk is renamed to
+write is undone at once. If that fails too, or the project on disk no longer matches the
+open document, saving pauses until the project is reopened; reopening finishes the undo.
+Accepting the code of a scene task works the same way. A journal that no longer matches the files on disk is renamed to
 `set-aside-<id>.json` in the fit directory and changes nothing. Opening always works. Old source, spec and successful media remain
 recoverable. Future word-alignment proof is explicitly stale after a fit.
 
@@ -60,6 +61,8 @@ trees with timing blanked; a proposal that changes anything else is corrected wi
 those attempts or refused. `fit_proportion.py` then compares every pair of timings with
 the frozen ratio: more than one preview frame off is refused in the same way, and what the
 code cannot prove is shown to the teacher as a notice. The review marks every changed line.
+Both checks guard against model mistakes. They do not prove anything about deliberately
+hostile code; the teacher's review of the changed lines is what decides.
 
 Copies and prospective renders are staged in `.cache/f/<12 hex digits>` inside the
 project, because a preset background needs 116 characters below the staging root and

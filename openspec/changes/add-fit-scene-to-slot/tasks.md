@@ -53,4 +53,12 @@ fit uses the bundled Fractions preset as a frozen project style (6.5).
 - [x] 7.2 Delete staging only with a matching ownership record; verify unknown, copied, linked, redirected, broken, vanished, unreadable, locked and swapped directories, with Windows junctions and symbolic links.
 - [x] 7.3 Count a run time as timing only where it reaches an animation, accept `animation.run_time` on proven animations, and refuse provably uneven scaling; verify both correction attempts and the pacing notice.
 - [x] 7.4 Check carried fits at the final frame rate and assemble with measured final clips, with and without a soundtrack.
-- [x] 7.5 Let a newly approved plan end the fitted timing even when the source is identical, without changing the fit history.
+- [x] 7.5 Let a newly approved plan end the fitted timing even when the source is identical, without changing the fit history. (It was saved before the acceptance; see 8.2.)
+
+## 8. Corrections after the third independent review
+
+- [x] 8.1 Refuse an acceptance and pause saving whenever the project on disk differs from the open document, also before a journal exists; verify an outside title edit, a failed acceptance and an ordinary Save, for fits and for planned code.
+- [x] 8.2 Accept planned code under the acceptance journal together with the end or continuation of the fitted timing; verify a stop at every write, then reopening.
+- [x] 8.3 Assemble on slot starts whenever joined clips would not line up; verify one and two frames short at 30 and 60 FPS, a late first scene, a gap and requests without slots.
+- [x] 8.4 Enter nested staging directories on Windows only while they are held; verify a child swapped for a junction just before and after it is held, and a child that cannot be held.
+- [x] 8.5 Count scene methods as timing only on the scene itself and recognize imported aliases of engine animations; verify both review examples and rebound names, and state the limit of the check in Decision 0066 and the spec.
