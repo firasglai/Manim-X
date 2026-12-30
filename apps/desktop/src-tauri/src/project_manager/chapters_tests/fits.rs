@@ -565,7 +565,23 @@ fn kinds(engine: SceneEngineKind) -> Vec<(&'static str, TestRoot, ProjectManager
 /// Accept new source for the scene through the ordinary code review.
 fn accept_code(manager: &mut ProjectManager, scene: &str, task_id: &str, workflow: &str) {
     let base = manager.read_scene_code(scene).unwrap();
-    let source = format!("{base}\n# {task_id}");
+    accept_source(
+        manager,
+        scene,
+        task_id,
+        workflow,
+        &format!("{base}\n# {task_id}"),
+    );
+}
+
+fn accept_source(
+    manager: &mut ProjectManager,
+    scene: &str,
+    task_id: &str,
+    workflow: &str,
+    source: &str,
+) {
+    let base = manager.read_scene_code(scene).unwrap();
     let mut task = manager
         .read_scene_task(&format!("task_plan_{scene}"))
         .unwrap();
@@ -635,6 +651,39 @@ fn a_fit_starts_from_the_plan_of_the_current_source_in_every_kind_of_project() {
             .read_scene_task(next["fitTaskId"].as_str().unwrap())
             .unwrap();
         assert_eq!(task["parentTaskId"], "task_new_plan", "{name}");
+    }
+}
+
+#[test]
+fn a_new_plan_with_identical_source_ends_the_fitted_timing_in_every_kind_of_project() {
+    for (name, _temp, mut manager, scene) in kinds(SceneEngineKind::Manim) {
+        let (first, params) = pending(&mut manager, &scene);
+        manager.accept_scene_fit(&first).unwrap();
+        if name == "older" {
+            manager.upgrade_to_chapters().unwrap();
+        }
+        let same = manager.read_scene_code(&scene).unwrap();
+        let history = manager
+            .root()
+            .unwrap()
+            .join(format!("planning/scene-fits/{first}/proposal.json"));
+        let frozen = fs::read(&history).unwrap();
+        accept_source(&mut manager, &scene, "task_same", "code-follow-up", &same);
+        let (open, next) = pending(&mut manager, &scene);
+        assert_eq!(next["baseSpec"]["fitted"], first.as_str(), "{name}");
+        manager.dismiss_scene_fit(&open, false).unwrap();
+
+        accept_source(&mut manager, &scene, "task_new_plan", "plan", &same);
+        assert_eq!(manager.read_scene_code(&scene).unwrap(), same);
+        let root = manager.active_path().unwrap();
+        manager.open(&root).unwrap();
+        let (_, next) = pending(&mut manager, &scene);
+        assert_eq!(next["baseSpec"], params["baseSpec"], "{name}");
+        let task = manager
+            .read_scene_task(next["fitTaskId"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(task["parentTaskId"], "task_new_plan", "{name}");
+        assert_eq!(fs::read(&history).unwrap(), frozen, "{name}");
     }
 }
 
@@ -821,4 +870,118 @@ fn a_failed_undo_pauses_every_chapter_change_until_the_project_is_reopened() {
         drop(reopened);
     }
     assert!(paused >= 5, "{paused}");
+}
+
+/// Another program changes a different lesson, or the chapter, while a fit is being accepted and
+/// the acceptance then fails. The open document is older than the disk, so nothing may be saved.
+#[test]
+fn an_outside_change_to_another_lesson_during_a_failed_acceptance_pauses_saving() {
+    type Outside = (&'static str, fn(&mut Value, &Mixed));
+    let changes: [Outside; 3] = [
+        ("scene title", |project, mixed| {
+            let scenes = project["scenes"].as_array_mut().unwrap();
+            let other = scenes.iter_mut().find(|s| s["id"] == *mixed.scenes[1]);
+            other.unwrap()["title"] = json!("Newer");
+        }),
+        ("marker", |project, mixed| {
+            let scenes = project["scenes"].as_array_mut().unwrap();
+            let other = scenes.iter_mut().find(|s| s["id"] == *mixed.tails[1]);
+            other.unwrap()["slotStartSeconds"] = json!(14.0);
+        }),
+        ("lesson title", |project, _| {
+            project["chapters"][0]["lessons"][1]["title"] = json!("Newer");
+        }),
+    ];
+    for (name, change) in changes {
+        let mut paused = 0;
+        for step in 1.. {
+            let mut mixed = mixed();
+            let (id, _) = pending(&mut mixed.course.manager, &mixed.scenes[0]);
+            let root = mixed.course.manager.root().unwrap().to_owned();
+            let path = root.join("project.json");
+            let read = |path: &Path| -> Value {
+                serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+            };
+            let mut expected = read(&path);
+            change(&mut expected, &mixed);
+            let (target, source) = (path.clone(), expected.clone());
+            fit_journal::faults::before_step(step, move || {
+                // Keep what the acceptance already wrote and change only the other lesson.
+                let mut now: Value = serde_json::from_slice(&fs::read(&target).unwrap()).unwrap();
+                now["chapters"] = source["chapters"].clone();
+                for scene in now["scenes"].as_array_mut().unwrap() {
+                    let newer = source["scenes"].as_array().unwrap();
+                    let newer = newer.iter().find(|s| s["id"] == scene["id"]).unwrap();
+                    scene["title"] = newer["title"].clone();
+                    scene["slotStartSeconds"] = newer["slotStartSeconds"].clone();
+                }
+                fs::write(&target, serde_json::to_vec_pretty(&now).unwrap()).unwrap();
+            });
+            fit_journal::faults::fail_step(step, false);
+            let result = mixed.course.manager.accept_scene_fit(&id);
+            if !fit_journal::faults::clear() {
+                break;
+            }
+            let error = result.unwrap_err();
+            if !fit_journal::is_blocked(&root) {
+                // Nothing of the acceptance was written yet, so there was nothing to undo.
+                assert!(step <= 2, "{name}, step {step}: {error}");
+                continue;
+            }
+            paused += 1;
+            assert!(error.contains("open the project again"), "{error}");
+            let newer = fs::read(&path).unwrap();
+            let lesson = mixed.lessons[0].clone();
+            let refused = mixed.course.manager.rename_lesson(&lesson, "Older");
+            assert!(refused.unwrap_err().contains("Saving is paused"));
+            assert!(mixed.course.manager.save().is_err());
+            assert_eq!(fs::read(&path).unwrap(), newer, "{name}, step {step}");
+
+            let mut reopened = ProjectManager::default();
+            reopened.open(root.to_str().unwrap()).unwrap();
+            reopened.save().unwrap();
+            let saved = read(&path);
+            assert_eq!(
+                saved["chapters"], expected["chapters"],
+                "{name}, step {step}"
+            );
+            assert_eq!(saved["scenes"], expected["scenes"], "{name}, step {step}");
+            // The change was in another lesson, so the reviewed fit is still valid.
+            reopened.accept_scene_fit(&id).unwrap();
+        }
+        assert!(paused >= 5, "{name}: {paused}");
+    }
+}
+
+/// The code file of another lesson's scene is no part of the acceptance and survives its undo.
+#[test]
+fn an_outside_edit_of_another_lessons_source_survives_a_failed_acceptance() {
+    let mut reached = 0;
+    for step in 1.. {
+        let mut mixed = mixed();
+        let (id, _) = pending(&mut mixed.course.manager, &mixed.scenes[0]);
+        let manager = &mut mixed.course.manager;
+        let root = manager.root().unwrap().to_owned();
+        let code_path = &find_scene(manager.document().unwrap(), &mixed.scenes[1])
+            .unwrap()
+            .code_path;
+        let code = root.join(code_path);
+        let target = code.clone();
+        fit_journal::faults::before_step(step, move || {
+            fs::write(&target, "# newer work\n").unwrap();
+        });
+        fit_journal::faults::fail_step(step, false);
+        let result = manager.accept_scene_fit(&id);
+        if !fit_journal::faults::clear() {
+            break;
+        }
+        result.unwrap_err();
+        reached = step;
+        assert_eq!(fs::read_to_string(&code).unwrap(), "# newer work\n");
+        let mut reopened = ProjectManager::default();
+        reopened.open(root.to_str().unwrap()).unwrap();
+        assert_eq!(fs::read_to_string(&code).unwrap(), "# newer work\n");
+        reopened.accept_scene_fit(&id).unwrap();
+    }
+    assert!(reached >= 5, "{reached}");
 }

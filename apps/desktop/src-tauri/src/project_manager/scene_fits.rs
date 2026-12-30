@@ -2047,7 +2047,7 @@ mod tests {
         let mut manager = ProjectManager::default();
         manager.set_active_engine("manim-ce", "0.22.0");
         manager
-            .create(temp.0.to_str().unwrap(), "H7 preset style")
+            .create_legacy(temp.0.to_str().unwrap(), "H7 preset style")
             .unwrap();
         let root = manager.root().unwrap().to_owned();
         assert!(root.to_string_lossy().len() >= 60);
