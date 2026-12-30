@@ -3,7 +3,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from test_fit_export import color_at, export
+from test_fit_export import color_at, export, export_clips, picture_runs
 
 from renderer_agent.jobs import RenderJobManager, probe_media_duration_ms
 
@@ -40,3 +40,16 @@ def test_a_wrong_final_clip_stops_the_lesson_export(tmp_path, monkeypatch, sound
     assert message["event"] == "failed", message
     assert reason in message["error"]["message"]
     assert not list((project / "exports").glob("*.mp4"))
+
+
+@pytest.mark.parametrize("short", [1, 2])
+def test_short_final_clips_do_not_move_later_scenes_of_the_lesson(tmp_path, monkeypatch, short):
+    clips = [(("red", "blue")[index % 2], 60 - short, 2 * index) for index in range(4)]
+    runs, frames = picture_runs(export_clips(tmp_path, monkeypatch, 30, clips))
+    assert runs == [(color, start * 30) for color, _, start in clips]
+    assert frames == 240
+
+
+def test_a_late_first_scene_and_a_gap_stay_in_the_lesson(tmp_path, monkeypatch):
+    runs, frames = picture_runs(export_clips(tmp_path, monkeypatch, 30, [("red", 60, 1), ("blue", 60, 4)]))
+    assert runs == [("black", 0), ("red", 30), ("black", 90), ("blue", 120)] and frames == 180

@@ -3,6 +3,14 @@ use super::*;
 
 const PREVIEW: &[u8] = b"automated fixture, not native media";
 
+/// Every file with its hash, also `project.json`, which `files` leaves out.
+fn every_file(root: &Path) -> Vec<(String, String)> {
+    let mut found = files(root);
+    let project = fs::read(root.join("project.json")).unwrap();
+    found.push(("project.json".into(), sha256(&project)));
+    found
+}
+
 /// The scene as it is after its first accepted render.
 fn rendered(manager: &mut ProjectManager, scene_id: &str) {
     let path = format!("renders/previews/{scene_id}.mp4");
@@ -437,10 +445,10 @@ fn interruptions() -> Vec<(u32, TestRoot, ProjectManager, String, PathBuf)> {
 fn an_upgrade_waits_until_an_interrupted_fit_is_repaired() {
     for (step, _temp, mut manager, scene, folder) in interruptions() {
         let root = manager.root().unwrap().to_owned();
-        let before = files(&root);
+        let before = every_file(&root);
         let error = manager.upgrade_to_chapters().unwrap_err();
         assert!(error.contains("Saving is paused"), "step {step}: {error}");
-        assert_eq!(files(&root), before, "step {step}");
+        assert_eq!(every_file(&root), before, "step {step}");
 
         let mut reopened = ProjectManager::default();
         reopened.open(root.to_str().unwrap()).unwrap();
@@ -504,10 +512,10 @@ fn an_interrupted_fit_changes_nothing_when_the_project_cannot_be_read() {
             } else {
                 fs::write(&path, b"{").unwrap();
             }
-            let before = files(&root);
+            let before = every_file(&root);
             let mut fresh = ProjectManager::default();
             assert!(fresh.open(root.to_str().unwrap()).is_err());
-            assert_eq!(files(&root), before, "{damage}, step {step}");
+            assert_eq!(every_file(&root), before, "{damage}, step {step}");
         }
     }
 }
@@ -581,6 +589,19 @@ fn accept_source(
     workflow: &str,
     source: &str,
 ) {
+    propose_source(manager, scene, task_id, workflow, source);
+    manager.accept_scene_code_proposal(task_id).unwrap();
+    rendered_again(manager, scene);
+}
+
+/// Planned code that waits for the ordinary code review.
+fn propose_source(
+    manager: &mut ProjectManager,
+    scene: &str,
+    task_id: &str,
+    workflow: &str,
+    source: &str,
+) {
     let base = manager.read_scene_code(scene).unwrap();
     let mut task = manager
         .read_scene_task(&format!("task_plan_{scene}"))
@@ -600,8 +621,10 @@ fn accept_source(
         fs::create_dir_all(folder.join(child)).unwrap();
     }
     write_scene_task(manager.root().unwrap(), &task).unwrap();
-    manager.accept_scene_code_proposal(task_id).unwrap();
-    // The preview that follows an acceptance completes the task and confirms the kept timing.
+}
+
+/// The preview that follows an acceptance completes the task and confirms the kept timing.
+fn rendered_again(manager: &mut ProjectManager, scene: &str) {
     let video = manager
         .root()
         .unwrap()
@@ -838,11 +861,11 @@ fn a_failed_undo_pauses_every_chapter_change_until_the_project_is_reopened() {
         };
         paused += 1;
         let root = mixed.course.manager.root().unwrap().to_owned();
-        let before = files(&root);
+        let before = every_file(&root);
         for (name, change) in &changes {
             let error = change(&mut mixed).unwrap_err();
             assert!(error.contains("Saving is paused"), "{name}: {error}");
-            assert_eq!(files(&root), before, "{name}, step {step}");
+            assert_eq!(every_file(&root), before, "{name}, step {step}");
         }
         let error = mixed
             .course
@@ -850,7 +873,7 @@ fn a_failed_undo_pauses_every_chapter_change_until_the_project_is_reopened() {
             .confirm_chapter_import(import)
             .unwrap_err();
         assert!(error.contains("Saving is paused"), "source update: {error}");
-        assert_eq!(files(&root), before, "source update, step {step}");
+        assert_eq!(every_file(&root), before, "source update, step {step}");
 
         let mut reopened = ProjectManager::default();
         let snapshot = reopened.open(root.to_str().unwrap()).unwrap();
@@ -923,11 +946,7 @@ fn an_outside_change_to_another_lesson_during_a_failed_acceptance_pauses_saving(
                 break;
             }
             let error = result.unwrap_err();
-            if !fit_journal::is_blocked(&root) {
-                // Nothing of the acceptance was written yet, so there was nothing to undo.
-                assert!(step <= 2, "{name}, step {step}: {error}");
-                continue;
-            }
+            assert!(fit_journal::is_blocked(&root), "{name}, step {step}");
             paused += 1;
             assert!(error.contains("open the project again"), "{error}");
             let newer = fs::read(&path).unwrap();
@@ -984,4 +1003,216 @@ fn an_outside_edit_of_another_lessons_source_survives_a_failed_acceptance() {
         reopened.accept_scene_fit(&id).unwrap();
     }
     assert!(reached >= 5, "{reached}");
+}
+
+/// Chapter changes save the project themselves. None of them may look like an outside change to
+/// the next acceptance, before or after the project is reopened.
+#[test]
+fn acceptances_follow_every_chapter_change_without_a_false_refusal() {
+    type Write = (&'static str, fn(&mut Mixed));
+    let writes: [Write; 12] = [
+        ("source update", |mixed| {
+            drop(mixed.course.import("oneSection"))
+        }),
+        ("second source update", |mixed| {
+            mixed.course.import("oneSection>base");
+        }),
+        ("lesson reviewed", |mixed| {
+            let id = mixed.lessons[1].clone();
+            mixed.course.manager.mark_lesson_reviewed(&id).unwrap();
+        }),
+        ("new chapter", |mixed| {
+            // Another file with the same sections becomes a second chapter.
+            let mut tex = mixed.course.data["base"]["tex"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            tex.push_str("\n% second copy\n");
+            let source = approved(&mixed.course.manager, &mixed.course.temp, &json!(tex));
+            let index = mixed.course.data["base"]["index"].clone();
+            let draft = mixed.course.manager.stage_chapter(&source, index).unwrap();
+            let request = new_chapter_request(&draft);
+            mixed.course.manager.confirm_chapter(request).unwrap();
+        }),
+        ("chapter order", |mixed| {
+            let document = mixed.course.manager.document().unwrap();
+            let mut order: Vec<String> = document
+                .course()
+                .iter()
+                .map(|chapter| chapter.chapter_id.clone())
+                .collect();
+            order.reverse();
+            mixed.course.manager.reorder_chapters(&order).unwrap();
+        }),
+        ("lesson order", |mixed| {
+            let mut items = mixed.course.chapter().items;
+            items.reverse();
+            let id = mixed.course.chapter.clone();
+            let manager = &mut mixed.course.manager;
+            manager.reorder_chapter_items(&id, items).unwrap();
+        }),
+        ("titles", |mixed| {
+            let (chapter, lesson) = (mixed.course.chapter.clone(), mixed.lessons[1].clone());
+            let manager = &mut mixed.course.manager;
+            manager.rename_chapter(&chapter, "Autre").unwrap();
+            manager.rename_lesson(&lesson, "Autre leçon").unwrap();
+        }),
+        ("deleted lesson", |mixed| {
+            let id = mixed.course.lesson(2).lesson_id;
+            mixed.course.manager.delete_lesson(&id).unwrap();
+        }),
+        ("scene", |mixed| {
+            let id = mixed.lessons[0].clone();
+            let manager = &mut mixed.course.manager;
+            manager
+                .create_lesson_scene(Some(&id), "Autre", None)
+                .unwrap();
+        }),
+        ("soundtrack", |mixed| {
+            let id = mixed.lessons[1].clone();
+            let manager = &mut mixed.course.manager;
+            manager
+                .set_lesson_soundtrack_offset(Some(&id), -0.1)
+                .unwrap();
+            manager.clear_lesson_soundtrack(Some(&id)).unwrap();
+        }),
+        ("marker", |mixed| {
+            let tail = mixed.tails[1].clone();
+            let manager = &mut mixed.course.manager;
+            manager.set_scene_slot_start(&tail, 9.3).unwrap();
+        }),
+        ("chapter plan", |mixed| drop(mixed.course.approve_plan())),
+    ];
+    for reopened in [false, true] {
+        // All changes follow each other in one project, each with a fit and planned code after it.
+        let mut mixed = mixed();
+        let scene = mixed.scenes[1].clone();
+        for (index, (name, write)) in writes.iter().enumerate() {
+            write(&mut mixed);
+            let manager = &mut mixed.course.manager;
+            if reopened {
+                let root = manager.active_path().unwrap();
+                manager.open(&root).unwrap();
+            }
+            let (id, _) = pending(manager, &scene);
+            manager
+                .accept_scene_fit(&id)
+                .unwrap_or_else(|error| panic!("fit after {name}: {error}"));
+            let source = manager.read_scene_code(&scene).unwrap() + "\n# planned";
+            let task = format!("task_{index}");
+            propose_source(manager, &scene, &task, "plan", &source);
+            manager
+                .accept_scene_code_proposal(&task)
+                .unwrap_or_else(|error| panic!("code after {name}: {error}"));
+            rendered_again(manager, &scene);
+        }
+    }
+}
+
+/// The saved project is newer than the open one before the acceptance starts.
+#[test]
+fn an_outside_change_before_an_acceptance_is_refused_in_every_kind_of_project() {
+    for code in [false, true] {
+        for (name, _temp, mut manager, scene) in kinds(SceneEngineKind::Manim) {
+            let source = manager.read_scene_code(&scene).unwrap() + "\n# planned";
+            let fit = (!code).then(|| pending(&mut manager, &scene).0);
+            if code {
+                propose_source(&mut manager, &scene, "task_new_plan", "plan", &source);
+            }
+            let accept = |manager: &mut ProjectManager| match &fit {
+                Some(id) => manager.accept_scene_fit(id),
+                None => manager.accept_scene_code_proposal("task_new_plan"),
+            };
+            let root = manager.active_path().unwrap();
+            let path = manager.root().unwrap().join("project.json");
+            let mut value: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            // With chapters, the change is in a lesson that does not hold the scene.
+            let title = if name == "lesson" {
+                "/chapters/0/lessons/0/title"
+            } else {
+                "/title"
+            };
+            *value.pointer_mut(title).unwrap() = json!("Newer");
+            fs::write(&path, value.to_string()).unwrap();
+            let before = every_file(manager.root().unwrap());
+            let error = accept(&mut manager).unwrap_err();
+            assert!(error.contains("Saving is paused"), "{name}: {error}");
+            assert!(manager.save().is_err(), "{name}");
+            assert!(manager.upgrade_to_chapters().is_err(), "{name}");
+            assert_eq!(every_file(manager.root().unwrap()), before, "{name}");
+
+            manager.open(&root).unwrap();
+            if name == "older" && code {
+                // Planned code belongs to its scene, so it can still be accepted after the upgrade.
+                manager.upgrade_to_chapters().unwrap();
+            }
+            accept(&mut manager).unwrap();
+            let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(saved.pointer(title).unwrap(), "Newer", "{name}");
+        }
+    }
+}
+
+/// Accepting planned code after a fit stops at every write. Reopening shows the complete earlier
+/// state, chapters included, and an upgrade waits for that repair.
+#[test]
+fn planned_code_stopped_at_any_write_is_undone_in_every_kind_of_project() {
+    for workflow in ["plan", "code-follow-up"] {
+        let mut stopped = 0;
+        let mut finished = 0;
+        for step in 1.. {
+            for (name, _temp, mut manager, scene) in kinds(SceneEngineKind::Manim) {
+                let (fit, _) = pending(&mut manager, &scene);
+                manager.accept_scene_fit(&fit).unwrap();
+                let source = manager.read_scene_code(&scene).unwrap() + "\n# planned";
+                propose_source(&mut manager, &scene, "task_new", workflow, &source);
+                let root = manager.root().unwrap().to_owned();
+                let unsaved = |root: &Path| -> std::collections::BTreeMap<String, String> {
+                    // Only the backup of the replaced source may stay behind.
+                    files(root)
+                        .into_iter()
+                        .filter(|(path, _)| !path.contains("/source-revisions/"))
+                        .collect()
+                };
+                let project = |root: &Path| {
+                    let bytes = fs::read(root.join("project.json")).unwrap();
+                    let mut value: Value = serde_json::from_slice(&bytes).unwrap();
+                    value["updatedAt"] = Value::Null;
+                    value
+                };
+                let before = (unsaved(&root), project(&root));
+                fit_journal::faults::fail_step(step, true);
+                let result = manager.accept_scene_code_proposal("task_new");
+                if !fit_journal::faults::clear() {
+                    result.unwrap();
+                    finished += 1;
+                    continue;
+                }
+                result.unwrap_err();
+                stopped += 1;
+                if fit_journal::is_blocked(&root) && name == "older" {
+                    let error = manager.upgrade_to_chapters().unwrap_err();
+                    assert!(error.contains("Saving is paused"), "{error}");
+                }
+                drop(manager);
+                let mut manager = ProjectManager::default();
+                manager.open(root.to_str().unwrap()).unwrap();
+                assert_eq!(unsaved(&root), before.0, "{name}, {workflow}, {step}");
+                assert_eq!(project(&root), before.1, "{name}, {workflow}, {step}");
+                if name == "older" {
+                    manager.upgrade_to_chapters().unwrap();
+                }
+                manager.accept_scene_code_proposal("task_new").unwrap();
+                rendered_again(&mut manager, &scene);
+                let (_, next) = pending(&mut manager, &scene);
+                let fitted = next["baseSpec"]["fitted"] == fit.as_str();
+                assert_eq!(fitted, workflow == "code-follow-up", "{name}, {step}");
+            }
+            if finished > 0 {
+                break;
+            }
+        }
+        assert_eq!(finished, 3);
+        assert!(stopped >= 18, "{stopped}");
+    }
 }
