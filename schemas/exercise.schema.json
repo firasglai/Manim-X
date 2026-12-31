@@ -32,8 +32,16 @@
       "$ref": "#/$defs/projectId"
     },
     "chapterId": {
-      "const": "implicit",
-      "description": "The single implicit chapter; H6 introduces explicit chapter IDs."
+      "oneOf": [
+        {
+          "const": "implicit"
+        },
+        {
+          "type": "string",
+          "pattern": "^chapter_[a-f0-9]{32}$"
+        }
+      ],
+      "description": "Owning chapter. 'implicit' marks revisions written before explicit chapters; they stay immutable and belong to Chapter 1."
     },
     "revision": {
       "type": "integer",

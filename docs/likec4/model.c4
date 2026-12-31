@@ -259,6 +259,20 @@ model {
           link ../../apps/desktop/src-tauri/src/project_manager/exercises.rs
           link ../interactive-exercises.md "Interactive exercises"
         }
+
+        chapters = component "Chapter and lesson store" {
+          #trusted-boundary
+          summary "Course structure, reviewed source updates and recoverable upgrade (H6)."
+          description """
+            Owns permanent chapter and lesson IDs, stages source reviews under
+            .cache, revalidates the review hash, base state, source checksum and
+            shown effect, then replaces project.json once. Keeps the earlier
+            project bytes of an upgrade (Decision 0065).
+          """
+          technology "Rust"
+          link ../../apps/desktop/src-tauri/src/project_manager/chapters.rs
+          link ../chapters.md "Chapters and lessons"
+        }
       }
     }
 
@@ -597,6 +611,7 @@ model {
   evs.desktop.ui.html-preview -> evs.desktop.ui.ipc "open/close preview, validate selection, attach to follow-up"
   evs.desktop.rust.commands -> evs.desktop.rust.html-preview-host "main-editor-only preview commands"
   evs.desktop.rust.commands -> evs.desktop.rust.exercises "main-editor-only exercise commands"
+  evs.desktop.rust.commands -> evs.desktop.rust.chapters "main-window-only chapter commands"
   evs.desktop.rust.html-preview-host -> evs.desktop.rust.exercises "accepted exercise package"
   evs.desktop.rust.html-preview-host -> evs.desktop.rust.projects "accepted source, approved spec, current layout report"
   evs.desktop.rust.html-preview-host -[files]-> workspace.scenes "reads accepted source and approved resources"

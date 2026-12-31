@@ -19,6 +19,7 @@ from renderer_agent.planning.latex_retrieval import LatexRetrievalFailure, prepa
 from renderer_agent.exercises import ExerciseFailure, content_issues
 from renderer_agent.exercise_html import build_exercise
 from renderer_agent.planning.exercise_sources import prepare_exercise_sources
+from renderer_agent.planning.chapter_sources import compare_chapter_sources, read_chapter_source
 from renderer_agent.model_health import probe_model_health
 from renderer_agent.planning.style_bindings import verify_style_binding
 
@@ -154,8 +155,14 @@ def run(input_stream: TextIO, output_stream: TextIO) -> int:
                     planning.submit(request_id, params)
                 elif method == "prepareExerciseSources":
                     writer.emit(completed(request_id, prepare_exercise_sources(params)))
+                elif method == "readChapterSource":
+                    writer.emit(completed(request_id, read_chapter_source(params)))
+                elif method == "compareChapterSources":
+                    writer.emit(completed(request_id, compare_chapter_sources(params)))
                 elif method == "generateExerciseContent":
                     planning.submit_exercise(request_id, params)
+                elif method == "fitSceneToSlot":
+                    planning.submit_fit(request_id, params, jobs)
                 elif method == "buildExerciseHtml":
                     writer.emit(completed(request_id, build_exercise(params)))
                 elif method == "validateExerciseContent":

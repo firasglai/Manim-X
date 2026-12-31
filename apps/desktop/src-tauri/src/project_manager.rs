@@ -14,8 +14,15 @@ use crate::python_runtime;
 use crate::recent_projects;
 
 mod api_evidence;
+pub(crate) mod chapter_import;
+pub(crate) mod chapters;
+#[cfg(test)]
+mod chapters_tests;
 pub(crate) mod exercises;
+mod fit_journal;
 pub(crate) mod html_layout;
+mod legacy_upgrade;
+mod scene_fits;
 mod scene_suggestions;
 pub(crate) mod style_bindings;
 mod visual_presets;
@@ -43,6 +50,9 @@ const PREVIEW_TIMEOUT_FLOOR_SECONDS: f64 = 60.0;
 const PREVIEW_TIMEOUT_CEILING_SECONDS: f64 = 300.0;
 const PREVIEW_TIMEOUT_SECONDS_PER_SCENE_SECOND: f64 = 6.0;
 const ALLOWED_TRANSITIONS: [&str; 3] = ["cut", "fade", "crossfade"];
+/// One 15 FPS preview frame. A clip fitted to the nearest whole frame may exceed its slot by
+/// this much; assembly trims the extra, so no later scene moves (Decision 0066).
+const SLOT_OVERRUN_TOLERANCE: f64 = 1.0 / 15.0 + 0.001;
 const ALLOWED_COVERAGE_POLICIES: [&str; 3] = ["block", "hold", "silentTail"];
 const ALLOWED_AUDIO_EXTENSIONS: [&str; 8] =
     ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "wma"];
@@ -190,11 +200,14 @@ pub struct ProjectDocument {
     /// Exercises of the one implicit chapter (H5). H6 maps them to explicit chapters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub implicit_chapter: Option<exercises::ImplicitChapter>,
+    /// Version 3 only (Decision 0065). Read through `chapters.rs`, never directly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chapters: Option<Vec<chapters::ChapterRecord>>,
     pub scene_order: Vec<String>,
     pub scenes: Vec<SceneRecord>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectSoundtrack {
     pub relative_path: String,
@@ -212,6 +225,7 @@ pub struct ProjectSoundtrack {
 pub struct ProjectSnapshot {
     pub root_path: String,
     pub project: ProjectDocument,
+    pub course: chapters::CourseView,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -260,6 +274,12 @@ pub struct StartSceneTaskRequest {
     pub html_selection: Option<Value>,
     #[serde(default, deserialize_with = "html_layout::deserialize_present")]
     pub html_preview_capability: Option<String>,
+    /// The chapter a project-education request plans. Only an older project may omit it.
+    #[serde(default)]
+    pub chapter_id: Option<String>,
+    /// The lesson that receives a new scene. Only an older project may omit it.
+    #[serde(default)]
+    pub lesson_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -351,6 +371,8 @@ pub struct ExportProjectRequest {
     pub project_path: String,
     pub project_id: String,
     pub project_title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lesson_id: Option<String>,
     pub scenes: Vec<ExportSceneRequest>,
     pub render_settings: RenderSettings,
     pub timeout_seconds: Option<f64>,
@@ -363,6 +385,8 @@ pub struct ExportProjectRequest {
 pub struct SequencePreviewRequest {
     pub project_path: String,
     pub project_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lesson_id: Option<String>,
     pub scenes: Vec<ExportSceneRequest>,
     pub width: u32,
     pub height: u32,
@@ -401,6 +425,9 @@ pub struct ExportResult {
     pub soundtrack_offset_seconds: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transitions: Option<Vec<String>>,
+    /// The exported lesson. Absent in history written before chapters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lesson_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -433,6 +460,8 @@ pub struct ProjectManager {
     /// Host-resolved HTML runtime API corpus root (H3). Never set from a request.
     html_api_root: Option<PathBuf>,
     html_previews: html_layout::HtmlPreviews,
+    /// Tasks (ID, `updatedAt`) whose job died with an earlier app or agent process (H7).
+    orphaned_tasks: std::collections::HashMap<String, String>,
 }
 
 impl ProjectManager {
@@ -527,6 +556,7 @@ impl ProjectManager {
             "assets/sources",
             "planning/artifacts/scene-specs",
             "planning/revisions",
+            "planning/chapters",
             "renders/previews",
             "renders/final",
             "thumbnails",
@@ -538,13 +568,8 @@ impl ProjectManager {
         }
         let now = timestamp();
         let project_id = format!("project_{}", Uuid::new_v4().simple());
-        let module = python_runtime::engine(&self.engine_for_new_project().name)
-            .unwrap_or(python_runtime::DEFAULT_ENGINE)
-            .module;
-        let scene = new_scene(&root, "Opening Scene", 0, module)?;
-        let initial_scene_id = scene.id.clone();
         let document = ProjectDocument {
-            schema_version: 2,
+            schema_version: legacy_upgrade::LATEST_VERSION,
             id: project_id.clone(),
             title: title.trim().to_owned(),
             created_at: now.clone(),
@@ -563,10 +588,11 @@ impl ProjectManager {
             active_education_package: None,
             soundtrack: None,
             implicit_chapter: None,
-            scene_order: vec![scene.id.clone()],
-            scenes: vec![scene],
+            chapters: Some(Vec::new()),
+            scene_order: Vec::new(),
+            scenes: Vec::new(),
         };
-        initialize_planning(&root, &project_id, &initial_scene_id)?;
+        initialize_planning(&root, &project_id)?;
         write_json_atomic(
             &root.join("project.json"),
             &serde_json::to_value(&document).map_err(io_error)?,
@@ -581,23 +607,21 @@ impl ProjectManager {
         let root = PathBuf::from(project_path)
             .canonicalize()
             .map_err(|e| format!("Project folder was not found: {e}"))?;
-        let mut value: ProjectDocument =
-            serde_json::from_str(&fs::read_to_string(root.join("project.json")).map_err(io_error)?)
-                .map_err(io_error)?;
+        // A record this version cannot read is refused before fit recovery writes anything.
+        legacy_upgrade::read_project(&root)?;
+        fit_journal::recover_all(&root);
+        let mut value = legacy_upgrade::read_project(&root)?;
         validate_project(&root, &value)?;
-        for scene in &mut value.scenes {
-            let code = fs::read_to_string(scene_source_path(&root, scene)?).map_err(io_error)?;
-            let current = sha256(code.as_bytes());
-            if current != scene.current_code_hash {
-                scene.current_code_hash = current;
-                scene.status = "modified".into();
-                scene.updated_at = timestamp();
-            }
-        }
+        refresh_source_hashes(&root, &mut value)?;
         self.revoke_all_html_previews("project-changed");
         self.active_root = Some(root);
         self.project = Some(value);
         self.reconcile_exercise_jobs("The project was closed before generation finished.");
+        // The app may have stopped between recording a render and judging the timing it shows.
+        for scene in self.document()?.scenes.clone() {
+            self.check_carried_fit(&scene);
+        }
+        self.reconcile_scene_fits("The project was closed before this fit finished. The accepted scene is unchanged; start the fit again.");
         self.snapshot()
     }
 
@@ -628,24 +652,38 @@ impl ProjectManager {
         engine: SceneEngineKind,
     ) -> Result<ProjectSnapshot, String> {
         let mut next = self.document()?.clone();
-        next.schema_version = 2;
+        next.schema_version = next.schema_version.max(2);
         next.default_scene_engine = Some(engine);
         self.commit_scene_document(next)?;
         self.snapshot()
     }
 
+    #[cfg(test)]
     pub fn create_scene(&mut self, title: &str) -> Result<ProjectSnapshot, String> {
         let kind = self.document()?.default_scene_engine.unwrap_or_default();
         self.create_scene_with_engine(title, kind)
     }
 
+    #[cfg(test)]
     pub fn create_scene_with_engine(
         &mut self,
         title: &str,
         kind: SceneEngineKind,
     ) -> Result<ProjectSnapshot, String> {
+        self.create_lesson_scene(None, title, Some(kind))
+    }
+
+    /// `lesson_id` is optional only for a project without stored chapters.
+    pub fn create_lesson_scene(
+        &mut self,
+        lesson_id: Option<&str>,
+        title: &str,
+        kind: Option<SceneEngineKind>,
+    ) -> Result<ProjectSnapshot, String> {
         let title = title.trim();
         let doc = self.document()?;
+        let lesson_id = doc.lesson(lesson_id)?.1.lesson_id;
+        let kind = kind.or(doc.default_scene_engine).unwrap_or_default();
         if title.is_empty()
             || doc
                 .scenes
@@ -663,21 +701,29 @@ impl ProjectManager {
             kind,
             self.starter_module(),
         )?;
-        self.register_new_scene(scene)
+        self.register_new_scene(scene, &lesson_id)
     }
 
-    fn register_new_scene(&mut self, scene: SceneRecord) -> Result<ProjectSnapshot, String> {
+    fn register_new_scene(
+        &mut self,
+        scene: SceneRecord,
+        lesson_id: &str,
+    ) -> Result<ProjectSnapshot, String> {
         let root = self.root()?.to_owned();
         let mut next = self.document()?.clone();
         let source = root.join(&scene.code_path);
         let spec = artifact_path(&root, "scene-spec", Some(&scene.id))?;
         let result = (|| {
             initialize_scene_spec(&root, &next.id, &scene.id)?;
-            next.schema_version = 2;
+            next.schema_version = next.schema_version.max(2);
             next.default_scene_engine
                 .get_or_insert(SceneEngineKind::Manim);
-            next.scene_order.push(scene.id.clone());
+            let id = scene.id.clone();
             next.scenes.push(scene);
+            next.edit_lesson(Some(lesson_id), |lesson| {
+                lesson.scene_order.push(id);
+                Ok(())
+            })?;
             self.commit_scene_document(next)
         })();
         if result.is_err() {
@@ -729,6 +775,7 @@ impl ProjectManager {
     pub fn duplicate_scene(&mut self, scene_id: &str) -> Result<ProjectSnapshot, String> {
         let root = self.root()?.to_owned();
         let source = find_scene(self.document()?, scene_id)?.clone();
+        let lesson_id = self.document()?.lesson_of_scene(scene_id)?.1.lesson_id;
         let code = self.read_scene_code(scene_id)?;
         let duplicate = create_scene_source(
             &root,
@@ -738,13 +785,15 @@ impl ProjectManager {
             &source.class_name,
             &code,
         )?;
-        self.register_new_scene(duplicate)
+        self.register_new_scene(duplicate, &lesson_id)
     }
 
     pub fn delete_scene(&mut self, scene_id: &str) -> Result<ProjectSnapshot, String> {
-        if self.document()?.scenes.len() <= 1 {
+        let doc = self.document()?;
+        if !doc.has_chapters() && doc.scenes.len() <= 1 {
             return Err("A project must keep at least one scene.".into());
         }
+        let lesson_id = doc.lesson_of_scene(scene_id)?.1.lesson_id;
         let root = self.root()?.to_owned();
         let scene = find_scene(self.document()?, scene_id)?.clone();
         for path in scene_owned_paths(&root, &scene)? {
@@ -753,23 +802,30 @@ impl ProjectManager {
         }
         let doc = self.document_mut()?;
         doc.scenes.retain(|s| s.id != scene_id);
-        doc.scene_order.retain(|id| id != scene_id);
-        normalize_order(doc);
+        doc.edit_lesson(Some(&lesson_id), |lesson| {
+            lesson.scene_order.retain(|id| id != scene_id);
+            Ok(())
+        })?;
         self.persist()?;
         self.snapshot()
     }
 
+    /// The order of one lesson. Its first scene names the lesson; a mixed list matches none.
     pub fn reorder(&mut self, order: Vec<String>) -> Result<ProjectSnapshot, String> {
         let doc = self.document_mut()?;
-        let mut expected = doc.scene_order.clone();
+        let first = order.first().ok_or("Scene order is empty.")?;
+        let lesson = doc.lesson_of_scene(first)?.1;
+        let mut expected = lesson.scene_order;
         let mut received = order.clone();
         expected.sort();
         received.sort();
         if expected != received {
             return Err("Scene order must contain every scene exactly once.".into());
         }
-        doc.scene_order = order;
-        normalize_order(doc);
+        doc.edit_lesson(Some(&lesson.lesson_id), |lesson| {
+            lesson.scene_order = order;
+            Ok(())
+        })?;
         self.persist()?;
         self.snapshot()
     }
@@ -878,7 +934,7 @@ impl ProjectManager {
         Ok(self.document()?.render_settings.clone())
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn export_request(
         &self,
         timeout_seconds: Option<f64>,
@@ -886,12 +942,33 @@ impl ProjectManager {
         self.export_request_with_style_ack(timeout_seconds, None)
     }
 
+    #[cfg(test)]
     pub fn export_request_with_style_ack(
         &self,
         timeout_seconds: Option<f64>,
         acknowledgement: Option<StyleExportAcknowledgement>,
     ) -> Result<ExportProjectRequest, String> {
-        let mismatches = self.style_mismatch_ids();
+        self.lesson_export_request(None, timeout_seconds, acknowledgement)
+    }
+
+    /// One lesson exports one video. Another lesson's scenes, theme state or audio never matter.
+    pub fn lesson_export_request(
+        &self,
+        lesson_id: Option<&str>,
+        timeout_seconds: Option<f64>,
+        acknowledgement: Option<StyleExportAcknowledgement>,
+    ) -> Result<ExportProjectRequest, String> {
+        let project = self.document()?;
+        let (_, lesson) = project.lesson(lesson_id)?;
+        let doc = &project.lesson_view(lesson_id)?;
+        if doc.scenes.is_empty() {
+            return Err("This lesson has no scenes to export.".into());
+        }
+        let mismatches: Vec<String> = self
+            .style_mismatch_ids()
+            .into_iter()
+            .filter(|id| lesson.scene_order.contains(id))
+            .collect();
         if !mismatches.is_empty() || acknowledgement.is_some() {
             let active_hash = self
                 .document()?
@@ -910,7 +987,6 @@ impl ProjectManager {
             }
         }
         let root = self.root()?;
-        let doc = self.document()?;
         if min_dimension(&doc.render_settings) < 720 {
             return Err("Choose a 720p or higher export preset before exporting.".into());
         }
@@ -943,7 +1019,7 @@ impl ProjectManager {
                 .map(|slot| (slot.1, slot.2))
                 .ok_or_else(|| format!("Scene {} is missing a sequence slot.", scene.title))?;
             let clip = scene.duration_seconds;
-            if clip.unwrap_or(0.0) > duration + 0.001 {
+            if clip.unwrap_or(0.0) > duration + SLOT_OVERRUN_TOLERANCE {
                 return Err(format!(
                     "Scene {} is longer than its sequence slot. Shorten the scene or move the marker.",
                     scene.title
@@ -971,7 +1047,12 @@ impl ProjectManager {
         Ok(ExportProjectRequest {
             project_path: root.to_string_lossy().into_owned(),
             project_id: doc.id.clone(),
-            project_title: doc.title.clone(),
+            project_title: if project.has_chapters() {
+                lesson.title
+            } else {
+                doc.title.clone()
+            },
+            lesson_id: project.has_chapters().then_some(lesson.lesson_id),
             scenes,
             render_settings: doc.render_settings.clone(),
             timeout_seconds,
@@ -1142,6 +1223,7 @@ impl ProjectManager {
     }
 
     pub fn export_scene_preview_to_project(&self, scene_id: &str) -> Result<String, String> {
+        self.ensure_writable()?;
         let root = self.root()?.to_owned();
         let scene = find_scene(self.document()?, scene_id)?;
         let relative_preview = scene
@@ -1241,8 +1323,10 @@ impl ProjectManager {
         scene.duration_seconds = request.duration_seconds;
         scene.status = "ready".into();
         scene.updated_at = timestamp();
+        let rendered = scene.clone();
         self.persist()?;
         if request.mode == "preview" {
+            self.check_carried_fit(&rendered);
             self.mark_scene_task_completed(&request.scene_id, request.job_id.as_deref())?;
         }
         self.snapshot()
@@ -1254,6 +1338,20 @@ impl ProjectManager {
     ) -> Result<ProjectSnapshot, String> {
         if self.document()?.id != request.project_id {
             return Err("The completed export belongs to a different active project.".into());
+        }
+        if self.document()?.has_chapters() || request.export.lesson_id.is_some() {
+            let (_, lesson) = self
+                .document()?
+                .lesson(request.export.lesson_id.as_deref())?;
+            if request
+                .export
+                .scene_ids
+                .iter()
+                .chain(request.final_renders.iter().map(|render| &render.scene_id))
+                .any(|id| !lesson.scene_order.contains(id))
+            {
+                return Err("The completed export contains a scene of another lesson.".into());
+            }
         }
         for render in request.final_renders {
             self.record_render_result(RenderRecordRequest {
@@ -1332,6 +1430,7 @@ impl ProjectManager {
         source_paths: Vec<String>,
         category: &str,
     ) -> Result<Vec<String>, String> {
+        self.ensure_writable()?;
         if !["images", "audio", "fonts", "data", "sources"].contains(&category) {
             return Err("Asset category is not allowed.".into());
         }
@@ -1399,11 +1498,23 @@ impl ProjectManager {
         Ok(same)
     }
 
+    #[cfg(test)]
     pub fn attach_soundtrack(
         &mut self,
         source_path: &str,
         duration_seconds: f64,
     ) -> Result<ProjectSnapshot, String> {
+        self.attach_lesson_soundtrack(None, source_path, duration_seconds)
+    }
+
+    pub fn attach_lesson_soundtrack(
+        &mut self,
+        lesson_id: Option<&str>,
+        source_path: &str,
+        duration_seconds: f64,
+    ) -> Result<ProjectSnapshot, String> {
+        let (_, lesson) = self.document()?.lesson(lesson_id)?;
+        self.ensure_writable()?;
         if !duration_seconds.is_finite() || duration_seconds <= 0.0 {
             return Err("The soundtrack duration could not be measured.".into());
         }
@@ -1445,7 +1556,7 @@ impl ProjectManager {
         if !destination.exists() {
             fs::write(&destination, &bytes).map_err(io_error)?;
         }
-        let previous = self.document()?.soundtrack.clone();
+        let previous = lesson.soundtrack;
         let offset = previous
             .as_ref()
             .map(|value| value.offset_seconds)
@@ -1455,67 +1566,101 @@ impl ProjectManager {
             .and_then(|value| value.coverage_policy.clone());
         {
             let doc = self.document_mut()?;
-            initialize_missing_slots(doc);
-            doc.soundtrack = Some(ProjectSoundtrack {
-                relative_path: relative,
-                content_hash,
-                duration_seconds,
-                offset_seconds: offset,
-                original_filename: Some(original_filename),
-                coverage_policy,
-            });
+            initialize_missing_slots(doc, &lesson.scene_order);
+            doc.edit_lesson(lesson_id, |lesson| {
+                lesson.soundtrack = Some(ProjectSoundtrack {
+                    relative_path: relative,
+                    content_hash,
+                    duration_seconds,
+                    offset_seconds: offset,
+                    original_filename: Some(original_filename),
+                    coverage_policy,
+                });
+                Ok(())
+            })?;
         }
         self.persist()?;
+        self.release_soundtrack_file(previous)?;
+        self.snapshot()
+    }
+
+    /// Delete a replaced recording only when no lesson still uses it.
+    fn release_soundtrack_file(&self, previous: Option<ProjectSoundtrack>) -> Result<(), String> {
         if let Some(previous) = previous {
-            if previous.relative_path != self.document()?.soundtrack.as_ref().unwrap().relative_path
+            if !self
+                .document()?
+                .uses_soundtrack_file(&previous.relative_path)
             {
-                let old = safe_join(&root, &previous.relative_path);
-                if let Ok(path) = old {
+                if let Ok(path) = safe_join(self.root()?, &previous.relative_path) {
                     let _ = fs::remove_file(path);
                 }
             }
         }
-        self.snapshot()
+        Ok(())
     }
 
+    #[cfg(test)]
     pub fn clear_soundtrack(&mut self) -> Result<ProjectSnapshot, String> {
-        let previous = self.document_mut()?.soundtrack.take();
+        self.clear_lesson_soundtrack(None)
+    }
+
+    pub fn clear_lesson_soundtrack(
+        &mut self,
+        lesson_id: Option<&str>,
+    ) -> Result<ProjectSnapshot, String> {
+        self.ensure_writable()?;
+        let previous = self
+            .document_mut()?
+            .edit_lesson(lesson_id, |lesson| Ok(lesson.soundtrack.take()))?;
         self.persist()?;
-        if let Some(previous) = previous {
-            if let Ok(path) = safe_join(self.root()?, &previous.relative_path) {
-                let _ = fs::remove_file(path);
-            }
-        }
+        self.release_soundtrack_file(previous)?;
         self.snapshot()
     }
 
+    #[cfg(test)]
     pub fn set_soundtrack_offset(
         &mut self,
+        offset_seconds: f64,
+    ) -> Result<ProjectSnapshot, String> {
+        self.set_lesson_soundtrack_offset(None, offset_seconds)
+    }
+
+    pub fn set_lesson_soundtrack_offset(
+        &mut self,
+        lesson_id: Option<&str>,
         offset_seconds: f64,
     ) -> Result<ProjectSnapshot, String> {
         if !offset_seconds.is_finite() {
             return Err("Soundtrack offset must be a finite number of seconds.".into());
         }
-        let soundtrack = self
-            .document_mut()?
-            .soundtrack
-            .as_mut()
-            .ok_or("Attach a soundtrack before setting its offset.")?;
-        soundtrack.offset_seconds = offset_seconds;
+        self.document_mut()?.edit_lesson(lesson_id, |lesson| {
+            lesson
+                .soundtrack
+                .as_mut()
+                .ok_or("Attach a soundtrack before setting its offset.")?
+                .offset_seconds = offset_seconds;
+            Ok(())
+        })?;
         self.persist()?;
         self.snapshot()
     }
 
-    pub fn set_coverage_policy(&mut self, policy: &str) -> Result<ProjectSnapshot, String> {
+    pub fn set_lesson_coverage_policy(
+        &mut self,
+        lesson_id: Option<&str>,
+        policy: &str,
+    ) -> Result<ProjectSnapshot, String> {
         if !ALLOWED_COVERAGE_POLICIES.contains(&policy) {
             return Err("Unknown soundtrack coverage policy.".into());
         }
-        let soundtrack = self
-            .document_mut()?
-            .soundtrack
-            .as_mut()
-            .ok_or("Attach a soundtrack before changing coverage policy.")?;
-        soundtrack.coverage_policy = Some(policy.to_owned());
+        self.document_mut()?.edit_lesson(lesson_id, |lesson| {
+            lesson
+                .soundtrack
+                .as_mut()
+                .ok_or("Attach a soundtrack before changing coverage policy.")?
+                .coverage_policy = Some(policy.to_owned());
+            Ok(())
+        })?;
         self.persist()?;
         self.snapshot()
     }
@@ -1528,12 +1673,13 @@ impl ProjectManager {
         if !ALLOWED_TRANSITIONS.contains(&transition) {
             return Err("Unknown sequence transition type.".into());
         }
-        let order = self.document()?.scene_order.clone();
+        let order = self
+            .document()?
+            .lesson_of_scene(from_scene_id)?
+            .1
+            .scene_order;
         if order.last().is_some_and(|id| id == from_scene_id) {
             return Err("The last scene has no outgoing join.".into());
-        }
-        if !order.contains(&from_scene_id.to_owned()) {
-            return Err("Scene was not found.".into());
         }
         find_scene_mut(self.document_mut()?, from_scene_id)?.transition_out =
             Some(transition.to_owned());
@@ -1554,9 +1700,14 @@ impl ProjectManager {
         self.snapshot()
     }
 
-    pub fn sequence_preview_request(&self) -> Result<SequencePreviewRequest, String> {
+    pub fn lesson_preview_request(
+        &self,
+        lesson_id: Option<&str>,
+    ) -> Result<SequencePreviewRequest, String> {
         let root = self.root()?;
-        let doc = self.document()?;
+        let project = self.document()?;
+        let (_, lesson) = project.lesson(lesson_id)?;
+        let doc = &project.lesson_view(lesson_id)?;
         let settings = &doc.render_settings;
         let scale = (854.0 / settings.width as f64).min(480.0 / settings.height as f64);
         let width = even_preview_dimension(settings.width as f64 * scale);
@@ -1594,6 +1745,7 @@ impl ProjectManager {
         Ok(SequencePreviewRequest {
             project_path: root.to_string_lossy().into_owned(),
             project_id: doc.id.clone(),
+            lesson_id: project.has_chapters().then_some(lesson.lesson_id),
             scenes,
             width: width.max(2),
             height: height.max(2),
@@ -1742,15 +1894,16 @@ impl ProjectManager {
         suggested_duration: bool,
     ) -> Result<Value, String> {
         let html_follow_up = self.prepare_html_follow_up(&request)?;
-        let latex_source_ref = request.latex_source_ref.clone();
-        if let Some(reference) = latex_source_ref.as_ref() {
-            latex_source::verify(self.root()?, reference)?;
-        }
         let operation = request.operation.trim().to_owned();
         if !matches!(operation.as_str(), "create" | "modify") {
             return Err("Scene task operation must be create or modify.".into());
         }
         let project_plan = request.project_plan.unwrap_or(false);
+        let owner = self.task_owner(&request, project_plan)?;
+        let latex_source_ref = self.task_source(&request, &owner.0, project_plan)?;
+        if let Some(reference) = latex_source_ref.as_ref() {
+            latex_source::verify(self.root()?, reference)?;
+        }
         if project_plan && operation != "create" {
             return Err("A project plan can only be created, not modified.".into());
         }
@@ -1924,7 +2077,7 @@ impl ProjectManager {
                     .and_then(Value::as_str)
                     == Some("approved");
             if planning_is_complete {
-                if latex_source_ref.is_some() {
+                if request.latex_source_ref.is_some() {
                     return Err("Code-only scene follow-ups cannot attach a new source; start a newly planned scene for that context.".into());
                 }
                 let mut task = json!({
@@ -1968,6 +2121,7 @@ impl ProjectManager {
                 if !visual_focus.is_empty() {
                     task["visualFocus"] = Value::Array(visual_focus);
                 }
+                self.bind_task_owner(&mut task, &owner)?;
                 if let Some(follow_up) = &html_follow_up {
                     self.freeze_html_follow_up(follow_up, &mut task)?;
                 }
@@ -2036,8 +2190,16 @@ impl ProjectManager {
         let education_package = if project_plan {
             None
         } else {
-            self.document()?.active_education_package.clone()
+            owner.0.active_education_package.clone()
         };
+        if let Some(lesson) = &owner.1 {
+            self.require_current_planning(
+                &lesson.lesson_id,
+                latex_source_ref
+                    .as_ref()
+                    .map(|source| source.checksum.as_str()),
+            )?;
+        }
         if education_package.is_some() && latex_source_ref.is_some() {
             return Err(
                 "Attach LaTeX sources to the project plan; scene chats reuse its approved sources."
@@ -2156,6 +2318,7 @@ impl ProjectManager {
             task["educationPackageRef"] =
                 serde_json::to_value(&education_package).map_err(io_error)?;
         }
+        self.bind_task_owner(&mut task, &owner)?;
         let root = self.root()?.to_owned();
         let directory = root.join("planning/tasks").join(&task_id);
         fs::create_dir_all(directory.join("revisions")).map_err(io_error)?;
@@ -2227,6 +2390,7 @@ impl ProjectManager {
     }
 
     pub fn delete_scene_task(&mut self, task_id: &str) -> Result<Vec<Value>, String> {
+        self.ensure_writable()?;
         validate_task_id(task_id)?;
         let root = self.root()?.to_owned();
         let task = self.read_scene_task(task_id)?;
@@ -2280,6 +2444,10 @@ impl ProjectManager {
         live_job_ids: &[String],
         reason: &str,
     ) -> Result<ProjectSnapshot, String> {
+        if fit_journal::is_blocked(self.root()?) {
+            // The project still opens; its tasks are settled once it can be saved again.
+            return self.snapshot();
+        }
         for mut task in self.list_scene_tasks()? {
             if task["status"] != "rendering" {
                 continue;
@@ -2679,6 +2847,7 @@ impl ProjectManager {
             "durationSeconds": task["durationSeconds"],
             "prompt": if checkpoint == "production" { Value::String(String::new()) } else { task["prompt"].clone() },
             "sceneRequest": if checkpoint != "educational" && task["educationMode"] == "reuse" { task["prompt"].clone() } else { Value::Null },
+            "chapterContext": self.chapter_context(&task)?,
             "planScope": if task["workflowMode"] == "project-education" { "project" } else { "scene" },
             "educationMode": task.get("educationMode").cloned().unwrap_or(Value::Null),
             "model": task.get("model").cloned().unwrap_or_else(|| Value::String(DEFAULT_AI_MODEL.into())),
@@ -2825,12 +2994,14 @@ impl ProjectManager {
             artifacts: references,
         };
         read_education_package(&root, &package)?;
-        write_json_atomic(
-            &root.join("planning/project-education/current.json"),
-            &serde_json::to_value(&package).map_err(io_error)?,
-        )?;
+        if !self.document()?.has_chapters() {
+            write_json_atomic(
+                &root.join("planning/project-education/current.json"),
+                &serde_json::to_value(&package).map_err(io_error)?,
+            )?;
+        }
         let previous = self.document()?.clone();
-        self.document_mut()?.active_education_package = Some(package);
+        self.set_chapter_package(task, package)?;
         let result = self.apply_selected_preset(task).and_then(|applied| {
             if applied {
                 Ok(())
@@ -2852,7 +3023,10 @@ impl ProjectManager {
             return Err("The educational planning package is not ready for approval.".into());
         }
         if task["workflowMode"] == "project-education" {
+            self.require_current_chapter_source(&task)?;
             self.selected_preset_artifact(&task)?;
+        } else {
+            self.require_task_planning(&task)?;
         }
         approve_task_artifact_batch(self.root()?, &mut task, &ARTIFACT_TYPES[..5])?;
         write_task_approval(self.root()?, &task, "educational", &ARTIFACT_TYPES[..5])?;
@@ -2892,6 +3066,9 @@ impl ProjectManager {
             "production"
         };
         let mut task = self.read_scene_task(task_id)?;
+        if task["workflowMode"] == "project-education" {
+            self.require_current_chapter_source(&task)?;
+        }
         if task["educationMode"] == "reuse" && from_index < 5 {
             return Err(
                 "This scene reuses the project educational plan. Revise the project plan instead."
@@ -3043,11 +3220,14 @@ impl ProjectManager {
         &mut self,
         task_id: &str,
     ) -> Result<ProjectSnapshot, String> {
+        self.ensure_writable()?;
         let mut task = self.read_scene_task(task_id)?;
         validate_reused_task_style(self.root()?, &task)?;
         if task["status"] != "waitingProductionApproval" {
             return Err("The one-scene production plan is not ready for approval.".into());
         }
+        self.require_task_planning(&task)?;
+        let lesson_id = self.task_lesson_id(&task)?;
         let target = task["targetSceneId"]
             .as_str()
             .ok_or("Scene task target is missing.")?
@@ -3094,7 +3274,7 @@ impl ProjectManager {
                 scene.engine_kind = Some(SceneEngineKind::Html);
             }
             scene.duration_seconds = task["durationSeconds"].as_f64();
-            self.register_new_scene(scene)?;
+            self.register_new_scene(scene, &lesson_id)?;
         } else {
             let scene = find_scene(self.document()?, &target)?;
             if task
@@ -3232,6 +3412,7 @@ impl ProjectManager {
             "sessionId": Value::Null,
         });
         self.attach_html_layout_context(&task, &planning_source, attempt, &mut params)?;
+        self.attach_accepted_fit_timing(scene, &mut params)?;
         self.with_api_context(task_id, params)
     }
 
@@ -3460,6 +3641,7 @@ impl ProjectManager {
         if task["status"] != "waitingCodeReview" {
             return Err("No code proposal is waiting for review.".into());
         }
+        let saved_project = fit_journal::ensure_current(self.root()?, self.document()?)?;
         let proposal = task["latestProposal"].clone();
         self.verify_proposal_api_provenance(task_id, &proposal)?;
         let scene_id = proposal["sceneId"]
@@ -3530,62 +3712,41 @@ impl ProjectManager {
         if let Some(reference) = &active_style {
             self.read_project_style(reference)?;
         }
-        let previous_document = self.document()?.clone();
-        let previous_task = task.clone();
-        let source_path = safe_join(self.root()?, &scene.code_path)?;
+        let previous_scene = scene.clone();
+        let hash = sha256(source.as_bytes());
+        let mut record = previous_scene.clone();
+        record.current_code_hash.clone_from(&hash);
+        if !html {
+            record.class_name = class_name;
+        }
+        record.style_charter_ref = active_style;
+        record.status = "modified".into();
+        record.updated_at = timestamp();
         task["latestProposal"]["status"] = Value::String("accepted".into());
         task["status"] = Value::String("rendering".into());
         task["updatedAt"] = Value::String(timestamp());
+        check_scene_task(self.root()?, &task)?;
         let review = json!({"proposalId":proposal["proposalId"],"decision":"accepted","decidedAt":timestamp()});
-        let review_path = self
-            .root()?
-            .join("planning/tasks")
-            .join(task_id)
-            .join("reviews")
-            .join(format!(
-                "{}.json",
-                proposal["proposalId"].as_str().unwrap_or("proposal")
-            ));
-        let prior_review = if review_path.exists() {
-            Some(fs::read(&review_path).map_err(io_error)?)
-        } else {
-            None
-        };
-        let result = (|| {
-            write_json_atomic(&review_path, &review)?;
-            write_scene_task(self.root()?, &task)?;
-            write_text_atomic(&source_path, source)?;
-            let scene = find_scene_mut(self.document_mut()?, &scene_id)?;
-            scene.current_code_hash = sha256(source.as_bytes());
-            if !html {
-                scene.class_name = class_name;
-            }
-            scene.style_charter_ref = active_style;
-            scene.status = "modified".into();
-            scene.updated_at = timestamp();
-            self.persist()
-        })();
-        if let Err(error) = result {
-            self.project = Some(previous_document);
-            let restored = (|| {
-                if fs::read_to_string(&source_path).map_err(io_error)? != previous {
-                    write_text_atomic(&source_path, &previous)?;
-                }
-                if self.read_scene_task(task_id)? != previous_task {
-                    write_scene_task(self.root()?, &previous_task)?;
-                }
-                Ok(())
-            })();
-            let review_restore = match prior_review {
-                Some(bytes) => fs::write(&review_path, bytes).map_err(io_error),
-                None if review_path.is_file() => fs::remove_file(&review_path).map_err(io_error),
-                None => Ok(()),
-            };
-            return Err(match restored.and(review_restore) {
-                Ok(()) => error,
-                Err(restore) => format!("{error}; accepted source rollback failed: {restore}"),
-            });
-        }
+        let directory = self.root()?.join("planning/tasks").join(task_id);
+        let reviews = directory.join("reviews");
+        let mut files = vec![
+            (
+                format!(
+                    "planning/tasks/{task_id}/reviews/{}.json",
+                    proposal["proposalId"].as_str().unwrap_or("proposal")
+                ),
+                json_text(&review)?,
+            ),
+            (
+                format!("planning/tasks/{task_id}/task.json"),
+                json_text(&task)?,
+            ),
+            (previous_scene.code_path.clone(), source.to_owned()),
+        ];
+        files.extend(self.fit_binding_after(&previous_scene, &task, &hash)?);
+        self.install_acceptance("code", &saved_project, &directory, record, &files, || {
+            fs::create_dir_all(&reviews).map_err(io_error)
+        })?;
         self.snapshot()
     }
 
@@ -4092,6 +4253,10 @@ impl ProjectManager {
 
     #[allow(dead_code)] // Retained for historical migration tests; the Tauri mutation is disabled.
     pub fn apply_scene_plan(&mut self, job_id: &str) -> Result<ProjectSnapshot, String> {
+        self.ensure_writable()?;
+        if self.document()?.has_chapters() {
+            return Err("Whole-project scene plans belong to older projects only.".into());
+        }
         let checkpoint = self.read_staged_checkpoint(job_id)?;
         if checkpoint["checkpoint"] != "production" {
             return Err("Only a production checkpoint can be applied as a scene plan.".into());
@@ -4445,12 +4610,18 @@ impl ProjectManager {
         self.project.as_ref().ok_or("No project is open.".into())
     }
     fn document_mut(&mut self) -> Result<&mut ProjectDocument, String> {
+        self.ensure_writable()?;
         self.project.as_mut().ok_or("No project is open.".into())
+    }
+    /// Refuse to change files directly while a half-accepted fit waits for repair (H7).
+    fn ensure_writable(&self) -> Result<(), String> {
+        fit_journal::ensure_writable(self.root()?)
     }
     pub fn snapshot(&self) -> Result<ProjectSnapshot, String> {
         Ok(ProjectSnapshot {
             root_path: self.root()?.to_string_lossy().into_owned(),
             project: self.document()?.clone(),
+            course: self.course_view()?,
         })
     }
     fn persist(&mut self) -> Result<(), String> {
@@ -4855,13 +5026,10 @@ fn create_scene_source(
     })
 }
 
-fn initialize_planning(root: &Path, project_id: &str, scene_id: &str) -> Result<(), String> {
-    for kind in ARTIFACT_TYPES {
-        if kind == "scene-spec" {
-            initialize_scene_spec(root, project_id, scene_id)?;
-            continue;
-        }
-        let path = artifact_path(root, kind, Some(scene_id))?;
+/// Each scene gets its own specification when it is created.
+fn initialize_planning(root: &Path, project_id: &str) -> Result<(), String> {
+    for kind in &ARTIFACT_TYPES[..7] {
+        let path = artifact_path(root, kind, None)?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(io_error)?;
         }
@@ -4998,10 +5166,10 @@ fn validate_task_id(task_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn write_scene_task(root: &Path, task: &Value) -> Result<(), String> {
+fn check_scene_task(root: &Path, task: &Value) -> Result<(), String> {
     let task_id = task["taskId"].as_str().ok_or("Scene task ID is missing.")?;
     validate_task_id(task_id)?;
-    if task.get("htmlSelection").is_some() {
+    if task.get("htmlSelection").is_some() || task.get("fitRequest").is_some() {
         style_bindings::validate_schema("scene-task", task)?;
     }
     let existing_path = root.join("planning/tasks").join(task_id).join("task.json");
@@ -5012,6 +5180,12 @@ fn write_scene_task(root: &Path, task: &Value) -> Result<(), String> {
             return Err("The frozen HTML selection of a scene task cannot change.".into());
         }
     }
+    Ok(())
+}
+
+fn write_scene_task(root: &Path, task: &Value) -> Result<(), String> {
+    check_scene_task(root, task)?;
+    let task_id = task["taskId"].as_str().ok_or("Scene task ID is missing.")?;
     write_json_atomic(
         &root.join("planning/tasks").join(task_id).join("task.json"),
         task,
@@ -5345,6 +5519,7 @@ fn write_immutable_bytes(path: &Path, value: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(io_error)?;
     }
+    fit_journal::ensure_writable(path)?;
     let temporary = path.with_extension(format!("{}.tmp", Uuid::new_v4().simple()));
     fs::write(&temporary, value).map_err(io_error)?;
     fs::rename(temporary, path).map_err(io_error)
@@ -5577,8 +5752,9 @@ fn min_dimension(settings: &RenderSettings) -> u32 {
 fn validate_project(root: &Path, doc: &ProjectDocument) -> Result<(), String> {
     if !matches!(
         (doc.schema_version, doc.default_scene_engine),
-        (1, None) | (2, Some(_))
-    ) {
+        (1, None) | (2 | 3, Some(_))
+    ) || (doc.schema_version == 3) != doc.has_chapters()
+    {
         return Err("Unsupported project schema or engine.".into());
     }
     // Either supported engine opens. A project recorded against one engine while
@@ -5605,6 +5781,7 @@ fn validate_project(root: &Path, doc: &ProjectDocument) -> Result<(), String> {
     if let Some(soundtrack) = &doc.soundtrack {
         verify_soundtrack(root, soundtrack)?;
     }
+    chapters::validate_chapters(root, doc)?;
     exercises::validate_chapter(doc.implicit_chapter.as_ref())
 }
 
@@ -5656,11 +5833,10 @@ fn scene_transition(scene: &SceneRecord) -> &str {
     scene.transition_out.as_deref().unwrap_or("cut")
 }
 
-fn initialize_missing_slots(doc: &mut ProjectDocument) {
+fn initialize_missing_slots(doc: &mut ProjectDocument, order: &[String]) {
     let mut cursor = 0.0;
-    let order = doc.scene_order.clone();
     for scene_id in order {
-        if let Ok(scene) = find_scene_mut(doc, &scene_id) {
+        if let Ok(scene) = find_scene_mut(doc, scene_id) {
             if scene.slot_start_seconds.is_none() {
                 scene.slot_start_seconds = Some(cursor);
             }
@@ -5673,8 +5849,15 @@ fn initialize_missing_slots(doc: &mut ProjectDocument) {
     }
 }
 
+/// Slot times always start at zero in their own lesson.
 fn scene_slots(doc: &ProjectDocument) -> Result<Vec<(String, f64, f64)>, String> {
     let mut slots = Vec::new();
+    if let Some(chapters) = &doc.chapters {
+        for lesson in chapters.iter().flat_map(|chapter| &chapter.lessons) {
+            slots.extend(scene_slots(&doc.lesson_view(Some(&lesson.lesson_id))?)?);
+        }
+        return Ok(slots);
+    }
     let audio_end = doc
         .soundtrack
         .as_ref()
@@ -5764,6 +5947,9 @@ fn verify_soundtrack(root: &Path, soundtrack: &ProjectSoundtrack) -> Result<Path
 }
 
 fn normalize_order(doc: &mut ProjectDocument) {
+    if let Some(order) = doc.derived_scene_order() {
+        doc.scene_order = order;
+    }
     for (order, id) in doc.scene_order.iter().enumerate() {
         if let Some(scene) = doc.scenes.iter_mut().find(|s| &s.id == id) {
             scene.order = order;
@@ -5790,6 +5976,20 @@ fn valid_identifier(value: &str) -> bool {
     matches!(chars.next(), Some(c) if c == '_' || c.is_ascii_alphabetic())
         && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
 }
+/// Sources may have been edited outside since the project was saved.
+fn refresh_source_hashes(root: &Path, document: &mut ProjectDocument) -> Result<(), String> {
+    for scene in &mut document.scenes {
+        let code = fs::read_to_string(scene_source_path(root, scene)?).map_err(io_error)?;
+        let current = sha256(code.as_bytes());
+        if current != scene.current_code_hash {
+            scene.current_code_hash = current;
+            scene.status = "modified".into();
+            scene.updated_at = timestamp();
+        }
+    }
+    Ok(())
+}
+
 fn safe_join(root: &Path, relative: &str) -> Result<PathBuf, String> {
     let path = root.join(relative);
     let parent = path
@@ -5803,13 +6003,15 @@ fn safe_join(root: &Path, relative: &str) -> Result<PathBuf, String> {
     Ok(parent.join(path.file_name().ok_or("Invalid project path.")?))
 }
 fn write_text_atomic(path: &Path, text: &str) -> Result<(), String> {
-    let temp = path.with_extension("tmp");
-    fs::write(&temp, text).map_err(io_error)?;
-    replace_file(&temp, path)
+    fit_journal::ensure_writable(path)?;
+    fit_journal::store(path, text.as_bytes())
+}
+/// The exact text that `write_json_atomic` stores.
+fn json_text(value: &Value) -> Result<String, String> {
+    Ok(serde_json::to_string_pretty(value).map_err(io_error)? + "\n")
 }
 fn write_json_atomic(path: &Path, value: &Value) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(value).map_err(io_error)? + "\n";
-    write_text_atomic(path, &text)
+    write_text_atomic(path, &json_text(value)?)
 }
 fn replace_file(temp: &Path, target: &Path) -> Result<(), String> {
     if !target.exists() {
@@ -5907,6 +6109,21 @@ fn io_error(error: impl std::fmt::Display) -> String {
 pub(super) mod tests {
     use super::*;
 
+    impl ProjectManager {
+        /// A version 2 project with one scene, as every build before chapters created it.
+        pub(crate) fn create_legacy(
+            &mut self,
+            parent: &str,
+            title: &str,
+        ) -> Result<ProjectSnapshot, String> {
+            self.create(parent, title)?;
+            let document = self.document_mut()?;
+            document.schema_version = 2;
+            document.chapters = None;
+            self.create_scene("Opening Scene")
+        }
+    }
+
     pub(super) struct TestRoot(pub(super) PathBuf);
     impl TestRoot {
         pub(super) fn new() -> Self {
@@ -5935,7 +6152,7 @@ pub(super) mod tests {
         let parent = TestRoot::new();
         let mut manager = ProjectManager::default();
         let original = manager
-            .create(parent.0.to_str().unwrap(), "Mixed engines")
+            .create_legacy(parent.0.to_str().unwrap(), "Mixed engines")
             .unwrap();
         let opening = original.project.scenes[0].clone();
         let original_code = manager.read_scene_code(&opening.id).unwrap();
@@ -6004,7 +6221,7 @@ pub(super) mod tests {
         let parent = TestRoot::new();
         let mut manager = ProjectManager::default();
         let current = manager
-            .create(parent.0.to_str().unwrap(), "Legacy engines")
+            .create_legacy(parent.0.to_str().unwrap(), "Legacy engines")
             .unwrap();
         let path = PathBuf::from(&current.root_path);
         let mut legacy = serde_json::to_value(&current.project).unwrap();
@@ -6040,7 +6257,7 @@ pub(super) mod tests {
         let parent = TestRoot::new();
         let mut manager = ProjectManager::default();
         manager
-            .create(parent.0.to_str().unwrap(), "Manifest")
+            .create_legacy(parent.0.to_str().unwrap(), "Manifest")
             .unwrap();
         let snapshot = manager
             .create_scene_with_engine("HTML", SceneEngineKind::Html)
@@ -6186,7 +6403,7 @@ pub(super) mod tests {
         assert_eq!(slug("Energy & Relativity"), "energy-relativity");
     }
 
-    fn scene_task_request(
+    pub(super) fn scene_task_request(
         operation: &str,
         prompt: &str,
         duration_seconds: Option<u32>,
@@ -6210,10 +6427,12 @@ pub(super) mod tests {
             engine_kind: None,
             html_selection: None,
             html_preview_capability: None,
+            chapter_id: None,
+            lesson_id: None,
         }
     }
 
-    fn task_artifact(project_id: &str, kind: &str, content: Value) -> Value {
+    pub(super) fn task_artifact(project_id: &str, kind: &str, content: Value) -> Value {
         let content_hash = sha256(&serde_json::to_vec(&content).unwrap());
         json!({
             "schemaVersion": 3,
@@ -6238,7 +6457,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Suggestions")
+            .create_legacy(temp.0.to_str().unwrap(), "Suggestions")
             .unwrap();
         let mut request = scene_task_request("create", "A whole lesson", Some(31), None);
         request.project_plan = Some(true);
@@ -6319,6 +6538,7 @@ pub(super) mod tests {
             curriculum_content_hash: reference.content_hash,
             suggestion_id: "definition".into(),
             engine_kind: None,
+            lesson_id: None,
         };
         (temp, manager, request)
     }
@@ -6548,7 +6768,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let created = manager
-            .create(temp.0.to_str().unwrap(), "Task contracts")
+            .create_legacy(temp.0.to_str().unwrap(), "Task contracts")
             .unwrap();
         let existing_id = created.project.scene_order[0].clone();
         {
@@ -6641,6 +6861,8 @@ pub(super) mod tests {
                 engine_kind: None,
                 html_selection: None,
                 html_preview_capability: None,
+                chapter_id: None,
+                lesson_id: None,
             })
             .unwrap();
         assert_eq!(referenced_params["videoCategory"], "Math");
@@ -6674,7 +6896,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         manager
-            .create(temp.0.to_str().unwrap(), "Plan mode")
+            .create_legacy(temp.0.to_str().unwrap(), "Plan mode")
             .unwrap();
         let mut request = scene_task_request("create", "Explain slope", Some(30), None);
         request.plan_mode = Some(true);
@@ -6740,7 +6962,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Code follow ups")
+            .create_legacy(temp.0.to_str().unwrap(), "Code follow ups")
             .unwrap();
         let scene_id = snapshot.project.scene_order[0].clone();
         let initial_params = manager
@@ -6845,7 +7067,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         manager
-            .create(temp.0.to_str().unwrap(), "Task deletion")
+            .create_legacy(temp.0.to_str().unwrap(), "Task deletion")
             .unwrap();
         let first = manager
             .begin_scene_task(scene_task_request("create", "First chat", Some(30), None))
@@ -6893,7 +7115,7 @@ pub(super) mod tests {
         fs::write(&source_path, source_text).unwrap();
         let mut manager = ProjectManager::default();
         manager
-            .create(temp.0.to_str().unwrap(), "Latex task")
+            .create_legacy(temp.0.to_str().unwrap(), "Latex task")
             .unwrap();
         let inspection = crate::latex_source::inspect(source_path.to_str().unwrap());
         let approved = manager
@@ -6978,7 +7200,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Atomic tasks")
+            .create_legacy(temp.0.to_str().unwrap(), "Atomic tasks")
             .unwrap();
         let params = manager
             .begin_scene_task(scene_task_request(
@@ -7042,7 +7264,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Reused theme lineage")
+            .create_legacy(temp.0.to_str().unwrap(), "Reused theme lineage")
             .unwrap();
         let styled = manager
             .activate_project_style(theme_content("#1A1A2E"), None)
@@ -7134,7 +7356,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Project plan")
+            .create_legacy(temp.0.to_str().unwrap(), "Project plan")
             .unwrap();
         let project_id = snapshot.project.id.clone();
 
@@ -7243,7 +7465,7 @@ pub(super) mod tests {
         );
         let mut other = ProjectManager::default();
         other
-            .create(temp.0.to_str().unwrap(), "Other project")
+            .create_legacy(temp.0.to_str().unwrap(), "Other project")
             .unwrap();
         assert!(other.document().unwrap().active_style_charter.is_none());
         assert_eq!(params["sceneRequest"], "Show relaxing one edge");
@@ -7311,7 +7533,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Revisable plan")
+            .create_legacy(temp.0.to_str().unwrap(), "Revisable plan")
             .unwrap();
         let project_id = snapshot.project.id.clone();
         let mut plan_request = scene_task_request("create", "Teach Dijkstra", Some(120), None);
@@ -7433,7 +7655,9 @@ pub(super) mod tests {
     fn task_regeneration_revokes_gates_and_marks_exact_downstream_stale() {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
-        let snapshot = manager.create(temp.0.to_str().unwrap(), "Cascade").unwrap();
+        let snapshot = manager
+            .create_legacy(temp.0.to_str().unwrap(), "Cascade")
+            .unwrap();
         let params = manager
             .begin_scene_task(scene_task_request("create", "Cascade", Some(30), None))
             .unwrap();
@@ -7538,7 +7762,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Rejected code")
+            .create_legacy(temp.0.to_str().unwrap(), "Rejected code")
             .unwrap();
         let project_id = snapshot.project.id.clone();
         let scene_id = snapshot.project.scene_order[0].clone();
@@ -7622,7 +7846,7 @@ pub(super) mod tests {
         job_id: &str,
         sources: &[&str],
     ) -> (String, String, Value) {
-        let snapshot = manager.create(root, title).unwrap();
+        let snapshot = manager.create_legacy(root, title).unwrap();
         let project_id = snapshot.project.id.clone();
         let scene_id = snapshot.project.scene_order[0].clone();
         let params = manager
@@ -7878,7 +8102,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Task safety")
+            .create_legacy(temp.0.to_str().unwrap(), "Task safety")
             .unwrap();
         let scene_id = snapshot.project.scene_order[0].clone();
         let params = manager
@@ -7940,7 +8164,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Duration timeout")
+            .create_legacy(temp.0.to_str().unwrap(), "Duration timeout")
             .unwrap();
         let scene_id = snapshot.project.scene_order[0].clone();
         let source_hash = manager.document().unwrap().scenes[0]
@@ -7982,7 +8206,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Render ownership")
+            .create_legacy(temp.0.to_str().unwrap(), "Render ownership")
             .unwrap();
         let scene_id = snapshot.project.scene_order[0].clone();
         let first = manager
@@ -8044,7 +8268,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Repair accounting")
+            .create_legacy(temp.0.to_str().unwrap(), "Repair accounting")
             .unwrap();
         let scene_id = snapshot.project.scene_order[0].clone();
         let params = manager
@@ -8140,7 +8364,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Orphan recovery")
+            .create_legacy(temp.0.to_str().unwrap(), "Orphan recovery")
             .unwrap();
         let scene_id = snapshot.project.scene_order[0].clone();
         let first = manager
@@ -8191,7 +8415,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let created = manager
-            .create(temp.0.to_str().unwrap(), "Phase Five")
+            .create_legacy(temp.0.to_str().unwrap(), "Phase Five")
             .unwrap();
         let reused = created.project.scene_order[0].clone();
         let with_extra = manager.create_scene("Keep me").unwrap();
@@ -8255,7 +8479,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let created = manager
-            .create(temp.0.to_str().unwrap(), "Delete Files")
+            .create_legacy(temp.0.to_str().unwrap(), "Delete Files")
             .unwrap();
         let first_id = created.project.scenes[0].id.clone();
         let second_id = manager.create_scene("Second").unwrap().project.scenes[1]
@@ -8292,7 +8516,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let created = manager
-            .create(temp.0.to_str().unwrap(), "Portable Physics")
+            .create_legacy(temp.0.to_str().unwrap(), "Portable Physics")
             .unwrap();
         let original_id = created.project.scenes[0].id.clone();
         let with_second = manager.create_scene("Second").unwrap();
@@ -8331,7 +8555,9 @@ pub(super) mod tests {
         let source = temp.0.join("diagram.png");
         fs::write(&source, b"png").unwrap();
         let mut manager = ProjectManager::default();
-        manager.create(temp.0.to_str().unwrap(), "Assets").unwrap();
+        manager
+            .create_legacy(temp.0.to_str().unwrap(), "Assets")
+            .unwrap();
         let imported = manager
             .import_assets(vec![source.to_string_lossy().into_owned()], "images")
             .unwrap();
@@ -8346,7 +8572,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         manager
-            .create(temp.0.to_str().unwrap(), "Planning")
+            .create_legacy(temp.0.to_str().unwrap(), "Planning")
             .unwrap();
         let mut artifact = manager.read_artifact("intent-brief", None).unwrap();
         artifact["content"] = json!({"lessonTitle":"Vectors"});
@@ -8392,7 +8618,7 @@ pub(super) mod tests {
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Template Era")
+            .create_legacy(temp.0.to_str().unwrap(), "Template Era")
             .unwrap();
         let path = PathBuf::from(&snapshot.root_path).join("project.json");
         let mut value: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -8443,7 +8669,7 @@ class GenScene(Scene):
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Invalid Schema")
+            .create_legacy(temp.0.to_str().unwrap(), "Invalid Schema")
             .unwrap();
         let path = PathBuf::from(&snapshot.root_path).join("project.json");
         let mut value: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -8457,7 +8683,7 @@ class GenScene(Scene):
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let created = manager
-            .create(temp.0.to_str().unwrap(), "Preview Download")
+            .create_legacy(temp.0.to_str().unwrap(), "Preview Download")
             .unwrap();
         let root = PathBuf::from(&created.root_path);
         let scene_id = created.project.scene_order[0].clone();
@@ -8492,7 +8718,7 @@ class GenScene(Scene):
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let created = manager
-            .create(temp.0.to_str().unwrap(), "Export Course")
+            .create_legacy(temp.0.to_str().unwrap(), "Export Course")
             .unwrap();
         let root = PathBuf::from(&created.root_path);
         let scene_id = created.project.scene_order[0].clone();
@@ -8537,6 +8763,7 @@ class GenScene(Scene):
                     soundtrack_content_hash: None,
                     soundtrack_offset_seconds: None,
                     transitions: None,
+                    lesson_id: None,
                 },
             })
             .unwrap();
@@ -8620,7 +8847,7 @@ class GenScene(Scene):
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Frozen follow-up")
+            .create_legacy(temp.0.to_str().unwrap(), "Frozen follow-up")
             .unwrap();
         let old = manager
             .activate_project_style(theme_content("#111111"), None)
@@ -8703,7 +8930,7 @@ class GenScene(Scene):
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let created = manager
-            .create(temp.0.to_str().unwrap(), "Export proof")
+            .create_legacy(temp.0.to_str().unwrap(), "Export proof")
             .unwrap();
         let old = manager
             .activate_project_style(theme_content("#111111"), None)
@@ -8782,7 +9009,7 @@ class GenScene(Scene):
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "Acceptance rollback")
+            .create_legacy(temp.0.to_str().unwrap(), "Acceptance rollback")
             .unwrap();
         manager
             .activate_project_style(theme_content("#111111"), None)
@@ -8840,7 +9067,7 @@ class GenScene(Scene):
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let created = manager
-            .create(temp.0.to_str().unwrap(), "Theme project")
+            .create_legacy(temp.0.to_str().unwrap(), "Theme project")
             .unwrap();
         let first = manager
             .begin_scene_task(scene_task_request("create", "Theme scene", Some(30), None))
@@ -8888,7 +9115,7 @@ class GenScene(Scene):
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         manager
-            .create(temp.0.to_str().unwrap(), "Voice Lesson")
+            .create_legacy(temp.0.to_str().unwrap(), "Voice Lesson")
             .unwrap();
         let source = temp.0.join("narration.mp3");
         fs::write(&source, b"fake-mp3-bytes").unwrap();
@@ -8948,7 +9175,7 @@ class GenScene(Scene):
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         let snapshot = manager
-            .create(temp.0.to_str().unwrap(), "API grounding")
+            .create_legacy(temp.0.to_str().unwrap(), "API grounding")
             .unwrap();
         assert_eq!(manager.document().unwrap().engine.name, "manimgx");
         let scene_id = snapshot.project.scene_order[0].clone();
@@ -9163,7 +9390,9 @@ class GenScene(Scene):
         };
         let create = |manager: &mut ProjectManager| {
             let temp = TestRoot::new();
-            manager.create(temp.0.to_str().unwrap(), "Starter").unwrap();
+            manager
+                .create_legacy(temp.0.to_str().unwrap(), "Starter")
+                .unwrap();
             temp
         };
 
@@ -9438,7 +9667,7 @@ class GenScene(Scene):
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         manager
-            .create(temp.0.to_str().unwrap(), "HTML freeze")
+            .create_legacy(temp.0.to_str().unwrap(), "HTML freeze")
             .unwrap();
         let html = manager
             .create_scene_with_engine("HTML lesson", SceneEngineKind::Html)
@@ -9482,7 +9711,7 @@ class GenScene(Scene):
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         manager
-            .create(temp.0.to_str().unwrap(), "HTML layout")
+            .create_legacy(temp.0.to_str().unwrap(), "HTML layout")
             .unwrap();
         let created = manager
             .create_scene_with_engine("Layout scene", SceneEngineKind::Html)
@@ -9533,7 +9762,7 @@ class GenScene(Scene):
         let temp = TestRoot::new();
         let mut manager = ProjectManager::default();
         manager
-            .create(temp.0.to_str().unwrap(), "HTML commit")
+            .create_legacy(temp.0.to_str().unwrap(), "HTML commit")
             .unwrap();
         let created = manager
             .create_scene_with_engine("HTML lesson", SceneEngineKind::Html)

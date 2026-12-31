@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SequenceWorkspace } from "./SequenceWorkspace";
+import { sidebarCourse } from "../test/course";
 import { ProjectSidebar } from "./ProjectSidebar";
 import { useState } from "react";
 import { useThemeStore } from "../theme/themeStore";
@@ -199,7 +200,7 @@ describe("SequenceWorkspace", () => {
     const scenes = [scene("a", "Intro", 0)];
     function Entry({ url }: { url: string | null }) {
       const [request, setRequest] = useState(0);
-      return <><ProjectSidebar activeProject="Lesson" activePath="C:\\Lesson" activeSceneId="a" activeTaskId={null} rendererReady projectOpen recentPaths={["C:\\Lesson"]} scenes={scenes.map((item) => ({...item, durationSeconds: item.durationSeconds ?? 0, durationLabel: "8s", code: ""}))} tasks={[]} activeWorkTaskIds={[]}
+      return <><ProjectSidebar activeProject="Lesson" activePath="C:\\Lesson" activeSceneId="a" activeTaskId={null} rendererReady projectOpen recentPaths={["C:\\Lesson"]} {...sidebarCourse(["a"])} scenes={scenes.map((item) => ({...item, durationSeconds: item.durationSeconds ?? 0, durationLabel: "8s", code: ""}))} tasks={[]} activeWorkTaskIds={[]}
         onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenSequence={() => setRequest((value) => value + 1)} onRemoveProject={vi.fn()} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()}/>
         {request > 0 && <SequenceWorkspace {...idle} playRequest={request} sequencePreviewUrl={url} onRenderPreview={onRenderPreview} scenes={scenes} soundtrack={null}/>}</>;
     }

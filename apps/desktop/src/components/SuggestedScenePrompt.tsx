@@ -134,6 +134,6 @@ export function suggestedScenePromptLabel(
   task: { operation?: string; videoCategory?: string; outputLanguage?: string },
   options?: { projectPlan?: boolean },
 ): string {
-  const kind = options?.projectPlan ? "Project plan" : task.operation === "modify" ? "Modify" : "Create";
+  const kind = options?.projectPlan ? "Teaching plan" : task.operation === "modify" ? "Modify" : "Create";
   return `Suggested scene · ${kind} · ${task.videoCategory ?? "General"} · ${task.outputLanguage ?? "English"}`;
 }

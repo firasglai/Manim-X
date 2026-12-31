@@ -6,7 +6,7 @@ use crate::{
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
-fn with_project<T>(
+pub(crate) fn with_project<T>(
     app: &AppHandle,
     operation: impl FnOnce(&mut crate::project_manager::ProjectManager) -> Result<T, String>,
 ) -> Result<T, String> {
@@ -17,7 +17,7 @@ fn with_project<T>(
     operation(&mut project)
 }
 
-fn with_agent<T>(
+pub(crate) fn with_agent<T>(
     app: &AppHandle,
     operation: impl FnOnce(&mut crate::agent_manager::AgentManager) -> Result<T, String>,
 ) -> Result<T, String> {
@@ -26,8 +26,14 @@ fn with_agent<T>(
     operation(&mut agent)
 }
 
-fn sources(app: &AppHandle) -> Result<Vec<Value>, String> {
-    let requests = with_project(app, |project| project.exercise_source_requests())?;
+fn sources(
+    app: &AppHandle,
+    chapter_id: Option<&str>,
+    exercise_id: Option<&str>,
+) -> Result<Vec<Value>, String> {
+    let requests = with_project(app, |project| {
+        project.exercise_source_requests(chapter_id, exercise_id)
+    })?;
     if requests.is_empty() {
         return Ok(Vec::new());
     }
@@ -84,9 +90,10 @@ pub(crate) async fn read_exercise(
 pub(crate) async fn list_exercise_blocks(
     app: AppHandle,
     webview: tauri::Webview,
+    chapter_id: Option<String>,
 ) -> Result<Value, String> {
     require_main(&webview)?;
-    run_native_operation(move || Ok(json!(sources(&app)?))).await
+    run_native_operation(move || Ok(json!(sources(&app, chapter_id.as_deref(), None)?))).await
 }
 
 #[tauri::command]
@@ -95,12 +102,13 @@ pub(crate) async fn create_exercise(
     webview: tauri::Webview,
     block_ids: Vec<String>,
     language: String,
+    chapter_id: Option<String>,
 ) -> Result<Value, String> {
     require_main(&webview)?;
     run_native_operation(move || {
-        let prepared = sources(&app)?;
+        let prepared = sources(&app, chapter_id.as_deref(), None)?;
         let exercise = with_project(&app, |project| {
-            project.create_blank_exercise(&block_ids, &language, &prepared)
+            project.create_blank_exercise(chapter_id.as_deref(), &block_ids, &language, &prepared)
         })?;
         Ok(with_issues(&app, exercise))
     })
@@ -115,7 +123,11 @@ pub(crate) async fn generate_exercise(
 ) -> Result<Value, String> {
     require_main(&webview)?;
     run_native_operation(move || {
-        let prepared = sources(&app)?;
+        let prepared = sources(
+            &app,
+            request.chapter_id.as_deref(),
+            request.exercise_id.as_deref(),
+        )?;
         let is_new = request.exercise_id.is_none();
         let params = with_project(&app, |project| {
             project.begin_exercise_generation(&request, &prepared)

@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://educational-video-studio.local/schemas/scene-fit-request.schema.json",
+  "title": "Host frozen scene fit inputs v1",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "fitId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "sceneId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "scope": {
+      "description": "lesson for a project with stored chapters (Decision 0065); project for one that has not been upgraded.",
+      "enum": [
+        "project",
+        "lesson"
+      ]
+    },
+    "lessonId": {
+      "description": "The lesson that holds the scene. Resolved by the host.",
+      "type": "string",
+      "pattern": "^lesson_[a-f0-9]{32}$"
+    },
+    "engineKind": {
+      "enum": [
+        "html",
+        "manim"
+      ]
+    },
+    "baseSourceHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "baseSpecHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "styleHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "slotHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "sourceDurationSeconds": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 3600
+    },
+    "targetDurationSeconds": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 3600
+    },
+    "slotStartSeconds": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 86400
+    },
+    "fps": {
+      "enum": [
+        15,
+        24,
+        30,
+        60
+      ]
+    },
+    "transformVersion": {
+      "const": "evs-fit-1"
+    },
+    "htmlManifestHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "fitId",
+    "sceneId",
+    "projectId",
+    "scope",
+    "engineKind",
+    "baseSourceHash",
+    "baseSpecHash",
+    "styleHash",
+    "slotHash",
+    "sourceDurationSeconds",
+    "targetDurationSeconds",
+    "slotStartSeconds",
+    "fps",
+    "transformVersion"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "scope": {
+            "const": "lesson"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "lessonId"
+        ]
+      },
+      "else": {
+        "properties": {
+          "lessonId": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "engineKind": {
+            "const": "html"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "htmlManifestHash"
+        ]
+      },
+      "else": {
+        "properties": {
+          "htmlManifestHash": false
+        }
+      }
+    }
+  ]
+}

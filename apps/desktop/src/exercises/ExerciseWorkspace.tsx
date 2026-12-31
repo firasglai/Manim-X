@@ -13,6 +13,14 @@ import { QuestionEditor } from "./QuestionEditor";
 import "./exercises.css";
 
 interface Props {
+  /** Only this chapter's exercises are listed and created. */
+  chapterId: string;
+  chapterTitle: string;
+  /** The exercise opened from the sidebar. */
+  exerciseId?: string | null;
+  onSelect?: (exerciseId: string | null) => void;
+  /** Every saved exercise of the project, after each change. */
+  onListChanged?: (items: ExerciseSummary[]) => void;
   hasPlan: boolean;
   model?: string;
   reasoningEffort?: string;
@@ -38,8 +46,8 @@ function status(item: ExerciseSummary): string {
 }
 
 /** Choose what the questions come from. Approved exercise blocks are used whenever there are any. */
-function SourceForm({ exerciseId, language: initial, busy, onGenerate, onBlank }: {
-  exerciseId?: string; language?: ExerciseLanguage | null; busy: boolean;
+function SourceForm({ chapterId, exerciseId, language: initial, busy, onGenerate, onBlank }: {
+  chapterId: string; exerciseId?: string; language?: ExerciseLanguage | null; busy: boolean;
   onGenerate: (blockIds: string[], language: ExerciseLanguage, instruction: string) => void;
   onBlank?: (blockIds: string[], language: ExerciseLanguage) => void;
 }) {
@@ -50,8 +58,8 @@ function SourceForm({ exerciseId, language: initial, busy, onGenerate, onBlank }
   const [instruction, setInstruction] = useState("");
   const load = useCallback(() => {
     setError(null); setSources(null);
-    listExerciseBlocks().then(setSources).catch((reason) => setError(text(reason)));
-  }, []);
+    listExerciseBlocks(chapterId).then(setSources).catch((reason) => setError(text(reason)));
+  }, [chapterId]);
   useEffect(load, [load]);
   const withBlocks = (sources ?? []).filter((source) => source.blocks.length);
   const ready = sources !== null && (withBlocks.length === 0 || selected.blockIds.length > 0) && !busy;
@@ -84,7 +92,7 @@ function SourceForm({ exerciseId, language: initial, busy, onGenerate, onBlank }
   </form>;
 }
 
-export function ExerciseWorkspace({ hasPlan, model, reasoningEffort, confirm, onNotice, onOpenProjectPlan }: Props) {
+export function ExerciseWorkspace({ chapterId, chapterTitle, exerciseId: requestedId, onSelect, onListChanged, hasPlan, model, reasoningEffort, confirm, onNotice, onOpenProjectPlan }: Props) {
   const [items, setItems] = useState<ExerciseSummary[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -108,7 +116,11 @@ export function ExerciseWorkspace({ hasPlan, model, reasoningEffort, confirm, on
     });
     setDraft(next.revision ? readDraft(next.exerciseId, next.revision.contentHash) : null);
   }, []);
-  const reloadList = useCallback(async () => { setItems(await listExercises()); }, []);
+  const reloadList = useCallback(async () => {
+    const all = await listExercises();
+    setItems(all.filter((item) => item.chapterId === chapterId));
+    onListChanged?.(all);
+  }, [chapterId, onListChanged]);
   const load = useCallback(async (exerciseId: string) => {
     try { show(await readExercise(exerciseId)); }
     catch (reason) { if (selectedRef.current === exerciseId) setError(text(reason)); }
@@ -119,7 +131,11 @@ export function ExerciseWorkspace({ hasPlan, model, reasoningEffort, confirm, on
     selectedRef.current = exerciseId;
     setSelectedId(exerciseId); setCreating(false); setDetail(null); setDraft(null); setChecked([]); setError(null); setRegenerating(false); setTrying(false); setStage(null);
     if (exerciseId) void load(exerciseId);
+    if (exerciseId !== (requestedId ?? null)) onSelect?.(exerciseId);
   };
+  const selectRequested = useRef(select);
+  selectRequested.current = select;
+  useEffect(() => { if ((requestedId ?? null) !== selectedRef.current) selectRequested.current(requestedId ?? null); }, [requestedId]);
 
   useEffect(() => {
     if (!isDesktopRuntime()) return;
@@ -153,10 +169,11 @@ export function ExerciseWorkspace({ hasPlan, model, reasoningEffort, confirm, on
   const adopt = (next: ExerciseDetail) => {
     selectedRef.current = next.exerciseId;
     setSelectedId(next.exerciseId); setCreating(false); setRegenerating(false); setTrying(false);
+    onSelect?.(next.exerciseId);
     return next;
   };
   const generate = (exerciseId: string | undefined) => (blockIds: string[], language: ExerciseLanguage, instruction: string) =>
-    void run("Starting", async () => adopt(await generateExercise({ ...(exerciseId ? { exerciseId } : {}), blockIds, language, instruction, model, reasoningEffort })));
+    void run("Starting", async () => adopt(await generateExercise({ chapterId, ...(exerciseId ? { exerciseId } : {}), blockIds, language, instruction, model, reasoningEffort })));
 
   const revision = detail?.revision ?? null;
   const content = draft ?? revision?.content ?? null;
@@ -189,8 +206,8 @@ export function ExerciseWorkspace({ hasPlan, model, reasoningEffort, confirm, on
   };
 
   return <section className="exercise-workspace" aria-label="Exercises">
-    <aside className="exercise-list" aria-label="Project exercises">
-      <header><h2>Exercises</h2><Button size="icon" variant="ghost" aria-label="New exercise" title="New exercise" disabled={!hasPlan} onClick={() => { select(null); setCreating(true); }}><Plus size={14}/></Button></header>
+    <aside className="exercise-list" aria-label={`Exercises in ${chapterTitle}`}>
+      <header><h2 title={chapterTitle}>Exercises</h2><Button size="icon" variant="ghost" aria-label="New exercise" title="New exercise" disabled={!hasPlan} onClick={() => { select(null); setCreating(true); }}><Plus size={14}/></Button></header>
       {items === null ? <p role="status">Loading…</p> : items.length === 0 ? <p>No exercises yet.</p> : <ul>
         {items.map((item) => <li key={item.exerciseId}>
           <button type="button" className={`sidebar-row sidebar-row-tall${item.exerciseId === selectedId ? " is-active" : ""}`} aria-current={item.exerciseId === selectedId || undefined} onClick={() => select(item.exerciseId)}>
@@ -203,10 +220,10 @@ export function ExerciseWorkspace({ hasPlan, model, reasoningEffort, confirm, on
 
     <div className="exercise-main">
       {error && <p className="exercise-banner is-error" role="alert">{error}</p>}
-      {!hasPlan && <div className="exercise-banner"><span>Approve the project plan first. New exercises are written from it and from its LaTeX source.</span><Button onClick={onOpenProjectPlan}>Open project plan</Button></div>}
+      {!hasPlan && <div className="exercise-banner"><span>Approve the teaching plan first. New exercises are written from it and from its LaTeX source.</span><Button onClick={onOpenProjectPlan}>Open teaching plan</Button></div>}
 
-      {creating && hasPlan ? <><h2>New exercise</h2><SourceForm busy={Boolean(busy)} onGenerate={generate(undefined)}
-        onBlank={(blockIds, language) => void run("Creating", async () => adopt(await createExercise(blockIds, language)))}/></>
+      {creating && hasPlan ? <><h2>New exercise</h2><SourceForm chapterId={chapterId} busy={Boolean(busy)} onGenerate={generate(undefined)}
+        onBlank={(blockIds, language) => void run("Creating", async () => adopt(await createExercise(blockIds, language, chapterId)))}/></>
         : !selectedId ? <div className="exercise-empty"><ListChecks size={22}/><p>Exercises check answers on the student's own device. They work offline and never save results. They are exported as a folder and never appear in the video.</p>
           {hasPlan && <Button variant="default" onClick={() => setCreating(true)}><Plus size={13}/>New exercise</Button>}</div>
           : !detail ? !error && <p role="status">Opening exercise…</p> : <>
@@ -246,7 +263,7 @@ export function ExerciseWorkspace({ hasPlan, model, reasoningEffort, confirm, on
               {content.questions.length < 30 && <Button disabled={locked} onClick={() => edit({ ...content, questions: [...content.questions, newQuestion(content)] })}><Plus size={13}/>Add question</Button>}
             </div>}
 
-            {hasPlan && !running && (regenerating || !revision) && <SourceForm exerciseId={detail.exerciseId} language={detail.language} busy={Boolean(busy) || dirty} onGenerate={generate(detail.exerciseId)}/>}
+            {hasPlan && !running && (regenerating || !revision) && <SourceForm chapterId={chapterId} exerciseId={detail.exerciseId} language={detail.language} busy={Boolean(busy) || dirty} onGenerate={generate(detail.exerciseId)}/>}
             <footer className="exercise-actions">
               {dirty ? <>
                 <Button variant="default" disabled={locked || problems > 0} onClick={() => save(false)}><Save size={13}/>Save changes</Button>

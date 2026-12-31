@@ -19,7 +19,7 @@ const content: ExerciseContent = {
   ],
 };
 const detail = (change: Partial<ExerciseDetail> = {}): ExerciseDetail => ({
-  exerciseId: id, title: "Pente", language: "fr", questionCount: 2, currentRevision: 1, approved: false, stale: [], accepted: null, job: null, lastExport: null, updatedAt: "", exports: [], issues: [],
+  exerciseId: id, chapterId: "chapter_1", title: "Pente", language: "fr", questionCount: 2, currentRevision: 1, approved: false, stale: [], accepted: null, job: null, lastExport: null, updatedAt: "", exports: [], issues: [],
   revision: { revision: 1, contentHash: "a".repeat(64), content, limitations: [], origin: { kind: "approved-plan" }, producer: { kind: "ai", model: "m" } }, ...change,
 });
 const accepted = { revision: 1, acceptedAt: "", packageHash: "p".repeat(64), stale: [] };
@@ -29,7 +29,7 @@ const source: ExerciseSource = { sourceId: "s1", title: "lesson.tex", limitation
   { blockId: "block_2", environment: "problem", startLine: 8, endLine: 9, sectionPath: [], text: "Prouver", limitations: ["No separate answer was found."] }] };
 const other: ExerciseSource = { ...source, sourceId: "s2", title: "other.tex", blocks: [{ ...source.blocks[0]!, blockId: "block_3" }] };
 
-const props = { hasPlan: true, model: "m", reasoningEffort: "medium", confirm: vi.fn(async () => true), onNotice: vi.fn(), onOpenProjectPlan: vi.fn() };
+const props = { chapterId: "chapter_1", chapterTitle: "Chapter 1", hasPlan: true, model: "m", reasoningEffort: "medium", confirm: vi.fn(async () => true), onNotice: vi.fn(), onOpenProjectPlan: vi.fn() };
 let emit: (event: ExerciseEvent) => void = () => undefined;
 let revoke: (event: { capability: string; sceneId: string; reason: string }) => void = () => undefined;
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
@@ -156,7 +156,7 @@ describe("exercise sources and generation", () => {
     expect(screen.getAllByRole<HTMLInputElement>("checkbox").map((box) => box.checked)).toEqual([true, true, false]);
     api.generateExercise.mockResolvedValue(detail({ currentRevision: null, title: null, revision: null, job: { jobId: "planning_1", status: "running", error: null } }));
     fireEvent.click(button("Write questions with AI"));
-    await waitFor(() => expect(api.generateExercise).toHaveBeenCalledWith({ blockIds: ["block_1", "block_2"], language: "en", instruction: "", model: "m", reasoningEffort: "medium" }));
+    await waitFor(() => expect(api.generateExercise).toHaveBeenCalledWith({ chapterId: "chapter_1", blockIds: ["block_1", "block_2"], language: "en", instruction: "", model: "m", reasoningEffort: "medium" }));
     act(() => emit({ event: "stage", result: { exerciseId: id, stage: "checking" } }));
     await screen.findByText(/Checking every answer key/);
     fireEvent.click(button("Cancel"));
@@ -171,7 +171,7 @@ describe("exercise sources and generation", () => {
     render(<ExerciseWorkspace {...props} hasPlan={false}/>);
     await screen.findByText("No exercises yet.");
     expect(button("New exercise").disabled).toBe(true);
-    fireEvent.click(button("Open project plan"));
+    fireEvent.click(button("Open teaching plan"));
     expect(props.onOpenProjectPlan).toHaveBeenCalled();
   });
 });

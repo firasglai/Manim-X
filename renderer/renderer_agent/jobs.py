@@ -4,11 +4,12 @@ import json
 import math
 import os
 import queue
+import re
 import shutil
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -28,6 +29,7 @@ from renderer_agent.engine_selection import EngineSelectionError
 from renderer_agent.html_gate import run_html_gate
 from renderer_agent.html_runtime import HtmlRuntimeError
 from renderer_agent.rendering import RenderController, RenderMode, RenderRequest, compute_render_hash
+from renderer_agent.rendering.models import RenderResult
 from renderer_agent.rendering.engine import build_render_environment, strip_windows_extended_prefix, build_render_evidence
 from renderer_agent.rendering.style_inputs import prepare_style, StyleBindingFailure
 from renderer_agent.scene_contracts import match_render_request, validate_html_manifest
@@ -38,6 +40,8 @@ from renderer_agent.sequence import (
     SequenceSoundtrack,
     assemble_sequence,
     parse_transition,
+    sequence_needs_filter,
+    slot_for,
 )
 
 
@@ -75,11 +79,26 @@ class QueuedRender:
 
 
 @dataclass
+class ProspectiveRender:
+    """A FIFO render with no cache/media installation into an accepted scene."""
+    request: RenderRequest
+    request_id: str = "prospective-fit"
+    cancelled: bool = False
+    done: threading.Event = field(default_factory=threading.Event)
+    result: RenderResult | None = None
+    error: Exception | None = None
+
+    @property
+    def job_id(self):
+        return self.request.job_id
+
+
+@dataclass
 class ExportScene:
     scene_id: str
     code_path: Path
     class_name: str
-    slot_start: float = 0.0
+    slot_start: float | None = None
     slot_duration: float = 0.0
     clip_duration: float = 0.0
     transition_out: str = "cut"
@@ -100,6 +119,7 @@ class QueuedExport:
     timeout_seconds: float | None
     soundtrack: SequenceSoundtrack | None = None
     cancelled: bool = False
+    lesson_id: str | None = None
 
 
 @dataclass
@@ -114,6 +134,7 @@ class QueuedSequencePreview:
     frame_rate: int
     soundtrack: SequenceSoundtrack | None = None
     cancelled: bool = False
+    lesson_id: str | None = None
 
 
 class RenderJobManager:
@@ -134,6 +155,24 @@ class RenderJobManager:
         # than inside the first render a user asks for.
         if os.environ.get("EVS_SKIP_GATE_WARMUP") != "1":
             threading.Thread(target=warm_static_gate, name="static-gate-warmup", daemon=True).start()
+
+    def render_prospective(self, request: RenderRequest, cancelled: threading.Event) -> RenderResult:
+        job = ProspectiveRender(request)
+        with self._lock:
+            if self._closed:
+                raise ValueError("The render queue is shutting down.")
+            self._jobs[job.job_id] = job
+        self._queue.put(job)
+        while not job.done.wait(0.05):
+            if cancelled.is_set():
+                self.cancel(job.job_id)
+        if cancelled.is_set() or job.cancelled:
+            raise ValueError("Fit cancelled; accepted source and media are unchanged.")
+        if job.error:
+            raise job.error
+        if job.result is None:
+            raise ValueError("Fit render did not produce a result.")
+        return job.result
 
     def submit(self, request_id: str, params: Any) -> str:
         job = parse_job(request_id, params)
@@ -203,7 +242,10 @@ class RenderJobManager:
         if controller:
             controller.cancel()
         elif not active:
-            self._emit(_cancelled_message(job, "Rendering was cancelled before it started."))
+            if isinstance(job, ProspectiveRender):
+                job.done.set()
+            else:
+                self._emit(_cancelled_message(job, "Rendering was cancelled before it started."))
         return {"jobId": job_id, "accepted": True, "previousState": "running" if active else "queued"}
 
     def shutdown(self) -> None:
@@ -221,7 +263,10 @@ class RenderJobManager:
         if controller:
             controller.cancel()
         for job in queued:
-            self._emit(_cancelled_message(job, "Agent shutdown cancelled the job."))
+            if isinstance(job, ProspectiveRender):
+                job.done.set()
+            else:
+                self._emit(_cancelled_message(job, "Agent shutdown cancelled the job."))
         self._queue.put(None)
         self._worker.join(timeout=5)
 
@@ -235,7 +280,23 @@ class RenderJobManager:
                 if not cancelled:
                     self._active = job
             if cancelled:
+                if isinstance(job, ProspectiveRender):
+                    job.done.set()
                 self._finish(job)
+                continue
+            if isinstance(job, ProspectiveRender):
+                controller = RenderController()
+                with self._lock:
+                    self._controller = controller
+                try:
+                    if job.cancelled:
+                        raise ValueError("Fit cancelled before rendering.")
+                    job.result = controller.render(job.request)
+                except Exception as exc:
+                    job.error = exc
+                finally:
+                    self._finish(job)
+                    job.done.set()
                 continue
             if isinstance(job, QueuedExport):
                 self._run_export(job)
@@ -401,9 +462,11 @@ class RenderJobManager:
                             error.details if error else None,
                         )
                     render_payload = public_result(render_job, result.to_dict())
+                    _check_final_fit(job, scene, Path(result.video_path or ""))
                     render_payload.update(install_successful_render(render_job, Path(result.video_path or "")))
                 else:
                     render_payload = cached
+                    _check_final_fit(job, scene, Path(cached["videoPath"]))
                 final_results.append(render_payload)
 
             for index, result in enumerate(final_results):
@@ -415,7 +478,8 @@ class RenderJobManager:
                     "totalScenes": len(final_results),
                     "percentage": 70 + round(index / max(len(final_results), 1) * 20),
                 }))
-                target = job_root / f"normalized-{index + 1:04d}.mp4"
+                # Assembly writes its own normalized-*.mp4 beside these.
+                target = job_root / f"final-{index + 1:04d}.mp4"
                 normalize_video(
                     Path(result["videoPath"]), target, job.width, job.height, job.frame_rate,
                     lambda: job.cancelled,
@@ -427,18 +491,19 @@ class RenderJobManager:
                 "percentage": 92, "totalScenes": len(final_results),
             }))
             assembled = job_root / "assembled.mp4"
-            clips = []
-            for index, (scene, target) in enumerate(zip(job.scenes, normalized)):
-                clip_duration = job.scenes[index].clip_duration or (probe_media_duration_ms(target) or 0) / 1000.0
-                slot_duration = scene.slot_duration if scene.slot_duration > 0 else clip_duration
+            clips: list[SequenceClip] = []
+            for scene, target in zip(job.scenes, normalized):
+                # The host's clip duration is the preview's. Short actions round differently at the
+                # final frame rate, so slots are filled and checked with the clip that is exported.
+                measured = probe_media_duration_ms(target)
+                if measured is None:
+                    raise ExportFailure("FFPROBE_ERROR", "The duration of a final scene clip could not be read.")
+                clip_duration = measured / 1000.0
+                slot_start, slot_duration = slot_for(clips, scene.slot_start, scene.slot_duration, clip_duration)
                 clips.append(SequenceClip(
-                    scene.scene_id, target, scene.slot_start, slot_duration, clip_duration, scene.transition_out,
+                    scene.scene_id, target, slot_start, slot_duration, clip_duration, scene.transition_out,
                 ))
-            needs_picture_fit = job.soundtrack is not None or any(
-                clip.transition_out != "cut" or abs(clip.slot_duration - clip.clip_duration) > 0.05
-                for clip in clips
-            )
-            if needs_picture_fit:
+            if sequence_needs_filter(clips, job.soundtrack):
                 assemble_sequence(
                     clips, assembled, job.width, job.height, job.frame_rate,
                     lambda: job.cancelled, job.soundtrack,
@@ -466,6 +531,8 @@ class RenderJobManager:
                 "createdAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
                 **media,
             }
+            if job.lesson_id:
+                export_result["lessonId"] = job.lesson_id
             if job.soundtrack is not None:
                 export_result["soundtrackContentHash"] = job.soundtrack.content_hash
                 export_result["soundtrackOffsetSeconds"] = job.soundtrack.offset_seconds
@@ -510,7 +577,9 @@ class RenderJobManager:
                     "durationMs": round((time.monotonic() - started) * 1000),
                 }))
 
-            destination = job.project_path / ".cache" / "sequence-previews" / "sequence-preview.mp4"
+            # Each lesson keeps its own preview, so one lesson never replaces what another shows.
+            name = f"sequence-preview-{job.lesson_id}.mp4" if job.lesson_id else "sequence-preview.mp4"
+            destination = job.project_path / ".cache" / "sequence-previews" / name
             assemble_sequence(
                 job.clips, job_root / "assembled.mp4", job.width, job.height, job.frame_rate,
                 lambda: job.cancelled, job.soundtrack, on_progress,
@@ -527,6 +596,7 @@ class RenderJobManager:
                 "videoPath": str(destination.resolve()),
                 "durationSeconds": media["durationSeconds"],
                 "width": media["width"], "height": media["height"], "fps": media["fps"],
+                **({"lessonId": job.lesson_id} if job.lesson_id else {}),
             }))
         except ExportCancelled:
             message = failed(job.request_id, AgentError("CANCELLED", "Sequence preview was cancelled."))
@@ -550,6 +620,20 @@ class RenderJobManager:
             if self._active is job:
                 self._active = None
                 self._controller = None
+
+
+def _check_final_fit(job: QueuedExport, scene: Any, video: Path) -> None:
+    from renderer_agent.fit_runtime import revalidate_final_fit
+    from renderer_agent.scene_fitting import FitFailure
+    try:
+        revalidate_final_fit(job.project_path, scene.scene_id, scene.code_path, video, job.frame_rate)
+    except FitFailure as exc:
+        raise ExportFailure(
+            "EXPORT_VALIDATION_ERROR",
+            f"A scene was fitted to its Sequence slot, but at {job.frame_rate} FPS it does not last as long as planned. "
+            "Render it again, then fit it to its slot again or adjust its timing before exporting.",
+            f"{scene.scene_id}: {exc}",
+        ) from exc
 
 
 def _render_inputs(project: Path, params: dict[str, Any]) -> tuple[Path, str, dict[str, Any] | None]:
@@ -664,7 +748,7 @@ def parse_export_job(request_id: str, params: Any) -> QueuedExport:
         })
         scenes.append(ExportScene(
             scene_id, source, class_name,
-            _optional_float(value.get("slotStartSeconds"), 0.0),
+            _slot_start(value),
             _optional_float(value.get("slotDurationSeconds"), 0.0),
             _optional_float(value.get("clipDurationSeconds"), 0.0),
             parse_transition(value.get("transitionOut")),
@@ -691,8 +775,16 @@ def parse_export_job(request_id: str, params: Any) -> QueuedExport:
     return QueuedExport(
         request_id, job_id, project, project_id, project_title, scenes,
         width, height, fps, float(timeout) if timeout is not None else None,
-        parse_soundtrack(project, params.get("soundtrack")),
+        parse_soundtrack(project, params.get("soundtrack")), lesson_id=parse_lesson_id(params),
     )
+
+
+def parse_lesson_id(params: dict[str, Any]) -> str | None:
+    """Optional: a project without stored chapters has no lesson to name."""
+    value = params.get("lessonId")
+    if value is not None and (not isinstance(value, str) or not re.fullmatch(r"lesson_[a-f0-9]{32}", value)):
+        raise ValueError("lessonId is invalid.")
+    return value
 
 
 def parse_sequence_preview_job(request_id: str, params: Any) -> QueuedSequencePreview:
@@ -714,9 +806,10 @@ def parse_sequence_preview_job(request_id: str, params: Any) -> QueuedSequencePr
         scene_id = value.get("sceneId")
         if not isinstance(scene_id, str) or not scene_id.strip():
             raise ValueError("Sequence preview scene IDs are required.")
-        slot_start = _optional_float(value.get("slotStartSeconds"), 0.0)
-        slot_duration = _optional_float(value.get("slotDurationSeconds"), 0.0)
         clip_duration = _optional_float(value.get("clipDurationSeconds"), 0.0)
+        slot_start, slot_duration = slot_for(
+            clips, _slot_start(value), _optional_float(value.get("slotDurationSeconds"), 0.0), clip_duration,
+        )
         preview_path = value.get("previewPath")
         source = None
         if isinstance(preview_path, str) and preview_path.strip():
@@ -724,7 +817,7 @@ def parse_sequence_preview_job(request_id: str, params: Any) -> QueuedSequencePr
             if not source.is_file() or not is_within(source, preview_root):
                 raise ValueError("Sequence preview clips must be retained preview MP4s.")
         clips.append(SequenceClip(
-            scene_id, source, slot_start, slot_duration or clip_duration, clip_duration,
+            scene_id, source, slot_start, slot_duration, clip_duration,
             parse_transition(value.get("transitionOut")),
         ))
     width, height, fps = params.get("width"), params.get("height"), params.get("fps")
@@ -737,7 +830,7 @@ def parse_sequence_preview_job(request_id: str, params: Any) -> QueuedSequencePr
         raise ValueError("jobId must be a string.")
     return QueuedSequencePreview(
         request_id, job_id, project, project_id, clips, width, height, fps,
-        parse_soundtrack(project, params.get("soundtrack")),
+        parse_soundtrack(project, params.get("soundtrack")), lesson_id=parse_lesson_id(params),
     )
 
 
@@ -763,6 +856,12 @@ def parse_soundtrack(project: Path, value: Any) -> SequenceSoundtrack | None:
     if not path.is_file() or not is_within(path, audio_root):
         raise ValueError("Soundtrack escaped the project audio folder.")
     return SequenceSoundtrack(path, content_hash, float(duration), float(offset), str(value.get("coveragePolicy") or "block"))
+
+
+def _slot_start(scene: dict[str, Any]) -> float | None:
+    """A missing start is not a start at zero."""
+    value = scene.get("slotStartSeconds")
+    return None if value is None else _optional_float(value, 0.0)
 
 
 def _optional_float(value: Any, default: float) -> float:

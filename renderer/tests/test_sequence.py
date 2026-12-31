@@ -15,6 +15,8 @@ from renderer_agent.sequence import (
     assemble_sequence,
     mux_soundtrack,
     parse_transition,
+    probe_audio_duration_seconds,
+    sequence_needs_filter,
     verify_soundtrack_hash,
     _filter_assemble,
 )
@@ -74,6 +76,25 @@ def test_soundtrack_hash_must_match_copied_bytes(tmp_path):
     verify_soundtrack_hash(audio, hashlib.sha256(b"owned").hexdigest())
     with pytest.raises(ExportFailure, match="hash does not match"):
         verify_soundtrack_hash(audio, "0" * 64)
+
+
+def test_h4_clip_rounded_up_to_a_whole_frame_is_trimmed_to_its_slot(tmp_path):
+    """A fitted 58-frame clip in a 3.85 s slot must neither block export nor move the next scene."""
+    clips = []
+    for index, (color, seconds, start, slot) in enumerate([("red", 58/15, 0.0, 3.85), ("blue", 2.0, 3.85, 2.0)]):
+        path = tmp_path / f"{color}.mp4"
+        _color_video(path, color, seconds, 15)
+        clips.append(SequenceClip(f"scene_{index}", path, start, slot, seconds, "cut"))
+    destination = tmp_path / "joined.mp4"
+    assert sequence_needs_filter(clips, None)
+    assemble_sequence(clips, destination, 64, 64, 60, lambda: False)
+    assert probe_audio_duration_seconds(destination) == pytest.approx(5.85, abs=1/60)
+
+
+def test_h4_clip_more_than_one_preview_frame_too_long_still_blocks(tmp_path):
+    clip = SequenceClip("scene_a", tmp_path / "a.mp4", 0.0, 4.0, 4.0 + 2/15, "cut")
+    with pytest.raises(ExportFailure, match="longer than its sequence slot"):
+        assemble_sequence([clip], tmp_path / "out.mp4", 64, 64, 15, lambda: False)
 
 
 def test_unknown_transition_is_rejected():
@@ -186,6 +207,53 @@ def _pixels(path):
     center = (16 * 32 + 16) * 3
     return [tuple(decoded[offset + center:offset + center + 3])
             for offset in range(0, len(decoded), frame_bytes)]
+
+
+def _preview_runs(tmp_path, clips):
+    """Assemble a preview request of (color, seconds, timing fields). Returns where each color begins, and the frames."""
+    previews = tmp_path / "renders" / "previews"
+    previews.mkdir(parents=True)
+    scenes = []
+    for index, (color, seconds, timing) in enumerate(clips):
+        _color_video(previews / f"scene_{index}.mp4", color, seconds, 15)
+        scenes.append({"sceneId": f"scene_{index}", "previewPath": f"renders/previews/scene_{index}.mp4", **timing})
+    job = parse_sequence_preview_job("req", {
+        "projectPath": str(tmp_path), "projectId": "project-1", "width": 32, "height": 32, "fps": 15, "scenes": scenes})
+    output = tmp_path / "work" / "preview.mp4"
+    assemble_sequence(job.clips, output, 32, 32, 15, lambda: False)
+    colors = ["black" if max(pixel) < 60 else "red" if pixel[0] > pixel[2] else "blue" for pixel in _pixels(output)]
+    return [(color, at) for at, color in enumerate(colors) if at == 0 or colors[at - 1] != color], len(colors)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required")
+@pytest.mark.parametrize("first,second", [
+    ({"clipDurationSeconds": 2}, {"clipDurationSeconds": 1}),
+    ({}, {}),
+    ({"slotStartSeconds": None, "clipDurationSeconds": 2}, {"slotStartSeconds": None, "clipDurationSeconds": 1}),
+    # The host sends zero starts and lengths for scenes that had no duration yet.
+    ({"slotStartSeconds": 0, "slotDurationSeconds": 0}, {"slotStartSeconds": 0, "slotDurationSeconds": 0}),
+])
+def test_preview_without_slots_plays_every_clip_in_order(tmp_path, first, second):
+    runs, frames = _preview_runs(tmp_path, [("red", 2, first), ("blue", 1, second)])
+    assert runs == [("red", 0), ("blue", 30)]
+    assert frames == 45
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required")
+@pytest.mark.parametrize("starts,expected,total", [
+    ((0, 2), [("red", 0), ("blue", 30)], 45),
+    ((1, 3), [("black", 0), ("red", 15), ("blue", 45)], 60),
+    ((0, 3), [("red", 0), ("black", 30), ("blue", 45)], 60),
+])
+@pytest.mark.parametrize("slot_lengths", [True, False])
+def test_preview_keeps_explicit_starts(tmp_path, starts, expected, total, slot_lengths):
+    clips = []
+    for color, seconds, start in (("red", 2, starts[0]), ("blue", 1, starts[1])):
+        timing = {"slotStartSeconds": start, "clipDurationSeconds": seconds}
+        if slot_lengths:
+            timing["slotDurationSeconds"] = seconds
+        clips.append((color, seconds, timing))
+    assert _preview_runs(tmp_path, clips) == (expected, total)
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is required for pixel-level transition checks")

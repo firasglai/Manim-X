@@ -340,6 +340,15 @@ impl AgentManager {
         completed_result(self.request("prepareExerciseSources", params, Duration::from_secs(30))?)
     }
 
+    /// The sections of one approved chapter source. Text only: TeX never runs.
+    pub fn read_chapter_source(&mut self, params: Value) -> Result<Value, String> {
+        completed_result(self.request("readChapterSource", params, Duration::from_secs(60))?)
+    }
+
+    pub fn compare_chapter_sources(&mut self, params: Value) -> Result<Value, String> {
+        completed_result(self.request("compareChapterSources", params, Duration::from_secs(120))?)
+    }
+
     /// The deterministic grading check. An empty list is the only approvable answer.
     pub fn exercise_issues(&mut self, content: &Value) -> Result<Vec<Value>, String> {
         completed_result(self.request(
@@ -429,6 +438,15 @@ impl AgentManager {
             json!({"projectPath": project_path, "sceneId": scene_id}),
             Duration::from_secs(60),
         )?)
+    }
+
+    pub fn fit_scene_to_slot(&mut self, params: Value) -> Result<Value, String> {
+        let response = self.request("fitSceneToSlot", params, Duration::from_secs(15))?;
+        if response.get("event").and_then(Value::as_str) == Some("queued") {
+            Ok(response["result"].clone())
+        } else {
+            response_result(response)
+        }
     }
 
     pub fn render_scene(&mut self, params: Value) -> Result<Value, String> {
@@ -746,6 +764,10 @@ fn spawn_reader(
                 forward_exercise_event(&app, message);
                 continue;
             }
+            if message.pointer("/result/kind").and_then(Value::as_str) == Some("sceneFit") {
+                let _ = app.emit("scene-fit://event", message);
+                continue;
+            }
             if is_job_event(&message) {
                 let channel = match message.pointer("/result/kind").and_then(Value::as_str) {
                     Some("export") => EXPORT_EVENT,
@@ -909,6 +931,7 @@ fn spawn_reader(
                 "The renderer process exited before this preview job reached a terminal state.",
             );
             project.reconcile_exercise_jobs("The AI process stopped before generation finished.");
+            project.reconcile_scene_fits("The renderer stopped before this fit finished. The accepted scene is unchanged; start the fit again.");
         }
         let _ = app.emit(
             "render://agent-exited",

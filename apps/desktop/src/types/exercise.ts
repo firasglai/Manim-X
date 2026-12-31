@@ -13,6 +13,7 @@ export type ExerciseStaleReason = "style" | "source" | "plan" | "scenes";
 
 export interface ExerciseSummary {
   exerciseId: string;
+  chapterId?: string;
   /** Set instead of every other field when the saved exercise cannot be read. */
   unavailable?: string;
   title: string | null;
@@ -41,7 +42,7 @@ export interface ExerciseSource {
   sourceId: string; title: string; limitations?: string[];
   blocks: (ExerciseBlockLocator & { sectionPath: string[]; text: string; limitations: string[] })[];
 }
-export interface GenerateExerciseRequest { exerciseId?: string; blockIds: string[]; language: ExerciseLanguage; instruction: string; model?: string; reasoningEffort?: string }
+export interface GenerateExerciseRequest { exerciseId?: string; chapterId?: string; blockIds: string[]; language: ExerciseLanguage; instruction: string; model?: string; reasoningEffort?: string }
 export interface ExercisePreviewSession { url: string; capability: string; exerciseId: string; expiresInSeconds: number }
 export interface ExerciseEvent {
   event: "queued" | "stage" | "completed" | "failed" | "cancelled";

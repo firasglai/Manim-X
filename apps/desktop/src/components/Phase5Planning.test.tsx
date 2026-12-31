@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { EditWorkspace } from "./EditWorkspace";
+import { LEGACY_CHAPTER, sidebarCourse } from "../test/course";
 import { ProjectSidebar } from "./ProjectSidebar";
 import { SettingsWorkspace } from "./SettingsWorkspace";
 import type { SceneTask } from "../types/agent";
@@ -266,7 +267,7 @@ describe("project AI chat", () => {
     const onDeleteTask=vi.fn();
     const sceneTask:SceneTask={...task,operation:"modify",targetSceneId:"scene_1",status:"completed"};
     const olderTask:SceneTask={...sceneTask,taskId:"task_older",runId:"task_older",createdAt:"2026-08-04T00:00:00Z",updatedAt:"2026-08-04T00:00:00Z"};
-    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen recentPaths={["C:\\Projects\\Physics","C:\\Projects\\Biology"]} scenes={[scene]} tasks={[sceneTask,olderTask]} activeWorkTaskIds={[]}  onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={onOpenRecent} onNewChat={onNewChat} onSelectScene={onSelectScene} onDeleteScene={onDeleteScene} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()}/>);
+    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen recentPaths={["C:\\Projects\\Physics","C:\\Projects\\Biology"]} {...sidebarCourse(["scene_1"])} scenes={[scene]} tasks={[sceneTask,olderTask]} activeWorkTaskIds={[]}  onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={onOpenRecent} onNewChat={onNewChat} onSelectScene={onSelectScene} onDeleteScene={onDeleteScene} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()}/>);
 
     const physics=screen.getByRole("button",{name:"Physics"});
     expect(physics).toHaveAttribute("aria-expanded","true");
@@ -292,7 +293,7 @@ describe("project AI chat", () => {
   it("opens Sequence from Play without collapsing the folder and names the menu action as recents removal", async () => {
     const onOpenSequence=vi.fn();
     const onRemoveProject=vi.fn();
-    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen recentPaths={["C:\\Projects\\Physics"]} scenes={[scene]} tasks={[]} activeWorkTaskIds={[]}  onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenSequence={onOpenSequence} onRemoveProject={onRemoveProject} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()}/>);
+    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId="task_1" rendererReady projectOpen recentPaths={["C:\\Projects\\Physics"]} {...sidebarCourse(["scene_1"])} scenes={[scene]} tasks={[]} activeWorkTaskIds={[]}  onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenSequence={onOpenSequence} onRemoveProject={onRemoveProject} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()}/>);
     const physics=screen.getByRole("button",{name:"Physics"});
     expect(physics).toHaveAttribute("aria-expanded","true");
     fireEvent.click(screen.getByRole("button",{name:"Open sequence layout"}));
@@ -312,7 +313,7 @@ describe("project AI chat", () => {
     const newerSceneTask:SceneTask={...task,taskId:"task_new",runId:"task_new",operation:"modify",targetSceneId:"scene_2",createdAt:"2026-08-07T00:00:00Z",updatedAt:"2026-08-07T00:00:00Z"};
     const middleDraftTask:SceneTask={...task,taskId:"task_draft",runId:"task_draft",targetSceneId:"scene_draft",prompt:"Middle draft chat",createdAt:"2026-08-06T00:00:00Z",updatedAt:"2026-08-06T00:00:00Z"};
     const onDeleteTask=vi.fn();
-    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId={null} recentPaths={[]} scenes={[scene,newerScene]} tasks={[olderSceneTask,newerSceneTask,middleDraftTask]} activeWorkTaskIds={[]}  onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()}/>);
+    const view=render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId={null} recentPaths={[]} {...sidebarCourse(["scene_1","scene_2"])} scenes={[scene,newerScene]} tasks={[olderSceneTask,newerSceneTask,middleDraftTask]} activeWorkTaskIds={[]}  onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()}/>);
 
     expect(Array.from(view.container.querySelectorAll(".scene-chat-title"),node=>node.textContent)).toEqual([longTitle,"Middle draft chat","Existing"]);
     expect(screen.getByRole("button",{name:`Open ${longTitle}`})).toHaveAttribute("title",longTitle);
@@ -327,7 +328,7 @@ describe("project AI chat", () => {
   it("keeps draft-chat deletion visible but disabled during active work", async () => {
     const activeDraft:SceneTask={...task,taskId:"task_active",runId:"task_active",targetSceneId:"scene_draft",prompt:"Active draft chat",status:"planningEducational"};
     const onDeleteTask=vi.fn();
-    render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId={null} recentPaths={[]} scenes={[scene]} tasks={[activeDraft]} activeWorkTaskIds={[]}  onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()}/>);
+    render(<ProjectSidebar activeProject="Physics" activePath={"C:\\Projects\\Physics"} activeSceneId="scene_1" activeTaskId={null} recentPaths={[]} {...sidebarCourse(["scene_1"])} scenes={[scene]} tasks={[activeDraft]} activeWorkTaskIds={[]}  onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={onDeleteTask} onSelectTask={vi.fn()}/>);
 
     fireEvent.click(screen.getByRole("button",{name:"More actions for Active draft chat"}));
     const remove=await screen.findByRole("menuitem",{name:/Delete draft chat/});
@@ -557,7 +558,7 @@ describe("project-wide educational plan (Decision 0035)", () => {
     fireEvent.click(screen.getByRole("button",{name:"Confirm immutable LaTeX attachment"}));
     await screen.findByText(/main chimi.tex.*216 lines/);
     fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Analyse ce fichier et crée le plan global avec les scènes suggérées."}});
-    fireEvent.click(screen.getByRole("button",{name:"Start project plan"}));
+    fireEvent.click(screen.getByRole("button",{name:"Start teaching plan"}));
     await waitFor(()=>expect(onStart).toHaveBeenCalledWith(expect.objectContaining({operation:"create",projectPlan:true,latexSourceRef:source})));
   });
 
@@ -573,17 +574,17 @@ describe("project-wide educational plan (Decision 0035)", () => {
     const onSelect=vi.fn(async()=>{});
     const projectTask:SceneTask={...task,workflowMode:"project-education",presetSelectionRequired:true};
     const {rerender}=render(<EditWorkspace {...baseProps} activeTask={projectTask} onSelectProjectPreset={onSelect}/>);
-    expect(screen.getByRole("button",{name:"Approve project plan"})).toBeDisabled();
+    expect(screen.getByRole("button",{name:"Approve teaching plan"})).toBeDisabled();
     fireEvent.click(screen.getByRole("button",{name:/Dark grid/}));
     await waitFor(()=>expect(onSelect).toHaveBeenCalledWith("task_1","fractions-dark"));
     rerender(<EditWorkspace {...baseProps} activeTask={{...projectTask,presetSelection:preset,presetSelectionApplied:false}}/>);
-    expect(screen.getByRole("button",{name:"Approve project plan"})).toBeEnabled();
+    expect(screen.getByRole("button",{name:"Approve teaching plan"})).toBeEnabled();
     expect(screen.getByText(/Takes effect when you approve/)).toBeInTheDocument();
     rerender(<EditWorkspace {...baseProps} projectVisualPreset={preset}/>);
-    expect(screen.getByText(/inherited from Project plan/)).toBeInTheDocument();
+    expect(screen.getByText(/inherited from Teaching plan/)).toBeInTheDocument();
     expect(screen.queryByRole("group",{name:"Visual preset choices"})).not.toBeInTheDocument();
     rerender(<EditWorkspace {...baseProps} projectVisualPreset={null}/>);
-    expect(screen.queryByText(/inherited from Project plan/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/inherited from Teaching plan/)).not.toBeInTheDocument();
   });
 
   it("requires an explicit style apply after the plan is approved", async () => {
@@ -596,64 +597,65 @@ describe("project-wide educational plan (Decision 0035)", () => {
   it("plans the whole video once with a project-length timer and no scene timer", async () => {
     const onStart=vi.fn(async()=>{});
     render(<EditWorkspace {...baseProps} projectPlanMode onStart={onStart}/>);
-    expect(screen.getByText("Plan the whole video")).toBeInTheDocument();
+    expect(screen.getByText("Plan the whole chapter")).toBeInTheDocument();
     openOptions();
     fireEvent.click(screen.getByRole("radio",{name:"3 min"}));
     fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Teach Dijkstra"}});
-    fireEvent.click(screen.getByRole("button",{name:"Start project plan"}));
+    fireEvent.click(screen.getByRole("button",{name:"Start teaching plan"}));
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({operation:"create",projectPlan:true,durationSeconds:180}));
   });
 
-  it("approves a project plan as such and tells the user scenes will reuse it", async () => {
+  it("approves a teaching plan as such and tells the user scenes will reuse it", async () => {
     const onApprove=vi.fn(async()=>{});
     const projectTask: SceneTask = {...task,workflowMode:"project-education",durationSeconds:180};
     const {rerender}=render(<EditWorkspace {...baseProps} activeTask={projectTask} onApproveEducational={onApprove}/>);
-    expect(screen.getByText("Project educational plan")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button",{name:"Approve project plan"}));
+    expect(screen.getByText("Chapter teaching plan")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Approve teaching plan"}));
     expect(onApprove).toHaveBeenCalledWith("task_1");
     rerender(<EditWorkspace {...baseProps} activeTask={{...projectTask,status:"completed",approvalGates:{educational:"approved",production:"pending"}}} onApproveEducational={onApprove}/>);
-    expect(screen.getByText("Project plan active")).toBeInTheDocument();
+    expect(screen.getByText("Teaching plan active")).toBeInTheDocument();
   });
 
-  it("updates an approved project plan from chat instead of starting a second plan", async () => {
+  it("updates an approved teaching plan from chat instead of starting a second plan", async () => {
     const onRevise=vi.fn(async()=>{});
     const onStart=vi.fn(async()=>{});
     const approved: SceneTask = {...task,workflowMode:"project-education",status:"completed",durationSeconds:180,planMode:false,approvalGates:{educational:"approved",production:"pending"}};
     render(<EditWorkspace {...baseProps} activeTask={approved} onRevisePlan={onRevise} onStart={onStart}/>);
-    expect(screen.getByText(/Chat to update the project plan/)).toBeInTheDocument();
+    expect(screen.getByText(/Chat to update the teaching plan/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Scene task prompt"),{target:{value:"Add a section on negative weights"}});
-    fireEvent.click(screen.getByRole("button",{name:"Revise project plan"}));
+    fireEvent.click(screen.getByRole("button",{name:"Revise teaching plan"}));
     await waitFor(()=>expect(onRevise).toHaveBeenCalledWith("task_1","Add a section on negative weights"));
     expect(onStart).not.toHaveBeenCalled();
   });
 
-  it("shows a scene that reuses the project plan without an educational approval", () => {
+  it("shows a scene that reuses the teaching plan without an educational approval", () => {
     const reused: SceneTask = {...task,status:"waitingProductionApproval",educationMode:"reuse",approvalGates:{educational:"approved",production:"pending"}};
     render(<EditWorkspace {...baseProps} activeTask={reused}/>);
-    expect(screen.getByText("This scene reuses the approved project plan; only its visual production is reviewed here.")).toBeInTheDocument();
+    expect(screen.getByText("This scene reuses the approved teaching plan; only its visual production is reviewed here.")).toBeInTheDocument();
     expect(screen.queryByText("Educational review")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button",{name:/Approve (& continue|project plan)/})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:/Approve (& continue|teaching plan)/})).not.toBeInTheDocument();
   });
 
-  it("offers the project plan from a new scene chat only until one exists", () => {
+  it("offers the teaching plan from a new scene chat only until one exists", () => {
     const open=vi.fn();
     const {rerender}=render(<EditWorkspace {...baseProps} onOpenProjectPlan={open}/>);
-    fireEvent.click(screen.getByRole("button",{name:"Plan the whole video"}));
+    fireEvent.click(screen.getByRole("button",{name:"Plan the whole chapter"}));
     expect(open).toHaveBeenCalled();
     rerender(<EditWorkspace {...baseProps} hasProjectPlan onOpenProjectPlan={open}/>);
-    expect(screen.queryByRole("button",{name:"Plan the whole video"})).not.toBeInTheDocument();
-    expect(screen.getByText(/New scenes reuse the approved project plan/)).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Plan the whole chapter"})).not.toBeInTheDocument();
+    expect(screen.getByText(/New scenes reuse the approved teaching plan/)).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Attach LaTeX source"})).not.toBeInTheDocument();
   });
 
-  it("lists the project plan beside scene chats and keeps its task out of the scene list", () => {
+  it("lists the teaching plan beside scene chats and keeps its task out of the scene list", () => {
     const projectTask: SceneTask = {...task,workflowMode:"project-education",targetSceneId:"plan_task_1_project"};
     const open=vi.fn();
-    render(<ProjectSidebar activeProject="Demo" activePath="C:/demo" activeSceneId="scene_1" activeTaskId={null} recentPaths={[]} scenes={[scene]} tasks={[projectTask]} activeWorkTaskIds={[]} 
-      projectPlanStatus="approved" onOpenProjectPlan={open}
+    const planned=sidebarCourse(["scene_1"]);
+    render(<ProjectSidebar activeProject="Demo" activePath="C:/demo" activeSceneId="scene_1" activeTaskId={null} recentPaths={[]} {...sidebarCourse(["scene_1"])} scenes={[scene]} tasks={[projectTask]} activeWorkTaskIds={[]}
+      course={{...planned.course,chapters:[{...planned.course.chapters[0]!,activeEducationPackage:{taskId:"task_1",artifacts:[]}}]}} onOpenProjectPlan={open}
       onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecent={vi.fn()} onNewChat={vi.fn()} onSelectScene={vi.fn()} onDeleteScene={vi.fn()} onDeleteTask={vi.fn()} onSelectTask={vi.fn()}/>);
-    fireEvent.click(screen.getByRole("button",{name:/Project plan/}));
-    expect(open).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button",{name:/Teaching plan/}));
+    expect(open).toHaveBeenCalledWith(LEGACY_CHAPTER);
     expect(screen.getByText("Approved - scenes reuse it")).toBeInTheDocument();
     expect(screen.queryByTitle("Explain derivatives")).not.toBeInTheDocument();
   });

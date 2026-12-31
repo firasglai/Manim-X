@@ -1,10 +1,42 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
+import { browser } from '@wdio/globals';
 
 const canonical = (value) => JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
   ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item);
 const hash = (value) => createHash('sha256').update(canonical(value)).digest('hex');
+
+export async function invoke(command, args = {}) {
+  return browser.executeAsync((cmd, input, done) => {
+    window.__TAURI_INTERNALS__.invoke(cmd, input).then(
+      (value) => done({ value }), (error) => done({ error: String(error) }),
+    );
+  }, command, args).then((reply) => {
+    if (reply.error) throw new Error(`${command}: ${reply.error}`);
+    return reply.value;
+  });
+}
+
+/** A project file as the app wrote it before chapters existed. */
+export async function createOlderProject(parent, title) {
+  const created = await invoke('create_project', { parentPath: parent, title, inPlace: true });
+  const file = join(created.rootPath, 'project.json');
+  const { chapters, ...older } = JSON.parse(await readFile(file, 'utf8'));
+  if (chapters?.length !== 0) throw new Error('A new project should start with empty chapter storage.');
+  await writeFile(file, JSON.stringify({ ...older, schemaVersion: 2 }, null, 2));
+  return invoke('open_project', { projectPath: created.rootPath });
+}
+
+/** Store one reader result as the host does. The host still checks its hash, schema and source. */
+export async function seedReview(rootPath, id, content) {
+  const review = { ...content, contentHash: hash(content) };
+  const directory = join(rootPath, '.cache', 'chapters');
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, `${id}.json`), JSON.stringify(review));
+  return review;
+}
+
 export const taskId = 'task_desktop_regression';
 
 // Fixed model output, not a fixture host: native commands still validate/approve it.

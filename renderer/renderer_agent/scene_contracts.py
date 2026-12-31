@@ -12,6 +12,9 @@ from typing import Any
 
 from renderer_agent.planning.validation import validate
 
+# Frame times such as 14/15 s have no exact binary value; sums may differ in the last digit.
+TIMING_NOISE = 1e-9
+
 
 def scene_kind(scene: dict[str, Any]) -> str:
     result = validate("scene.schema.json", scene)
@@ -66,7 +69,7 @@ def validate_html_manifest(manifest: dict[str, Any], source: bytes, scene_id: st
                 raise ValueError("Duplicate HTML action ID within a beat")
             action_ids.add(action["id"])
             start, duration = action["startSeconds"], action["durationSeconds"]
-            if not all(math.isfinite(value) for value in (start, duration)) or start + duration > beat["durationSeconds"]:
+            if not all(math.isfinite(value) for value in (start, duration)) or start + duration > beat["durationSeconds"] + TIMING_NOISE:
                 raise ValueError("HTML action timing exceeds its beat")
     if not math.isfinite(total):
         raise ValueError("HTML scene timing must be finite")

@@ -63,6 +63,7 @@ exercises/<exerciseId>/
   packages/<first 16 of hash>/  immutable built page; exercise.json holds the full hash
 ```
 
-`project.json` lists exercise IDs in `implicitChapter`. A project without exercises has no such entry. The frontend sends
+A chapter lists its exercise IDs among its ordered items in `project.json`. A project from before chapters lists them in
+`implicitChapter` until it is upgraded; a project without exercises has no such entry. The frontend sends
 IDs and question content only; Rust owns every path. Rust checks file names, sizes and SHA-256 hashes when a page is built and
 again on every preview and export, against the approval that it was built from.

@@ -11,13 +11,14 @@ from renderer_agent.html_gate import SCENE_DATA_ATTRIBUTES, run_html_gate
 from renderer_agent.html_runtime import BROWSER_BUILD, BROWSER_VERSION, MANIFEST_HASH, PACKAGE_PINS, REVISION
 from renderer_agent.html_readiness import check_html_readiness
 from renderer_agent.planning.validation import validate, validate_property
+from renderer_agent.scene_contracts import TIMING_NOISE
 
 ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 FORBIDDEN_IDENTITY = (
     "runtimeHash", "browserHash", "encoderHash", "fontHash", "adapterHash",
     "browserVersion", "playwrightVersion", "runtimeRevision",
 )
-AUTHORED_KEYS = {"beats", "resources", "objects", "groups"}
+AUTHORED_KEYS = {"beats", "resources", "objects", "groups", "timingVersion"}
 
 
 class HtmlCompositionFailure(ValueError):
@@ -93,7 +94,7 @@ def verify_html_selection(selection: Any, scene_id: str, source: str, duration_s
         raise HtmlCompositionFailure("HTML_SELECTION_STALE", "The HTML element is missing or ambiguous. Select the element again.")
 
 
-def _validate_beat_timing(beats: Any) -> None:
+def _validate_beat_timing(beats: Any, timing_version: int = 1) -> None:
     """Refuse timing the host could never put in a render manifest, while the model can still correct it."""
     errors = validate_property("html-scene-manifest.schema.json", "beats", beats)["errors"]
     if errors:
@@ -104,8 +105,10 @@ def _validate_beat_timing(beats: Any) -> None:
             f"startSeconds and durationSeconds. {details[:1200]}",
         )
     for beat in beats:
+        if timing_version == 1 and beat["holdSeconds"] != 0.6:
+            raise HtmlCompositionFailure("HTML_TIMING_INVALID", "beats/0/holdSeconds: 0.6 was expected for legacy authored timing.")
         for action in beat["actions"]:
-            if action["startSeconds"] + action["durationSeconds"] > beat["durationSeconds"]:
+            if action["startSeconds"] + action["durationSeconds"] > beat["durationSeconds"] + TIMING_NOISE:
                 raise HtmlCompositionFailure("HTML_TIMING_INVALID", f"Action {action['id']} ends after beat {beat['id']}.")
 
 
@@ -176,7 +179,10 @@ def validate_html_proposal(source: str, scene_id: str, scene_spec: dict[str, Any
             if not isinstance(action, dict) or action.get("id") in action_ids:
                 raise HtmlCompositionFailure("HTML_TIMING_INVALID", "HTML actions must have unique ids.")
             action_ids.append(action.get("id"))
-    _validate_beat_timing(data["beats"])
+    timing_version = data.get("timingVersion", 1)
+    if type(timing_version) is not int or timing_version not in (1, 2):
+        raise HtmlCompositionFailure("HTML_TIMING_INVALID", "Unsupported authored timing version.")
+    _validate_beat_timing(data["beats"], timing_version)
     if "const BEATS" not in source or "boot()" not in source:
         raise HtmlCompositionFailure("HTML_ENTRYPOINT_INVALID", "HTML source must define BEATS and call boot().")
     return {"authored": data, "findings": gate.document, "sourceHash": hashlib.sha256(source.encode("utf-8")).hexdigest()}

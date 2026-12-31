@@ -92,9 +92,23 @@ unchanged. See [HTML layout checks](html-layout-checks.md),
 [HTML live preview security](html-preview-security.md) and
 [Decision 0064](decisions/0064-html-layout-evidence-and-selected-element-chat.md).
 
+## H6 chapters and lessons
+
+`project.json` version 3 embeds ordered chapters and their lessons, so one atomic replacement commits a course change. A
+lesson owns scene order, soundtrack, sequence and export; the project-level scene order is derived. Scene, task and media
+paths did not move.
+
+The persistent agent reads and compares approved `.tex` files as text (`readChapterSource`, `compareChapterSources`). It returns
+sections, fingerprints and proposed matches, and decides nothing. Rust stores the review under `.cache`, computes the effect of
+the teacher's choices, and commits only when the review hash, the earlier chapter state, the approved copy and the effect are the
+ones that were shown. Permanent IDs come from Rust; section IDs are locators in one exact file.
+
+An older project is adapted in memory. A confirmed upgrade keeps its exact earlier bytes, and an interrupted upgrade reopens as one
+of the two complete versions. See [Chapters and lessons](chapters.md) and Decision 0065.
+
 ## H5 interactive exercise boundary
 
-Exercises belong to the project's implicit chapter, never to its scene order, sequence or MP4 export. One model child, sharing
+Exercises belong to a chapter, never to a lesson's scene order, sequence or MP4 export. One model child, sharing
 the planning slot, proposes question data under charter 09; it receives only the approved blocks or approved plan. The
 persistent agent checks each answer key with bounded exact arithmetic and evaluates no learner or model expression as code.
 After approval the agent writes the page from the frozen revision, runs the exercise mode of the JavaScript gate and

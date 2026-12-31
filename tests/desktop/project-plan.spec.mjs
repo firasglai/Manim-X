@@ -3,18 +3,7 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { browser, $, expect } from '@wdio/globals';
-import { seedEducationalDraft, taskId } from './fixtures.mjs';
-
-async function invoke(command, args = {}) {
-  return browser.executeAsync((cmd, input, done) => {
-    window.__TAURI_INTERNALS__.invoke(cmd, input).then(
-      (value) => done({ value }), (error) => done({ error: String(error) }),
-    );
-  }, command, args).then((reply) => {
-    if (reply.error) throw new Error(`${command}: ${reply.error}`);
-    return reply.value;
-  });
-}
+import { createOlderProject, invoke, seedEducationalDraft, taskId } from './fixtures.mjs';
 
 async function openInUi(path) {
   await invoke('desktop_e2e_set_dialog', { path });
@@ -24,7 +13,7 @@ async function openInUi(path) {
   await $('.project-plan-row').click();
 }
 
-describe('Project plan in the real Tauri desktop app', () => {
+describe('Teaching plan in the real Tauri desktop app', () => {
   let projectRoot;
 
   before(async () => {
@@ -33,7 +22,7 @@ describe('Project plan in the real Tauri desktop app', () => {
       timeout: 20_000, timeoutMsg: 'Use the desktop-e2e test build, not the customer binary.',
     });
     const parent = await mkdtemp(join(tmpdir(), 'mx-desktop-'));
-    const snapshot = await invoke('create_project', { parentPath: parent, title: 'Desktop regression', inPlace: true });
+    const snapshot = await createOlderProject(parent, 'Desktop regression');
     projectRoot = snapshot.rootPath;
     const sourcePath = resolve('examples/latex-rag/derivative.tex');
     const inspection = await invoke('inspect_latex_attachment', { sourcePath });
@@ -44,7 +33,7 @@ describe('Project plan in the real Tauri desktop app', () => {
   });
 
   it('requires a visual preset before project-plan approval', async () => {
-    await expect($('button=Approve project plan')).toBeDisabled();
+    await expect($('button=Approve teaching plan')).toBeDisabled();
     await expect($('button*=Light graph paper')).toBeEnabled();
   });
 
@@ -55,9 +44,9 @@ describe('Project plan in the real Tauri desktop app', () => {
 
   it('activates the selected preset and educational package through real native approval', async () => {
     await $('button*=Light graph paper').click();
-    await expect($('button=Approve project plan')).toBeEnabled();
-    await $('button=Approve project plan').click();
-    await expect($('body')).toHaveText(/Project plan active/);
+    await expect($('button=Approve teaching plan')).toBeEnabled();
+    await $('button=Approve teaching plan').click();
+    await expect($('body')).toHaveText(/Teaching plan active/);
 
     const saved = JSON.parse(await readFile(join(projectRoot, 'project.json'), 'utf8'));
     assert.equal(saved.activeEducationPackage.taskId, taskId);
@@ -71,7 +60,7 @@ describe('Project plan in the real Tauri desktop app', () => {
 
   it('retains the approved plan and preset after reopening from disk', async () => {
     await openInUi(projectRoot);
-    await expect($('body')).toHaveText(/Project plan active/);
+    await expect($('body')).toHaveText(/Teaching plan active/);
     const task = await invoke('get_scene_task', { taskId });
     assert.equal(task.status, 'completed');
     assert.equal(task.presetSelectionApplied, true);

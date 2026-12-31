@@ -3480,3 +3480,266 @@ WebView. The mobile client stays deferred. Answer keys are readable in the expor
 
 Archived as `openspec/changes/archive/2026-12-30-add-interactive-exercises`; its four requirements are now the main spec
 `openspec/specs/interactive-exercises`.
+
+## 2026-12-30 - H6 chapters, lessons and reviewed source updates
+
+Status: **Implemented. Verified on Windows. The import and update dialogs were not driven by a live agent inside the app window, and no live model call was made. macOS is not verified.**
+
+Scope: `add-chapters-from-tex`; PRD sections 8, 9.2, 12, 13, 18 and 22.5; FR-001 to FR-025, FR-040 to FR-045, FR-060 to FR-069, FR-108 to
+FR-125; LTX-01 to LTX-15; RAG-07; NFR-08 to NFR-10; EX-05. [Decision 0065](decisions/0065-chapters-lessons-and-reviewed-source-updates.md) lists every
+difference from the current requirement text. Guide: [Chapters and lessons](chapters.md). Reader version `evs-tex-sections-1`; project version 3.
+
+What works:
+
+- **Chapters (FR-001 to FR-025).** One approved `.tex` becomes one chapter. The teacher chooses which sections become lessons and
+  confirms. No scene, approval or model job starts by itself. Lessons and exercises can be renamed, moved and mixed; an empty lesson or
+  chapter can be deleted.
+- **Planning (FR-060 to FR-069, LTX-01 to LTX-15, RAG-07).** The former whole-video plan is the chapter's teaching plan and uses only that chapter's approved
+  source. Both approval gates, frozen evidence and exact old citations are unchanged.
+- **Source updates.** Every section of both files is shown as unchanged, changed, moved or renamed, added, removed or ambiguous. The host computes
+  the effect again and commits only the choices and effect that were shown. Cancel, an old review or an undecided section changes nothing.
+  A removed section never deletes a lesson.
+- **Staleness.** One edited section marks its lesson. Shared text and definitions mark the lessons that depend on them. Comments and
+  spacing mark nothing. A marked lesson keeps its media and still exports; new planning waits for a new plan or an explicit review.
+- **Audio, sequence and export (FR-040 to FR-045, FR-108 to FR-125).** Each lesson has its own order, markers, transitions, soundtrack, preview, export and
+  history. The style stays with the project.
+- **Older projects (NFR-08 to NFR-10).** They open unchanged and keep working. A confirmed upgrade changes only `project.json` and keeps its earlier
+  bytes under `planning/upgrades`.
+
+Migration evidence, automated, always on temporary projects: version 1 without a source, and version 2 with an approved plan, exercise and
+soundtrack. IDs, scene order, task and citation history and every other file keep their hashes. The upgrade was stopped after the backup,
+after the marker and after the replacement, by error and by panic; each time the project reopened as one complete version. Missing and
+damaged records were restored from the checked backup.
+
+Native evidence, real host with the real Python agent, Manim CE 0.22.0, Chromium 161.0.8219.4 and FFmpeg
+(`cargo test --lib h6_native -- --ignored`, two of two, 154 s):
+
+- Import of six sections; two lessons with one Manim and one HTML scene each, with a 440 Hz and an 880 Hz recording. Each
+  exported 1280 x 720 MP4 contained its own scenes and its own tone.
+- Cancelling an import review and a running export left `project.json` byte-identical and the export history unchanged. A one-section update marked
+  one lesson. A second update with moved, renamed, removed, added and repeated headings kept all lessons.
+- After rename, reorder, removal of an empty lesson and reopening, every earlier source, scene, approval, preview and export kept its
+  hash, and the renamed lesson exported again.
+- A rendered and exported older project was copied, upgraded and exported again. Media kept their hashes and the original was untouched.
+- The approved teaching plan in this run was fixed data. No model was called.
+
+Native evidence, real app window (WebView2 159, `desktop-e2e` debug build, `pnpm test:desktop`, nine of nine): an older project opened unchanged;
+cancelling its upgrade changed nothing; confirming it kept the exact earlier bytes; a chapter was confirmed; lessons were renamed, moved
+and removed from their menus; everything survived reopening; the existing teaching-plan approval still passed. The project
+rendered by the native test above was also opened: the selected lesson showed only its own scenes, sequence and recording.
+
+- That build has no licence, so the agent cannot start in the window. Its chapter came from recorded reader output that the real host
+  checked. Reading a file and reviewing an update by clicks in the import and update dialogs is covered by component tests with a mocked host only.
+
+Found and fixed during native verification: the "Source changed" label hid the lesson title in the sidebar; exported files lost accented letters
+(`nergie` instead of `energie`); and the first schema check compiled every bundled schema, although opening a project needs few of them.
+In a debug build on a busy machine that first check still takes several seconds, almost all inside the schema library. A release build was not
+measured.
+
+Observed, not changed here: HTML capture fails when FFmpeg is the Chocolatey launcher, because that program cannot start from a
+Windows verbatim path; the real FFmpeg folder works. Under heavy load Windows once did not report its processor type, and HTML capture
+refused to start; the next run passed.
+
+Checks on Windows, worktree `.venv` (Python 3.13) first on PATH: `pnpm check` passed as one command (ESLint 0 errors and 7 warnings, none new;
+TypeScript; Vitest 405 tests in 46 files; pytest 1269 passed and 23 skipped); `cargo fmt --check` and clippy with `-D warnings` passed;
+`cargo test` 261 passed and 3 ignored, of which the two H6 native tests passed in their own run above; LikeC4 validation and
+`openspec validate add-chapters-from-tex --strict --no-interactive` passed.
+
+Not verified: a live model plan or scene with chapter context; reading a file and reviewing an update by clicks with a running agent; ManimGX in the
+native lesson exports (Manim CE was used); a release build; macOS. The canonical requirement text changes when this change is archived, which was
+not done here.
+
+### 2026-12-30 - Independent review of H6: five findings
+
+All five findings were confirmed with tests that failed on `f77bcd9`, then fixed. Affected: FR-003, NFR-08 to NFR-10, LTX-01 to LTX-15, RAG-07 and FR-133.
+
+| Finding | Change | Tests |
+|---|---|---|
+| A leftover upgrade note could replace a later record with the backup from before the upgrade | The note is a hint only. The backup is restored only when `project.json` has exactly the bytes the upgrade wrote and they cannot be used. A newer version, a later invalid save, a damaged or a missing record is refused and nothing is written | `a_leftover_upgrade_note_never_replaces_a_record_from_a_newer_version`, `a_leftover_upgrade_note_is_harmless_after_later_saves`, `a_leftover_upgrade_note_never_rolls_back_a_later_invalid_or_damaged_record`, `a_missing_record_is_reported_with_its_backup_and_not_replaced`, `an_unusable_record_written_by_the_upgrade_itself_is_restored` |
+| A macro or edit behind a reference did not reach the lessons that refer to it | Fingerprints follow references through any number of sections, with the macros each uses; cycles are read once. Macros used by shared text now count for every lesson | `test_shared_definitions_reach_the_sections_that_use_them`, `test_a_change_reaches_every_section_along_a_chain_of_references`, `test_a_retargeted_reference_deeper_in_the_chain_is_a_change`, `test_sections_that_refer_to_each_other_are_read_once_and_change_together`, `test_a_macro_used_by_shared_text_reaches_every_section`, `a_shared_macro_reaches_an_exercise_through_the_section_its_own_section_refers_to` |
+| Returning to an earlier source cleared the mark although an existing scene was edited | The mark freezes scene code hashes and the teaching plan (`stale.work`) and keeps the first values through later source changes | `returning_to_an_earlier_source_keeps_the_mark_when_work_changed_in_between`, `an_edit_outside_the_app_also_counts_as_work_from_the_later_source` |
+| Two lessons with one title could not be told apart in planning | Every entry and `selectedLesson` carry `lessonId`, title and section locator; the planner rules forbid identifying a lesson by title | `two_lessons_with_the_same_title_are_told_apart_in_planning`, `test_the_planner_sees_lessons_only_when_the_project_has_chapters` |
+| Headings built by `\NewDocumentCommand` and similar were dropped without a note | These definitions are read by structure and reported as `MACRO_HEADING`, which needs the teacher's consent. Unknown defining commands are caught by a parameter in the title or by braces before the document starts | `test_a_heading_built_by_any_kind_of_command_definition_needs_consent`, `test_a_heading_built_by_an_environment_needs_consent`, `test_a_heading_inside_an_unrecognised_definition_or_hook_needs_consent`, `test_heading_formatting_and_ordinary_modern_macros_are_not_limits`, `test_modern_definitions_are_dependencies_of_the_sections_that_use_them` |
+
+`a_leftover_upgrade_note_is_harmless_after_later_saves` already passed before the fix; it guards the case that worked.
+
+Two earlier expectations were wrong and changed. The reader test said that a section referring to another one is unaffected by that section's macros,
+which contradicts "Staleness follows effective educational dependencies". The upgrade test expected a damaged or missing record to be replaced by the
+backup; such a file is never the result of the atomic replacement, so it is now refused and left in place. This replaces the statement above that
+missing and damaged records were restored.
+
+Limits: a heading that never appears as `\section` in the text (`\csname`, `\@startsection`, or made by a package) is still not detected. The
+reader keeps version `evs-tex-sections-1` because H6 is not released; a chapter made by an earlier development build can show extra "source changed" marks at its next import.
+
+Checks on Windows, worktree `.venv` first on PATH, the parts of `pnpm check` run in parallel, not as one command: ESLint 0 errors and 7 warnings, none new; TypeScript;
+Vitest 405 passed; pytest 1305 passed and 22 skipped in two halves; `cargo fmt --check` and clippy with `-D warnings` passed; `cargo test` 269 passed and 3 ignored;
+LikeC4 and strict OpenSpec validation passed. The two H6 native tests (real agent, Manim CE, Chromium, FFmpeg) passed again on this code in 161 s. The app window test was not repeated:
+no window code changed, only the type of a stored field. No model was called, so the new planner rules are checked as prompt text only.
+
+### 2026-12-30 - Re-review of H6: one regression
+
+The re-review found the five fixes above resolved and one regression from the last of them. Confirmed with failing tests on `26de9a1`, then fixed (LTX-01 to LTX-15, FR-003, NFR-08 to NFR-10).
+
+- **False partial-coverage warning.** Any `\section` inside a definition was reported, also as the name being defined or the command being copied, so a
+  file that only restyles `\section` asked for consent although every lesson was listed. A copy is now reported only when the document uses it, and a new `\section`
+  only when it does more than pass its own title once to a copy of the same command. Unclear forms still warn. Tests:
+  `test_a_restyled_section_command_is_not_a_hidden_heading` (10 preambles, first the reviewed one) and
+  `test_a_heading_hidden_behind_a_kept_or_changed_section_command_needs_consent` (22 cases). Every hidden-heading case of the first review still warns.
+- **Older mark records.** A "source changed" mark saved without the `work` field reopens unchanged and stays until the teacher reviews it. The schema now allows
+  the missing field. Test: `a_mark_saved_before_work_was_frozen_reopens_and_waits_for_the_teacher`.
+- **Recovery text.** The error for a missing or unreadable project file says to close the project and copy the named backup to `project.json`, and that the copy lacks later
+  work. The two existing tests now follow those steps on a copy and open the result.
+
+Checks on Windows, worktree `.venv` first on PATH: `pnpm check` passed as one command in 632 s (ESLint 0 errors and 7 warnings, none new; TypeScript; Vitest 405 in 46 files; pytest
+1337 passed and 23 skipped); `cargo fmt --check` and clippy with `-D warnings` passed; `cargo test` 270 passed and 3 ignored; strict OpenSpec validation passed; the two H6 native
+tests passed in 180 s. A first `pnpm check` was cut off because the computer went to sleep during it; the result above is a complete second run. The app window test was not repeated.
+
+## H7 - Reviewed Fit to slot (implemented, corrected after independent review, 2026-12-30)
+
+Scope: add-fit-scene-to-slot; FR-070..081/108..118 (FR-111), RE-06/11/12,
+EX-04/07/08 and NFR-08/09/10; Decision 0066. Transform identity: evs-fit-1.
+
+Fit now creates a deterministic HTML timing proposal or bounded Manim code-only
+follow-up, measures its isolated prospective preview through the existing FIFO
+renderer, and requires teacher review of source/timing and old/new previews.
+The host freezes source/spec/style/engine/slot/manifest identity, rejects stale
+acceptance, and installs the timing/source pair with a journal. A failed or
+interrupted acceptance is undone only when every file still matches the journal;
+otherwise the journal is set aside, and a failed undo pauses saving until reopening. Prior source and media remain recoverable. Final export
+independently counts frames and checks its own FPS before installing final media.
+No fit changes encoded playback rate, soundtrack or Sequence markers.
+
+Approved-plan drift is normalized explicitly: source uses target/measured clip
+(target/declared total when both agree within one frame),
+while proposed plan timing uses target/approved-plan total. Proposals record both
+totals/ratios and review shows a plain notice for a discrepancy above one frame.
+The old approved spec/hash stays immutable; missing/zero/nonfinite totals and
+collapsed positive durations refuse with an ordinary-follow-up explanation.
+Targeted normalization regressions passed (32 Python cases, 4 UI tests), including
+16-second clips with 15-second plans fitted to 12 and 24 seconds for both engines.
+Mathematical object quantities, plan order and lifecycle remain unchanged.
+
+An independent review then found six high and five medium defects, plus one found
+during integration: no fit started from the app could end as completed, because the
+agent lacked an import. The earlier entry's claims of proven rollback, recovery and
+exact targets were wrong or covered whole-second slots only. All findings (H1-H6,
+M1-M5, L1, L2 and the completion report) are fixed with tests; the table is in the
+evidence document. Decision 0066 and FR-111 now state the clarified rules: render to
+the nearest whole 15 FPS frame, keep the real slot, and accept an overrun of at most
+one preview frame (1/15 s) for every clip in the Sequence and export.
+
+Native Windows: HTML 6 seconds to 4, 8, 6, 3.8, 4.2 and 3.85, and live Codex/ManimCE to
+4, 8, 3.8 and 4.2 seconds, at preview 15 and final 24/30/60 FPS; each final is within
+one frame of its target. Manim non-timing AST was unchanged with zero automatic
+corrections. Through the Rust host and the real persistent agent: an HTML fit into a
+3.85-second slot, accepted, and a live Manim fit with a preset style into 4.2 seconds.
+
+A second independent review found eight further gaps, all confirmed and fixed: stale memory
+stayed writable after a conflicting undo; staging cleanup went by name and age; a displayed
+run time could pass as timing; uneven scaling was not noticed; `animation.run_time` was
+refused; carried fits were not checked at the final frame rate and export used preview
+durations; a new plan with identical source did not replace the fitted one; and the claim of
+a failed undo at every write exceeded its tests. Decision 0066 records that provably uneven
+fits are refused and unprovable ones reach review with a notice.
+
+A third independent review found six more, all confirmed and fixed: an outside edit made before
+the acceptance could be overwritten later; `wait` on another object passed as scene timing;
+nested staging directories were not protected against replacement on Windows; final clips a
+frame or two short moved later scenes; imported animation aliases were refused; and the end of
+a fit was saved before the new plan was accepted. Decision 0066 states that the timing check is
+a safeguard against model mistakes, not a proof against deliberately hostile code.
+
+Checks after the third review: cargo fmt --check and clippy -D warnings exit 0; cargo
+test 274 passed/3 ignored. Strict OpenSpec validation passed; the HTML and live Manim fits through the
+host and the real agent passed again; pnpm check as one command: exit 0. Lint 0 errors/7 warnings, TypeScript passed, 394 frontend tests in 45
+files, 1,499 Python tests passed/23 skipped in 527.97 seconds.
+Simulated queue/model regressions remain explicitly labelled automated evidence.
+
+Guide: [Scene slot fitting](scene-slot-fitting.md). Exact checks, native identities,
+frame counts, source controls and limitations: [H7 verification](evidence/h7-verification.md).
+Native evidence is ManimCE and host/subprocess coverage; native ManimGX, desktop
+window clicks, macOS and release packaging are not claimed.
+The live Manim matrix uses a synthetic legacy unbound-style fixture; one further
+live fit used a real preset style.
+H6 is not merged: project ownership is centralized in scene_fits.rs, and the post-H6 lesson
+ownership regression remains pending downstream. H8 generation remains out of scope.
+Sibling merge points are the scene-task fit branch, project-manager hooks,
+Sequence/App callbacks and this ledger append; preserve H8 alignment invalidation.
+The HTML per-beat hold adapter changes the optional isolation-setup hash and
+requires refreshing that setup. No push, PR, merge, workflow edit or archive.
+
+## 2026-12-30 - H6 and H7 together (verified on Windows)
+
+Scope: FR-070..081/108..118 (FR-111), LTX-01 to LTX-15, NFR-08/09/10; Decisions 0065 and 0066. This entry replaces the statements above that H6 is not
+merged, that the lesson ownership regression is pending, and that no native Manim fit has used a real approved style. The H7 evidence file describes H7 alone.
+
+- **Lesson scope.** A fit belongs to the lesson that holds its scene. Rust finds that lesson from the scene ID and checks it; the window passes IDs only. The slot,
+  order, markers and soundtrack come from that lesson. Changes there make a waiting fit stale; changes in another lesson do not. A project without chapters keeps
+  project scope. Tests: `chapters_tests/fits.rs`.
+- **Source updates and upgrade.** An accepted fit counts as changed scene work; a waiting or rejected one does not. An upgrade keeps accepted fits. A fit still waiting for
+  review during the upgrade needs a new request.
+- **Defect found: agent-started fits always failed.** `sol.py` used `completed` without importing it. Fixed, with a regression test in `test_fit_runtime.py`.
+- **Defect found: upgrade during paused saving.** When a failed acceptance could not be undone, the upgrade could still replace `project.json`. It now refuses until the
+  project is repaired. Tests stop an acceptance at every write, then check that recovery keeps chapters, titles and later source edits, and that an unreadable project
+  file is left as it is.
+- **H7 review corrections (`605b647`) in projects with chapters.** The corrections needed no change for lessons. New tests cover a project that is not upgraded, one that is
+  upgraded, and a second lesson: a fit starts from the plan of the current source, follow-ups keep the fitted timing (also when the upgrade happens after the fit) and a newly
+  approved plan replaces it; opening closes an unfinished fit and offers a finished one without accepting it; a clip rounded up by at most one preview frame (1/15 s) exports
+  without moving the next scene, and a longer one is refused. The lesson preview, the lesson export, the Sequence and the renderer use the same limit. After a failed undo, 12 kinds
+  of change and a source update are refused in a project with chapters and change no file; reopening repairs the project and keeps both lessons.
+- **H7 second review corrections (`239050f`) in projects with chapters.** Export assembly and overrun checks now use the measured final clips. New tests send a lesson export, with
+  and without a soundtrack: clips that fill their slots exactly, a shorter final clip that holds until the next slot, a longer one that is refused, and a carried fit that misses
+  its duration. When another program changes another lesson's scene title or marker, or a lesson title, during a failed acceptance, saving pauses, the newer project file is kept,
+  and the fit can still be accepted after reopening. An outside edit to another lesson's code file also survives. A new plan with identical source ends the fitted timing in a
+  project that is not upgraded, an upgraded one and a second lesson. The export tests simulate the renderer; FFmpeg and the media are real.
+- **Defect found: an H7 native test could not start with H6.** `native_manim_preset_fit_runs_through_the_persistent_agent` expected a new project to contain a scene. A new project
+  now has no chapters and no scene, so the test creates an older project, like the other H7 tests. The native fit has since passed (table below).
+- **H7 third review corrections (`27595a3`, merged in `55507b5`) in projects with chapters.** An acceptance is refused when the saved project differs from the open one. New tests
+  accept a fit and planned code after 12 kinds of chapter change, including a source update, a new chapter and a chapter plan, without a false refusal. An outside edit before an
+  acceptance is refused and kept. Planned code stopped at any write is undone on reopening. The last two run in a project that is not upgraded, an upgraded one and a second lesson.
+  Lesson exports with short final clips, a late first scene or a gap keep every scene at its slot start.
+- **Correction to earlier tests.** The "no file changed" checks of paused saving left out `project.json`. They now include it, and still pass.
+- **Defect found in the final H7 review: preview without slots (`ac5a591`).** A preview request without slot starts placed every clip at zero, so later clips covered earlier ones. Preview
+  and export now share one helper. A scene without a start follows the scene before it; explicit zero starts, late starts and gaps are kept. The new test failed before the fix.
+
+Native result on Windows, on the code before `605b647` was merged (real agent, Manim CE, Chromium, FFmpeg; Codex CLI 0.179.0, `gpt-6.1-sol`, medium), one test in 194 s. The Manim scene used an approved preset style:
+
+| Lesson | Scene | Clip | Slot | Preview frames | Automatic corrections | Exported lesson |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | HTML | 6 s | 4 s | 60 | 0 | 5.60 s |
+| 2 | Manim, live model | 6 s | 8 s | 120 | 0 | 9.00 s |
+
+The plan and the first Manim source in that test are fixed data; only the fit called the model. Three earlier live requests did not pass: the account refused
+`gpt-5.6-sol`, and the others stopped on test setup (style names, preset background, path length). New settings use
+`gpt-6.1-sol`, but a task without a stored model still falls back to `gpt-5.6-sol` and fails on such an account.
+
+Focused checks, each on the working tree that became the named commit. `7f67c8c`: `cargo test --lib -- fit chapters_tests exercises` 90 passed and 7 ignored. `ac5a591`, which changes
+only Python after that: sequence and HTML queue tests 41 passed and 9 skipped; fit export and lesson export tests 27 passed.
+
+**Full verification, 2026-12-31, Windows, commit `1218aff`** (its code equals `ac5a591`; the commit after that changes this ledger only):
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --check`, clippy with `-D warnings`, strict OpenSpec validation of both changes | passed |
+| `pnpm check` | 417 frontend tests passed; 1,624 Python tests passed, 23 skipped |
+| `cargo test` | 322 passed, 7 ignored (native or live, run below) |
+| H6 native tests | 3 passed, run one at a time |
+| H7 HTML fit through the Rust host and real agent | 1 passed |
+| H7 HTML matrix: 4, 8, 6, 3.8, 4.2 and 3.85 s; preview at 15 FPS, final at 24, 30 and 60 FPS | passed |
+| Live Manim fit with a preset style | 1 passed, no corrections |
+| Live Manim and HTML fits in two lessons | 1 passed, no corrections; lessons exported at 5.60 s and 9.00 s |
+| Live Manim matrix: 4, 8, 3.8 and 4.2 s, same frame rates | passed; code outside timing unchanged |
+| Cancellation controls, HTML and Manim at 15, 24, 30 and 60 FPS | 8 passed |
+
+Runs that did not pass first, with no code or test changed afterwards: four Rust tests that start child programs failed while the laptop went to sleep and passed when repeated. Native HTML tests
+failed while the test setup and the test run used different FFmpeg files (Chocolatey's launcher and the program behind it); the renderer refuses such a change by design. The H6 native tests
+need the real FFmpeg program, `scripts/h7_native.py` needs the launcher.
+
+Two older defects seen during this run, both also on `master` before this work and not fixed here:
+
+- `verify_browser` calls `platform.machine()` in the render child. When Windows does not answer the WMI query, Python falls back to `PROCESSOR_ARCHITECTURE`, which the filtered child
+  environment does not contain, so the value is empty and the HTML render is refused with "HTML browser containment is unverified on this platform". It stopped one H6 native test when three ran
+  in parallel. The empty value was reproduced by simulating the missing WMI answer.
+- Chocolatey's FFmpeg launcher crashes when its working directory has the Windows verbatim prefix, so HTML capture fails with it. Not tested in the running app.
+
+Not verified: clicks in the app window, macOS, native ManimGX and release packaging.

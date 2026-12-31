@@ -406,6 +406,15 @@ Behavior worth knowing when tuning:
 
 HTML tasks do not reuse ManimGX signatures. The host resolves `renderer/html_runtime/api-corpus`, the agent retrieves bounded excerpts, and the composer cites `API_HTML_` IDs from a v3 `html-runtime-api` bundle. Required symbols `boot`, `T`, `panel` and `tw` are reserved before launch. Missing, stale or over-budget evidence fails before the model child starts. Approval gates are unchanged. Contracts: [`html-composition.md`](html-composition.md).
 
+## Chapter scope (H6)
+
+A chapter's teaching plan reads that chapter's approved source and proposes scenes per lesson; it is the former whole-video plan with
+the same educational gate. A scene task belongs to one lesson. The request carries `chapterContext`: the chapter title, each
+lesson's permanent ID, title, exact section locator (section ID, source checksum and lines) and scene hints, and the same ID and
+locator for the lesson the task serves. Titles may repeat and never identify a lesson. The other lessons are context, never a
+request to generate their scenes. Planning and approval stop for a lesson whose source changed until it is planned again or marked as reviewed.
+Reading and comparing sections (`readChapterSource`, `compareChapterSources`) uses no model. Contract: [Chapters and lessons](chapters.md).
+
 ## Exercise content (H5)
 
 Exercise writing is a separate job, not a scene stage. Charter 09 (`h5-v1-exercise-content`) receives the selected LaTeX blocks, or the approved plan and scene titles when the source has no exercise block, plus the teacher's instruction and any current version. It returns question data only. The application checks every answer key and allows one automatic correction. Remaining key problems go to the teacher as named issues; a citation of a block that was not supplied, or the wrong language, fails the job. Nothing is built before approval. Contracts: [`interactive-exercises.md`](interactive-exercises.md), [`exercise-grading.md`](exercise-grading.md).

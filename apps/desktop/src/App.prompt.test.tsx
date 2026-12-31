@@ -6,6 +6,7 @@ import App from "./App";
 import { createProject, inspectProjectFolder, listSceneTasks, openProject, startSceneTask } from "./services/tauriCommands";
 import { useStudioStore } from "./state/studioStore";
 import type { SceneTask } from "./types/agent";
+import { legacySnapshot } from "./test/course";
 import type { ProjectSnapshot } from "./types/project";
 
 // Off while the app mounts, so its startup calls stay quiet; on once a test needs the folder picker.
@@ -27,11 +28,11 @@ const scene = (id: string, title: string, order: number) => ({
   id, title, order, durationSeconds: 4, className: "GenScene", codePath: `scenes/${id}.py`, previewPath: null, finalPath: null,
   thumbnailPath: null, currentCodeHash: "", lastRenderHash: null, status: "empty" as const, createdAt: "", updatedAt: "",
 });
-const snapshot: ProjectSnapshot = { rootPath: "/Users/me/Physics", project: {
+const snapshot: ProjectSnapshot = legacySnapshot({ rootPath: "/Users/me/Physics", project: {
   schemaVersion: 1, id: "project_1", title: "Physics", createdAt: "", updatedAt: "", engine: { name: "manim-ce", version: "0.22.0" },
   renderSettings: { aspectRatio: "16:9", width: 1920, height: 1080, fps: 30, backgroundColor: "#000000" },
   sceneOrder: ["scene-energy", "scene-vector"], scenes: [scene("scene-energy", "Energy equation", 0), scene("scene-vector", "Vector explanation", 1)],
-} };
+} });
 
 beforeEach(() => {
   host.desktop = false;
@@ -67,7 +68,6 @@ describe("sending a prompt before a project is open", () => {
     vi.mocked(createProject).mockResolvedValue(snapshot);
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Create project" }));
     fireEvent.click(await screen.findByRole("button", { name: "Create project" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Skip" }));
     await screen.findByRole("button", { name: "Open Vector explanation" });
     expect(screen.getByLabelText("Project AI chat")).toBeInTheDocument();
     expect(prompt()).toHaveValue("Why does it stay in orbit?");

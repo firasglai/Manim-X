@@ -6,6 +6,8 @@ export type CoveragePolicy = "block" | "hold" | "silentTail";
 export const TRANSITION_SECONDS = 0.4;
 export const TRANSITION_MIN_SECONDS = 0.25;
 export const TRANSITION_MAX_SECONDS = 0.5;
+/** One 15 FPS preview frame: a fitted clip may exceed its slot by this; assembly trims it (Decision 0066). */
+export const SLOT_OVERRUN_TOLERANCE = 1 / 15 + 0.001;
 export const OFFSET_SNAP_SECONDS = 0.12;
 
 export const TRANSITION_TYPES: TransitionType[] = ["cut", "fade", "crossfade"];
@@ -120,7 +122,7 @@ export function buildSequenceLayout(
     }
     const slotDuration = Math.max(0, end - start);
     const holdSeconds = clip > 0 ? Math.max(0, slotDuration - clip) : slotDuration;
-    const overrun = clip > 0 && clip > slotDuration + 0.001;
+    const overrun = clip > 0 && clip > slotDuration + SLOT_OVERRUN_TOLERANCE;
     const hasPreview = Boolean(scene.previewPath);
     if (hasPreview && clip > 0) fittedSeconds += Math.min(clip, slotDuration);
     else plannedSeconds += planned;

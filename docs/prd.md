@@ -43,7 +43,7 @@ The product is widening from Manim-only videos to three base abilities in one pr
 2. **Videos with HTML.** Each new scene chooses `manim` or `html` once; its engine cannot later be switched. A lesson can mix independently chosen scene engines. HTML scenes render to MP4 in isolated, network-disabled Chromium; the owner approved Papermorph `engine/` at `d4b436b8` with a pinned Chromium headless shell after Windows H0 on 2026-12-22 (gates 1–6 pass, 7–8 measured; system Edge rejected for MP4). H2 task 1.2 verified the Intel macOS H0 browser controls and measured a duration-matched ManimGX comparison on Windows. Their MP4s join the existing export ([Decision 0061](decisions/0061-html-scene-engine.md)).
 3. **Interactive HTML exercises.** Exercises are interactive HTML only, never MP4, previewed in a sandboxed frame and exported as a static folder. Lesson videos never contain questions ([Decision 0062](decisions/0062-interactive-html-exercises.md)).
 
-One project style charter governs every engine and every exercise ([Decision 0063](decisions/0063-one-project-style-for-every-engine.md)). After these abilities work, the project is organised as chapters (one imported `.tex` each), lessons (one `\section` each, exported as one video) and exercises placed freely within a chapter (programme step H6).
+One project style charter governs every engine and every exercise ([Decision 0063](decisions/0063-one-project-style-for-every-engine.md)). The project is organised as chapters (one imported `.tex` each), lessons (one `\section` each, exported as one video) and exercises placed freely within a chapter (programme step H6, [Decision 0065](decisions/0065-chapters-lessons-and-reviewed-source-updates.md), [Chapters and lessons](chapters.md)). Decision 0065 lists how this changes sections 8.2, 8.6 to 8.8 and 9.2 and the FR, LTX and RAG text, which is absorbed here when its change is archived. An older project keeps the earlier behaviour until its teacher confirms the upgrade.
 
 The 2026-12-22 specification review adds click-to-select HTML elements for AI edits, advisory layout findings that leave Export available, reviewed chapter re-import preserving existing work, proportional authored retiming for animation and pauses, and locally extracted spoken script/timings supplied through explicit AI generation. Exercises are an offline beta with no learner-progress storage, intended for later mobile-WebView consumption; mobile-client implementation and Manim-generated components embedded within HTML are deferred. Decisions [0064](decisions/0064-html-layout-evidence-and-selected-element-chat.md), [0065](decisions/0065-chapters-lessons-and-reviewed-source-updates.md), [0066](decisions/0066-reviewed-proportional-scene-retiming.md) and [0067](decisions/0067-local-script-timing-and-ai-generation.md) record the pending deltas. H1 shared style and H2 hand-authored HTML rendering are implemented and absorbed here. H3 adds reviewed HTML composition. H4 layout evidence and selected-element follow-ups are implemented, with native live-frame acceptance pending. H5 interactive exercises are implemented (FR-133 to FR-137, EX-09). Later programme steps remain specified. Native Intel macOS H0 checks and the Windows ManimGX timing comparison are recorded in the H2 evidence.
 
@@ -625,6 +625,15 @@ planning/
 
 `task.json` is authoritative for one Create or Modify conversation; `latest.json` is only a navigation pointer. Global AI references are application resources and are not copied into a project merely by browsing or selecting them. A task stores only their validated ID, version and hash.
 
+A project with chapters (version 3) adds the following. Approved source copies existed before; nothing else moves.
+
+```text
+planning/
+├── approved-sources/<checksum>.tex       exact approved copies
+├── chapters/<chapter-id>/plans/NNNN.json immutable approved lesson structures
+└── upgrades/                             earlier project.json bytes kept by an upgrade
+```
+
 The project folder should remain usable without the application. Scene files are ordinary Python or HTML files with an HTML timing manifest, planning artifacts are ordinary JSON files and rendered files are ordinary media files.
 
 Local educational source paths stored in planning artifacts must be relative to the project folder. URL sources are stored as provenance metadata only until a later, explicitly approved ingestion feature exists.
@@ -662,7 +671,7 @@ Local educational source paths stored in planning artifacts must be relative to 
 
 `engine.name` and `engine.version` record the engine identity that was verified when the project was created: `manimgx` at its exact pin, or `manim-ce` 0.22.0 on the fallback path. The example above is a ManimCE project. Such projects stay readable and renderable through the verified fallback, and no saved project's source is converted to another engine automatically.
 
-A project v2 record may carry `defaultSceneEngine` as `manim` or `html`. That default applies only to later scene creation. Changing it does not rewrite existing scenes. Legacy project v1 records without `defaultSceneEngine` remain readable and treat new scenes as Manim unless the teacher chooses otherwise.
+A project v2 record may carry `defaultSceneEngine` as `manim` or `html`. That default applies only to later scene creation. Changing it does not rewrite existing scenes. A project v3 record adds ordered `chapters`. A chapter owns its approved `source`, `sourceRevisions`, `planRef`, `activeEducationPackage`, `lessons` and an ordered `items` list of lessons and exercises. A lesson owns its `section` link, `sectionHistory`, `sceneOrder`, `soundtrack` and `stale` mark. The top-level `sceneOrder` is then derived from the lessons, and top-level `soundtrack`, `activeEducationPackage` and `implicitChapter` are absent. New projects are v3; v1 and v2 projects stay in their format until a confirmed upgrade. Contract: [Chapters and lessons](chapters.md). Legacy project v1 records without `defaultSceneEngine` remain readable and treat new scenes as Manim unless the teacher chooses otherwise.
 
 ### 13.2 Scene
 
@@ -1324,6 +1333,29 @@ export_exercise(exerciseId)
 reveal_exercise_export(exerciseId)
 ```
 
+Chapter commands (H6; main window only; identifiers, titles and explicit choices, never paths):
+
+```text
+read_open_project
+upgrade_project_to_chapters
+inspect_chapter_source(source)
+confirm_chapter(request)
+inspect_chapter_update(chapterId, source)
+chapter_update_impact(request)
+confirm_chapter_update(request)
+discard_chapter_review(reviewId)
+read_chapter_plan(chapterId)
+rename_chapter(chapterId, title)
+rename_lesson(lessonId, title)
+mark_lesson_reviewed(lessonId)
+reorder_chapters(chapterIds)
+reorder_chapter_items(chapterId, items)
+delete_lesson(lessonId)
+delete_chapter(chapterId)
+```
+
+`source` is the reference returned by the existing checksum approval. Scene creation, soundtrack, sequence preview and export accept an optional `lessonId`, which is required for a project with chapters.
+
 Legacy project-level planning artifacts, revisions, execution metadata and history remain readable. Legacy start, resume, regeneration, gate, artifact-write and scene-plan-apply commands return a migration error. A legacy user-prompt source entry, or the intent core claim as fallback, can seed a new 30-second Create task.
 
 The frontend must not receive unrestricted shell execution or unrestricted filesystem access. Planning commands may read or write only validated paths inside the active project folder. Future provider calls must be explicit user actions and must never run inside the Manim subprocess.
@@ -1481,7 +1513,7 @@ TPL-01 to TPL-09 defined the project-local copy-on-creation template library. Th
 
 **FR-075** Every Create or Modify submission creates one independent task. Create and planning-required Modify tasks contain exactly one storyboard scene and one scene specification. A Modify submitted from a completed AI-generated scene with a complete approved planning source is a code-follow-up task: it records its immediate parent and immutable planning-source task, reuses that approved package without copying or regenerating it, and begins at Manim composition. Task state, jobs and reviews never merge with another submission.
 **FR-076** Create reserves a new scene ID before planning, appends the scene only after production approval and requires one of 5, 10, 15, 30, 45 or 60 seconds, defaulting to 30 seconds.
-**FR-077** Modify requires exactly one existing scene and preserves its ID, order, title and recorded duration. A missing duration uses a visible frozen 30-second fallback for that task.
+**FR-077** Modify requires exactly one existing scene and preserves its ID, order, title and recorded duration. A missing duration uses a visible frozen 30-second fallback for that task. The explicit H7 Fit to slot action is the reviewed timing-only exception described by FR-111 and Decision 0066; it preserves scene identity, order, content, immutable engine and frozen style while proposing a paired timing/source revision.
 **FR-078** A task owns immutable artifact revisions or an explicit immutable planning-source reference, approval records, code proposals, proposal reviews, diagnostics and accepted-source backups. `planning/tasks/<taskId>/task.json` is the authoritative atomic manifest; `latest.json` is only a navigation index. Code-follow-up lineage never mutates or relocates the source planning task.
 **FR-079** Regeneration marks the exact affected dependency suffix stale and revokes affected gates in one manifest update. Crossing the educational gate requires renewed approval. A failed educational or production planning job exposes a task-safe retry from the appropriate checkpoint without asking the user to repair artifact hashes. A legacy failure can seed a new independent Create task without blocking it.
 
@@ -1556,7 +1588,7 @@ GRT-01 to GRT-06 defined the bundled global reference catalog. They are retired:
 
 **FR-110** The project owns at most one soundtrack and one offset. Scene slots are absolute times on that file. Dragging the waveform sideways updates only the offset. Concatenating independent clip durations must not shift later narration.
 
-**FR-111** A rendered clip shorter than its slot holds the last frame until the next marker; the hold is visible on the sequence track. A clip longer than its slot blocks export for that scene until the user retargets the scene or moves the marker. Playback-rate stretching of picture or voice-over is forbidden.
+**FR-111** A rendered clip shorter than its slot holds the last frame until the next marker; the hold is visible on the sequence track. A clip longer than its slot by more than one preview frame (1/15 s) blocks export for that scene until the user retargets the scene or moves the marker; a smaller excess, which rounding a fit to whole frames can cause, is trimmed without moving later scenes (Decision 0066). Playback-rate stretching of picture or voice-over is forbidden. The explicit reviewed **Fit to slot** action (Decision 0066, H7) proportionally retimes authored animation, pauses, holds and lifecycle/key times together. HTML uses a deterministic supported timing transform; Manim uses a bounded code-only follow-up. Source and paired timing/spec remain proposals until the teacher reviews their diff and measured preview, then accepts against current source, style and slot identities. Manim source timing uses target / measured clip duration, HTML uses target / declared total once both agree within one frame, and the target is the slot rounded to the nearest whole preview frame; proposed plan timing uses target / approved-plan total with order and lifecycle preserved. If those totals differ by more than one frame, review shows a plain notice and the proposal records both totals and ratios. Missing, zero or nonfinite plan totals and collapsed required positive durations refuse fitting with an ordinary-follow-up explanation. The old approved spec/hash remain unchanged. A Manim proposal that changes anything but timing is refused. Failed, cancelled or stale fits preserve accepted source and retained media; an interrupted acceptance never overwrites newer work or prevents opening the project. Preview and final export verify duration within one frame at their own FPS; fitting never moves markers or changes encoded media/audio playback rate. Later recording-alignment proof becomes stale after retiming.
 
 **FR-112** Compact Play on the active project row opens the sequence layout, prepares its retained-preview stitch if needed, and starts playback when the video is ready. The control does not expand or collapse the folder and does not start a final-quality render.
 
@@ -2065,7 +2097,7 @@ The archived OpenSpec changes `add-manimgx-runtime-environment` (A1) and `add-ma
 
 ### Programme H: HTML scenes, interactive exercises and chapters
 
-H1 shared style bindings and H2 hand-authored HTML rendering are implemented. H2 was archived with task 1.2 open and subsequently verified native Intel macOS containment, determinism and exercise checks in H0, plus a duration-matched ManimGX comparison on Windows. H4 advisory HTML layout evidence and selected-element follow-ups are implemented; native live-frame acceptance passed on Windows and has not been run on macOS (Decision 0064). H5 interactive exercises are implemented (Decision 0062). H6–H8 remain specified. See the H1 contract under FR-083, Decisions 0061 and 0063, and the implementation ledger for measured checks and acceptance limits. H3 HTML composition is archived with the native live smoke waived. See the implementation ledger for acceptance limits.
+H1 shared style bindings and H2 hand-authored HTML rendering are implemented. H2 was archived with task 1.2 open and subsequently verified native Intel macOS containment, determinism and exercise checks in H0, plus a duration-matched ManimGX comparison on Windows. H4 advisory HTML layout evidence and selected-element follow-ups are implemented; native live-frame acceptance passed on Windows and has not been run on macOS (Decision 0064). H5 interactive exercises are implemented (Decision 0062). H6 chapters and lessons are implemented (Decision 0065). H7 and H8 remain specified. See the H1 contract under FR-083, Decisions 0061 and 0063, and the implementation ledger for measured checks and acceptance limits. H3 HTML composition is archived with the native live smoke waived. See the implementation ledger for acceptance limits.
 
 Working plan: [`OPENSPEC_HTML.md`](../OPENSPEC_HTML.md). Decisions 0061–0067. Ladder: H0 Papermorph engine spike (no OpenSpec change), H1 engine-neutral project style, H2 HTML scene render engine, H3 HTML scene composition, H4 advisory layout measurement and selected-element AI edits, H5 interactive HTML exercises, H6 reviewed chapters/lessons/exercises from `.tex`, H7 proportionally fit authored scene timing to its Sequence slot, H8 generate scenes from locally extracted approved script/timings (Decision 0067 extends FR-118/NFR-07 only for H8). H1 integrates before H2. Windows H0 is recorded and the runtime is owner-approved; H2 task 1.2 records the Intel macOS H0 checks and the Windows ManimGX comparison. Voice-overs retain the video-first path; generated voices remain a later study.
 

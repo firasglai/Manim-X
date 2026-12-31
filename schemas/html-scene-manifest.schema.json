@@ -2,7 +2,10 @@
   "type": "object",
   "properties": {
     "schemaVersion": {
-      "const": 1
+      "enum": [
+        1,
+        2
+      ]
     },
     "sceneId": {
       "type": "string",
@@ -151,7 +154,9 @@
             "maximum": 1.7976931348623157e+308
           },
           "holdSeconds": {
-            "const": 0.6
+            "type": "number",
+            "minimum": 0,
+            "maximum": 86400
           },
           "actions": {
             "type": "array",
@@ -196,13 +201,23 @@
     "layoutSceneSpec": {
       "description": "Exact approved HTML scene specification referenced by the accepted source proposal. The native host attaches it after verifying the proposal and revision.",
       "allOf": [
-        { "$ref": "scene-spec.schema.json" },
+        {
+          "$ref": "scene-spec.schema.json"
+        },
         {
           "properties": {
-            "status": { "const": "approved" },
+            "status": {
+              "const": "approved"
+            },
             "content": {
-              "required": ["engineKind"],
-              "properties": { "engineKind": { "const": "html" } }
+              "required": [
+                "engineKind"
+              ],
+              "properties": {
+                "engineKind": {
+                  "const": "html"
+                }
+              }
             }
           }
         }
@@ -210,7 +225,10 @@
     },
     "layoutFocalLimit": {
       "description": "Maximum simultaneous focal objects from the accepted scene's frozen approved style.",
-      "enum": [1, 2]
+      "enum": [
+        1,
+        2
+      ]
     },
     "resources": {
       "type": "array",
@@ -260,5 +278,29 @@
   "additionalProperties": false,
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://educational-video-studio.local/schemas/html-scene-manifest.schema.json",
-  "title": "HTML timing, resources and verified renderer manifest v1"
+  "title": "HTML timing, resources and verified renderer manifest v1",
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "beats": {
+            "items": {
+              "properties": {
+                "holdSeconds": {
+                  "const": 0.6
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

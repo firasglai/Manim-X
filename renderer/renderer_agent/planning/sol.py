@@ -31,7 +31,7 @@ from renderer_agent.planning.engines import (
 )
 from renderer_agent.planning.validation import ROOT, validate, validate_artifact_chain, validate_with_schema_file
 from renderer_agent.planning.scene_suggestions import validate_project_suggestions
-from renderer_agent.protocol import AgentError, event, failed
+from renderer_agent.protocol import AgentError, completed, event, failed
 
 MODEL = "gpt-6.1-sol"
 ALLOWED_MODELS = CODEX_MODELS
@@ -655,6 +655,7 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str, *, native_s
                 "Produce a focused single-scene educational plan, not a multi-scene lesson or complete course.",
             ]),
             *(_REUSED_EDUCATION_RULES if education_reused else []),
+            *_chapter_rules(params),
             "Use durationSeconds exactly for intent-brief durationSeconds.",
             "If audience is omitted, use a beginner/general learner and state that assumption without inventing credentials or prior study.",
             "For production, return exactly one storyboard scene and exactly one matching scene-spec.",
@@ -683,8 +684,26 @@ def build_checkpoint_prompt(params: dict[str, Any], checkpoint: str, *, native_s
             "Treat authoritativeInterview as the user's clarified intent. Prefer those answers over invented audience, phase, area, or motion assumptions. Record remaining gaps only in limitations.",
         ],
         "authoritativeInterview": params.get("authoritativeInterview") or params.get("currentInterview"),
+        **_chapter_context(params),
     }
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
+
+
+def _chapter_context(params: dict[str, Any]) -> dict[str, Any]:
+    """The teacher's approved lessons (Decision 0065). Absent for projects without chapters."""
+    return {"chapter": params["chapterContext"]} if params.get("chapterContext") else {}
+
+
+def _chapter_rules(params: dict[str, Any]) -> list[str]:
+    if not params.get("chapterContext"):
+        return []
+    if params.get("planScope") == "project":
+        return [
+            "chapter lists the lessons the teacher approved. This plan covers that one chapter: wherever these rules say video or project plan, read chapter. Every lesson becomes its own video, and durationSeconds is the total of all lesson videos.",
+            "lessonId and section are application-owned: lessonId names one lesson for good, and section is its exact place in the approved source. Titles may repeat, so tell lessons apart by lessonId and section, never by title.",
+            "Follow the lesson order. No act and no suggested scene may mix two lessons. A lesson's subsections are hints for splitting it into scenes, not required scenes. Do not plan a source section that is not listed as a lesson; put it in curriculum.omittedSections.",
+        ]
+    return ["chapter.selectedLesson names the one lesson this scene belongs to, by its permanent lessonId and its exact section in the approved source. Titles may repeat, so never identify a lesson by title alone. Teach only that lesson and only from its section's lines; the other lessons have their own videos."]
 
 
 _PROJECT_PLAN_RULES = [
@@ -789,7 +808,9 @@ def build_interview_prompt(params: dict[str, Any]) -> str:
             "Otherwise set status to waiting_user.",
             "Preserve prior answers from currentInterview.answers without rewriting them.",
             "List uncertainty in limitations; never invent a source.",
+            *_chapter_rules(params),
         ],
+        **_chapter_context(params),
     }
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
 
@@ -1628,6 +1649,42 @@ class PlanningJobManager:
         self._emit(event(request_id, "queued", {"jobId": job.job_id, "kind": "exercise", "exerciseId": params["exerciseId"]}))
         threading.Thread(target=self._run_exercise, args=(job,), name=f"exercise-{job.job_id}", daemon=True).start()
         return job.job_id
+
+    def submit_fit(self, request_id: str, params: Any, render_jobs: Any) -> str:
+        """Fit shares the same single model-child slot; HTML never launches a model."""
+        from renderer_agent.scene_fitting import check_request
+        check_request(params["fitRequest"], params["currentSource"], params["baseSpec"],
+                      params["frozenStyle"], params["fitRequest"]["slotHash"], params.get("htmlManifest"))
+        with self._lock:
+            if self._closed or self._active is not None:
+                raise ValueError("Another planning/composition job is active or the agent is shutting down.")
+            job = PlanningJob(request_id, params["fitRequest"]["fitId"], dict(params))
+            self._active = job
+        self._emit(event(request_id, "queued", {"jobId": job.job_id, "kind": "sceneFit"}))
+        threading.Thread(target=self._run_fit, args=(job, render_jobs), name=job.job_id, daemon=True).start()
+        return job.job_id
+
+    def _run_fit(self, job: PlanningJob, render_jobs: Any) -> None:
+        from renderer_agent.fit_runtime import run_fit, write_json
+        directory = Path(job.params["projectPath"]) / "planning/scene-fits" / job.job_id
+        try:
+            result = run_fit(job, render_jobs)
+            message = completed(job.request_id, {"jobId": job.job_id, "kind": "sceneFit", **result})
+        except Exception as exc:
+            state = {"fitId": job.job_id, "status": "cancelled" if job.cancelled.is_set() else "failed", "message": str(exc)[:4000]}
+            message = failed(job.request_id, AgentError("CANCELLED" if job.cancelled.is_set() else "FIT_FAILED", state["message"]))
+            message["result"] = {"jobId": job.job_id, "kind": "sceneFit"}
+            try:
+                write_json(directory / "state.json", state)
+            except OSError:
+                pass  # the message below still reports the outcome
+        # Idle before the answer, and outside the try: a failure to report must never
+        # turn a finished fit into a failed one.
+        job.process = None
+        with self._lock:
+            if self._active is job:
+                self._active = None
+        self._emit(message)
 
     def _run_exercise(self, job: PlanningJob) -> None:
         from renderer_agent.exercises import ExerciseFailure

@@ -19,15 +19,15 @@ export function StylesPanel({ planTask, activePreset, runningTaskId, onSelect, o
       {planTask && rules ? <>
         <p>{!rules.disabled ? "New scenes use the project style. Existing scenes keep theirs."
           : runningTaskId ? "An AI task is working. You can change the style when it finishes."
-            : "Continue the Project plan in the chat before changing its style."}</p>
+            : "Continue the Teaching plan in the chat before changing its style."}</p>
         <ProjectPresetPicker key={planTask.taskId} panel {...rules} onSelect={(id) => onSelect(planTask.taskId, id)} onApply={() => onApply(planTask.taskId)}/>
       </> : <>
         {activePreset && <figure>
           {presetPreview(activePreset) && <img src={presetPreview(activePreset)} alt=""/>}
           <figcaption>Project style: <strong>{presetName(activePreset)}</strong></figcaption>
         </figure>}
-        <p>The style belongs to the Project plan. Plan the video in the chat to choose one.</p>
-        <Button onClick={onOpenProjectPlan}>Open Project plan</Button>
+        <p>The style belongs to the Teaching plan. Plan the video in the chat to choose one.</p>
+        <Button onClick={onOpenProjectPlan}>Open Teaching plan</Button>
       </>}
     </div>
   </aside>;

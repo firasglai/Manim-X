@@ -8,6 +8,7 @@ import App from "./App";
 import { resolveSceneConversation } from "./sceneConversation";
 import type { SceneTask } from "./types/agent";
 import { createProject, inspectProjectFolder, isDesktopRuntime, listExercises, openProject, projectMediaPath } from "./services/tauriCommands";
+import { LEGACY_CHAPTER, legacySnapshot } from "./test/course";
 import type { ProjectSnapshot } from "./types/project";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
@@ -25,11 +26,11 @@ const scene = (id: string, title: string, order: number, durationSeconds: number
   id, title, order, durationSeconds, className: "GenScene", codePath: `scenes/${id}.py`, previewPath: null, finalPath: null,
   thumbnailPath: null, currentCodeHash: "", lastRenderHash: null, status: "empty" as const, createdAt: "", updatedAt: "",
 });
-const snapshot: ProjectSnapshot = { rootPath: "/Users/me/Physics", project: {
+const snapshot: ProjectSnapshot = legacySnapshot({ rootPath: "/Users/me/Physics", project: {
   schemaVersion: 1, id: "project_1", title: "Physics", createdAt: "", updatedAt: "", engine: { name: "manim-ce", version: "0.22.0" },
   renderSettings: { aspectRatio: "16:9", width: 1920, height: 1080, fps: 30, backgroundColor: "#000000" },
   sceneOrder: ["scene-energy", "scene-vector"], scenes: [scene("scene-energy", "Energy equation", 0, 4), scene("scene-vector", "Vector explanation", 1, 3)],
-} };
+} });
 const renderWithProject = async () => {
   localStorage.setItem("evs.recent-projects.v1", JSON.stringify([snapshot.rootPath]));
   vi.mocked(openProject).mockResolvedValue(snapshot);
@@ -88,7 +89,7 @@ describe("Academia Studio workflow", () => {
   it("keeps exercises beside the lesson and out of its video track", async () => {
     await renderWithProject();
     vi.mocked(listExercises).mockResolvedValue([{
-      exerciseId: `exercise_${"1".repeat(32)}`, title: "Slope practice", language: "en", questionCount: 1, currentRevision: 1, approved: true,
+      exerciseId: `exercise_${"1".repeat(32)}`, chapterId: LEGACY_CHAPTER, title: "Slope practice", language: "en", questionCount: 1, currentRevision: 1, approved: true,
       stale: [], accepted: { revision: 1, acceptedAt: "", packageHash: "p", stale: [] }, job: null, lastExport: null, updatedAt: "",
     }]);
     fireEvent.click(screen.getByRole("button", { name: "Exercises" }));
@@ -251,7 +252,6 @@ describe("starting without a project", () => {
     fireEvent.change(name, { target: { value: "Waves" } });
     fireEvent.click(screen.getByRole("button", { name: "Create project" }));
     await waitFor(() => expect(createProject).toHaveBeenCalledWith("/Users/me/Physics", "Waves", true));
-    fireEvent.click(await screen.findByRole("button", { name: "Skip" }));
     expect(await screen.findByRole("button", { name: "Open Vector explanation" })).toBeInTheDocument();
     expect(open).toHaveBeenCalledTimes(1);
     expect(prompt).not.toHaveBeenCalled();
@@ -282,8 +282,7 @@ describe("starting without a project", () => {
     await pickFolder("occupied", "Open project");
     fireEvent.change(await screen.findByRole("textbox", { name: "Project name" }), { target: { value: "Physics" } });
     fireEvent.click(screen.getByRole("button", { name: "Create project" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Skip" }));
-    expect(createProject).toHaveBeenCalledWith("/Users/me/Physics", "Physics", false);
+    await waitFor(() => expect(createProject).toHaveBeenCalledWith("/Users/me/Physics", "Physics", false));
     expect(await screen.findByRole("button", { name: "Open Vector explanation" })).toBeInTheDocument();
   });
 

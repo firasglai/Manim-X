@@ -119,10 +119,12 @@
                                             },
                        "durationSeconds":  {
                                                "type":  "number",
-                                               "minimum":  1,
-                                               "maximum":  1800
+                                               "exclusiveMinimum":  0,
+                                               "maximum":  3600
                                            },
-                       "targetSceneId":  {
+                       "chapterId": { "type": "string", "pattern": "^chapter_[a-f0-9]{32}$", "description": "Owning chapter (Decision 0065). Absent on tasks written before chapters; those belong to the compatibility chapter." },
+                      "lessonId": { "type": "string", "pattern": "^lesson_[a-f0-9]{32}$", "description": "Lesson that receives the scene. Absent on chapter plans and on older tasks." },
+                      "targetSceneId":  {
                                              "type":  "string",
                                              "pattern":  "^[A-Za-z0-9_-]+$"
                                          },
@@ -349,6 +351,7 @@
                            "items": { "$ref": "planning-artifact.schema.json#/$defs/retrievalEvidenceReference" },
                            "uniqueItems": true
                        },
+                       "fitRequest": { "$ref": "scene-fit-request.schema.json" },
                        "htmlSelection": {
                            "description": "H4: frozen semantic selection on a user-submitted HTML follow-up. The host verifies the accepted source hash and registry membership before freezing it.",
                            "$ref": "html-selection.schema.json"
@@ -360,6 +363,7 @@
                    },
     "additionalProperties":  false,
     "allOf":  [
+                  {"if": {"required": ["fitRequest"]}, "then": {"required": ["workflowMode", "engineKind"], "properties": {"workflowMode": {"const": "code-follow-up"}, "operation": {"const": "modify"}}}, "else": {"properties": {"durationSeconds": {"minimum": 1}}}},
                   {
                     "if": { "required": ["htmlSelection"] },
                     "then": {
@@ -375,7 +379,7 @@
                   {
                     "if": { "properties":{"workflowMode":{"const":"project-education"}}, "required":["workflowMode"] },
                     "then": { "properties":{"durationSeconds":{"minimum":30,"maximum":1800}} },
-                    "else": { "properties":{"durationSeconds":{"maximum":600}} }
+                    "else": { "if": {"required":["fitRequest"]}, "then": {"properties":{"durationSeconds":{"maximum":3600}}}, "else": { "properties":{"durationSeconds":{"maximum":600}} } }
                   },
                   {
                       "if":  {

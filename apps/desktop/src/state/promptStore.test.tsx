@@ -70,13 +70,13 @@ describe("unsent prompts", () => {
 });
 
 describe("home screen", () => {
-  it("centres the prompt for an empty scene chat and for an empty Project plan", () => {
+  it("centres the prompt for an empty scene chat and for an empty Teaching plan", () => {
     const view = render(<EditWorkspace {...base}/>);
     expect(screen.getByRole("heading", { level: 1, name: "Describe your scene" })).toBeInTheDocument();
     expect(screen.getByText("Create anything with TE Studio")).toBeInTheDocument();
     expect(prompt().closest(".conversation-body")).not.toBeNull();
     view.rerender(<EditWorkspace {...base} projectPlanMode/>);
-    expect(screen.getByRole("heading", { level: 1, name: "Plan the whole video" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Plan the whole chapter" })).toBeInTheDocument();
     expect(screen.queryByText("Describe your scene")).not.toBeInTheDocument();
   });
 

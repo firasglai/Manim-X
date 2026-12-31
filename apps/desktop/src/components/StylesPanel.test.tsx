@@ -15,12 +15,12 @@ function show(overrides: Partial<React.ComponentProps<typeof StylesPanel>> = {})
 const choice = (name: RegExp) => screen.getByRole("button", { name });
 
 describe("StylesPanel", () => {
-  it("shows the current style and offers the Project plan chat when there is no plan", () => {
+  it("shows the current style and offers the Teaching plan chat when there is no plan", () => {
     const { props } = show({ activePreset: dark });
     expect(screen.getByRole("heading", { name: "Styles" })).toBeInTheDocument();
     expect(screen.getByText("Dark grid")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Visual preset choices" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Open Project plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Teaching plan" }));
     expect(props.onOpenProjectPlan).toHaveBeenCalledTimes(1);
   });
 
@@ -35,7 +35,7 @@ describe("StylesPanel", () => {
 
   it("selects a style on a plan awaiting approval without offering Apply", async () => {
     const { props } = show({ planTask: plan({ status: "waitingEducationalApproval", presetSelection: light, presetSelectionApplied: false }) });
-    expect(screen.getByRole("status")).toHaveTextContent("Takes effect when you approve the project plan.");
+    expect(screen.getByRole("status")).toHaveTextContent("Takes effect when you approve the teaching plan.");
     expect(screen.queryByRole("button", { name: "Apply project style" })).not.toBeInTheDocument();
     fireEvent.click(choice(/^Dark grid/));
     await waitFor(() => expect(props.onSelect).toHaveBeenCalledWith("plan_1", "fractions-dark"));

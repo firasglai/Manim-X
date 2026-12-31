@@ -4,9 +4,175 @@
   "title": "Application-owned scene code proposal",
   "oneOf": [
     { "$ref": "#/$defs/manim" },
-    { "$ref": "#/$defs/html" }
+    { "$ref": "#/$defs/html" },
+    { "$ref": "#/$defs/fit" }
   ],
   "$defs": {
+    "fit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "proposalId",
+        "sceneId",
+        "baseCodeHash",
+        "proposedCodeHash",
+        "sourceCode",
+        "engineKind",
+        "producer",
+        "fitRequest",
+        "pairedTiming",
+        "status",
+        "alignmentStatus"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 4
+        },
+        "proposalId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "sceneId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "baseCodeHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "proposedCodeHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "sourceCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1048576
+        },
+        "engineKind": {
+          "enum": [
+            "html",
+            "manim"
+          ]
+        },
+        "className": {
+          "type": "string"
+        },
+        "producer": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "adapter",
+                "transformVersion"
+              ],
+              "properties": {
+                "adapter": {
+                  "const": "application-transform"
+                },
+                "transformVersion": {
+                  "const": "evs-fit-1"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "$ref": "#/$defs/producer"
+            }
+          ]
+        },
+        "fitRequest": {
+          "$ref": "scene-fit-request.schema.json"
+        },
+        "timingAdjustment": {
+          "type": "object",
+          "required": ["approvedSpecDurationSeconds", "measuredSourceDurationSeconds", "targetDurationSeconds", "authoredTimingRatio", "specTimingRatio"],
+          "properties": {
+            "approvedSpecDurationSeconds": { "type": "number", "exclusiveMinimum": 0 },
+            "measuredSourceDurationSeconds": { "type": "number", "exclusiveMinimum": 0 },
+            "declaredSourceDurationSeconds": { "type": "number", "exclusiveMinimum": 0 },
+            "targetDurationSeconds": { "type": "number", "exclusiveMinimum": 0 },
+            "authoredTimingRatio": { "type": "string", "pattern": "^[1-9][0-9]*/[1-9][0-9]*$" },
+            "specTimingRatio": { "type": "string", "pattern": "^[1-9][0-9]*/[1-9][0-9]*$" },
+            "notice": { "type": "string", "minLength": 1 },
+            "pacingNotice": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        },
+        "pairedTiming": {
+          "type": "object",
+          "required": [
+            "baseSpecHash",
+            "content",
+            "contentHash"
+          ],
+          "properties": {
+            "baseSpecHash": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "content": {
+              "type": "object"
+            },
+            "contentHash": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "status": {
+          "enum": [
+            "needs_review",
+            "accepted",
+            "rejected"
+          ]
+        },
+        "alignmentStatus": {
+          "const": "stale"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "engineKind": {
+                "const": "html"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "producer": {
+                "properties": {
+                  "adapter": {
+                    "const": "application-transform"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "className"
+            ],
+            "properties": {
+              "producer": {
+                "properties": {
+                  "adapter": {
+                    "enum": [
+                      "codex-cli",
+                      "claude-code-cli"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
     "producer": {
       "type": "object",
       "required": ["adapter", "model", "promptTemplateVersion"],

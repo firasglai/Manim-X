@@ -61,6 +61,12 @@ def runtime_files() -> dict[str, tuple[bytes, str]]:
                 if raw.count(marker) != 1:
                     raise ValueError("Pinned runtime timing adapter cannot be applied")
                 raw = raw.replace(marker, b"finishCard, evsTimings: () => TW.map(w => ({startSeconds:w.t0,durationSeconds:w.dur})) };")
+                # H7 authored timing v2: explicit per-beat holds, checked against
+                # the manifest below. This changes authored timing, never media rate.
+                marker = b"+ HOLD, b.minDur || 0)"
+                if raw.count(marker) != 1:
+                    raise ValueError("Pinned runtime hold adapter cannot be applied")
+                raw = raw.replace(marker, b"+ (b.evsHold === undefined ? HOLD : b.evsHold), b.minDur || 0)")
                 # The authored call declares intent to boot. The worker starts the
                 # first beat after fonts and MathJax are ready, including on reload.
                 marker = b"boot = ENGINE.boot;"

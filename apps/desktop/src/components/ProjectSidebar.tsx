@@ -1,11 +1,13 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Clapperboard, ClipboardCheck, ClipboardList, Folder, FolderOpen, FolderSearch, LayoutGrid, ListChecks, LoaderCircle, MessageSquareText, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Play, Plus, Search, Settings2, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, ChevronRight, Clapperboard, ClipboardCheck, ClipboardList, Folder, FolderOpen, FileUp, FolderSearch, Layers, LayoutGrid, ListChecks, LoaderCircle, MessageSquareText, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Play, Plus, Search, Settings2, Trash2, X } from "lucide-react";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import type { SceneSummary } from "../state/studioStore";
 import { shortcutLabel } from "../lib/platform";
-import { buildSidebarTree, filterSidebarTree, type PlanStatus, type ProjectNode, type SidebarNode } from "../sidebar/sidebarTree";
+import { buildSidebarTree, filterSidebarTree, type ProjectNode, type PlanStatus, type SidebarNode } from "../sidebar/sidebarTree";
+import { itemIndex, moveItem, placeOfLesson } from "../chapters/course";
 import type { SceneTask } from "../types/agent";
+import type { ChapterItem, ChapterRecord, CourseView } from "../types/chapter";
 import { SCENE_ENGINE_LABELS } from "../types/project";
 import { StudioLogo } from "./StudioLogo";
 
@@ -22,18 +24,24 @@ interface Props {
   scenes: SceneSummary[];
   tasks: SceneTask[];
   activeWorkTaskIds: string[];
-  /** Decision 0035: the project-wide educational plan row. */
-  projectPlanStatus?: PlanStatus;
+  course: CourseView;
+  /** The lesson that Sequence, new scenes and audio apply to. */
+  lessonId: string | null;
+  exerciseTitles?: Record<string, string>;
+  activeExerciseId?: string | null;
+  /** Decision 0035: the open chat is a chapter's teaching plan. */
   projectPlanActive?: boolean;
-  onOpenProjectPlan?: () => void;
+  onOpenProjectPlan: (chapterId: string) => void;
+  onSelectLesson: (lessonId: string) => void;
+  chapterActions: ChapterActions;
   onCreateProject: () => void;
   onOpenProject: () => void;
   onOpenSequence?: () => void;
   onRemoveProject?: (path: string) => void;
   sequenceActive?: boolean;
-  /** H5: exercises belong to the project, never to its video track. */
+  /** H5: exercises belong to a chapter, never to a video track. */
   exercisesActive?: boolean;
-  onOpenExercises?: () => void;
+  onOpenExercises?: (chapterId: string, exerciseId?: string) => void;
   rendererBusy?: boolean;
   onOpenRecent: (path: string) => void;
   onNewChat: () => void;
@@ -49,8 +57,23 @@ interface Props {
   onOpenSettings?: () => void;
 }
 
+/** What the menus can do to chapters and lessons. All of them go through the host. */
+export interface ChapterActions {
+  add: () => void;
+  upgrade: () => void;
+  review: (chapterId: string) => void;
+  update: (chapterId: string) => void;
+  renameChapter: (chapterId: string, title: string) => void;
+  renameLesson: (lessonId: string, title: string) => void;
+  reorderChapters: (chapterIds: string[]) => void;
+  reorderItems: (chapterId: string, items: ChapterItem[]) => void;
+  markReviewed: (lessonId: string) => void;
+  deleteLesson: (lessonId: string) => void;
+  deleteChapter: (chapterId: string) => void;
+}
+
 const PLAN_STATUS: Record<PlanStatus, string> = {
-  none: "Plan the whole video once", working: "Planning the video", review: "Waiting for your review", approved: "Approved - scenes reuse it",
+  none: "Plan the chapter once", working: "Planning the chapter", review: "Waiting for your review", approved: "Approved - scenes reuse it",
 };
 
 function RowMenu({ title, children }: { title: string; children: React.ReactNode }) {
@@ -62,9 +85,12 @@ function RowMenu({ title, children }: { title: string; children: React.ReactNode
 
 export function ProjectSidebar(props: Props) {
   const { activePath, activeProject, recentPaths, scenes, tasks, activeWorkTaskIds } = props;
-  const planStatus = props.onOpenProjectPlan ? props.projectPlanStatus ?? "none" : undefined;
-  const tree = useMemo(() => buildSidebarTree({ activePath, activeProject, recentPaths, scenes, tasks, activeWorkTaskIds, planStatus }),
-    [activePath, activeProject, recentPaths, scenes, tasks, activeWorkTaskIds, planStatus]);
+  const { course, exerciseTitles, chapterActions: actions } = props;
+  const tree = useMemo(() => buildSidebarTree({ activePath, activeProject, recentPaths, scenes, tasks, activeWorkTaskIds, course, exerciseTitles }),
+    [activePath, activeProject, recentPaths, scenes, tasks, activeWorkTaskIds, course, exerciseTitles]);
+  const currentChapterId = placeOfLesson(course, props.lessonId)?.chapter.chapterId ?? null;
+  /** Rows the user opened or closed. Without an entry, the selected lesson and its chapter are open. */
+  const [openRows, setOpenRows] = useState<Record<string, boolean>>({});
   const [allOpen, setAllOpen] = useState(true);
   const [expandedPath, setExpandedPath] = useState<string | null>(activePath);
   const [query, setQuery] = useState("");
@@ -92,12 +118,18 @@ export function ProjectSidebar(props: Props) {
 
   const renderNode = (node: SidebarNode) => {
     if (node.kind === "project") return renderProject(node);
-    if (node.kind === "plan") return <li key={node.id}>
-      <button type="button" className={`sidebar-row sidebar-row-tall project-plan-row${props.projectPlanActive ? " is-active" : ""}`} aria-current={props.projectPlanActive || undefined} onClick={props.onOpenProjectPlan}>
+    if (node.kind === "chapter") return renderChapter(node);
+    if (node.kind === "lesson") return renderLesson(node);
+    if (node.kind === "exercise") return renderExercise(node);
+    if (node.kind === "plan") {
+      const active = props.projectPlanActive && node.chapterId === currentChapterId;
+      return <li key={node.id}>
+      <button type="button" className={`sidebar-row sidebar-row-tall project-plan-row${active ? " is-active" : ""}`} aria-current={active || undefined} onClick={() => props.onOpenProjectPlan(node.chapterId)}>
         {node.status === "working" ? <LoaderCircle className="is-spinning" size={14}/> : node.status === "approved" ? <ClipboardCheck size={14}/> : <ClipboardList size={14}/>}
         <span className="sidebar-row-text"><strong>{node.title}</strong><small>{PLAN_STATUS[node.status]}</small></span>
       </button>
     </li>;
+    }
     const taskId = node.kind === "scene" ? node.taskId : node.id;
     const active = !props.projectPlanActive && !props.exercisesActive && (props.openSceneId ? node.id === props.openSceneId : taskId !== null && props.activeTaskId === taskId);
     const selected = node.kind === "scene" && props.activeSceneId === node.id;
@@ -120,13 +152,90 @@ export function ProjectSidebar(props: Props) {
     </li>;
   };
 
+  const isOpen = (id: string, current: boolean) => searching || (openRows[id] ?? current);
+  const setOpen = (id: string, open: boolean) => setOpenRows((rows) => ({ ...rows, [id]: open }));
+  const locked = course.upgradeRequired;
+  const moveItems = (chapter: ChapterRecord, kind: ChapterItem["kind"], id: string) => <>
+    {([[-1, "Move up", ArrowUp], [1, "Move down", ArrowDown]] as const).map(([step, label, Icon]) => {
+      const next = moveItem(chapter.items, itemIndex(chapter, kind, id), step);
+      return <MenuItem key={label} disabled={!next} onSelect={() => next && actions.reorderItems(chapter.chapterId, next)}><Icon size={13}/>{label}</MenuItem>;
+    })}
+  </>;
+  const chapterById = (id: string) => course.chapters.find((chapter) => chapter.chapterId === id)!;
+
+  const renderExercise = (node: Extract<SidebarNode, { kind: "exercise" }>) => {
+    const active = props.exercisesActive && props.activeExerciseId === node.id;
+    return <li key={node.id} className={`sidebar-item${active ? " is-active" : ""}`}>
+      <button type="button" className="sidebar-row" aria-label={`Open exercise ${node.title}`} title={node.title} aria-current={active || undefined} onClick={() => props.onOpenExercises?.(node.chapterId, node.id)}>
+        <ListChecks size={14}/><span className="sidebar-row-text">{node.title}</span></button>
+      {!locked && <RowMenu title={node.title}>{moveItems(chapterById(node.chapterId), "exercise", node.id)}</RowMenu>}
+    </li>;
+  };
+
+  const renderLesson = (node: Extract<SidebarNode, { kind: "lesson" }>) => {
+    const current = node.id === props.lessonId;
+    const open = isOpen(node.id, current);
+    const newChatActive = current && !props.exercisesActive && props.activeTaskId === null && !props.openSceneId && !props.projectPlanActive;
+    const noticeId = `${descriptionId}-${node.id}`;
+    return <li key={node.id}>
+      <div className={`sidebar-item${current ? " is-selected is-open" : ""}`}>
+        <button type="button" className={`sidebar-row${node.notice ? " sidebar-row-tall" : ""}`} aria-label={`Lesson ${node.title}`} aria-expanded={open} aria-describedby={node.notice ? noticeId : undefined} title={node.title}
+          onClick={() => { if (current) setOpen(node.id, !open); else { setOpen(node.id, true); props.onSelectLesson(node.id); } }}>
+          <BookOpen size={14}/><span className="sidebar-row-text"><strong>{node.title}</strong>{node.notice && <small id={noticeId}><span className="is-danger">{node.notice}</span></small>}</span>
+          {open ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
+        </button>
+        {current && <button type="button" className={`sidebar-icon-button${props.sequenceActive ? " is-active" : ""}`} aria-label="Open sequence layout" title={`Open the sequence of ${node.title}`} aria-pressed={props.sequenceActive} onClick={() => props.onOpenSequence?.()}><Play size={13}/></button>}
+        {!locked && <RowMenu title={`lesson ${node.title}`}>
+          <MenuItem onSelect={() => actions.renameLesson(node.id, node.title)}><Pencil size={13}/>Rename lesson</MenuItem>
+          {moveItems(chapterById(node.chapterId), "lesson", node.id)}
+          {placeOfLesson(course, node.id)?.lesson.stale && <MenuItem onSelect={() => actions.markReviewed(node.id)}><Check size={13}/>Mark as reviewed</MenuItem>}
+          <MenuItem destructive disabled={!node.empty} className={node.empty ? "text-danger" : "h-auto py-1.5"} onSelect={() => actions.deleteLesson(node.id)}>
+            <Trash2 size={13}/><span className="grid gap-0.5">Delete lesson{!node.empty && <small className="text-[11px] text-muted">Delete its scenes first</small>}</span></MenuItem>
+        </RowMenu>}
+      </div>
+      {open && <ul className="sidebar-list sidebar-children">
+        {current && !searching && <li><button type="button" className={`sidebar-row${newChatActive ? " is-active" : ""}`} aria-current={newChatActive || undefined} onClick={props.onNewChat}><Plus size={14}/><span className="sidebar-row-text">New scene chat</span></button></li>}
+        {current && !searching && props.onCreateScene && <li><button type="button" className="sidebar-row" onClick={props.onCreateScene}><Plus size={14}/><span className="sidebar-row-text">Add scene</span></button></li>}
+        {node.children.map(renderNode)}
+        {!current && !node.children.length && <li><p className="sidebar-note">No scenes yet.</p></li>}
+      </ul>}
+    </li>;
+  };
+
+  const renderChapter = (node: Extract<SidebarNode, { kind: "chapter" }>) => {
+    const { chapter } = node;
+    const current = chapter.chapterId === currentChapterId;
+    const open = isOpen(node.id, current);
+    const ids = course.chapters.map((item) => item.chapterId);
+    const empty = chapter.lessons.every((lesson) => !lesson.sceneOrder.length) && !chapter.items.some((item) => item.kind === "exercise");
+    const exercisesActive = props.exercisesActive && current;
+    return <li key={node.id}>
+      <div className={`sidebar-item${current ? " is-open" : ""}`}>
+        <button type="button" className="sidebar-row" aria-label={`Chapter ${node.title}`} aria-expanded={open} title={node.title} onClick={() => setOpen(node.id, !open)}>
+          <Layers size={14}/><strong className="sidebar-row-text">{node.title}</strong>{open ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
+        </button>
+        {!locked && <RowMenu title={`chapter ${node.title}`}>
+          {chapter.source && <MenuItem onSelect={() => actions.review(node.id)}><ClipboardList size={13}/>Review chapter plan</MenuItem>}
+          {chapter.source && <MenuItem onSelect={() => actions.update(node.id)}><FileUp size={13}/>Update source…</MenuItem>}
+          <MenuItem onSelect={() => actions.renameChapter(node.id, node.title)}><Pencil size={13}/>Rename chapter</MenuItem>
+          {([[-1, "Move up", ArrowUp], [1, "Move down", ArrowDown]] as const).map(([step, label, Icon]) => {
+            const next = moveItem(ids, ids.indexOf(node.id), step);
+            return <MenuItem key={label} disabled={!next} onSelect={() => next && actions.reorderChapters(next)}><Icon size={13}/>{label}</MenuItem>;
+          })}
+          <MenuItem destructive disabled={!empty} className={empty ? "text-danger" : "h-auto py-1.5"} onSelect={() => actions.deleteChapter(node.id)}>
+            <Trash2 size={13}/><span className="grid gap-0.5">Delete chapter{!empty && <small className="text-[11px] text-muted">Delete its scenes and exercises first</small>}</span></MenuItem>
+        </RowMenu>}
+      </div>
+      {open && <ul className="sidebar-list sidebar-children">
+        {node.children.filter((child) => child.kind === "plan").map(renderNode)}
+        {!searching && props.onOpenExercises && <li><button type="button" className={`sidebar-row${exercisesActive && !props.activeExerciseId ? " is-active" : ""}`} aria-current={(exercisesActive && !props.activeExerciseId) || undefined} onClick={() => props.onOpenExercises?.(node.id)}><ListChecks size={14}/><span className="sidebar-row-text">Exercises</span></button></li>}
+        {node.children.filter((child) => child.kind !== "plan").map(renderNode)}
+      </ul>}
+    </li>;
+  };
+
   const renderProject = (project: ProjectNode) => {
     const expanded = isExpanded(project);
-    const plan = project.children.filter((node) => node.kind === "plan");
-    const chats = project.children.filter((node) => node.kind !== "plan");
-    // filterSidebarTree returns the original node unless it kept only matching scenes; then hide the add rows.
-    const whole = tree.includes(project);
-    const newChatActive = !props.exercisesActive && props.activeTaskId === null && !props.openSceneId && !props.projectPlanActive;
     return <li key={project.path}>
       <div className={`sidebar-item project-folder-row${project.active ? " is-open" : ""}`}>
         <button type="button" className="sidebar-row" aria-label={project.title} aria-expanded={expanded} title={project.path} onClick={() => toggleProject(project)}>
@@ -134,17 +243,13 @@ export function ProjectSidebar(props: Props) {
           <strong className="sidebar-row-text">{project.title}</strong>
           {expanded ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
         </button>
-        {project.active && <button type="button" className={`sidebar-icon-button${props.sequenceActive ? " is-active" : ""}`} aria-label="Open sequence layout" title="Open sequence layout" aria-pressed={props.sequenceActive} onClick={() => props.onOpenSequence?.()}><Play size={13}/></button>}
         <RowMenu title={project.title}>
           <MenuItem destructive className="text-danger" onSelect={() => props.onRemoveProject?.(project.path)}><Trash2 size={13}/>Remove from Studio</MenuItem>
         </RowMenu>
       </div>
       {expanded && (project.active ? <ul className="sidebar-list sidebar-children">
-        {plan.map(renderNode)}
-        {whole && props.onOpenExercises && <li><button type="button" className={`sidebar-row${props.exercisesActive ? " is-active" : ""}`} aria-current={props.exercisesActive || undefined} onClick={props.onOpenExercises}><ListChecks size={14}/><span className="sidebar-row-text">Exercises</span></button></li>}
-        {whole && <li><button type="button" className={`sidebar-row${newChatActive ? " is-active" : ""}`} aria-current={newChatActive || undefined} onClick={props.onNewChat}><Plus size={14}/><span className="sidebar-row-text">New scene chat</span></button></li>}
-        {whole && props.onCreateScene && <li><button type="button" className="sidebar-row" onClick={props.onCreateScene}><Plus size={14}/><span className="sidebar-row-text">Add scene</span></button></li>}
-        {chats.map(renderNode)}
+        {!searching && <li><button type="button" className="sidebar-row" onClick={locked ? actions.upgrade : actions.add}>{locked ? <Layers size={14}/> : <Plus size={14}/>}<span className="sidebar-row-text">{locked ? "Upgrade to chapters" : "Add chapter"}</span></button></li>}
+        {project.children.map(renderNode)}
       </ul> : <p className="sidebar-note">Opening project…</p>)}
     </li>;
   };
