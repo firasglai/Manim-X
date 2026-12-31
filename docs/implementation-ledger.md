@@ -3668,7 +3668,7 @@ Sequence/App callbacks and this ledger append; preserve H8 alignment invalidatio
 The HTML per-beat hold adapter changes the optional isolation-setup hash and
 requires refreshing that setup. No push, PR, merge, workflow edit or archive.
 
-## 2026-12-30 - H6 and H7 together (integration branch, final verification open)
+## 2026-12-30 - H6 and H7 together (verified on Windows)
 
 Scope: FR-070..081/108..118 (FR-111), LTX-01 to LTX-15, NFR-08/09/10; Decisions 0065 and 0066. This entry replaces the statements above that H6 is not
 merged, that the lesson ownership regression is pending, and that no native Manim fit has used a real approved style. The H7 evidence file describes H7 alone.
@@ -3693,7 +3693,7 @@ merged, that the lesson ownership regression is pending, and that no native Mani
   and the fit can still be accepted after reopening. An outside edit to another lesson's code file also survives. A new plan with identical source ends the fitted timing in a
   project that is not upgraded, an upgraded one and a second lesson. The export tests simulate the renderer; FFmpeg and the media are real.
 - **Defect found: an H7 native test could not start with H6.** `native_manim_preset_fit_runs_through_the_persistent_agent` expected a new project to contain a scene. A new project
-  now has no chapters and no scene, so the test creates an older project, like the other H7 tests. Its setup was checked; the native fit itself has not run on this branch.
+  now has no chapters and no scene, so the test creates an older project, like the other H7 tests. The native fit has since passed (table below).
 - **H7 third review corrections (`27595a3`, merged in `55507b5`) in projects with chapters.** An acceptance is refused when the saved project differs from the open one. New tests
   accept a fit and planned code after 12 kinds of chapter change, including a source update, a new chapter and a chapter plan, without a false refusal. An outside edit before an
   acceptance is refused and kept. Planned code stopped at any write is undone on reopening. The last two run in a project that is not upgraded, an upgraded one and a second lesson.
@@ -3716,5 +3716,30 @@ The plan and the first Manim source in that test are fixed data; only the fit ca
 Focused checks, each on the working tree that became the named commit. `7f67c8c`: `cargo test --lib -- fit chapters_tests exercises` 90 passed and 7 ignored. `ac5a591`, which changes
 only Python after that: sequence and HTML queue tests 41 passed and 9 skipped; fit export and lesson export tests 27 passed.
 
-The full verification has not run. Not done on the combined code since `27595a3`: `pnpm check`, the full `cargo test`, clippy, strict OpenSpec validation, and every native and live
-test. Also not verified: clicks in the app window, macOS and native ManimGX.
+**Full verification, 2026-12-31, Windows, commit `1218aff`** (its code equals `ac5a591`; the commit after that changes this ledger only):
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --check`, clippy with `-D warnings`, strict OpenSpec validation of both changes | passed |
+| `pnpm check` | 417 frontend tests passed; 1,624 Python tests passed, 23 skipped |
+| `cargo test` | 322 passed, 7 ignored (native or live, run below) |
+| H6 native tests | 3 passed, run one at a time |
+| H7 HTML fit through the Rust host and real agent | 1 passed |
+| H7 HTML matrix: 4, 8, 6, 3.8, 4.2 and 3.85 s; preview at 15 FPS, final at 24, 30 and 60 FPS | passed |
+| Live Manim fit with a preset style | 1 passed, no corrections |
+| Live Manim and HTML fits in two lessons | 1 passed, no corrections; lessons exported at 5.60 s and 9.00 s |
+| Live Manim matrix: 4, 8, 3.8 and 4.2 s, same frame rates | passed; code outside timing unchanged |
+| Cancellation controls, HTML and Manim at 15, 24, 30 and 60 FPS | 8 passed |
+
+Runs that did not pass first, with no code or test changed afterwards: four Rust tests that start child programs failed while the laptop went to sleep and passed when repeated. Native HTML tests
+failed while the test setup and the test run used different FFmpeg files (Chocolatey's launcher and the program behind it); the renderer refuses such a change by design. The H6 native tests
+need the real FFmpeg program, `scripts/h7_native.py` needs the launcher.
+
+Two older defects seen during this run, both also on `master` before this work and not fixed here:
+
+- `verify_browser` calls `platform.machine()` in the render child. When Windows does not answer the WMI query, Python falls back to `PROCESSOR_ARCHITECTURE`, which the filtered child
+  environment does not contain, so the value is empty and the HTML render is refused with "HTML browser containment is unverified on this platform". It stopped one H6 native test when three ran
+  in parallel. The empty value was reproduced by simulating the missing WMI answer.
+- Chocolatey's FFmpeg launcher crashes when its working directory has the Windows verbatim prefix, so HTML capture fails with it. Not tested in the running app.
+
+Not verified: clicks in the app window, macOS, native ManimGX and release packaging.
